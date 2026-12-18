@@ -1,0 +1,5 @@
+node_modules/
+.env
+.env.*
+spikes/codex-app-server/.codex-home*/
+spikes/codex-app-server/work/
