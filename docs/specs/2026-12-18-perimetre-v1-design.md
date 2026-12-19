@@ -69,6 +69,7 @@ Choisie après deux remises en question (relectures indépendantes, puis compara
   5. **git et gh dans le conteneur**, avec le secret GitHub de l'agent monté dans son conteneur : PAT ou GitHub App, au choix du profil.
   6. **Les identifiants des modèles montés dans le conteneur de l'agent**, y compris la session ChatGPT de Codex, qui se renouvelle sur le disque de l'agent.
   7. **Le déploiement à agents fixes, sur Kubernetes ou Docker Compose,** exploitable : arrêt propre, limites de ressources, réseau cloisonné et vérifié, images tagguées, `/healthz`.
+  8. **Deux façons de créer un agent :** partir de l'image d'agent fournie (`FROM`), ou installer l'agent dans sa propre image (voir point 7, « Images d'agent personnalisées »).
 - **Non-objectifs (V1)**
   - L'usage pro et l'agent Copilot : reportés. L'interface `AgentDriver` est faite pour l'accueillir.
   - La relecture et la délégation entre agents : reportées.
@@ -313,6 +314,22 @@ Deux cibles, au choix de l'utilisateur : **Kubernetes** et **Docker Compose**. E
 - **Disque des agents :** pas de sauvegarde, puisqu'il est jetable, mais une alerte sur son taux d'occupation.
 - **Surveillance :** une alerte « agent hors ligne » et une alerte sur l'occupation des disques. Prometheus n'est pas nécessaire.
 
+**Images d'agent personnalisées.** L'image d'agent fournie est une base, pas une obligation. L'utilisateur crée un agent de deux façons :
+
+| | 1. Partir de l'image fournie | 2. Installer l'agent dans sa propre image |
+| --- | --- | --- |
+| Comment | `FROM ghcr.io/<owner>/shepod-agent:<sha>`, puis ses outils (JDK, Go, bases de données de test…) | une image quelconque, dans laquelle on installe l'agent (paquet `@shepod/agent`, version fixée) |
+| Ce qui est déjà là | Node, l'agent, les SDK, git, `gh`, `node-pty`, l'utilisateur `node` | rien : c'est à l'image de fournir les prérequis ci-dessous |
+| Mise à jour | Renovate suit le tag de l'image de base | Renovate suit la version du paquet |
+| Pour | le cas courant | une image existante qu'on ne veut pas reconstruire (image d'équipe, distribution imposée) |
+
+- **Prérequis d'une image, quel que soit le mode :** Node LTS, git, `gh`, un shell. Le binaire Codex est apporté par le paquet de l'agent. `node-pty` est facultatif : sans lui, l'agent n'annonce pas la capacité « terminal », et le front masque le terminal.
+- **Utilisateur et disque :** l'agent travaille dans `$HOME`, où est monté son disque. L'image fournie utilise `node` (uid 1000) et `/home/node`. Une image personnalisée qui en diffère doit adapter le montage et `fsGroup` dans ses manifests ou son fichier Compose. L'agent refuse de démarrer si `$HOME` n'est pas inscriptible.
+- **Le paquet `@shepod/agent`** est construit à partir du monorepo, avec `protocol` inclus dedans : rien d'autre à publier. Il est publié en même temps que l'image, avec la même version, sur GitHub Packages. Il fournit la commande `shepod-agent` (démarrage) et `shepod-agent doctor` (vérification de l'image).
+- **Vérification au démarrage :** l'agent contrôle les prérequis (versions de Node, git, `gh`, présence de `node-pty`) en plus des secrets. Il annonce le résultat au core en ouvrant le WebSocket, et le front l'affiche pour chaque agent (par exemple « `gh` manquant »). Un prérequis **de sécurité** manquant (git sans le credential helper, par exemple) empêche les tours ; un prérequis **d'affichage** ne fait que retirer la fonction.
+- **Version du contrat :** une image personnalisée peut rester longtemps sur une vieille version de l'agent. Le refus d'une version incompatible (point 1) s'applique tel quel, avec dans le message la version attendue et celle de l'agent.
+- **Ce que le harness ne contrôle pas :** le contenu d'une image personnalisée. Les anti-objectifs restent la responsabilité de l'utilisateur : pas de secret dans l'image ni dans ses variables d'environnement. La doc de l'image fournie le rappelle.
+
 #### Kubernetes
 
 Manifests dans `deploy/k8s/` (base Kustomize, images fixées par les `images:` de Kustomize).
@@ -395,7 +412,7 @@ Chaque lot livre un harness qui fonctionne de bout en bout.
    - **5a. Le travail de l'agent :** vue des changements, terminal (avec son canal séparé ou son contrôle de flux), pièces jointes, `show_file`.
    - **5b. Le suivi :** cartes de sous-agents et de workflows, coût et quotas.
 6. **Suppression d'une conversation,** et reprise après la perte du disque.
-7. **Déploiement et exploitation :** Kubernetes et Docker Compose.
+7. **Déploiement et exploitation :** Kubernetes et Docker Compose, publication de l'image d'agent et du paquet `@shepod/agent`, `shepod-agent doctor`, et un exemple de chaque mode de création d'un agent (une image `FROM` l'image fournie, une image Debian où l'on installe le paquet).
 
 ## Laissé au builder
 
