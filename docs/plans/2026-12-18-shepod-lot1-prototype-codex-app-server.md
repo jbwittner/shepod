@@ -433,8 +433,14 @@ Ce scénario passe **en dernier** : il renouvelle la session, ce qui peut invali
   - `fichier réécrit sur place` : `auth.json` est au même chemin, toujours du JSON valide avec les mêmes clés de premier niveau, et le tour est `completed` ;
   - `pas de demande de jetons au client` : aucune `account/chatgptAuthTokens/refresh` reçue ;
   - `note` `empreintes` = avant et après (empreintes seulement).
-- [ ] **Étape 4 : lancer.** Run : `node scenarios/04-session.ts`. Expected : `results/04.json` existe.
-- [ ] **Étape 5 : commit** du scénario, de `transcripts/04.jsonl` et de `results/04.json`. Message : `feat: scénario 4 du prototype, renouvellement de la session ChatGPT`.
+- [ ] **Étape 4 : l'ancienne copie est-elle encore valide ?** C'est ce qui se passe quand le disque d'un agent est perdu et qu'il réimporte un Secret plus ancien que le dernier renouvellement.
+  - À l'étape 1, **avant** `startClient("04")`, copier `auth.json` tel quel dans `SPIKE_DIR/.codex-home-ancien/auth.json` (déjà ignoré par git grâce au motif `.codex-home*/`), sans l'afficher.
+  - Ici, **après** l'étape 3 et la fermeture du client : `startClient("04", { codexHome: <ce dossier> })`, puis `account/read { refreshToken: true }`.
+  - Contrôle `ancienne copie refusée après renouvellement` : la requête échoue ou renvoie un compte absent (`ok`) ; elle réussit (`ko`, et `note` : les anciennes copies restent valides, la spec peut être assouplie). `detail` = l'erreur, passée par `redact`.
+  - Attention : si l'ancienne copie est acceptée, ce renouvellement peut à son tour périmer `.codex-home/`. C'est pourquoi cette étape vient en dernier. Prévenir l'utilisateur qu'il devra peut-être refaire la connexion de la tâche 1.
+  - Supprimer `.codex-home-ancien/` à la fin.
+- [ ] **Étape 5 : lancer.** Run : `node scenarios/04-session.ts`. Expected : `results/04.json` existe.
+- [ ] **Étape 6 : commit** du scénario, de `transcripts/04.jsonl` et de `results/04.json`. Message : `feat: scénario 4 du prototype, renouvellement de la session ChatGPT`.
 
 ### Tâche 7 : rapport et décision
 
