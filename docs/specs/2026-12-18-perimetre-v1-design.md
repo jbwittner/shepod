@@ -95,7 +95,7 @@ Choisie après deux remises en question (relectures indépendantes, puis compara
 ### Hypothèses acceptées
 
 - Un agent peut lire à tout moment, depuis son shell, tous ses propres secrets : ils sont montés dans son conteneur. Le cloisonnement se fait **entre agents**, pas entre un agent et ses propres secrets.
-- La session ChatGPT de Codex vit sur le disque jetable de l'agent. Si ce disque est perdu et que la session du Secret a expiré entre-temps, il faut refaire `codex login` et mettre à jour le Secret.
+- La session ChatGPT de Codex vit sur le disque jetable de l'agent. Dès que Codex l'a renouvelée une fois, la copie du Secret est probablement périmée (jeton de renouvellement remplacé, à confirmer par le scénario 4 du lot 1). **Perdre le disque oblige donc presque toujours à refaire `codex login`** et à mettre à jour le Secret.
 - **Le disque d'un agent est jetable.** S'il est perdu, on perd le travail non poussé et les sessions des SDK. Les seules données durables sont dans Postgres et dans les dépôts git distants.
 - Les dépôts sont sur **github.com**.
 - Sur Kubernetes, l'utilisateur fournit Postgres et ses sauvegardes, ainsi que le mécanisme de secrets de son dépôt GitOps. Avec Docker Compose, Postgres est un service du fichier Compose, avec son volume ; ses sauvegardes restent à la charge de l'utilisateur.
@@ -144,6 +144,7 @@ Choisie après deux remises en question (relectures indépendantes, puis compara
 **Survivre à un redémarrage.**
 
 - Les tours en cours et la file d'attente sont dans `turns`. Au redémarrage, le core les recharge. Quand un agent se reconnecte, il renvoie les événements que le core n'a pas acquittés, et les tours reprennent au lieu d'être annulés.
+- **Une question de l'agent en attente de réponse** est enregistrée dans Postgres. Après un redémarrage du core, le front la réaffiche, et la réponse de l'utilisateur part vers l'agent à sa reconnexion. Côté agent, la question reste en attente tant que la connexion est coupée, sans délai qui la fasse échouer.
 - Le core intercepte SIGTERM : il cesse d'accepter des tours, ferme les flux SSE proprement (le front se reconnecte seul) et attend la fin des écritures.
 - Un **agent** qui redémarre perd ses tours en cours. Le core les marque en erreur avec un message clair (« l'agent a redémarré, tour perdu »).
 
@@ -155,6 +156,7 @@ Choisie après deux remises en question (relectures indépendantes, puis compara
 - Une couche **demande → réponse** typée sert toutes les demandes entre core et agent. Chaque demande a un identifiant, un délai maximal et une erreur explicite en cas de délai dépassé.
 - Le core répond toujours pour l'agent lié au jeton core de la connexion, jamais pour un nom lu dans le message.
 - `maxPayload` sur le serveur WebSocket, en plus des bornes des schémas.
+- **Le terminal ne doit pas ralentir les conversations.** Une grosse sortie (un `cat` d'un log, par exemple) partagerait sinon la connexion avec les événements des tours. Deux options, au choix du builder : un **WebSocket dédié au terminal** (même port 8081, même jeton core), ou un **contrôle de flux** sur le canal du terminal (fenêtre d'octets non acquittés, pause de la PTY quand elle est pleine). Dans les deux cas, les événements des tours restent prioritaires.
 - `wss://` dès qu'un agent tourne hors du réseau privé du core.
 
 **Profils.**
@@ -202,6 +204,7 @@ Choisie après deux remises en question (relectures indépendantes, puis compara
   - annuler ;
   - supprimer la session.
 - **Identifiants :** le driver lit le secret monté et le remet au SDK : le jeton Claude relu à chaque tour et passé dans l'`env` du SDK, la session Codex dans son `CODEX_HOME` (point 5). Les commandes lancées par l'agent ne reçoivent pas ces variables, dans la mesure où le SDK le permet.
+  - *Nuance avec les anti-objectifs :* l'`env` passé au SDK n'est pas l'environnement du conteneur, et le jeton n'est écrit nulle part. Si le SDK transmet malgré tout cette variable aux commandes qu'il lance (outil Bash de Claude Code), c'est couvert par l'hypothèse acceptée : l'agent peut de toute façon lire ses propres secrets. À vérifier au lot 2 et à noter, sans bloquer.
 - **Capacités déclarées,** par exemple questions natives, sous-agents, quotas, lecture seule.
   - Une capacité **de sécurité** manquante empêche le tour : lecture seule.
   - Une capacité **d'affichage** manquante fait seulement disparaître la carte correspondante.
@@ -252,6 +255,7 @@ Choisie après deux remises en question (relectures indépendantes, puis compara
 - **Avec `app-server`,** un seul processus utilise ce `CODEX_HOME` : un seul renouvellement à la fois.
 - **Avec le SDK Codex,** toutes les conversations de l'agent partagent ce `auth.json`. Limite acceptée : deux renouvellements simultanés peuvent invalider la session ; il faut alors refaire `codex login`.
 - **Session expirée ou invalide :** le tour échoue avec un message qui dit de refaire `codex login` et de mettre à jour le Secret.
+- **Après la perte du disque,** l'agent réimporte le Secret, mais sa session a probablement été remplacée depuis par un renouvellement. Le premier tour échoue alors avec le message ci-dessus. Le front l'annonce dès la reconnexion de l'agent si le driver peut le détecter (par exemple `account/read` au démarrage).
 
 **Jeton GitHub.**
 
@@ -382,10 +386,14 @@ Ce que le POC faisait et que la V1 ne doit pas refaire :
 Chaque lot livre un harness qui fonctionne de bout en bout.
 
 1. **Prototype `codex app-server`,** jetable, hors des paquets du dépôt. Il tranche le driver Codex et la forme d'`AgentDriver`.
-2. **Socle de bout en bout avec Claude :** monorepo, `protocol`, core (Hono, Postgres, WebSocket avec heartbeat, demandes → réponses, séquences et renvoi, arrêt propre), agent (`AgentDriver` et driver Claude avec le jeton monté, profils, worktree), front (connexion, liste, conversation en flux, questions). Le fichier Docker Compose de `deploy/compose/` pour lancer le tout en local.
+2. **Socle de bout en bout avec Claude,** en deux temps :
+   - **2a. Le chemin le plus court :** monorepo, `protocol`, core (Hono, Postgres, WebSocket simple), agent (`AgentDriver` et driver Claude avec le jeton monté, profils, worktree), front (connexion, liste, conversation en flux). Le fichier Docker Compose de `deploy/compose/` pour lancer le tout en local.
+   - **2b. La robustesse :** heartbeat, demandes → réponses, séquences et renvoi, arrêt propre, reprise des tours après un redémarrage du core, questions de l'agent (y compris en attente pendant un redémarrage).
 3. **Driver Codex,** selon le prototype, avec l'import de la session ChatGPT sur le disque de l'agent.
 4. **GitHub :** secret dans le conteneur de l'agent (PAT ou App), credential helper, enveloppe `gh`, identité des commits, dépôts privés.
-5. **Le reste des fonctions :** vue des changements, terminal, pièces jointes, `show_file`, cartes de sous-agents et de workflows, coût et quotas.
+5. **Le reste des fonctions,** en deux temps :
+   - **5a. Le travail de l'agent :** vue des changements, terminal (avec son canal séparé ou son contrôle de flux), pièces jointes, `show_file`.
+   - **5b. Le suivi :** cartes de sous-agents et de workflows, coût et quotas.
 6. **Suppression d'une conversation,** et reprise après la perte du disque.
 7. **Déploiement et exploitation :** Kubernetes et Docker Compose.
 
