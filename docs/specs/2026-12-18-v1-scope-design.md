@@ -520,7 +520,7 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
     - on a pull request it is a dry run: it builds the core and agent images without pushing them, and packs the npm packages without publishing them (`npm publish --dry-run`). This is what checks the Dockerfile and the packages;
     - on `main` it builds the images for amd64 and arm64 and pushes them to ghcr.io with the tag `main-<sha>`. There is no moving tag such as `latest` or `main-latest`;
     - on `main` it then publishes the tarballs of `@shepod/agent` and `@shepod/agent-protocol` to npm as `<version>-main-<sha>` (for example `0.1.0-main-3f2a1c9`), under the npm dist-tag `main`, never `latest`.
-  - Until an npm token is configured in the repository's secrets, the npm publication on `main` is skipped with a warning, so that `main` does not fail before the `@shepod` npm organization exists. _(My call.)_
+  - Without an npm token in the repository's secrets (`NPM_TOKEN`), the npm publication on `main` fails, and the CI with it: a run never succeeds while something was left unpublished (user's decision).
   - **Why two jobs rather than one:** GitHub grants permissions per job, not per step.
     - Only `publish` may write packages (`packages: write`).
     - `publish` neither installs the dependencies nor runs the tests: it publishes the tarballs packed by `verify` as they are, and builds the images inside Docker, where no token is mounted.

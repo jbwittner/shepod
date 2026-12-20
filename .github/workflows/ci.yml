@@ -128,14 +128,14 @@ jobs:
               --tag "ghcr.io/${owner}/shepod-${target}:${tag}" --push .
           done
 
-      # On main: npm under the dist-tag main, never latest; skipped until NPM_TOKEN exists.
+      # On main: npm under the dist-tag main, never latest. Fails without NPM_TOKEN: nothing is skipped.
       - name: Publish the npm packages
         if: github.event_name == 'push'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "::warning::NPM_TOKEN is not set: npm packages not published"
-          else
-            .github/scripts/publish-npm.sh "${VERSION}" main
+            echo "::error::NPM_TOKEN is not set: add it to the repository's secrets to publish on npm"
+            exit 1
           fi
+          .github/scripts/publish-npm.sh "${VERSION}" main
