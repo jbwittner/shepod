@@ -25,7 +25,7 @@ Publish a version of Shepod (images and npm packages) on demand, with the exact 
    6. publishes `@shepod/agent` and `@shepod/agent-protocol` to npm as `X.Y.Z`, under the dist-tag `latest`. This is the only place where `latest` is used: it is what a plain `npm install @shepod/agent` installs;
    7. tags the commit `vX.Y.Z` and creates the GitHub release, with notes generated from the pull requests merged since the previous tag.
 3. **The tag is created last.** If a step fails, nothing needs cleaning up: fix the cause and run the workflow again.
-4. **A release fails without an npm token.** On `main`, the npm step is skipped with a warning until the token exists. A release must never be half published.
+4. **A release fails without an npm token,** like the publication on `main`. A release must never be half published.
 
 ### Why this option
 
@@ -46,12 +46,12 @@ Publish a version of Shepod (images and npm packages) on demand, with the exact 
 
 Today the CI is a single `.github/workflows/ci.yml`. The release needs the same verification and publishing, so the CI is split into reusable workflows (`workflow_call`):
 
-| File          | Triggered by                | Does                                                                                                                          |
-| ------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `verify.yml`  | the others                  | the three verification jobs                                                                                                   |
-| `publish.yml` | the others                  | images and npm; inputs: the image tag, the npm version, the npm dist-tag, and whether a missing npm token fails or only warns |
-| `ci.yml`      | pull requests, push to main | `verify`; then, on `main` only, `publish` with `main-<sha>`, `<version>-main-<sha>` and the dist-tag `main`                   |
-| `release.yml` | manual run on `main`        | the checks of step 2, `verify`, `publish` with `X.Y.Z` and the dist-tag `latest`, then the tag and the GitHub release         |
+| File          | Triggered by                | Does                                                                                                                  |
+| ------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `verify.yml`  | the others                  | the three verification jobs                                                                                           |
+| `publish.yml` | the others                  | images and npm; inputs: the image tag, the npm version and the npm dist-tag; a missing npm token always fails         |
+| `ci.yml`      | pull requests, push to main | `verify`; then, on `main` only, `publish` with `main-<sha>`, `<version>-main-<sha>` and the dist-tag `main`           |
+| `release.yml` | manual run on `main`        | the checks of step 2, `verify`, `publish` with `X.Y.Z` and the dist-tag `latest`, then the tag and the GitHub release |
 
 Permissions:
 
