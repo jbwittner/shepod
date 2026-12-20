@@ -1,0 +1,44 @@
+# Tips
+
+## pnpm
+
+- **`pnpm: command not found`**: run `corepack enable pnpm`. If Node comes from a read-only location (Nix, for example), corepack cannot write next to it: give it a folder on your `PATH`, `corepack enable pnpm --install-directory ~/.local/bin`, or install pnpm with your package manager.
+- **Wrong pnpm version**: `pnpm --version`, run from the repository, must print the version of `packageManager` in `package.json`. A pnpm installed by another package manager can be older: recent pnpm versions switch to the pinned version by themselves, otherwise use corepack.
+- **Add a library**: add its version to the catalog in `pnpm-workspace.yaml`, then write `"<name>": "catalog:"` in the module's `package.json` and run `pnpm install`.
+
+## Tests
+
+- **Run one test file, or one test**: `pnpm --filter <package> exec vitest run <file> -t "<test name>"`.
+- **Watch mode**: `pnpm --filter <package> exec vitest` reruns the tests on each change.
+- **Where a test goes**: `src/registry.ts` → `test/registry/<method>.test.ts`; an HTTP route counts as a method (`test/app/get-livez.test.ts`). Shared test code goes in the module's `test/helpers.ts`.
+
+## Lint and formatting
+
+- **`pnpm lint` fails on a Markdown table or a compose file**: Biome formats Markdown and YAML too. Run `pnpm format`.
+- **Biome asks for a type you find obvious**: types are explicit on every parameter and return type (`useExplicitType`), and `any` is forbidden; use `unknown` and check the value with a zod schema.
+
+## Running locally
+
+- **Check that an agent is connected**: `curl http://localhost:8080/api/agents` lists the agents and their state.
+- **Read an agent's status**, with its token:
+
+  ```bash
+  curl -H "Authorization: Bearer $(cat .dev/agent/core_token)" http://localhost:8082/status
+  ```
+
+  It reports the last reason the core refused the agent, if any.
+- **An agent is refused**: its token must be the same in the core (`core_tokens/<agent>`) and the agent (`core_token`), and its name must match the token file's name. Only one instance of an agent may be connected at a time.
+- **A new token is taken without a restart**: secrets are reread on each use.
+- **The front end shows no data**: the core must be running on port 8080, since the Vite server proxies `/api` to it.
+
+## Docker Compose
+
+- **Follow the logs**: `docker compose logs -f core agent-demo`. Each line is one JSON object.
+- **Rebuild after a change in the sources**: `docker compose up -d --build`.
+- **Start over**: `docker compose down -v` also deletes the agents' disks (worktrees and sessions).
+- **Build one image only**: `docker build --target core -t shepod/core:dev .` (or `--target agent`), from the repository's root.
+
+## Secrets
+
+- Never commit a token, an `auth.json` or a file from `.dev/` or `deploy/compose/secrets/`; both folders are ignored by git. Before a commit, `git status --short` must list nothing under them.
+- The CI runs gitleaks on every pull request.
