@@ -477,8 +477,17 @@ This scenario runs **last**: it renews the session, which may invalidate any old
   - `file rewritten in place`: `auth.json` is at the same path, still valid JSON with the same top-level keys, and the turn is `completed`;
   - `no token request to the client`: no `account/chatgptAuthTokens/refresh` received;
   - `note` `fingerprints` = before and after (fingerprints only).
-- [ ] **Step 4: run.** Run: `node scenarios/04-session.ts`. Expected: `results/04.json` exists.
-- [ ] **Step 5: commit** the scenario, `transcripts/04.jsonl` and `results/04.json`. Message: `feat: prototype scenario 4, ChatGPT session renewal`.
+- [ ] **Step 4: is the old copy still valid?** This is what happens when an agent loses its disk and imports again a Secret older than the last renewal.
+  - In step 1, **before** `startClient("04")`, copy `auth.json` as is to `SPIKE_DIR/.codex-home-old/auth.json`, without displaying it. Git already ignores it, through the `.codex-home*/` pattern.
+  - Here, **after** step 3 and once the client is closed: `startClient("04", { codexHome: <that folder> })`, then `account/read { refreshToken: true }`.
+  - Check `old copy refused after renewal`:
+    - the request fails or returns no account: `ok`;
+    - it succeeds: `ko`, with the `note` "old copies stay valid, the spec can be relaxed";
+    - `detail` = the error, passed through `redact`.
+  - Warning: if the old copy is accepted, this renewal may in turn make `.codex-home/` stale. That is why this step comes last. Warn the user that they may have to log in again as in task 1.
+  - Delete `.codex-home-old/` at the end.
+- [ ] **Step 5: run.** Run: `node scenarios/04-session.ts`. Expected: `results/04.json` exists.
+- [ ] **Step 6: commit** the scenario, `transcripts/04.jsonl` and `results/04.json`. Message: `feat: prototype scenario 4, ChatGPT session renewal`.
 
 ### Task 7: report and decision
 

@@ -106,7 +106,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 ### Accepted assumptions
 
 - An agent can read all its own secrets from its shell at any time: they are mounted in its container. Isolation is **between agents**, not between an agent and its own secrets.
-- Codex's ChatGPT session lives on the agent's disposable disk. If that disk is lost and the session in the Secret has expired in the meantime, you must run `codex login` again and update the Secret.
+- Codex's ChatGPT session lives on the agent's disposable disk. As soon as Codex has renewed it once, the copy in the Secret is probably stale: its refresh token was replaced. Scenario 4 of milestone 1 confirms it. **Losing the disk therefore almost always means running `codex login` again** and updating the Secret.
 - **An agent's disk is disposable.** If it is lost, unpushed work and SDK sessions are lost. The only durable data is in Postgres and in the remote git repositories.
 - Repositories are on **github.com**.
 - A worker installed outside the project's image (another image, VM, VPS) runs on **Linux**, with Node 24 or later, git and gh installed by the person who installs it. The worker checks these prerequisites and names what is missing.
@@ -182,6 +182,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - Turns in progress and the queue are in `turns`. On restart, the core reloads them. When an agent reconnects, it resends the events the core has not acknowledged, and the turns resume instead of being cancelled.
 - The core intercepts SIGTERM: it stops accepting turns, closes the SSE streams cleanly (the front end reconnects on its own) and waits for writes to finish.
 - An **agent** that restarts loses its turns in progress. The core marks them as failed with a clear message ("the agent restarted, turn lost").
+- **A question from the agent that waits for an answer** is stored in Postgres. After a core restart, the front end shows it again, and the user's answer goes to the agent when it reconnects. On the agent's side, the question keeps waiting while the connection is down, with no delay that makes it fail.
 
 **The WebSocket between core and agent.**
 
@@ -195,6 +196,11 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - If another instance shows up with the token of an agent already online, the core rejects it with a clear message ("this agent is already connected from another instance"). The rejected agent keeps this reason in its `/status`, and the front end shows the conflict.
   - When the first instance disappears (heartbeat without response), the next one is accepted.
 - `maxPayload` on the WebSocket server, in addition to the schema bounds.
+- **The terminal must not slow the conversations.** A large output, such as a `cat` of a log, would otherwise share the connection with the events of the turns. Two options, left to the builder:
+  - a **WebSocket dedicated to the terminal**, on the same port 8081, with the same core token;
+  - or **flow control** on the terminal's channel: a window of unacknowledged bytes, and the PTY paused while it is full.
+
+  Either way, the events of the turns keep priority.
 - `wss://` as soon as an agent runs outside the core's private network.
 
 **Agent state, without the WebSocket.**
@@ -255,7 +261,8 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - cancel;
   - delete the session.
 - **Credentials:** the driver reads the mounted secret and hands it to the SDK: the Claude token reread on each turn and passed in the SDK's `env`, the Codex session in its `CODEX_HOME` (point 5). Commands launched by the agent do not receive these variables, insofar as the SDK allows it.
-- **Declared capabilities,** for example native questions, sub-agents, quotas, read-only.
+  - _Nuance with the anti-goals:_ the `env` passed to the SDK is not the container's environment, and the token is written nowhere. If the SDK still passes this variable to the commands it launches (Claude Code's Bash tool), the accepted assumption covers it: an agent can read its own secrets anyway. To check during milestone 2a and to note, without blocking.
+- **Declared capabilities,** for example native questions, sub-agents, quotas, read-only, terminal.
   - A missing **security** capability blocks the turn: read-only.
   - A missing **display** capability only makes the corresponding card disappear.
 - **Lost session:** if the resume fails because the SDK session no longer exists (disk lost), the driver opens a new session. The conversation shows "context lost: the agent starts over".
@@ -281,7 +288,8 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - the number of unacknowledged events;
   - the usage of `/home/node`;
   - the secrets present or missing, **by name**;
-  - the required tools, present or missing, with their version.
+  - the required tools, present or missing, with their version;
+  - the optional ones, such as `node-pty`, present or missing with the reason. They never make `/readyz` answer 503: an agent without a terminal can still work.
 
   It never gives the content of a secret, nor the text of a conversation.
 - **Authentication of `/status`:** the `Authorization: Bearer` header is compared in constant time with the content of `/run/secrets/core_token`, reread on each call. It is the token the core already holds for this agent: no new secret. Without the right token, the response is 401, without details.
@@ -300,7 +308,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - the `shepod-agent` entry point;
   - git, gh, the SDKs and `node-pty` installed, and `sudo` available (point 7).
 
-  To extend it: switch to `USER root`, install your tools, then switch back to `USER node`.
+  To extend it: switch to `USER root`, install your tools, then switch back to `USER node`. End with `RUN shepod-agent doctor --no-secrets`, so that a missing tool fails the image build rather than the deployment.
 - **Configuration through environment variables,** which only carry names, paths and addresses, never a secret _(names are my call)_:
   - `SHEPOD_AGENT_NAME`: the agent's name;
   - `SHEPOD_CORE_URL`: the address of the core's WebSocket;
@@ -308,7 +316,15 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - `SHEPOD_HTTP_PORT`: the HTTP API port, 8082 by default.
 
   The agent's disk is always its `HOME`.
-- **Prerequisites outside the project's image:** Linux, Node 24 or later, git and gh. `node-pty` comes with the npm package, prebuilt for amd64 and arm64. The worker checks these prerequisites at startup and names what is missing in `/readyz` and `/status`. It still starts its HTTP API, so that the core can say what is missing.
+- **Prerequisites outside the project's image:** Linux, Node 24 or later, git and gh. The worker checks these prerequisites at startup and names what is missing in `/readyz` and `/status`. It still starts its HTTP API, so that the core can say what is missing.
+- **`shepod-agent doctor`** (user's decision) runs, without starting the agent, the checks the worker makes at startup: Node, git and gh versions, the secrets, and the optional `node-pty`.
+  - It prints each check and exits with an error if something required is missing. An optional item missing is only reported.
+  - With `--no-secrets`, it skips the secrets, which are not mounted while an image is built.
+  - It shares its checks with `/readyz` and `/status`, so the three always agree.
+  - Where it is used: at the end of a derived image's Dockerfile, and on a VM before enabling the systemd unit.
+- **`node-pty` is optional** (user's decision). It is an optional dependency of the npm package, prebuilt for amd64 and arm64, and always present in the project's base image.
+  - Where it cannot be installed or loaded (Alpine, an architecture without a prebuilt binary, no build tools), the worker still starts, without the "terminal" capability.
+  - The front end then shows why rather than hiding the terminal silently: "terminal unavailable: node-pty could not be installed". `/status` lists it as missing, with the reason.
 - **On a VM or a VPS:**
   - a single agent per VM (next point);
   - the worker runs under a dedicated user, **without `sudo`**. Its secrets are files in mode `0400` owned by that user;
@@ -328,7 +344,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 - One shared clone per repository in `~/repos`, one worktree per conversation in `~/sessions/<id>`, on the `agent/<id>` branch.
 - A missing worktree is recreated from `agent/<id>` if the branch exists on the remote repository, otherwise from the default branch.
-- **The changes view:** the core requests it from the agent, which returns the diff of the worktree against its base.
+- **The changes view:** the core requests it from the agent, which returns the diff of the worktree against its base, untracked files included: a file the agent created shows up there, without opening the terminal.
 
 **Repository instructions: followed by all agents** (user's decision). The agent reads the whole repository anyway, so ignoring these files would not protect it from a booby-trapped instruction.
 
@@ -366,6 +382,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - **With `app-server`,** a single process uses this `CODEX_HOME`: a single renewal at a time.
 - **With the Codex SDK,** all of the agent's conversations share this `auth.json`. Accepted limitation: two simultaneous renewals can invalidate the session; you then have to run `codex login` again.
 - **Expired or invalid session:** the turn fails with a message that says to run `codex login` again and update the Secret.
+- **After losing the disk,** the agent imports the Secret again, but its session has probably been replaced by a renewal since. The first turn then fails with the message above. The front end announces it as soon as the agent reconnects, if the driver can detect it (for example with `account/read` at startup).
 
 **GitHub token.**
 
@@ -494,6 +511,7 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
 - **A systemd unit** provided in `deploy/systemd/shepod-agent.service`: dedicated user, automatic restart, graceful shutdown delay, configuration variables in an environment file that contains no secret.
 - **Network:** preferably a VPN between the core and the VM. The VM's firewall only lets the core in on port 8082, and only lets traffic out to DNS, the core and the Internet, except private ranges and `169.254.169.254`. The documentation gives these rules.
 - **Check before going live:**
+  - on the VM, `shepod-agent doctor` passes;
   - from the VM, the core's port 8081 is reachable;
   - from the core, the agent's `/status` responds 200 with its token;
   - a second `shepod-agent` launched on the VM, even under another user, refuses to start.
@@ -591,12 +609,25 @@ What the POC did and V1 must not do again:
 Each milestone delivers a harness that works end to end.
 
 1. **`codex app-server` prototype,** disposable, outside the repository's packages. It settles the Codex driver and the shape of `AgentDriver`.
-2. **End-to-end foundation with Claude:** monorepo, `agent-protocol`, `front-api` and their generated and checked OpenAPI documents, core (Hono, Postgres, WebSocket with heartbeat, requests → responses, sequences and resending, a single instance per agent, accepted contract versions, graceful shutdown, `/livez` and `/readyz`, authentication gate and actor), agent (`AgentDriver` and Claude driver with the mounted token, profiles, worktree, configuration through environment variables, a single agent per environment, HTTP API `/livez`, `/readyz` and `/status`), front end (login, list with agent states, streamed conversation, questions). The Docker Compose file in `deploy/compose/` to run everything locally.
+2. **End-to-end foundation with Claude,** in two steps:
+   - **2a. The shortest path:**
+     - monorepo, `agent-protocol` and `front-api` with their generated and checked OpenAPI documents;
+     - core: Hono, Postgres, a plain WebSocket, `/livez` and `/readyz`, authentication gate and actor;
+     - agent: `AgentDriver` and the Claude driver with the mounted token, profiles, worktree, configuration through environment variables, HTTP API `/livez`, `/readyz` and `/status`;
+     - front end: login, list with agent states, streamed conversation;
+     - the Docker Compose file in `deploy/compose/` to run everything locally.
+   - **2b. Robustness:**
+     - heartbeat, requests → responses, sequences and resending;
+     - a single instance per agent, accepted contract versions, a single agent per environment;
+     - graceful shutdown, and turns that resume after a core restart;
+     - the agent's questions, including those that wait during a restart.
 3. **Codex driver,** depending on the prototype, with the import of the ChatGPT session onto the agent's disk.
 4. **GitHub:** secret in the agent's container (PAT or App), credential helper, `gh` wrapper, commit identity, private repositories.
-5. **The rest of the features:** changes view, terminal, attachments, `show_file`, sub-agent and workflow cards, cost and quotas.
+5. **The rest of the features,** in two steps:
+   - **5a. The agent's work:** changes view, terminal (with its own channel or its flow control), attachments, `show_file`;
+   - **5b. Following the work:** sub-agent and workflow cards, cost and quotas.
 6. **Deleting a conversation,** and recovery after losing the disk.
-7. **Deployment and operations:** Kubernetes and Docker Compose, with the probes, the Service and the NetworkPolicies for the agents' port 8082. The worker outside the project's image: npm package, systemd unit, base image contract, and the check of the three ways to install it.
+7. **Deployment and operations:** Kubernetes and Docker Compose, with the probes, the Service and the NetworkPolicies for the agents' port 8082. The worker outside the project's image: npm package, `shepod-agent doctor`, systemd unit, base image contract, and the check of the three ways to install it.
 8. **Public release:** public images and packages, semver releases with their notes, installation guides, `SECURITY.md`, license, secret scan in the CI, and the full review before making the repository public.
 
 ## Open questions
