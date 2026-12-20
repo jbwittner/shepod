@@ -364,6 +364,9 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))
 
   packages/front-api:
     dependencies:
