@@ -6,7 +6,8 @@ import { type AgentConnection, AgentRegistry } from "./registry.ts";
 
 function tokensDir(tokens: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "shepod-tokens-"));
-  for (const [agent, token] of Object.entries(tokens)) writeFileSync(join(dir, agent), `${token}\n`);
+  for (const [agent, token] of Object.entries(tokens))
+    writeFileSync(join(dir, agent), `${token}\n`);
   return dir;
 }
 

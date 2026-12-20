@@ -55,7 +55,10 @@ describe("agent WebSocket", () => {
   it("welcomes an agent with its token and a valid hello, and lists it online", async () => {
     const { url, registry } = await start();
     const result = await exchange(url, "token-demo", hello());
-    expect(WelcomeSchema.parse(result.welcome)).toEqual({ type: "welcome", protocolVersion: PROTOCOL_VERSION });
+    expect(WelcomeSchema.parse(result.welcome)).toEqual({
+      type: "welcome",
+      protocolVersion: PROTOCOL_VERSION,
+    });
     expect(registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
   });
 
@@ -66,19 +69,29 @@ describe("agent WebSocket", () => {
 
   it("refuses a hello that names another agent than the token", async () => {
     const { url } = await start();
-    expect(await exchange(url, "token-demo", hello({ agent: "other" }))).toEqual({ code: CloseCode.invalidHello });
+    expect(await exchange(url, "token-demo", hello({ agent: "other" }))).toEqual({
+      code: CloseCode.invalidHello,
+    });
   });
 
   it("refuses an incompatible contract version", async () => {
     const { url } = await start();
-    const result = await exchange(url, "token-demo", hello({ protocolVersion: PROTOCOL_VERSION + 1 }));
+    const result = await exchange(
+      url,
+      "token-demo",
+      hello({ protocolVersion: PROTOCOL_VERSION + 1 }),
+    );
     expect(result).toEqual({ code: CloseCode.incompatibleVersion });
   });
 
   it("refuses a second instance of a connected agent", async () => {
     const { url } = await start();
     await exchange(url, "token-demo", hello());
-    const second = await exchange(url, "token-demo", hello({ instanceId: "9b2f1c3e-1111-4a2b-8c3d-123456789abc" }));
+    const second = await exchange(
+      url,
+      "token-demo",
+      hello({ instanceId: "9b2f1c3e-1111-4a2b-8c3d-123456789abc" }),
+    );
     expect(second).toEqual({ code: CloseCode.alreadyConnected });
   });
 });

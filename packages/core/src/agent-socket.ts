@@ -63,7 +63,10 @@ export function createAgentServer(registry: AgentRegistry): AgentServer {
 
 function onConnection(ws: WebSocket, agent: string, registry: AgentRegistry): void {
   let connection: AgentConnection | undefined;
-  const helloTimer = setTimeout(() => ws.close(CloseCode.invalidHello, "no hello received"), HELLO_TIMEOUT_MS);
+  const helloTimer = setTimeout(
+    () => ws.close(CloseCode.invalidHello, "no hello received"),
+    HELLO_TIMEOUT_MS,
+  );
 
   ws.on("message", (data) => {
     if (connection) {
@@ -80,7 +83,10 @@ function onConnection(ws: WebSocket, agent: string, registry: AgentRegistry): vo
     }
     if (!isSupportedProtocolVersion(hello.data.protocolVersion)) {
       const reason = `incompatible contract version ${hello.data.protocolVersion}, core speaks ${PROTOCOL_VERSION}`;
-      log("warn", "agent rejected: incompatible version", { agent, protocolVersion: hello.data.protocolVersion });
+      log("warn", "agent rejected: incompatible version", {
+        agent,
+        protocolVersion: hello.data.protocolVersion,
+      });
       ws.close(CloseCode.incompatibleVersion, reason);
       return;
     }
@@ -92,12 +98,17 @@ function onConnection(ws: WebSocket, agent: string, registry: AgentRegistry): vo
     };
     const accepted = registry.accept(agent, candidate);
     if (!accepted.ok) {
-      log("warn", "agent rejected: already connected", { agent, instanceId: hello.data.instanceId });
+      log("warn", "agent rejected: already connected", {
+        agent,
+        instanceId: hello.data.instanceId,
+      });
       ws.close(CloseCode.alreadyConnected, accepted.reason);
       return;
     }
     connection = candidate;
-    ws.send(JSON.stringify({ type: "welcome", protocolVersion: PROTOCOL_VERSION } satisfies Welcome));
+    ws.send(
+      JSON.stringify({ type: "welcome", protocolVersion: PROTOCOL_VERSION } satisfies Welcome),
+    );
     log("info", "agent connected", {
       agent,
       instanceId: hello.data.instanceId,

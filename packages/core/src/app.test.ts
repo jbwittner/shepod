@@ -32,13 +32,17 @@ describe("GET /readyz", () => {
 describe("GET /api/agents", () => {
   it("lists the agents according to the front-end contract", async () => {
     const res = await createApp({ registry, isShuttingDown: () => false }).request("/api/agents");
-    expect(AgentListSchema.parse(await res.json())).toEqual({ agents: [{ name: "demo", state: "offline" }] });
+    expect(AgentListSchema.parse(await res.json())).toEqual({
+      agents: [{ name: "demo", state: "offline" }],
+    });
   });
 
   it("answers 404 in JSON for an unknown API route, even with a front end", async () => {
     const staticDir = mkdtempSync(join(tmpdir(), "shepod-front-"));
     writeFileSync(join(staticDir, "index.html"), "<html></html>");
-    const res = await createApp({ registry, isShuttingDown: () => false, staticDir }).request("/api/nope");
+    const res = await createApp({ registry, isShuttingDown: () => false, staticDir }).request(
+      "/api/nope",
+    );
     expect(res.status).toBe(404);
   });
 });
@@ -47,7 +51,9 @@ describe("static front end", () => {
   it("serves index.html for a client-side route", async () => {
     const staticDir = mkdtempSync(join(tmpdir(), "shepod-front-"));
     writeFileSync(join(staticDir, "index.html"), "<html>shepod</html>");
-    const res = await createApp({ registry, isShuttingDown: () => false, staticDir }).request("/agents/demo");
+    const res = await createApp({ registry, isShuttingDown: () => false, staticDir }).request(
+      "/agents/demo",
+    );
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("<html>shepod</html>");
   });

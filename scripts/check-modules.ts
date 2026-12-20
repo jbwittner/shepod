@@ -24,13 +24,21 @@ const root = join(import.meta.dirname, "..");
 const errors: string[] = [];
 
 for (const dir of readdirSync(join(root, "packages"))) {
-  const manifest = JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8")) as Manifest;
+  const manifest = JSON.parse(
+    readFileSync(join(root, "packages", dir, "package.json"), "utf8"),
+  ) as Manifest;
   const allowed = ALLOWED[manifest.name];
   if (!allowed) {
-    errors.push(`${manifest.name} (packages/${dir}) : unknown module, declare it in scripts/check-modules.ts`);
+    errors.push(
+      `${manifest.name} (packages/${dir}) : unknown module, declare it in scripts/check-modules.ts`,
+    );
     continue;
   }
-  const deps = { ...manifest.dependencies, ...manifest.devDependencies, ...manifest.peerDependencies };
+  const deps = {
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
+    ...manifest.peerDependencies,
+  };
   for (const [dep, version] of Object.entries(deps)) {
     if (dep.startsWith("@shepod/") && !allowed.includes(dep)) {
       errors.push(`${manifest.name} is not allowed to depend on ${dep}`);

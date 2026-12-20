@@ -7,7 +7,11 @@
   async function refresh() {
     try {
       const ready = ReadySchema.safeParse(await (await fetch("/readyz")).json());
-      core = !ready.success ? "unreachable" : ready.data.status === "ready" ? "ready" : "shutting down";
+      core = !ready.success
+        ? "unreachable"
+        : ready.data.status === "ready"
+          ? "ready"
+          : "shutting down";
       const list = AgentListSchema.safeParse(await (await fetch("/api/agents")).json());
       agents = list.success ? list.data.agents : [];
     } catch {
@@ -29,7 +33,13 @@
 <main class="mx-auto max-w-xl p-8">
   <div class="flex items-center justify-between">
     <h1 class="text-2xl font-semibold">Shepod</h1>
-    <button type="button" class="rounded border px-3 py-1 text-sm hover:bg-gray-50" onclick={refresh}>Refresh</button>
+    <button
+      type="button"
+      class="rounded border px-3 py-1 text-sm hover:bg-gray-50"
+      onclick={refresh}
+    >
+      Refresh
+    </button>
   </div>
   <p class="mt-2 text-sm text-gray-600">Core: {core}</p>
 

@@ -15,7 +15,9 @@ export type AgentConfig = {
 export function readConfig(env: NodeJS.ProcessEnv): AgentConfig {
   const agent = AgentNameSchema.safeParse(env.SHEPOD_AGENT_NAME);
   if (!agent.success) {
-    throw new Error("SHEPOD_AGENT_NAME must be set to a DNS label (lowercase letters, digits and dashes)");
+    throw new Error(
+      "SHEPOD_AGENT_NAME must be set to a DNS label (lowercase letters, digits and dashes)",
+    );
   }
   const httpPort = Number(env.SHEPOD_HTTP_PORT || 8082);
   if (!Number.isInteger(httpPort) || httpPort < 1 || httpPort > 65535) {

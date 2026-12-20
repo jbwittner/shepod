@@ -12,7 +12,12 @@ const status = {
 };
 
 function app(overrides: Partial<HttpDeps> = {}) {
-  return createHttpApp({ status: () => status, missing: () => [], readToken: () => "token-demo", ...overrides });
+  return createHttpApp({
+    status: () => status,
+    missing: () => [],
+    readToken: () => "token-demo",
+    ...overrides,
+  });
 }
 
 describe("agent HTTP API", () => {
@@ -29,7 +34,10 @@ describe("agent HTTP API", () => {
   it("names what is missing with 503", async () => {
     const res = await app({ missing: () => ["secret core_token"] }).request("/readyz");
     expect(res.status).toBe(503);
-    expect(AgentReadySchema.parse(await res.json())).toEqual({ status: "not_ready", missing: ["secret core_token"] });
+    expect(AgentReadySchema.parse(await res.json())).toEqual({
+      status: "not_ready",
+      missing: ["secret core_token"],
+    });
   });
 
   it("gives its status with the core token", async () => {
@@ -47,7 +55,9 @@ describe("agent HTTP API", () => {
   });
 
   it("refuses the status when the agent has no token", async () => {
-    const res = await app({ readToken: () => undefined }).request("/status", { headers: { authorization: "Bearer " } });
+    const res = await app({ readToken: () => undefined }).request("/status", {
+      headers: { authorization: "Bearer " },
+    });
     expect(res.status).toBe(401);
   });
 });

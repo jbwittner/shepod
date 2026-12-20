@@ -48,7 +48,8 @@ export class AgentRegistry {
     let match: string | undefined;
     for (const agent of this.knownAgents()) {
       const expected = this.#readToken(agent);
-      if (expected && expected.length === given.length && timingSafeEqual(expected, given)) match = agent;
+      if (expected && expected.length === given.length && timingSafeEqual(expected, given))
+        match = agent;
     }
     return match;
   }
@@ -62,7 +63,8 @@ export class AgentRegistry {
     if (current && current.connection.instanceId !== connection.instanceId) {
       return { ok: false, reason: "this agent is already connected from another instance" };
     }
-    if (current) current.connection.close(1000, "replaced by a new connection of the same instance");
+    if (current)
+      current.connection.close(1000, "replaced by a new connection of the same instance");
     this.#online.set(agent, { connection, since: new Date() });
     this.#offlineSince.delete(agent);
     return { ok: true };
@@ -89,7 +91,9 @@ export class AgentRegistry {
         };
       }
       const since = this.#offlineSince.get(name);
-      return since ? { name, state: "offline", since: since.toISOString() } : { name, state: "offline" };
+      return since
+        ? { name, state: "offline", since: since.toISOString() }
+        : { name, state: "offline" };
     });
   }
 

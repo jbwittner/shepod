@@ -62,7 +62,8 @@ export class CoreConnection {
       }
     });
     ws.on("unexpected-response", (_req, res) => {
-      error = res.statusCode === 401 ? "core token rejected" : `core answered HTTP ${res.statusCode}`;
+      error =
+        res.statusCode === 401 ? "core token rejected" : `core answered HTTP ${res.statusCode}`;
       ws.terminate();
     });
     ws.on("error", (err) => {

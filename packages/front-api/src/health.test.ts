@@ -21,7 +21,13 @@ describe("AgentListSchema", () => {
   it("accepts an online and an offline agent", () => {
     const list = {
       agents: [
-        { name: "demo", state: "online", since: "2026-12-20T10:00:00.000Z", agentVersion: "0.0.0", needsUpdate: false },
+        {
+          name: "demo",
+          state: "online",
+          since: "2026-12-20T10:00:00.000Z",
+          agentVersion: "0.0.0",
+          needsUpdate: false,
+        },
         { name: "other", state: "offline" },
       ],
     };

@@ -12,15 +12,22 @@ let shuttingDown = false;
 
 const http = serve(
   {
-    fetch: createApp({ registry, isShuttingDown: () => shuttingDown, staticDir: config.staticDir }).fetch,
+    fetch: createApp({ registry, isShuttingDown: () => shuttingDown, staticDir: config.staticDir })
+      .fetch,
     port: config.httpPort,
   },
   (info) =>
-    log("info", "core started", { port: info.port, protocolVersion: PROTOCOL_VERSION, agents: registry.knownAgents() }),
+    log("info", "core started", {
+      port: info.port,
+      protocolVersion: PROTOCOL_VERSION,
+      agents: registry.knownAgents(),
+    }),
 );
 
 const agents = createAgentServer(registry);
-agents.server.listen(config.agentPort, () => log("info", "agent port open", { port: config.agentPort }));
+agents.server.listen(config.agentPort, () =>
+  log("info", "agent port open", { port: config.agentPort }),
+);
 
 // Graceful shutdown: Kubernetes and Docker send SIGTERM before killing the container.
 async function shutdown(signal: string): Promise<void> {

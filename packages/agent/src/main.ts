@@ -12,7 +12,9 @@ import { log } from "./log.ts";
 import { readSecret } from "./secrets.ts";
 
 const config = readConfig(process.env);
-const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+const { version } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as {
   version: string;
 };
 const instanceId = randomUUID();
@@ -50,7 +52,13 @@ const app = createHttpApp({
 });
 
 const http = serve({ fetch: app.fetch, port: config.httpPort }, (info) =>
-  log("info", "agent started", { agent: config.agent, port: info.port, version, instanceId, core: config.coreUrl }),
+  log("info", "agent started", {
+    agent: config.agent,
+    port: info.port,
+    version,
+    instanceId,
+    core: config.coreUrl,
+  }),
 );
 connection.start();
 
