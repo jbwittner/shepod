@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { PROTOCOL_VERSION } from "@shepod/agent-protocol";
+import { MessageType, PROTOCOL_VERSION } from "@shepod/agent-protocol";
 import type { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import { createHttpApp, type HttpDeps } from "../src/http.ts";
@@ -44,7 +44,9 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
       wss.handleUpgrade(request, socket, head, (ws) => {
         ws.on("message", () => {
           if (answer.kind === "welcome") {
-            ws.send(JSON.stringify({ type: "welcome", protocolVersion: PROTOCOL_VERSION }));
+            ws.send(
+              JSON.stringify({ type: MessageType.welcome, protocolVersion: PROTOCOL_VERSION }),
+            );
           } else {
             ws.close(answer.code, answer.reason);
           }
@@ -75,7 +77,7 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
 
 /** A valid hello of the agent "demo". */
 export const DEMO_HELLO = {
-  type: "hello" as const,
+  type: MessageType.hello,
   agent: "demo",
   protocolVersion: PROTOCOL_VERSION,
   agentVersion: "0.0.0",

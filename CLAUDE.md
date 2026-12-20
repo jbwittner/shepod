@@ -42,7 +42,7 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
 
 - **Boundaries are checked:** `scripts/check-modules.ts` holds the allowed-dependency table, and every new module must be declared there. A module imports another only by its package name (`workspace:*`). A deep or relative import into another module fails the TypeScript _build_ (`rootDir`), not the typecheck.
 - **No build needed between modules:** each package exports a `source` condition pointing to `src/*.ts`. Vitest, Vite, `node --conditions=source` (the `dev` scripts) and the front's `tsconfig` (`customConditions`) all resolve it. `tsconfig.build.json` clears it, so the build compiles against `dist/`.
-- **Shared values live in the contracts:** paths, the `Bearer ` prefix and `Authorization` header, close codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `agent-protocol` or `front-api` and used by both sides, never retyped.
+- **Shared values live in the contracts:** paths, the `Bearer ` prefix and `Authorization` header, close codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `agent-protocol` or `front-api` and used by both sides, never retyped. The one exception is by design: the two contracts each define the same fact (the agent name format, for example), since they share no package.
 - **No shared package between the two contracts:** the same fact can exist in both. The core translates agent events into front-end events.
 - **Contracts are code-first zod:** a schema is the single source of truth. Each schema has bounds (`.max()`) and is a strict object, and types are inferred from it. The design plans to generate OpenAPI documents from these schemas with zod-openapi, as `openapi.yaml` files committed and checked by `pnpm check`; that is not implemented yet.
 - **Core ↔ agent connection:**
@@ -162,7 +162,7 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
   - WebSocket tests start a real server on port 0 (the agent's tests use a fake core);
   - the front end's logic lives in `src/lib/` as plain TypeScript, tested with Vitest; the Svelte components only display it.
 - Lint rules worth knowing (`biome.json`):
-  - `.ts` extensions are required in imports, except in `front`;
+  - `.ts` extensions are required in imports. Biome does not enforce it in `front`, but the front needs them too for its `#lib/*` imports (`#lib/core-state.ts`), which do not resolve extensions;
   - `noExplicitAny`, `noNonNullAssertion`, `useImportType`;
   - TypeScript runs with `erasableSyntaxOnly`, so there are no parameter properties and no enums.
 - Library versions are declared only in the `pnpm-workspace.yaml` catalog (`catalogMode: strict`); a module writes `catalog:`. The front uses TypeScript 6 (`catalog:front`) because svelte-check needs it.

@@ -28,6 +28,9 @@ const MAX_PAYLOAD_BYTES = 1024 * 1024;
 const UNAUTHORIZED_RESPONSE =
   "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
+/** Content type of the plain-text answer to a request that is not a WebSocket upgrade. */
+const PLAIN_TEXT_HEADERS = { "content-type": "text/plain" };
+
 /** Close reason for a hello that is invalid or names another agent than the token. */
 const INVALID_HELLO_REASON = "invalid hello, or agent name does not match the token";
 
@@ -40,7 +43,7 @@ export function createAgentServer(registry: AgentRegistry): AgentServer {
 
   // This port only accepts WebSocket upgrades: a plain HTTP request is told so.
   const server = createServer((_request, response) => {
-    response.writeHead(HttpStatus.upgradeRequired, { "content-type": "text/plain" });
+    response.writeHead(HttpStatus.upgradeRequired, PLAIN_TEXT_HEADERS);
     response.end("WebSocket only\n");
   });
 
