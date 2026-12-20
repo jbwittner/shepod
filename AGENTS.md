@@ -30,7 +30,7 @@ The CI (`.github/workflows/ci.yml`) has two jobs:
 
 There is only one long-lived branch, `main`, and every change goes through a pull request to it. Actions are pinned by SHA, with the version in a comment.
 
-To run the project, see the README's "Run it" section:
+To run the project, see [docs/installation.md](docs/installation.md) and [docs/development.md](docs/development.md):
 
 - Docker Compose in `deploy/compose/`: run `./init-secrets.sh demo` first;
 - or from sources: `pnpm --filter @jbwittner/shepod-core dev`, `pnpm --filter @jbwittner/shepod-agent dev` and `pnpm --filter @jbwittner/shepod-front dev`, with `SHEPOD_SECRETS_DIR` pointing to a `.dev/` folder.
@@ -58,7 +58,7 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
   - the core rejects the agent with the close codes of `CloseCode`: wrong agent name, contract version other than the current or the previous one (`isSupportedProtocolVersion`), or a second live instance of the same agent (`instanceId`);
   - the agent's `/status` is authenticated with the same token, and reports the last rejection reason.
 - **Configuration and secrets:**
-  - configuration comes from environment variables, which carry names, paths and ports only (`SHEPOD_*`; table in the README);
+  - configuration comes from environment variables, which carry names, paths and ports only (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md));
   - secrets are **always files** under `SHEPOD_SECRETS_DIR` (default `/run/secrets`), reread on each use, never environment variables;
   - the core knows its agents from the files in `core_tokens/`.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
