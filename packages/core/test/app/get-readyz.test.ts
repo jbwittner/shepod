@@ -1,8 +1,9 @@
+import type { AgentSummary } from "@shepod/front-api";
 import { ReadySchema } from "@shepod/front-api";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
 
-const registry = { list: () => [] };
+const registry = { list: (): AgentSummary[] => [] };
 
 describe("GET /readyz", () => {
   it("is ready while running", async () => {

@@ -148,7 +148,7 @@ function answerHello(
       instanceId: hello.data.instanceId,
       agentVersion: hello.data.agentVersion,
       protocolVersion: hello.data.protocolVersion,
-      close: (code, reason) => {
+      close: (code: number, reason: string): void => {
         ws.close(code, reason);
       },
     };

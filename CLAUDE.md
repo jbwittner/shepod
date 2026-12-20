@@ -105,6 +105,12 @@ test/helpers.ts
   - Store the result in a variable and choose it with `if` / `else if` / `else`.
   - This holds for route handlers and callbacks too; a `void` method has no `return` at all.
 - **Always braces, one statement per line:** never `if (x) return;` on one line.
+- **Types are always explicit, and never `any`** (enforced by Biome):
+  - every parameter and every return type is declared, on functions, methods and named arrow functions (`useExplicitType`);
+  - a `let` without a value declares its type (`noImplicitAnyLet`, `noEvolvingTypes`);
+  - a variable initialized with a value may let TypeScript infer its type (`const registry = new AgentRegistry(dir);`), except a module-level object built from other values, which Biome asks to type: `const DEMO_HELLO: Hello = { … }`;
+  - inline callbacks typed by their context, such as `list.map((agent) => agent.name)`, need no annotation;
+  - no `any` anywhere, `spikes/` included: use `unknown` and check the value with a zod schema.
 - **No language tricks when a plain form exists:** no `??=`, no `&&` used to trigger an action, no long `.filter().map().reduce()` chains.
 - **No magic numbers or strings.** A value that carries meaning becomes a named constant defined once:
   - numbers: close codes, delays, ports, sizes;
@@ -163,6 +169,6 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
   - the front end's logic lives in `src/lib/` as plain TypeScript, tested with Vitest; the Svelte components only display it.
 - Lint rules worth knowing (`biome.json`):
   - `.ts` extensions are required in imports. Biome does not enforce it in `front`, but the front needs them too for its `#lib/*` imports (`#lib/core-state.ts`), which do not resolve extensions;
-  - `noExplicitAny`, `noNonNullAssertion`, `useImportType`;
+  - `noExplicitAny`, `useExplicitType` (a nursery rule, stable while Biome stays pinned), `noNonNullAssertion`, `useImportType`;
   - TypeScript runs with `erasableSyntaxOnly`, so there are no parameter properties and no enums.
 - Library versions are declared only in the `pnpm-workspace.yaml` catalog (`catalogMode: strict`); a module writes `catalog:`. The front uses TypeScript 6 (`catalog:front`) because svelte-check needs it.

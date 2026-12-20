@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { HelloSchema, PROTOCOL_VERSION } from "../../src/index.ts";
+import { type Hello, HelloSchema, PROTOCOL_VERSION } from "../../src/index.ts";
 
-const hello = {
+const hello: Hello = {
   type: "hello",
   agent: "agent-1",
   protocolVersion: PROTOCOL_VERSION,

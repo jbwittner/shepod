@@ -1,8 +1,8 @@
-import { AgentListSchema } from "@shepod/front-api";
+import { AgentListSchema, type AgentSummary } from "@shepod/front-api";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
 
-const registry = { list: () => [{ name: "demo", state: "offline" as const }] };
+const registry = { list: (): AgentSummary[] => [{ name: "demo", state: "offline" }] };
 
 describe("GET /api/agents", () => {
   it("lists the agents according to the front-end contract", async () => {

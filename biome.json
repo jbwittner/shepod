@@ -45,16 +45,17 @@
       },
       "suspicious": {
         "noExplicitAny": "error",
+        "noImplicitAnyLet": "error",
+        "noEvolvingTypes": "error",
         "noConsole": "off"
+      },
+      "nursery": {
+        "useExplicitType": "error"
       }
     }
   },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "overrides": [
-    {
-      "includes": ["spikes/**"],
-      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
-    },
     {
       "includes": ["packages/front/**"],
       "linter": { "rules": { "correctness": { "useImportExtensions": "off" } } }

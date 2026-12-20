@@ -7,7 +7,7 @@
   let agents = $state<AgentSummary[]>([]);
 
   /** Reads the core's readiness and its agents again; the core shows unreachable on any failure. */
-  async function refresh() {
+  async function refresh(): Promise<void> {
     try {
       const readyz = await fetch(CorePath.readyz);
       core = coreStateFromReadyz(await readyz.json());

@@ -1,8 +1,9 @@
+import type { AgentSummary } from "@shepod/front-api";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
 import { frontEndDir } from "../helpers.ts";
 
-const registry = { list: () => [] };
+const registry = { list: (): AgentSummary[] => [] };
 
 describe("any method on an unknown /api/ route", () => {
   it("answers 404 in JSON, even with a front end", async () => {

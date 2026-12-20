@@ -1,8 +1,9 @@
+import type { AgentSummary } from "@shepod/front-api";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
 import { frontEndDir } from "../helpers.ts";
 
-const registry = { list: () => [] };
+const registry = { list: (): AgentSummary[] => [] };
 
 describe("GET on a front-end route", () => {
   it("serves index.html for a client-side route", async () => {
