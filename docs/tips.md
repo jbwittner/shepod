@@ -30,6 +30,7 @@
 - **An agent is refused**: its token must be the same in the core (`core_tokens/<agent>`) and the agent (`core_token`), and its name must match the token file's name. Only one instance of an agent may be connected at a time.
 - **A new token is taken without a restart**: secrets are reread on each use.
 - **`/readyz` answers `database_unavailable`**: Postgres is stopped or unreachable, or `database_url` is missing or wrong. From sources, check `docker ps` for `shepod-dev-postgres` and the URL in `.dev/core/database_url`. With Compose, check `docker compose ps postgres`, and rerun `./init-secrets.sh` if the secret files are missing.
+- **The core cannot log in to Postgres after the secrets were regenerated**: Postgres reads its password only when its volume is created. Restore the previous `postgres_password` and `database_url`, or delete the volume to start an empty database: `docker compose down -v`, or `docker rm -f shepod-dev-postgres && docker volume rm shepod-dev-postgres` from sources.
 - **The front end shows no data**: the core must be running on port 8080, since the Vite server proxies `/api` to it.
 
 ## Docker Compose
