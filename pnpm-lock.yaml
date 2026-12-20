@@ -252,7 +252,7 @@ importers:
       '@hono/node-server':
         specifier: 'catalog:'
         version: 2.1.13(hono@5.0.3)
-      '@shepod/agent-protocol':
+      '@jbwittner/agent-protocol':
         specifier: workspace:*
         version: link:../agent-protocol
       hono:
@@ -302,10 +302,10 @@ importers:
       '@hono/node-server':
         specifier: 'catalog:'
         version: 2.1.13(hono@5.0.3)
-      '@shepod/agent-protocol':
+      '@jbwittner/agent-protocol':
         specifier: workspace:*
         version: link:../agent-protocol
-      '@shepod/front-api':
+      '@jbwittner/front-api':
         specifier: workspace:*
         version: link:../front-api
       hono:
@@ -333,7 +333,7 @@ importers:
 
   packages/front:
     dependencies:
-      '@shepod/front-api':
+      '@jbwittner/front-api':
         specifier: workspace:*
         version: link:../front-api
     devDependencies:

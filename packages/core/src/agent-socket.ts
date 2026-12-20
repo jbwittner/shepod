@@ -9,7 +9,7 @@ import {
   readBearerToken,
   StandardCloseCode,
   type Welcome,
-} from "@shepod/agent-protocol";
+} from "@jbwittner/agent-protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import { HttpStatus } from "./http-status.ts";
 import { log } from "./log.ts";

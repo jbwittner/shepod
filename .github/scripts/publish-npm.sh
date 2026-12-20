@@ -8,8 +8,8 @@ dist_tag="$2"
 
 # The contract first: the agent depends on its exact version.
 for package in agent-protocol agent; do
-  name="@shepod/${package}"
-  tarball="./npm-packages/shepod-${package}-${version}.tgz"
+  name="@jbwittner/${package}"
+  tarball="./npm-packages/jbwittner-${package}-${version}.tgz"
   # npm view prints the version when it exists, and nothing when the package or the version does not.
   published="$(npm view "${name}@${version}" version 2>/dev/null || true)"
   if [ "${published}" = "${version}" ]; then

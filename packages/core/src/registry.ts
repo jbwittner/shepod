@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AgentNameSchema, PROTOCOL_VERSION, StandardCloseCode } from "@shepod/agent-protocol";
-import { AgentState, type AgentSummary } from "@shepod/front-api";
+import { AgentNameSchema, PROTOCOL_VERSION, StandardCloseCode } from "@jbwittner/agent-protocol";
+import { AgentState, type AgentSummary } from "@jbwittner/front-api";
 
 /** An accepted WebSocket connection of an agent, as the registry keeps it. */
 export type AgentConnection = {

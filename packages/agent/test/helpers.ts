@@ -5,7 +5,7 @@ import {
   type Hello,
   MessageType,
   PROTOCOL_VERSION,
-} from "@shepod/agent-protocol";
+} from "@jbwittner/agent-protocol";
 import type { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import { createHttpApp, type HttpDeps } from "../src/http.ts";

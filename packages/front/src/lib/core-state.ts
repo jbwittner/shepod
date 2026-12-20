@@ -1,4 +1,4 @@
-import { ReadySchema, ReadyStatus } from "@shepod/front-api";
+import { ReadySchema, ReadyStatus } from "@jbwittner/front-api";
 
 /** What the front end shows about the core. */
 export const CoreState = {
