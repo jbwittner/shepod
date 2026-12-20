@@ -3,3 +3,10 @@ node_modules/
 .env.*
 spikes/codex-app-server/.codex-home*/
 spikes/codex-app-server/work/
+dist/
+build/
+.svelte-kit/
+coverage/
+*.tsbuildinfo
+deploy/compose/secrets/
+.dev/

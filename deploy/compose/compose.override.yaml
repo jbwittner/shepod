@@ -1,0 +1,11 @@
+# Local development: build the images from this repository's sources instead of pulling them.
+# Docker Compose reads this file automatically next to compose.yaml.
+services:
+  core:
+    build:
+      context: ../..
+      target: core
+  agent-demo:
+    build:
+      context: ../..
+      target: agent

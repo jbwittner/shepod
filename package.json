@@ -1,0 +1,22 @@
+{
+  "name": "@shepod/agent-protocol",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm --recursive --filter \"./packages/*\" run build",
+    "typecheck": "pnpm --recursive --filter \"./packages/*\" run typecheck",
+    "test": "pnpm --recursive --filter \"./packages/*\" run test",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "pnpm lint && pnpm check:modules && pnpm dedupe --check && pnpm typecheck && pnpm test && pnpm build",
+    "check:modules": "node scripts/check-modules.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:"
+  },
+  "description": "Contract between the core and the agents: WebSocket messages, contract version."
+}
