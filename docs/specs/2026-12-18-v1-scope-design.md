@@ -308,7 +308,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - the `shepod-agent` entry point;
   - git, gh, the SDKs and `node-pty` installed, and `sudo` available (point 7).
 
-  To extend it: switch to `USER root`, install your tools, then switch back to `USER node`.
+  To extend it: switch to `USER root`, install your tools, then switch back to `USER node`. End with `RUN shepod-agent doctor --no-secrets`, so that a missing tool fails the image build rather than the deployment.
 - **Configuration through environment variables,** which only carry names, paths and addresses, never a secret _(names are my call)_:
   - `SHEPOD_AGENT_NAME`: the agent's name;
   - `SHEPOD_CORE_URL`: the address of the core's WebSocket;
@@ -317,6 +317,11 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
   The agent's disk is always its `HOME`.
 - **Prerequisites outside the project's image:** Linux, Node 24 or later, git and gh. The worker checks these prerequisites at startup and names what is missing in `/readyz` and `/status`. It still starts its HTTP API, so that the core can say what is missing.
+- **`shepod-agent doctor`** (user's decision) runs, without starting the agent, the checks the worker makes at startup: Node, git and gh versions, the secrets, and the optional `node-pty`.
+  - It prints each check and exits with an error if something required is missing. An optional item missing is only reported.
+  - With `--no-secrets`, it skips the secrets, which are not mounted while an image is built.
+  - It shares its checks with `/readyz` and `/status`, so the three always agree.
+  - Where it is used: at the end of a derived image's Dockerfile, and on a VM before enabling the systemd unit.
 - **`node-pty` is optional** (user's decision). It is an optional dependency of the npm package, prebuilt for amd64 and arm64, and always present in the project's base image.
   - Where it cannot be installed or loaded (Alpine, an architecture without a prebuilt binary, no build tools), the worker still starts, without the "terminal" capability.
   - The front end then shows why rather than hiding the terminal silently: "terminal unavailable: node-pty could not be installed". `/status` lists it as missing, with the reason.
@@ -506,6 +511,7 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
 - **A systemd unit** provided in `deploy/systemd/shepod-agent.service`: dedicated user, automatic restart, graceful shutdown delay, configuration variables in an environment file that contains no secret.
 - **Network:** preferably a VPN between the core and the VM. The VM's firewall only lets the core in on port 8082, and only lets traffic out to DNS, the core and the Internet, except private ranges and `169.254.169.254`. The documentation gives these rules.
 - **Check before going live:**
+  - on the VM, `shepod-agent doctor` passes;
   - from the VM, the core's port 8081 is reachable;
   - from the core, the agent's `/status` responds 200 with its token;
   - a second `shepod-agent` launched on the VM, even under another user, refuses to start.
@@ -620,7 +626,7 @@ Each milestone delivers a harness that works end to end.
    - **5a. The agent's work:** changes view, terminal (with its own channel or its flow control), attachments, `show_file`;
    - **5b. Following the work:** sub-agent and workflow cards, cost and quotas.
 6. **Deleting a conversation,** and recovery after losing the disk.
-7. **Deployment and operations:** Kubernetes and Docker Compose, with the probes, the Service and the NetworkPolicies for the agents' port 8082. The worker outside the project's image: npm package, systemd unit, base image contract, and the check of the three ways to install it.
+7. **Deployment and operations:** Kubernetes and Docker Compose, with the probes, the Service and the NetworkPolicies for the agents' port 8082. The worker outside the project's image: npm package, `shepod-agent doctor`, systemd unit, base image contract, and the check of the three ways to install it.
 8. **Public release:** public images and packages, semver releases with their notes, installation guides, `SECURITY.md`, license, secret scan in the CI, and the full review before making the repository public.
 
 ## Open questions
