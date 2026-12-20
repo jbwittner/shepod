@@ -1,7 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
-import type { AgentLive, AgentReady, AgentStatus } from "@shepod/agent-protocol";
+import {
+  type AgentLive,
+  AgentPath,
+  type AgentReady,
+  type AgentStatus,
+  AUTHORIZATION_HEADER,
+  LiveStatus,
+  ReadinessStatus,
+  readBearerToken,
+} from "@shepod/agent-protocol";
 import { Hono } from "hono";
+import { HttpStatus } from "./http-status.ts";
 
+/** What the agent's HTTP API needs from the rest of the agent. */
 export type HttpDeps = {
   /** The status given to the core. */
   status: () => AgentStatus;
@@ -11,33 +22,50 @@ export type HttpDeps = {
   readToken: () => string | undefined;
 };
 
-/** The agent's HTTP API (port 8082): read-only, GET only. */
+/** The agent's HTTP API on port 8082: read-only, GET only, tested with request(). */
 export function createHttpApp(deps: HttpDeps): Hono {
   const app = new Hono();
 
-  // Depends neither on the WebSocket nor on the core: a redeployed core must not restart the agents.
-  app.get("/livez", (c) => c.json({ status: "ok" } satisfies AgentLive));
+  // Depends neither on the WebSocket nor on the core: a redeployed core must not restart agents.
+  app.get(AgentPath.livez, (c) => c.json({ status: LiveStatus.ok } satisfies AgentLive));
 
-  app.get("/readyz", (c) => {
+  app.get(AgentPath.readyz, (c) => {
+    let response: Response;
     const missing = deps.missing();
-    return missing.length === 0
-      ? c.json({ status: "ready", missing } satisfies AgentReady)
-      : c.json({ status: "not_ready", missing } satisfies AgentReady, 503);
+    if (missing.length === 0) {
+      const body: AgentReady = { status: ReadinessStatus.ready, missing };
+      response = c.json(body);
+    } else {
+      const body: AgentReady = { status: ReadinessStatus.notReady, missing };
+      response = c.json(body, HttpStatus.serviceUnavailable);
+    }
+    return response;
   });
 
-  app.get("/status", (c) => {
-    if (!isAuthorized(c.req.header("authorization"), deps.readToken())) {
-      return c.body(null, 401);
+  app.get(AgentPath.status, (c) => {
+    let response: Response;
+    const token = readBearerToken(c.req.header(AUTHORIZATION_HEADER));
+    if (isCoreToken(token, deps.readToken())) {
+      response = c.json(deps.status() satisfies AgentStatus);
+    } else {
+      // No detail on why: a caller without the token learns nothing about the agent.
+      response = c.body(null, HttpStatus.unauthorized);
     }
-    return c.json(deps.status() satisfies AgentStatus);
+    return response;
   });
 
   return app;
 }
 
-function isAuthorized(header: string | undefined, token: string | undefined): boolean {
-  if (!token || !header?.startsWith("Bearer ")) return false;
-  const given = Buffer.from(header.slice("Bearer ".length).trim());
-  const expected = Buffer.from(token);
-  return given.length === expected.length && timingSafeEqual(given, expected);
+/** True when the given token is the agent's core token, compared in constant time. */
+function isCoreToken(given: string | undefined, expected: string | undefined): boolean {
+  let isSame = false;
+  if (given !== undefined && expected !== undefined) {
+    const givenBytes = Buffer.from(given);
+    const expectedBytes = Buffer.from(expected);
+    if (givenBytes.length === expectedBytes.length) {
+      isSame = timingSafeEqual(givenBytes, expectedBytes);
+    }
+  }
+  return isSame;
 }

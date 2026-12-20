@@ -1,16 +1,25 @@
 import { z } from "zod";
+import { MessageType } from "./message-type.ts";
 
 /** The core's answer to an accepted hello. */
 export const WelcomeSchema = z.strictObject({
-  type: z.literal("welcome"),
+  type: z.literal(MessageType.welcome),
   /** Contract version of the core. */
   protocolVersion: z.number().int().positive(),
 });
 
 export type Welcome = z.infer<typeof WelcomeSchema>;
 
+/** Close codes defined by the WebSocket standard (RFC 6455) that both sides use. */
+export const StandardCloseCode = {
+  /** The connection did its job and ends normally. */
+  normal: 1000,
+  /** The side that closes is shutting down. */
+  goingAway: 1001,
+} as const;
+
 /**
- * Close codes the core uses to reject an agent. The close reason carries a human-readable message.
+ * Close codes the core uses to reject an agent; the close reason carries a readable message.
  * 4000-4999 is the range the WebSocket standard leaves to applications.
  */
 export const CloseCode = {

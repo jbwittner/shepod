@@ -1,24 +1,27 @@
 <script lang="ts">
-  import { AgentListSchema, type AgentSummary, ReadySchema } from "@shepod/front-api";
+  import { AgentListSchema, AgentState, type AgentSummary, CorePath } from "@shepod/front-api";
+  import { describeAgent } from "#lib/agent-label.ts";
+  import { CoreState, type CoreStateValue, coreStateFromReadyz } from "#lib/core-state.ts";
 
-  let core = $state<"checking…" | "ready" | "shutting down" | "unreachable">("checking…");
+  let core = $state<CoreStateValue>(CoreState.checking);
   let agents = $state<AgentSummary[]>([]);
 
-  async function refresh() {
+  /** Reads the core's readiness and its agents again; the core shows unreachable on any failure. */
+  async function refresh(): Promise<void> {
     try {
-      const ready = ReadySchema.safeParse(await (await fetch("/readyz")).json());
-      core = !ready.success ? "unreachable" : ready.data.status === "ready" ? "ready" : "shutting down";
-      const list = AgentListSchema.safeParse(await (await fetch("/api/agents")).json());
-      agents = list.success ? list.data.agents : [];
+      const readyz = await fetch(CorePath.readyz);
+      core = coreStateFromReadyz(await readyz.json());
+      const response = await fetch(CorePath.agents);
+      const list = AgentListSchema.safeParse(await response.json());
+      if (list.success) {
+        agents = list.data.agents;
+      } else {
+        agents = [];
+      }
     } catch {
-      core = "unreachable";
+      core = CoreState.unreachable;
       agents = [];
     }
-  }
-
-  function describe(agent: AgentSummary): string {
-    const version = agent.agentVersion ? ` · v${agent.agentVersion}` : "";
-    return `${agent.state}${version}${agent.needsUpdate ? " · needs updating" : ""}`;
   }
 
   $effect(() => {
@@ -29,7 +32,13 @@
 <main class="mx-auto max-w-xl p-8">
   <div class="flex items-center justify-between">
     <h1 class="text-2xl font-semibold">Shepod</h1>
-    <button type="button" class="rounded border px-3 py-1 text-sm hover:bg-gray-50" onclick={refresh}>Refresh</button>
+    <button
+      type="button"
+      class="rounded border px-3 py-1 text-sm hover:bg-gray-50"
+      onclick={refresh}
+    >
+      Refresh
+    </button>
   </div>
   <p class="mt-2 text-sm text-gray-600">Core: {core}</p>
 
@@ -41,8 +50,13 @@
       {#each agents as agent (agent.name)}
         <li class="flex items-center justify-between px-4 py-2">
           <span class="font-mono">{agent.name}</span>
-          <span class={["text-sm", agent.state === "online" ? "text-green-700" : "text-gray-500"]}>
-            {describe(agent)}
+          <span
+            class={[
+              "text-sm",
+              agent.state === AgentState.online ? "text-green-700" : "text-gray-500",
+            ]}
+          >
+            {describeAgent(agent)}
           </span>
         </li>
       {/each}

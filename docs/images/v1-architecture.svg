@@ -7,7 +7,15 @@
 >
   <title>Shepod V1 — architecture</title>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <marker
+      id="a"
+      viewBox="0 0 10 10"
+      refX="9"
+      refY="5"
+      markerWidth="8"
+      markerHeight="8"
+      orient="auto-start-reverse"
+    >
       <path d="M0,0 L10,5 L0,10 z" fill="#334155" />
     </marker>
     <style>
@@ -46,13 +54,25 @@
   </defs>
 
   <rect width="1600" height="1000" fill="#ffffff" />
-  <text x="40" y="44" font-size="24" font-weight="700" fill="#0f172a">Shepod V1 — architecture</text>
+  <text x="40" y="44" font-size="24" font-weight="700" fill="#0f172a">
+    Shepod V1 — architecture
+  </text>
   <text x="40" y="70" class="s">
-    All TypeScript · one person per installation · fixed agents · one agent per environment, with its own secrets
+    All TypeScript · one person per installation · fixed agents · one agent per environment, with
+    its own secrets
   </text>
 
   <!-- Browser -->
-  <rect x="40" y="130" width="250" height="190" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5" />
+  <rect
+    x="40"
+    y="130"
+    width="250"
+    height="190"
+    rx="12"
+    fill="#f1f5f9"
+    stroke="#64748b"
+    stroke-width="1.5"
+  />
   <text x="60" y="162" class="h">Browser</text>
   <text x="60" y="190" class="t">SvelteKit front end (static)</text>
   <text x="60" y="214" class="s">shadcn-svelte · Tailwind</text>
@@ -73,13 +93,32 @@
     stroke-dasharray="10 6"
   />
   <text x="360" y="128" class="ns">
-    Kubernetes (Kustomize, GitOps) — or Docker Compose: same images, same /run/secrets, one service per agent
+    Kubernetes (Kustomize, GitOps) — or Docker Compose: same images, same /run/secrets, one service
+    per agent
   </text>
 
   <!-- Core namespace -->
-  <rect x="370" y="145" width="560" height="390" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+  <rect
+    x="370"
+    y="145"
+    width="560"
+    height="390"
+    rx="12"
+    fill="#eff6ff"
+    stroke="#3b82f6"
+    stroke-width="1.5"
+  />
   <text x="390" y="172" class="ns">core · restricted namespace or Compose service · no disk</text>
-  <rect x="390" y="185" width="520" height="335" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2" />
+  <rect
+    x="390"
+    y="185"
+    width="520"
+    height="335"
+    rx="10"
+    fill="#ffffff"
+    stroke="#2563eb"
+    stroke-width="2"
+  />
   <text x="410" y="215" class="h">Core (Node · Hono)</text>
   <text x="410" y="242" class="t">:8080 static front end · JSON API · SSE · terminal</text>
   <text x="410" y="266" class="t">:8081 WebSocket opened by the agents (ws)</text>
@@ -99,16 +138,45 @@
   </text>
 
   <!-- Postgres -->
-  <rect x="370" y="580" width="560" height="130" rx="12" fill="#f8fafc" stroke="#475569" stroke-width="1.5" />
+  <rect
+    x="370"
+    y="580"
+    width="560"
+    height="130"
+    rx="12"
+    fill="#f8fafc"
+    stroke="#475569"
+    stroke-width="1.5"
+  />
   <text x="390" y="610" class="h">Postgres (provided on Kube, Compose service otherwise)</text>
   <text x="390" y="636" class="s">conversations · events · files · turns · pending_deletions</text>
   <text x="390" y="658" class="s">Drizzle (schema, migrations) · Postgres backups</text>
   <text x="390" y="680" class="s">The only durable data, with the remote git repositories</text>
 
   <!-- Agent namespace 1 -->
-  <rect x="990" y="145" width="560" height="390" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5" />
-  <text x="1010" y="172" class="ns">agent-x · namespace (separate nodes), Compose service or VM</text>
-  <rect x="1010" y="185" width="520" height="335" rx="10" fill="#ffffff" stroke="#15803d" stroke-width="2" />
+  <rect
+    x="990"
+    y="145"
+    width="560"
+    height="390"
+    rx="12"
+    fill="#f0fdf4"
+    stroke="#16a34a"
+    stroke-width="1.5"
+  />
+  <text x="1010" y="172" class="ns">
+    agent-x · namespace (separate nodes), Compose service or VM
+  </text>
+  <rect
+    x="1010"
+    y="185"
+    width="520"
+    height="335"
+    rx="10"
+    fill="#ffffff"
+    stroke="#15803d"
+    stroke-width="2"
+  />
   <text x="1030" y="215" class="h">Agent (Node) · :8082 /livez /readyz /status</text>
   <text x="1030" y="242" class="t">AgentDriver</text>
   <text x="1050" y="264" class="s">driver Claude → Claude Agent SDK</text>
@@ -116,15 +184,25 @@
   <text x="1030" y="312" class="t">Harness tools: show_file, ask_user</text>
   <text x="1030" y="338" class="t">git + gh</text>
   <text x="1050" y="360" class="s">credential helper and gh wrapper → getGitHubToken()</text>
-  <text x="1050" y="380" class="s">PAT reread on each call · App token in memory · never written</text>
+  <text x="1050" y="380" class="s">
+    PAT reread on each call · App token in memory · never written
+  </text>
 
   <rect x="1030" y="398" width="480" height="70" rx="8" fill="#f1f5f9" stroke="#64748b" />
-  <text x="1045" y="422" class="t" font-weight="600">Disposable disk /home/node (PVC or volume)</text>
-  <text x="1045" y="444" class="s">~/repos (clones) · ~/sessions/&lt;id&gt; (worktree, agent/&lt;id&gt;)</text>
-  <text x="1045" y="462" class="s">SDK sessions · ~/.codex (ChatGPT session) · lost = start over</text>
+  <text x="1045" y="422" class="t" font-weight="600">
+    Disposable disk /home/node (PVC or volume)
+  </text>
+  <text x="1045" y="444" class="s">
+    ~/repos (clones) · ~/sessions/&lt;id&gt; (worktree, agent/&lt;id&gt;)
+  </text>
+  <text x="1045" y="462" class="s">
+    SDK sessions · ~/.codex (ChatGPT session) · lost = start over
+  </text>
 
   <rect x="1030" y="476" width="480" height="34" rx="8" fill="#fef9c3" stroke="#ca8a04" />
-  <text x="1045" y="499" class="s">Secrets: core_token · claude_oauth_token or codex_auth.json · github_*</text>
+  <text x="1045" y="499" class="s">
+    Secrets: core_token · claude_oauth_token or codex_auth.json · github_*
+  </text>
 
   <!-- Agent namespace N -->
   <rect
@@ -141,16 +219,36 @@
   <text x="1010" y="610" class="h">Other agents (agent-y, agent-z…)</text>
   <text x="1010" y="636" class="s">Same structure: one Deployment, Compose service or VM each</text>
   <text x="1010" y="658" class="s">Profile sdk: claude or codex · github: pat or app</text>
-  <text x="1010" y="680" class="s">Network: in :8082 from the core only; out to core:8081, Internet</text>
+  <text x="1010" y="680" class="s">
+    Network: in :8082 from the core only; out to core:8081, Internet
+  </text>
 
   <!-- External -->
-  <rect x="370" y="800" width="360" height="150" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5" />
+  <rect
+    x="370"
+    y="800"
+    width="360"
+    height="150"
+    rx="12"
+    fill="#fff7ed"
+    stroke="#ea580c"
+    stroke-width="1.5"
+  />
   <text x="390" y="830" class="h">GitHub</text>
   <text x="390" y="856" class="s">github.com (git) · api.github.com (gh)</text>
   <text x="390" y="878" class="s">Token: PAT (acting as the user)</text>
   <text x="390" y="900" class="s">or GitHub App (acting as the bot)</text>
 
-  <rect x="990" y="800" width="560" height="150" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5" />
+  <rect
+    x="990"
+    y="800"
+    width="560"
+    height="150"
+    rx="12"
+    fill="#fff7ed"
+    stroke="#ea580c"
+    stroke-width="1.5"
+  />
   <text x="1010" y="830" class="h">Model providers</text>
   <text x="1010" y="856" class="s">Anthropic (Claude subscription, setup-token)</text>
   <text x="1010" y="878" class="s">OpenAI (Codex ChatGPT account, self-renewing session)</text>
@@ -188,6 +286,14 @@
   <!-- legend -->
   <line x1="40" y1="470" x2="80" y2="470" stroke="#334155" stroke-width="2" />
   <text x="90" y="475" class="s">core traffic</text>
-  <line x1="40" y1="500" x2="80" y2="500" stroke="#334155" stroke-width="2" stroke-dasharray="7 5" />
+  <line
+    x1="40"
+    y1="500"
+    x2="80"
+    y2="500"
+    stroke="#334155"
+    stroke-width="2"
+    stroke-dasharray="7 5"
+  />
   <text x="90" y="505" class="s">agent traffic</text>
 </svg>

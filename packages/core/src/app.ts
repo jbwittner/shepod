@@ -1,8 +1,23 @@
 import { serveStatic } from "@hono/node-server/serve-static";
-import type { AgentList, Live, Ready } from "@shepod/front-api";
+import {
+  type AgentList,
+  CorePath,
+  type Live,
+  LiveStatus,
+  type Ready,
+  ReadyStatus,
+} from "@shepod/front-api";
 import { Hono } from "hono";
+import { HttpStatus } from "./http-status.ts";
 import type { AgentRegistry } from "./registry.ts";
 
+/** Hono pattern that matches every path. */
+const ALL_PATHS = "/*";
+
+/** Entry file of the built front end, served for any route the client-side router handles. */
+const INDEX_FILE = "index.html";
+
+/** What the core's HTTP application needs from the rest of the core. */
 export type AppDeps = {
   registry: Pick<AgentRegistry, "list">;
   /** True once SIGTERM is received: /readyz then answers 503. */
@@ -11,24 +26,36 @@ export type AppDeps = {
   staticDir?: string | undefined;
 };
 
-/** The core's HTTP application (front end port), without the server: testable with app.request(). */
+/** The core's HTTP application on the front-end port, without the server: tested with request(). */
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
 
-  app.get("/livez", (c) => c.json({ status: "ok" } satisfies Live));
-  app.get("/readyz", (c) =>
-    deps.isShuttingDown()
-      ? c.json({ status: "shutting_down" } satisfies Ready, 503)
-      : c.json({ status: "ready" } satisfies Ready),
+  app.get(CorePath.livez, (c) => c.json({ status: LiveStatus.ok } satisfies Live));
+
+  app.get(CorePath.readyz, (c) => {
+    let response: Response;
+    // During shutdown, Kubernetes and Compose must stop sending traffic before the process exits.
+    if (deps.isShuttingDown()) {
+      const body: Ready = { status: ReadyStatus.shuttingDown };
+      response = c.json(body, HttpStatus.serviceUnavailable);
+    } else {
+      const body: Ready = { status: ReadyStatus.ready };
+      response = c.json(body);
+    }
+    return response;
+  });
+
+  app.get(CorePath.agents, (c) => c.json({ agents: deps.registry.list() } satisfies AgentList));
+
+  // Registered before the front end, so that an unknown API route never gets index.html.
+  app.all(`${CorePath.apiPrefix}${ALL_PATHS}`, (c) =>
+    c.json({ error: "not found" }, HttpStatus.notFound),
   );
 
-  app.get("/api/agents", (c) => c.json({ agents: deps.registry.list() } satisfies AgentList));
-  app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
-
-  if (deps.staticDir) {
+  if (deps.staticDir !== undefined) {
     // Static front end (SPA): an existing file, otherwise index.html for the client-side router.
-    app.use("/*", serveStatic({ root: deps.staticDir }));
-    app.get("/*", serveStatic({ root: deps.staticDir, path: "index.html" }));
+    app.use(ALL_PATHS, serveStatic({ root: deps.staticDir }));
+    app.get(ALL_PATHS, serveStatic({ root: deps.staticDir, path: INDEX_FILE }));
   }
 
   return app;

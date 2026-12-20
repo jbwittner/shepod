@@ -1,30 +1,59 @@
 import { z } from "zod";
-import { AgentNameSchema } from "./hello.ts";
+import { AgentNameSchema, VERSION_MAX_LENGTH } from "./hello.ts";
+
+/** Paths of the agent's HTTP API. */
+export const AgentPath = {
+  livez: "/livez",
+  readyz: "/readyz",
+  status: "/status",
+} as const;
+
+/** Value of the agent's /livez answer. */
+export const LiveStatus = { ok: "ok" } as const;
+
+/** Values of the agent's /readyz answer. */
+export const ReadinessStatus = { ready: "ready", notReady: "not_ready" } as const;
+
+/** States of the agent's WebSocket to the core. */
+export const ConnectionStatus = {
+  connecting: "connecting",
+  connected: "connected",
+  disconnected: "disconnected",
+} as const;
+
+/** Longest name of a missing item in the /readyz answer. */
+export const MISSING_ITEM_MAX_LENGTH = 128;
+
+/** Most missing items listed in the /readyz answer. */
+export const MISSING_ITEMS_MAX = 32;
+
+/** Longest explanation of a connection error. */
+export const CONNECTION_ERROR_MAX_LENGTH = 512;
 
 /** Response of the agent's GET /livez: the process responds. */
 export const AgentLiveSchema = z.strictObject({
-  status: z.literal("ok"),
+  status: z.literal(LiveStatus.ok),
 });
 
-/** Response of the agent's GET /readyz: 200 when ready, 503 with the names of what is missing otherwise. */
+/** Response of the agent's GET /readyz: 200 when ready, 503 with the names of what is missing. */
 export const AgentReadySchema = z.strictObject({
-  status: z.enum(["ready", "not_ready"]),
-  missing: z.array(z.string().max(128)).max(32),
+  status: z.enum(ReadinessStatus),
+  missing: z.array(z.string().max(MISSING_ITEM_MAX_LENGTH)).max(MISSING_ITEMS_MAX),
 });
 
 /** State of the agent's WebSocket to the core. */
 export const ConnectionStateSchema = z.strictObject({
-  state: z.enum(["connecting", "connected", "disconnected"]),
+  state: z.enum(ConnectionStatus),
   /** When the connection entered this state (ISO 8601). */
   since: z.iso.datetime(),
   /** Why the last connection ended, if it ended badly. */
-  lastError: z.string().max(512).optional(),
+  lastError: z.string().max(CONNECTION_ERROR_MAX_LENGTH).optional(),
 });
 
 /** Response of the agent's GET /status, authenticated with the agent's core token. */
 export const AgentStatusSchema = z.strictObject({
   agent: AgentNameSchema,
-  agentVersion: z.string().min(1).max(64),
+  agentVersion: z.string().min(1).max(VERSION_MAX_LENGTH),
   protocolVersion: z.number().int().positive(),
   instanceId: z.uuid(),
   startedAt: z.iso.datetime(),
