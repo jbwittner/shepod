@@ -106,7 +106,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 ### Accepted assumptions
 
 - An agent can read all its own secrets from its shell at any time: they are mounted in its container. Isolation is **between agents**, not between an agent and its own secrets.
-- Codex's ChatGPT session lives on the agent's disposable disk. If that disk is lost and the session in the Secret has expired in the meantime, you must run `codex login` again and update the Secret.
+- Codex's ChatGPT session lives on the agent's disposable disk. As soon as Codex has renewed it once, the copy in the Secret is probably stale: its refresh token was replaced. Scenario 4 of milestone 1 confirms it. **Losing the disk therefore almost always means running `codex login` again** and updating the Secret.
 - **An agent's disk is disposable.** If it is lost, unpushed work and SDK sessions are lost. The only durable data is in Postgres and in the remote git repositories.
 - Repositories are on **github.com**.
 - A worker installed outside the project's image (another image, VM, VPS) runs on **Linux**, with Node 24 or later, git and gh installed by the person who installs it. The worker checks these prerequisites and names what is missing.
@@ -182,6 +182,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - Turns in progress and the queue are in `turns`. On restart, the core reloads them. When an agent reconnects, it resends the events the core has not acknowledged, and the turns resume instead of being cancelled.
 - The core intercepts SIGTERM: it stops accepting turns, closes the SSE streams cleanly (the front end reconnects on its own) and waits for writes to finish.
 - An **agent** that restarts loses its turns in progress. The core marks them as failed with a clear message ("the agent restarted, turn lost").
+- **A question from the agent that waits for an answer** is stored in Postgres. After a core restart, the front end shows it again, and the user's answer goes to the agent when it reconnects. On the agent's side, the question keeps waiting while the connection is down, with no delay that makes it fail.
 
 **The WebSocket between core and agent.**
 
@@ -195,6 +196,11 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - If another instance shows up with the token of an agent already online, the core rejects it with a clear message ("this agent is already connected from another instance"). The rejected agent keeps this reason in its `/status`, and the front end shows the conflict.
   - When the first instance disappears (heartbeat without response), the next one is accepted.
 - `maxPayload` on the WebSocket server, in addition to the schema bounds.
+- **The terminal must not slow the conversations.** A large output, such as a `cat` of a log, would otherwise share the connection with the events of the turns. Two options, left to the builder:
+  - a **WebSocket dedicated to the terminal**, on the same port 8081, with the same core token;
+  - or **flow control** on the terminal's channel: a window of unacknowledged bytes, and the PTY paused while it is full.
+
+  Either way, the events of the turns keep priority.
 - `wss://` as soon as an agent runs outside the core's private network.
 
 **Agent state, without the WebSocket.**
@@ -366,6 +372,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - **With `app-server`,** a single process uses this `CODEX_HOME`: a single renewal at a time.
 - **With the Codex SDK,** all of the agent's conversations share this `auth.json`. Accepted limitation: two simultaneous renewals can invalidate the session; you then have to run `codex login` again.
 - **Expired or invalid session:** the turn fails with a message that says to run `codex login` again and update the Secret.
+- **After losing the disk,** the agent imports the Secret again, but its session has probably been replaced by a renewal since. The first turn then fails with the message above. The front end announces it as soon as the agent reconnects, if the driver can detect it (for example with `account/read` at startup).
 
 **GitHub token.**
 
@@ -590,10 +597,23 @@ What the POC did and V1 must not do again:
 Each milestone delivers a harness that works end to end.
 
 1. **`codex app-server` prototype,** disposable, outside the repository's packages. It settles the Codex driver and the shape of `AgentDriver`.
-2. **End-to-end foundation with Claude:** monorepo, `agent-protocol`, `front-api` and their generated and checked OpenAPI documents, core (Hono, Postgres, WebSocket with heartbeat, requests → responses, sequences and resending, a single instance per agent, accepted contract versions, graceful shutdown, `/livez` and `/readyz`, authentication gate and actor), agent (`AgentDriver` and Claude driver with the mounted token, profiles, worktree, configuration through environment variables, a single agent per environment, HTTP API `/livez`, `/readyz` and `/status`), front end (login, list with agent states, streamed conversation, questions). The Docker Compose file in `deploy/compose/` to run everything locally.
+2. **End-to-end foundation with Claude,** in two steps:
+   - **2a. The shortest path:**
+     - monorepo, `agent-protocol` and `front-api` with their generated and checked OpenAPI documents;
+     - core: Hono, Postgres, a plain WebSocket, `/livez` and `/readyz`, authentication gate and actor;
+     - agent: `AgentDriver` and the Claude driver with the mounted token, profiles, worktree, configuration through environment variables, HTTP API `/livez`, `/readyz` and `/status`;
+     - front end: login, list with agent states, streamed conversation;
+     - the Docker Compose file in `deploy/compose/` to run everything locally.
+   - **2b. Robustness:**
+     - heartbeat, requests → responses, sequences and resending;
+     - a single instance per agent, accepted contract versions, a single agent per environment;
+     - graceful shutdown, and turns that resume after a core restart;
+     - the agent's questions, including those that wait during a restart.
 3. **Codex driver,** depending on the prototype, with the import of the ChatGPT session onto the agent's disk.
 4. **GitHub:** secret in the agent's container (PAT or App), credential helper, `gh` wrapper, commit identity, private repositories.
-5. **The rest of the features:** changes view, terminal, attachments, `show_file`, sub-agent and workflow cards, cost and quotas.
+5. **The rest of the features,** in two steps:
+   - **5a. The agent's work:** changes view, terminal (with its own channel or its flow control), attachments, `show_file`;
+   - **5b. Following the work:** sub-agent and workflow cards, cost and quotas.
 6. **Deleting a conversation,** and recovery after losing the disk.
 7. **Deployment and operations:** Kubernetes and Docker Compose, with the probes, the Service and the NetworkPolicies for the agents' port 8082. The worker outside the project's image: npm package, systemd unit, base image contract, and the check of the three ways to install it.
 8. **Public release:** public images and packages, semver releases with their notes, installation guides, `SECURITY.md`, license, secret scan in the CI, and the full review before making the repository public.
