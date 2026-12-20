@@ -4,7 +4,7 @@ Status: **deferred.** Not built yet; to be picked up when the project needs vers
 
 ## Intent
 
-Publish a version of Shepod (images and npm packages) on demand, with the exact version of the `package.json` files. Deployment manifests can then pin a semver version, as the V1 design asks: `main-<sha>` is not one.
+Publish a version of Shepod (images and npm packages) on demand, with the exact version of the `package.json` files. Deployment manifests can then pin a semver version, as the V1 design asks: `main-<date>-<sha>` is not one.
 
 ## What is already decided, and stays true
 
@@ -50,7 +50,7 @@ Today the CI is a single `.github/workflows/ci.yml`. The release needs the same 
 | ------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `verify.yml`  | the others                  | the three verification jobs                                                                                           |
 | `publish.yml` | the others                  | images and npm; inputs: the image tag, the npm version and the npm dist-tag                                           |
-| `ci.yml`      | pull requests, push to main | `verify`; then, on `main` only, `publish` with `main-<sha>`, `<version>-main-<sha>` and the dist-tag `main`           |
+| `ci.yml`      | pull requests, push to main | `verify`; then, on `main` only, `publish` with `main-<date>-<sha>`, `<version>-main-<sha>` and the dist-tag `main`    |
 | `release.yml` | manual run on `main`        | the checks of step 2, `verify`, `publish` with `X.Y.Z` and the dist-tag `latest`, then the tag and the GitHub release |
 
 Permissions:

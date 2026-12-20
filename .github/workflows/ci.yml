@@ -104,7 +104,8 @@ jobs:
           npm publish "./npm-packages/jbwittner-shepod-agent-protocol-${VERSION}.tgz" --dry-run --tag main
           npm publish "./npm-packages/jbwittner-shepod-agent-${VERSION}.tgz" --dry-run --tag main
 
-      # On main: images for amd64 and arm64, tagged main-<sha>, never a moving tag.
+      # On main: images for amd64 and arm64, tagged main-<commit date>-<sha>, never a moving tag.
+      # The UTC commit date makes the tags sortable, so that Renovate can follow main.
       - name: Log in to ghcr.io
         if: github.event_name == 'push'
         env:
@@ -120,7 +121,9 @@ jobs:
         if: github.event_name == 'push'
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          tag="main-${GITHUB_SHA::7}"
+          # The commit date, not the build date: a rerun of the same commit gives the same tag.
+          commit_date="$(TZ=UTC0 git show --no-patch --date=format-local:%Y%m%d%H%M%S --format=%cd HEAD)"
+          tag="main-${commit_date}-${GITHUB_SHA::7}"
           # The builder runs privileged and holds the ghcr credentials: its image is pinned too.
           docker buildx create --use \
             --driver-opt "image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
