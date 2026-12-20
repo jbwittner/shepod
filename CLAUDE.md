@@ -16,8 +16,8 @@ Requirements: Node 24 or later, and pnpm through corepack (`corepack enable pnpm
 pnpm install
 pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit
 pnpm format    # biome check --write: formatting and import order
-pnpm --filter @jbwittner/core test                                          # one module's tests
-pnpm --filter @jbwittner/core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
+pnpm --filter @jbwittner/shepod-core test                                          # one module's tests
+pnpm --filter @jbwittner/shepod-core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
 
 - **Biome formats more than TypeScript:** it also formats Markdown, YAML (the compose files) and Svelte, and `pnpm lint` fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
@@ -32,7 +32,7 @@ There is only one long-lived branch, `main`, and every change goes through a pul
 To run the project, see the README's "Run it" section:
 
 - Docker Compose in `deploy/compose/`: run `./init-secrets.sh demo` first;
-- or from sources: `pnpm --filter @jbwittner/core dev`, `pnpm --filter @jbwittner/agent dev` and `pnpm --filter @jbwittner/front dev`, with `SHEPOD_SECRETS_DIR` pointing to a `.dev/` folder.
+- or from sources: `pnpm --filter @jbwittner/shepod-core dev`, `pnpm --filter @jbwittner/shepod-agent dev` and `pnpm --filter @jbwittner/shepod-front dev`, with `SHEPOD_SECRETS_DIR` pointing to a `.dev/` folder.
 
 ## Architecture
 

@@ -1,5 +1,5 @@
 {
-  "name": "@jbwittner/front-api",
+  "name": "@jbwittner/shepod-front-api",
   "version": "0.0.0",
   "private": true,
   "description": "Contract between the core and the front end: JSON API requests and responses, SSE events.",

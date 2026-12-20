@@ -14,7 +14,7 @@ function runesMode({ filename }: { filename: string }): boolean | undefined {
 }
 
 export default defineConfig({
-  // "source": the contracts (@jbwittner/front-api) are read from their sources, without a prior build.
+  // "source": the contracts (@jbwittner/shepod-front-api) are read from their sources, without a prior build.
   resolve: { conditions: ["source", ...defaultClientConditions] },
   server: {
     // In development, the API is served by the local core.

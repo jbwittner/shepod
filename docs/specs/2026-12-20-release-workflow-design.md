@@ -22,7 +22,7 @@ Publish a version of Shepod (images and npm packages) on demand, with the exact 
    3. stops if the tag `vX.Y.Z` already exists;
    4. runs the three verification jobs (`pnpm check`, gitleaks, image build);
    5. publishes the core and agent images for amd64 and arm64 to ghcr.io, tagged `X.Y.Z`;
-   6. publishes `@jbwittner/agent` and `@jbwittner/agent-protocol` to the GitHub npm registry as `X.Y.Z`, under the dist-tag `latest`. This is the only place where `latest` is used: it is what a plain `npm install @jbwittner/agent` installs;
+   6. publishes `@jbwittner/shepod-agent` and `@jbwittner/shepod-agent-protocol` to the GitHub npm registry as `X.Y.Z`, under the dist-tag `latest`. This is the only place where `latest` is used: it is what a plain `npm install @jbwittner/shepod-agent` installs;
    7. tags the commit `vX.Y.Z` and creates the GitHub release, with notes generated from the pull requests merged since the previous tag.
 3. **The tag is created last.** If a step fails, nothing needs cleaning up: fix the cause and run the workflow again.
 4. **A release fails if publishing fails,** like the publication on `main`. A release must never be half published.

@@ -1,5 +1,5 @@
-import type { AgentSummary } from "@jbwittner/front-api";
-import { LiveSchema } from "@jbwittner/front-api";
+import type { AgentSummary } from "@jbwittner/shepod-front-api";
+import { LiveSchema } from "@jbwittner/shepod-front-api";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
 

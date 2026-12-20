@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@jbwittner/front-api";
+import type { AgentSummary } from "@jbwittner/shepod-front-api";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
 import { frontEndDir } from "../helpers.ts";

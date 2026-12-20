@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { PROTOCOL_VERSION } from "@jbwittner/agent-protocol";
+import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { createAgentServer } from "./agent-socket.ts";
 import { createApp } from "./app.ts";
 import { coreTokensDir, readConfig } from "./config.ts";

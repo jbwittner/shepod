@@ -1,5 +1,5 @@
 {
-  "name": "@jbwittner/agent",
+  "name": "@jbwittner/shepod-agent",
   "version": "0.0.0",
   "description": "Shepod agent: runs conversations with the Claude and Codex SDKs.",
   "repository": {
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@hono/node-server": "catalog:",
-    "@jbwittner/agent-protocol": "workspace:*",
+    "@jbwittner/shepod-agent-protocol": "workspace:*",
     "hono": "catalog:",
     "ws": "catalog:"
   },

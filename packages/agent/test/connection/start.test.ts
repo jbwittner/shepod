@@ -1,4 +1,4 @@
-import { CloseCode } from "@jbwittner/agent-protocol";
+import { CloseCode } from "@jbwittner/shepod-agent-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreConnection } from "../../src/connection.ts";
 import { DEMO_HELLO, type FakeCore, startFakeCore } from "../helpers.ts";

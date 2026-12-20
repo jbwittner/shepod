@@ -1,4 +1,4 @@
-import { AgentReadySchema } from "@jbwittner/agent-protocol";
+import { AgentReadySchema } from "@jbwittner/shepod-agent-protocol";
 import { describe, expect, it } from "vitest";
 import { demoHttpApp } from "../helpers.ts";
 

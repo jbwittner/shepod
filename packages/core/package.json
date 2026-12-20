@@ -1,5 +1,5 @@
 {
-  "name": "@jbwittner/core",
+  "name": "@jbwittner/shepod-core",
   "version": "0.0.0",
   "private": true,
   "description": "Shepod core: API, SSE streams, agents' WebSocket; serves the front end.",
@@ -23,8 +23,8 @@
   },
   "dependencies": {
     "@hono/node-server": "catalog:",
-    "@jbwittner/agent-protocol": "workspace:*",
-    "@jbwittner/front-api": "workspace:*",
+    "@jbwittner/shepod-agent-protocol": "workspace:*",
+    "@jbwittner/shepod-front-api": "workspace:*",
     "hono": "catalog:",
     "ws": "catalog:"
   },

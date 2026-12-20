@@ -6,7 +6,7 @@ import {
   LiveStatus,
   type Ready,
   ReadyStatus,
-} from "@jbwittner/front-api";
+} from "@jbwittner/shepod-front-api";
 import { Hono } from "hono";
 import { HttpStatus } from "./http-status.ts";
 import type { AgentRegistry } from "./registry.ts";

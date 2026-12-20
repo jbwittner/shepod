@@ -1,5 +1,5 @@
 {
-  "name": "@jbwittner/agent-protocol",
+  "name": "@jbwittner/shepod-agent-protocol",
   "version": "0.0.0",
   "description": "Contract between the core and the agents: WebSocket messages, agent status HTTP API, contract version.",
   "repository": {
