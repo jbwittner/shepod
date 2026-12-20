@@ -262,7 +262,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - delete the session.
 - **Credentials:** the driver reads the mounted secret and hands it to the SDK: the Claude token reread on each turn and passed in the SDK's `env`, the Codex session in its `CODEX_HOME` (point 5). Commands launched by the agent do not receive these variables, insofar as the SDK allows it.
   - _Nuance with the anti-goals:_ the `env` passed to the SDK is not the container's environment, and the token is written nowhere. If the SDK still passes this variable to the commands it launches (Claude Code's Bash tool), the accepted assumption covers it: an agent can read its own secrets anyway. To check during milestone 2a and to note, without blocking.
-- **Declared capabilities,** for example native questions, sub-agents, quotas, read-only.
+- **Declared capabilities,** for example native questions, sub-agents, quotas, read-only, terminal.
   - A missing **security** capability blocks the turn: read-only.
   - A missing **display** capability only makes the corresponding card disappear.
 - **Lost session:** if the resume fails because the SDK session no longer exists (disk lost), the driver opens a new session. The conversation shows "context lost: the agent starts over".
@@ -288,7 +288,8 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - the number of unacknowledged events;
   - the usage of `/home/node`;
   - the secrets present or missing, **by name**;
-  - the required tools, present or missing, with their version.
+  - the required tools, present or missing, with their version;
+  - the optional ones, such as `node-pty`, present or missing with the reason. They never make `/readyz` answer 503: an agent without a terminal can still work.
 
   It never gives the content of a secret, nor the text of a conversation.
 - **Authentication of `/status`:** the `Authorization: Bearer` header is compared in constant time with the content of `/run/secrets/core_token`, reread on each call. It is the token the core already holds for this agent: no new secret. Without the right token, the response is 401, without details.
@@ -315,7 +316,10 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - `SHEPOD_HTTP_PORT`: the HTTP API port, 8082 by default.
 
   The agent's disk is always its `HOME`.
-- **Prerequisites outside the project's image:** Linux, Node 24 or later, git and gh. `node-pty` comes with the npm package, prebuilt for amd64 and arm64. The worker checks these prerequisites at startup and names what is missing in `/readyz` and `/status`. It still starts its HTTP API, so that the core can say what is missing.
+- **Prerequisites outside the project's image:** Linux, Node 24 or later, git and gh. The worker checks these prerequisites at startup and names what is missing in `/readyz` and `/status`. It still starts its HTTP API, so that the core can say what is missing.
+- **`node-pty` is optional** (user's decision). It is an optional dependency of the npm package, prebuilt for amd64 and arm64, and always present in the project's base image.
+  - Where it cannot be installed or loaded (Alpine, an architecture without a prebuilt binary, no build tools), the worker still starts, without the "terminal" capability.
+  - The front end then shows why rather than hiding the terminal silently: "terminal unavailable: node-pty could not be installed". `/status` lists it as missing, with the reason.
 - **On a VM or a VPS:**
   - a single agent per VM (next point);
   - the worker runs under a dedicated user, **without `sudo`**. Its secrets are files in mode `0400` owned by that user;
@@ -335,7 +339,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 - One shared clone per repository in `~/repos`, one worktree per conversation in `~/sessions/<id>`, on the `agent/<id>` branch.
 - A missing worktree is recreated from `agent/<id>` if the branch exists on the remote repository, otherwise from the default branch.
-- **The changes view:** the core requests it from the agent, which returns the diff of the worktree against its base.
+- **The changes view:** the core requests it from the agent, which returns the diff of the worktree against its base, untracked files included: a file the agent created shows up there, without opening the terminal.
 
 **Repository instructions: followed by all agents** (user's decision). The agent reads the whole repository anyway, so ignoring these files would not protect it from a booby-trapped instruction.
 
