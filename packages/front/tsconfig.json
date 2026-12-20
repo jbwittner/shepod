@@ -1,0 +1,9 @@
+{
+  "extends": "$app/tsconfig",
+  "compilerOptions": {
+    "strict": true,
+    // "source": the contracts (@shepod/front-api) are typechecked from their sources, without a prior build.
+    "customConditions": ["source"]
+  },
+  "include": ["src", "vite.config.ts"]
+}
