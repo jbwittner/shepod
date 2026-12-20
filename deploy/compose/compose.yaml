@@ -1,0 +1,86 @@
+# Shepod on Docker Compose: the core and one agent named "demo".
+# Images pinned by SHEPOD_VERSION; compose.override.yaml builds them from source for local development.
+# Before the first start: ./init-secrets.sh demo
+name: shepod
+
+x-agent: &agent
+  image: ${SHEPOD_IMAGE_PREFIX:-shepod}/agent:${SHEPOD_VERSION:-dev}
+  restart: unless-stopped
+  stop_grace_period: 30s
+  # The agent keeps sudo (see the spec), so no no-new-privileges here.
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:8082/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+      ]
+    interval: 15s
+    timeout: 3s
+    retries: 3
+    start_period: 10s
+  deploy:
+    resources:
+      limits: { cpus: "2", memory: 2g }
+  networks: [agents, egress]
+
+services:
+  core:
+    image: ${SHEPOD_IMAGE_PREFIX:-shepod}/core:${SHEPOD_VERSION:-dev}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    stop_grace_period: 30s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # Published on 127.0.0.1 (or a VPN address), never on all interfaces.
+    ports: ["127.0.0.1:${SHEPOD_HTTP_PORT:-8080}:8080"]
+    secrets:
+      # One file per agent: the core checks each agent's token and calls its /status with it.
+      - source: core_token_demo
+        target: /run/secrets/core_tokens/demo
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512m }
+    networks: [front, agents]
+
+  agent-demo:
+    <<: *agent
+    environment:
+      SHEPOD_AGENT_NAME: demo
+      SHEPOD_CORE_URL: ws://core:8081
+    secrets:
+      - source: core_token_demo
+        target: core_token
+    volumes:
+      # The agent's disk: disposable, deleting the volume loses worktrees and sessions.
+      - agent-demo-home:/home/node
+
+networks:
+  # Published port of the core.
+  front: {}
+  # Core's port 8081 and agents' port 8082; no Internet access through it.
+  agents:
+    internal: true
+  # The agents' way out to the Internet (GitHub, model providers).
+  egress: {}
+
+volumes:
+  agent-demo-home: {}
+
+secrets:
+  core_token_demo:
+    file: ./secrets/core_token_demo

@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/build
+**/.svelte-kit
+**/coverage
+.git
+.vscode
+docs
+deploy
+spikes
+**/.env
+**/.env.*
