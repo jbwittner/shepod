@@ -104,6 +104,7 @@ test/helpers.ts
 - **A single `return`, at the end of the method:** no early return, no guard clause.
   - Store the result in a variable and choose it with `if` / `else if` / `else`.
   - This holds for route handlers and callbacks too; a `void` method has no `return` at all.
+  - A `throw` that refuses an invalid input is allowed anywhere: it is not a return. The normal path still ends with the single `return`.
 - **Always braces, one statement per line:** never `if (x) return;` on one line.
 - **Types are always explicit, and never `any`** (enforced by Biome):
   - every parameter and every return type is declared, on functions, methods and named arrow functions (`useExplicitType`);
