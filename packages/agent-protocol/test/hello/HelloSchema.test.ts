@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HelloSchema, isSupportedProtocolVersion, PROTOCOL_VERSION } from "./index.ts";
+import { HelloSchema, PROTOCOL_VERSION } from "../../src/index.ts";
 
 const hello = {
   type: "hello",
@@ -24,14 +24,5 @@ describe("HelloSchema", () => {
 
   it("rejects an instance identifier that is not a UUID", () => {
     expect(HelloSchema.safeParse({ ...hello, instanceId: "1" }).success).toBe(false);
-  });
-});
-
-describe("isSupportedProtocolVersion", () => {
-  it("accepts the current and the previous version only", () => {
-    expect(isSupportedProtocolVersion(PROTOCOL_VERSION)).toBe(true);
-    expect(isSupportedProtocolVersion(PROTOCOL_VERSION - 1)).toBe(true);
-    expect(isSupportedProtocolVersion(PROTOCOL_VERSION + 1)).toBe(false);
-    expect(isSupportedProtocolVersion(PROTOCOL_VERSION - 2)).toBe(false);
   });
 });

@@ -1,0 +1,78 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Hello, PROTOCOL_VERSION } from "@shepod/agent-protocol";
+import { vi } from "vitest";
+import WebSocket from "ws";
+import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
+import { type AgentConnection, AgentRegistry } from "../src/registry.ts";
+
+/** Creates a temporary core_tokens/ folder holding one token file per agent. */
+export function tokensDir(tokens: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "shepod-tokens-"));
+  for (const [agent, token] of Object.entries(tokens)) {
+    writeFileSync(join(dir, agent), `${token}\n`);
+  }
+  return dir;
+}
+
+/** Creates a temporary built front end holding only an index.html with this content. */
+export function frontEndDir(indexHtml: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "shepod-front-"));
+  writeFileSync(join(dir, "index.html"), indexHtml);
+  return dir;
+}
+
+/** A connection of the given instance whose close() is a spy, as the registry receives it. */
+export function fakeConnection(instanceId: string): AgentConnection {
+  return { instanceId, agentVersion: "0.0.0", protocolVersion: 1, close: vi.fn() };
+}
+
+/** A running agents' server for the agent "demo" (token "token-demo"), on a free local port. */
+export type RunningAgentServer = { url: string; registry: AgentRegistry; agents: AgentServer };
+
+/** Starts the agents' server on a free port; the caller closes it with agents.close(). */
+export async function startAgentServer(): Promise<RunningAgentServer> {
+  const registry = new AgentRegistry(tokensDir({ demo: "token-demo" }));
+  const agents = createAgentServer(registry);
+  await new Promise<void>((resolve) => {
+    agents.server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = agents.server.address() as AddressInfo;
+  return { url: `ws://127.0.0.1:${port}`, registry, agents };
+}
+
+/** A valid hello of the agent "demo", with the given fields replaced. */
+export function helloOf(overrides: Partial<Hello> = {}): Hello {
+  return {
+    type: "hello",
+    agent: "demo",
+    protocolVersion: PROTOCOL_VERSION,
+    agentVersion: "0.0.0",
+    instanceId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    ...overrides,
+  };
+}
+
+/** What the core answered to a connection: its first message, its close code or its HTTP status. */
+export type ExchangeResult = { welcome?: unknown; code?: number; status?: number };
+
+/** Opens a connection with this token, sends the hello, and resolves with the core's first answer. */
+export function exchange(url: string, token: string, message: Hello): Promise<ExchangeResult> {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(url, { headers: { authorization: `Bearer ${token}` } });
+    ws.on("open", () => {
+      ws.send(JSON.stringify(message));
+    });
+    ws.on("message", (data) => {
+      resolve({ welcome: JSON.parse(data.toString()) });
+    });
+    ws.on("close", (code) => {
+      resolve({ code });
+    });
+    ws.on("unexpected-response", (_request, response) => {
+      resolve({ status: response.statusCode });
+    });
+  });
+}
