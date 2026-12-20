@@ -1,9 +1,9 @@
-import { type Hello, HelloSchema, PROTOCOL_VERSION } from "@shepod/agent-protocol";
+import { type Hello, HelloSchema, MessageType, PROTOCOL_VERSION } from "@shepod/agent-protocol";
 
-/** The hello message an agent sends to the core when it opens the WebSocket. */
+/** The hello this agent sends when it opens the WebSocket; throws when the name is invalid. */
 export function helloMessage(agent: string, agentVersion: string, instanceId: string): Hello {
   return HelloSchema.parse({
-    type: "hello",
+    type: MessageType.hello,
     agent,
     protocolVersion: PROTOCOL_VERSION,
     agentVersion,

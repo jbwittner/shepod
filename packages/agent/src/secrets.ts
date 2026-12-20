@@ -1,12 +1,22 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** Reads a secret file, reread on each call so that a rotated secret takes effect without restart. */
+/** File holding the token this agent uses to talk to the core. */
+export const CORE_TOKEN_FILE = "core_token";
+
+/**
+ * Reads a secret file without its surrounding spaces; undefined when it is missing or empty.
+ * Reread on each call, so that a rotated secret takes effect without a restart.
+ */
 export function readSecret(secretsDir: string, name: string): string | undefined {
+  let secret: string | undefined;
   try {
-    const value = readFileSync(join(secretsDir, name), "utf8").trim();
-    return value || undefined;
+    const content = readFileSync(join(secretsDir, name), "utf8").trim();
+    if (content !== "") {
+      secret = content;
+    }
   } catch {
-    return undefined;
+    // A missing secret is reported by /readyz and /status, by name.
   }
+  return secret;
 }
