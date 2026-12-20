@@ -88,7 +88,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          registry-url: https://registry.npmjs.org
+          # The GitHub npm registry: packages are scoped to the repository owner.
+          registry-url: https://npm.pkg.github.com
+          scope: "@jbwittner"
 
       # On a pull request: a dry run, with no login and no secret, so that forks run safely too.
       - name: Build the images (dry run)
@@ -128,14 +130,10 @@ jobs:
               --tag "ghcr.io/${owner}/shepod-${target}:${tag}" --push .
           done
 
-      # On main: npm under the dist-tag main, never latest; skipped until NPM_TOKEN exists.
+      # On main: npm on the GitHub registry, under the dist-tag main, never latest.
+      # The job's own token publishes, as for ghcr.io: no npm secret to manage.
       - name: Publish the npm packages
         if: github.event_name == 'push'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "::warning::NPM_TOKEN is not set: npm packages not published"
-          else
-            .github/scripts/publish-npm.sh "${VERSION}" main
-          fi
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/publish-npm.sh "${VERSION}" main

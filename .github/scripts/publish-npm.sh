@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Publishes the npm tarballs packed by the verify job: publish-npm.sh <version> <dist-tag>.
+# Publishes the npm tarballs packed by the verify job to the GitHub npm registry:
+# publish-npm.sh <version> <dist-tag>.
 # A version already on the registry is skipped, so that a rerun after a partial publish succeeds.
 set -euo pipefail
 
@@ -15,6 +16,6 @@ for package in agent-protocol agent; do
   if [ "${published}" = "${version}" ]; then
     echo "${name}@${version} is already published: skipped"
   else
-    npm publish "${tarball}" --tag "${dist_tag}" --access public
+    npm publish "${tarball}" --tag "${dist_tag}"
   fi
 done
