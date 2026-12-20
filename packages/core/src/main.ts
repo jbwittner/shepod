@@ -3,7 +3,7 @@ import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { createAgentServer } from "./agent-socket.ts";
 import { createApp } from "./app.ts";
 import { coreTokensDir, databaseUrlFile, readConfig } from "./config.ts";
-import { DATABASE_CHECK_TIMEOUT_MS, isDatabaseReady } from "./database.ts";
+import { DATABASE_CHECK_TIMEOUT_SECONDS, isDatabaseReady } from "./database.ts";
 import { log } from "./log.ts";
 import { AgentRegistry } from "./registry.ts";
 
@@ -22,7 +22,7 @@ let isShuttingDown = false;
 
 /** Whether Postgres answers now, read from the database_url secret on each call. */
 function checkDatabase(): Promise<boolean> {
-  return isDatabaseReady(databaseUrlFile(config), DATABASE_CHECK_TIMEOUT_MS);
+  return isDatabaseReady(databaseUrlFile(config), DATABASE_CHECK_TIMEOUT_SECONDS);
 }
 
 const app = createApp({
