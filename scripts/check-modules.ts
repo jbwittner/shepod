@@ -4,6 +4,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+/** Scope of the repository's own packages. */
+const OWN_SCOPE = "@shepod/";
+
+/** The only version a module may give to another module of the repository. */
+const WORKSPACE_VERSION = "workspace:*";
+
+/** Folder that holds the shipped modules, one per subfolder. */
+const PACKAGES_DIR = "packages";
+
+/** Exit code when a dependency breaks the rules. */
+const EXIT_CODE_INVALID = 1;
+
 /** For each module, the repository modules it is allowed to use. */
 const ALLOWED: Record<string, string[]> = {
   "@shepod/agent-protocol": [],
@@ -13,6 +25,7 @@ const ALLOWED: Record<string, string[]> = {
   "@shepod/front": ["@shepod/front-api"],
 };
 
+/** The parts of a package.json this check reads. */
 type Manifest = {
   name: string;
   dependencies?: Record<string, string>;
@@ -23,34 +36,38 @@ type Manifest = {
 const root = join(import.meta.dirname, "..");
 const errors: string[] = [];
 
-for (const dir of readdirSync(join(root, "packages"))) {
-  const manifest = JSON.parse(
-    readFileSync(join(root, "packages", dir, "package.json"), "utf8"),
-  ) as Manifest;
+for (const folder of readdirSync(join(root, PACKAGES_DIR))) {
+  const manifestPath = join(root, PACKAGES_DIR, folder, "package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
   const allowed = ALLOWED[manifest.name];
-  if (!allowed) {
-    errors.push(
-      `${manifest.name} (packages/${dir}) : unknown module, declare it in scripts/check-modules.ts`,
-    );
-    continue;
-  }
-  const deps = {
-    ...manifest.dependencies,
-    ...manifest.devDependencies,
-    ...manifest.peerDependencies,
-  };
-  for (const [dep, version] of Object.entries(deps)) {
-    if (dep.startsWith("@shepod/") && !allowed.includes(dep)) {
-      errors.push(`${manifest.name} is not allowed to depend on ${dep}`);
-    }
-    if (dep.startsWith("@shepod/") && version !== "workspace:*") {
-      errors.push(`${manifest.name} : ${dep} must be declared as "workspace:*"`);
+
+  if (allowed === undefined) {
+    const location = `${PACKAGES_DIR}/${folder}`;
+    errors.push(`${manifest.name} (${location}): unknown module, declare it in this script`);
+  } else {
+    const dependencies = {
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+      ...manifest.peerDependencies,
+    };
+    for (const [dependency, version] of Object.entries(dependencies)) {
+      const isOwnModule = dependency.startsWith(OWN_SCOPE);
+      if (isOwnModule && !allowed.includes(dependency)) {
+        errors.push(`${manifest.name} is not allowed to depend on ${dependency}`);
+      }
+      if (isOwnModule && version !== WORKSPACE_VERSION) {
+        errors.push(`${manifest.name}: ${dependency} must be declared as "${WORKSPACE_VERSION}"`);
+      }
     }
   }
 }
 
 if (errors.length > 0) {
-  for (const e of errors) console.error(`✗ ${e}`);
-  process.exit(1);
+  for (const error of errors) {
+    console.error(`✗ ${error}`);
+  }
+  process.exit(EXIT_CODE_INVALID);
+} else {
+  const moduleCount = Object.keys(ALLOWED).length;
+  console.log(`✓ module dependencies are valid (${moduleCount} modules)`);
 }
-console.log(`✓ module dependencies are valid (${Object.keys(ALLOWED).length} modules)`);
