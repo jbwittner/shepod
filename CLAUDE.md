@@ -66,6 +66,17 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
   - the agent image is a contract that users extend with `FROM`: user `node` (uid 1000), `HOME=/home/node` as the agent's disk, port 8082, entry point `shepod-agent`;
   - the worker can also be installed with npm in another image or on a VM.
 
+## Secrets, and what an agent never does alone
+
+- **Secrets are never displayed nor committed:** no `auth.json`, token or file from `/run/secrets/` or a `.dev/` or `deploy/compose/secrets/` folder.
+  - Copy one only when a plan asks for it, and only into a folder git ignores, such as `.codex-home*`.
+  - Every transcript or result that gets committed goes through the plan's redaction function.
+  - Before a commit, `git status --short` must list nothing under `.codex-home*`, `work/`, `.dev/` or `deploy/compose/secrets/`.
+- **An agent stops and asks the owner** before:
+  - logging in to ChatGPT or Claude (`codex login`, `claude setup-token`): the owner does it;
+  - rewriting git history (force push, rebase of a pushed branch);
+  - pushing to `main`: every change goes through a pull request.
+
 ## Coding rules (mandatory)
 
 These rules were set by the project owner and apply to every change.
