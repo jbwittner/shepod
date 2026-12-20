@@ -25,7 +25,7 @@ pnpm --filter @jbwittner/core exec vitest run test/registry/accept.test.ts -t "s
 The CI (`.github/workflows/ci.yml`) has two jobs:
 
 - `verify` runs `pnpm check` and gitleaks;
-- `publish` runs after it. On a pull request, it is a dry run: it builds the images and packs the npm packages. On `main`, it pushes the images as `main-<sha>` and publishes the npm packages as `<version>-main-<sha>`.
+- `publish` runs after it. On a pull request, it is a dry run: it builds the images and packs the npm packages. On `main`, it pushes the images as `main-<sha>` and publishes the npm packages to the GitHub npm registry as `<version>-main-<sha>`.
 
 There is only one long-lived branch, `main`, and every change goes through a pull request to it. Actions are pinned by SHA, with the version in a comment.
 
