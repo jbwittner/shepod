@@ -119,7 +119,9 @@ jobs:
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           tag="main-${GITHUB_SHA::7}"
-          docker buildx create --use
+          # The builder runs privileged and holds the ghcr credentials: its image is pinned too.
+          docker buildx create --use \
+            --driver-opt "image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
           for target in core agent; do
             docker buildx build --platform linux/amd64,linux/arm64 --target "${target}" \
               --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
@@ -135,6 +137,5 @@ jobs:
           if [ -z "${NODE_AUTH_TOKEN}" ]; then
             echo "::warning::NPM_TOKEN is not set: npm packages not published"
           else
-            npm publish "./npm-packages/shepod-agent-protocol-${VERSION}.tgz" --tag main --access public
-            npm publish "./npm-packages/shepod-agent-${VERSION}.tgz" --tag main --access public
+            .github/scripts/publish-npm.sh "${VERSION}" main
           fi
