@@ -22,6 +22,8 @@ export type AppDeps = {
   registry: Pick<AgentRegistry, "list">;
   /** True once SIGTERM is received: /readyz then answers 503. */
   isShuttingDown: () => boolean;
+  /** Whether Postgres answers a simple query; /readyz answers 503 when it does not. */
+  isDatabaseReady: () => Promise<boolean>;
   /** Folder of the built front end; when absent, only the API is served. */
   staticDir?: string | undefined;
 };
@@ -32,11 +34,20 @@ export function createApp(deps: AppDeps): Hono {
 
   app.get(CorePath.livez, (c) => c.json({ status: LiveStatus.ok } satisfies Live));
 
-  app.get(CorePath.readyz, (c) => {
+  app.get(CorePath.readyz, async (c) => {
     let response: Response;
+    const isShuttingDown = deps.isShuttingDown();
+    // The database is not queried during shutdown: the answer is 503 either way.
+    let isDatabaseReady = false;
+    if (!isShuttingDown) {
+      isDatabaseReady = await deps.isDatabaseReady();
+    }
     // During shutdown, Kubernetes and Compose must stop sending traffic before the process exits.
-    if (deps.isShuttingDown()) {
+    if (isShuttingDown) {
       const body: Ready = { status: ReadyStatus.shuttingDown };
+      response = c.json(body, HttpStatus.serviceUnavailable);
+    } else if (!isDatabaseReady) {
+      const body: Ready = { status: ReadyStatus.databaseUnavailable };
       response = c.json(body, HttpStatus.serviceUnavailable);
     } else {
       const body: Ready = { status: ReadyStatus.ready };

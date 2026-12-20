@@ -8,7 +8,7 @@ This guide takes you from a fresh machine to a running Shepod built from sources
 - **pnpm**, at the version pinned by `packageManager` in `package.json`. Either:
   - let Node's corepack provide it: `corepack enable pnpm`;
   - or install pnpm with your package manager (Homebrew, Nix…). Check with `pnpm --version` from the repository: it must print the pinned version. See [Tips](tips.md#pnpm) if it does not.
-- **Docker**, only to build the images or run Docker Compose.
+- **Docker**, to run Postgres, build the images or run Docker Compose.
 - **VS Code** is optional; the repository recommends the Biome extension (`.vscode/extensions.json`), which formats on save.
 
 ## 2. Install the workspace
@@ -24,12 +24,22 @@ pnpm check
 
 ## 3. Run Shepod from sources
 
-Create once a token shared by the core and an agent named `demo`. The `.dev/` folder is ignored by git.
+Create once the secrets: a token shared by the core and an agent named `demo`, and a password and connection URL for Postgres. The `.dev/` folder is ignored by git.
 
 ```bash
 mkdir -p .dev/core/core_tokens .dev/agent
 openssl rand -hex 32 | tee .dev/core/core_tokens/demo > .dev/agent/core_token
+openssl rand -hex 32 > .dev/postgres_password
+echo "postgres://shepod:$(cat .dev/postgres_password)@127.0.0.1:5432/shepod" > .dev/core/database_url
 ```
+
+Start a local Postgres, published on `127.0.0.1:5432` only, with its data in the `shepod-dev-postgres` volume:
+
+```bash
+docker run -d --name shepod-dev-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_USER=shepod -e POSTGRES_DB=shepod -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password -v "$PWD/.dev/postgres_password:/run/secrets/postgres_password:ro" -v shepod-dev-postgres:/var/lib/postgresql postgres:18-alpine
+```
+
+The next times, `docker start shepod-dev-postgres` is enough.
 
 Then start each module in its own terminal:
 
@@ -51,7 +61,7 @@ pnpm --filter @jbwittner/shepod-front dev
 | agent  | 8082 (status API)                    | restarts on each change (`node --watch`)                       |
 | front  | the Vite port shown in its terminal  | hot reload; `/api`, `/livez`, `/readyz` go to the core on 8080 |
 
-Open the front end at the address Vite prints (by default <http://localhost:5173>). No build is needed between modules: each one reads the others' TypeScript sources directly.
+The core logs `"database checked"` with `"isReachable": true` once it reaches Postgres. Open the front end at the address Vite prints (by default <http://localhost:5173>). No build is needed between modules: each one reads the others' TypeScript sources directly.
 
 ## 4. Everyday commands
 

@@ -1,4 +1,4 @@
-# Shepod on Docker Compose: the core and one agent named "demo".
+# Shepod on Docker Compose: Postgres, the core and one agent named "demo".
 # Images pinned by SHEPOD_VERSION; compose.override.yaml builds them from source for local development.
 # Before the first start: ./init-secrets.sh demo
 name: shepod
@@ -26,6 +26,33 @@ x-agent: &agent
   networks: [agents, egress]
 
 services:
+  postgres:
+    # Pinned by digest; the tag says which version it is.
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      POSTGRES_USER: shepod
+      POSTGRES_DB: shepod
+      # The password is a secret file, never an environment variable.
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      # Since Postgres 18, PGDATA is /var/lib/postgresql/18/docker: the volume is mounted one level up.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=shepod", "--dbname=shepod"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512m }
+    # Not published: only the core reaches it, on the db network.
+    networks: [db]
+
   core:
     image: ${SHEPOD_IMAGE_PREFIX:-shepod}/core:${SHEPOD_VERSION:-dev}
     restart: unless-stopped
@@ -36,7 +63,12 @@ services:
     cap_drop: [ALL]
     # Published on 127.0.0.1 (or a VPN address), never on all interfaces.
     ports: ["127.0.0.1:${SHEPOD_HTTP_PORT:-8080}:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
     secrets:
+      # Postgres connection URL, password included; /readyz answers 503 while Postgres does not answer.
+      - database_url
       # One file per agent: the core checks each agent's token and calls its /status with it.
       - source: core_token_demo
         target: /run/secrets/core_tokens/demo
@@ -55,7 +87,7 @@ services:
     deploy:
       resources:
         limits: { cpus: "1", memory: 512m }
-    networks: [front, agents]
+    networks: [front, agents, db]
 
   agent-demo:
     <<: *agent
@@ -70,6 +102,9 @@ services:
       - agent-demo-home:/home/node
 
 networks:
+  # Postgres and the core only; no Internet access through it.
+  db:
+    internal: true
   # Published port of the core.
   front: {}
   # Core's port 8081 and agents' port 8082; no Internet access through it.
@@ -79,8 +114,14 @@ networks:
   egress: {}
 
 volumes:
+  # The core's state: deleting it loses every conversation. Its backups are the user's responsibility.
+  postgres-data: {}
   agent-demo-home: {}
 
 secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  database_url:
+    file: ./secrets/database_url
   core_token_demo:
     file: ./secrets/core_token_demo

@@ -21,8 +21,11 @@ Secrets are files under `SHEPOD_SECRETS_DIR`, never environment variables. They 
 
 | File                  | Read by | Content                                                    |
 | --------------------- | ------- | ---------------------------------------------------------- |
+| `database_url`        | core    | the Postgres connection URL, password included             |
 | `core_tokens/<agent>` | core    | one file per agent: the token that agent must present      |
 | `core_token`          | agent   | this agent's token, the same value as in the core's folder |
+
+The core opens a connection with `database_url` on each `/readyz`, so a rotated URL needs no restart. It never logs the URL, which holds the password.
 
 The core compares the token in constant time against `core_tokens/<agent>`, rereading those files on each connection. It refuses an agent with a wrong name, a contract version other than the current or the previous one, or a second live instance of the same agent.
 
@@ -35,4 +38,4 @@ The core compares the token in constant time against `core_tokens/<agent>`, rere
 | 8082 | agent  | `GET /livez`, `GET /readyz`, and `GET /status` with the agent's core token; `/status` reports the last refusal |
 
 - `/livez` answers while the process is alive. An agent's `/livez` never depends on the core.
-- `/readyz` answers 200 when the server is ready. The core's turns 503 during a graceful shutdown (SIGTERM); an agent's answers 503 with the list of what it misses, such as its token.
+- `/readyz` answers 200 when the server is ready. The core's turns 503 with `shutting_down` during a graceful shutdown (SIGTERM), and with `database_unavailable` when Postgres does not answer a `SELECT 1` within 2 seconds or `database_url` is missing. An agent's answers 503 with the list of what it misses, such as its token.

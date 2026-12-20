@@ -26,6 +26,7 @@
     "@jbwittner/shepod-agent-protocol": "workspace:*",
     "@jbwittner/shepod-front-api": "workspace:*",
     "hono": "catalog:",
+    "postgres": "catalog:",
     "ws": "catalog:"
   },
   "devDependencies": {

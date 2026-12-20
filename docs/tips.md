@@ -29,13 +29,15 @@
   It reports the last reason the core refused the agent, if any.
 - **An agent is refused**: its token must be the same in the core (`core_tokens/<agent>`) and the agent (`core_token`), and its name must match the token file's name. Only one instance of an agent may be connected at a time.
 - **A new token is taken without a restart**: secrets are reread on each use.
+- **`/readyz` answers `database_unavailable`**: Postgres is stopped or unreachable, or `database_url` is missing or wrong. From sources, check `docker ps` for `shepod-dev-postgres` and the URL in `.dev/core/database_url`. With Compose, check `docker compose ps postgres`, and rerun `./init-secrets.sh` if the secret files are missing.
 - **The front end shows no data**: the core must be running on port 8080, since the Vite server proxies `/api` to it.
 
 ## Docker Compose
 
 - **Follow the logs**: `docker compose logs -f core agent-demo`. Each line is one JSON object.
 - **Rebuild after a change in the sources**: `docker compose up -d --build`.
-- **Start over**: `docker compose down -v` also deletes the agents' disks (worktrees and sessions).
+- **Start over**: `docker compose down -v` also deletes the database and the agents' disks (worktrees and sessions).
+- **Open a SQL shell**: `docker compose exec postgres psql --username=shepod shepod`.
 - **Build one image only**: `docker build --target core -t shepod/core:dev .` (or `--target agent`), from the repository's root.
 
 ## Secrets

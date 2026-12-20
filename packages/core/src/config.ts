@@ -20,6 +20,9 @@ export const DEFAULT_SECRETS_DIR = "/run/secrets";
 /** Folder of the secrets that holds one token file per agent. */
 export const CORE_TOKENS_DIR_NAME = "core_tokens";
 
+/** Secret file that holds the Postgres connection URL, with its password. */
+export const DATABASE_URL_FILE_NAME = "database_url";
+
 /** Lowest valid TCP port number. */
 const MIN_PORT = 1;
 
@@ -32,7 +35,7 @@ export type CoreConfig = {
   httpPort: number;
   /** Port of the agents: WebSocket only. */
   agentPort: number;
-  /** Folder of the secrets: core_tokens/<agent>, later database_url and front_token. */
+  /** Folder of the secrets: core_tokens/<agent>, database_url, later front_token. */
   secretsDir: string;
   /** Folder of the built front end; when absent, the core serves the API only. */
   staticDir: string | undefined;
@@ -47,6 +50,11 @@ export function readConfig(env: NodeJS.ProcessEnv): CoreConfig {
     staticDir: readText(env, CoreEnv.staticDir),
   };
   return config;
+}
+
+/** The secret file that holds the Postgres connection URL. */
+export function databaseUrlFile(config: CoreConfig): string {
+  return join(config.secretsDir, DATABASE_URL_FILE_NAME);
 }
 
 /** The folder that holds one token file per agent. */

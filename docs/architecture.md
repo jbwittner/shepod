@@ -6,13 +6,13 @@ The design and its reasons are in the [V1 design](specs/2026-12-18-v1-scope-desi
 
 A pnpm monorepo, organized like the modules of a Maven project: each module has its own `package.json`, dependencies, build and tests, and could move to its own repository.
 
-| Module                    | Package                            | Role                                                                                      | Depends on                    |
-| ------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------- |
-| `packages/agent-protocol` | `@jbwittner/shepod-agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API, contract version        | —                             |
-| `packages/front-api`      | `@jbwittner/shepod-front-api`      | Core ↔ front end contract: JSON API and SSE events; browser-safe                          | —                             |
-| `packages/core`           | `@jbwittner/shepod-core`           | Hono server: API, agents' WebSocket; serves the built front end; reads the agents' status | `agent-protocol`, `front-api` |
-| `packages/agent`          | `@jbwittner/shepod-agent`          | Worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP   | `agent-protocol`              |
-| `packages/front`          | `@jbwittner/shepod-front`          | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                 | `front-api`                   |
+| Module                    | Package                            | Role                                                                                    | Depends on                    |
+| ------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------- |
+| `packages/agent-protocol` | `@jbwittner/shepod-agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API, contract version      | —                             |
+| `packages/front-api`      | `@jbwittner/shepod-front-api`      | Core ↔ front end contract: JSON API and SSE events; browser-safe                        | —                             |
+| `packages/core`           | `@jbwittner/shepod-core`           | Hono server: API, agents' WebSocket, Postgres; serves the built front end               | `agent-protocol`, `front-api` |
+| `packages/agent`          | `@jbwittner/shepod-agent`          | Worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP | `agent-protocol`              |
+| `packages/front`          | `@jbwittner/shepod-front`          | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                               | `front-api`                   |
 
 ```
 agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── front

@@ -2,7 +2,8 @@ import { serve } from "@hono/node-server";
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { createAgentServer } from "./agent-socket.ts";
 import { createApp } from "./app.ts";
-import { coreTokensDir, readConfig } from "./config.ts";
+import { coreTokensDir, databaseUrlFile, readConfig } from "./config.ts";
+import { DATABASE_CHECK_TIMEOUT_MS, isDatabaseReady } from "./database.ts";
 import { log } from "./log.ts";
 import { AgentRegistry } from "./registry.ts";
 
@@ -19,14 +20,28 @@ const config = readConfig(process.env);
 const registry = new AgentRegistry(coreTokensDir(config));
 let isShuttingDown = false;
 
+/** Whether Postgres answers now, read from the database_url secret on each call. */
+function checkDatabase(): Promise<boolean> {
+  return isDatabaseReady(databaseUrlFile(config), DATABASE_CHECK_TIMEOUT_MS);
+}
+
 const app = createApp({
   registry,
   isShuttingDown: () => isShuttingDown,
+  isDatabaseReady: checkDatabase,
   staticDir: config.staticDir,
 });
 const http = serve({ fetch: app.fetch, port: config.httpPort }, (info) => {
   const agents = registry.knownAgents();
   log("info", "core started", { port: info.port, protocolVersion: PROTOCOL_VERSION, agents });
+  // Only a yes or no: the URL holds the password and is never logged.
+  checkDatabase()
+    .then((isReachable) => {
+      log("info", "database checked", { isReachable });
+    })
+    .catch((error: unknown) => {
+      log("error", "database check failed", { error: String(error) });
+    });
 });
 
 const agentServer = createAgentServer(registry);

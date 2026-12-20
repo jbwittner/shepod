@@ -1,11 +1,13 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
+import type { AgentSummary } from "@jbwittner/shepod-front-api";
 import { vi } from "vitest";
 import WebSocket from "ws";
 import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
+import type { AppDeps } from "../src/app.ts";
 import { type AgentConnection, AgentRegistry } from "../src/registry.ts";
 
 /** Creates a temporary core_tokens/ folder holding one token file per agent. */
@@ -15,6 +17,16 @@ export function tokensDir(tokens: Record<string, string>): string {
     writeFileSync(join(dir, agent), `${token}\n`);
   }
   return dir;
+}
+
+/** The dependencies of a running core with no agent and a reachable database, with the given ones replaced. */
+export function appDeps(overrides: Partial<AppDeps> = {}): AppDeps {
+  return {
+    registry: { list: (): AgentSummary[] => [] },
+    isShuttingDown: (): boolean => false,
+    isDatabaseReady: (): Promise<boolean> => Promise.resolve(true),
+    ...overrides,
+  };
 }
 
 /** Creates a temporary built front end holding only an index.html with this content. */
@@ -75,4 +87,41 @@ export function exchange(url: string, token: string, message: Hello): Promise<Ex
       resolve({ status: response.statusCode });
     });
   });
+}
+
+/** A free local port that nothing listens on: connecting to it is refused. */
+export async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+  return port;
+}
+
+/** A local TCP server that accepts connections and never answers, like a hung database. */
+export type SilentServer = { port: number; close(): void };
+
+/** Starts a silent server on a free port; close() also drops the connections it accepted. */
+export async function startSilentServer(): Promise<SilentServer> {
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => {
+    sockets.push(socket);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  const close = (): void => {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    server.close();
+  };
+  return { port, close };
 }

@@ -1,6 +1,6 @@
 # Installation
 
-Shepod runs as one **core** (the API, the front end and the agents' WebSocket) and one container per **agent**. This guide installs it with Docker Compose. The [configuration guide](configuration.md) lists every variable and endpoint.
+Shepod runs as one **core** (the API, the front end and the agents' WebSocket), its **Postgres** database, and one container per **agent**. This guide installs it with Docker Compose. The [configuration guide](configuration.md) lists every variable and endpoint.
 
 ## Requirements
 
@@ -16,15 +16,19 @@ cd deploy/compose
 docker compose up -d --build
 ```
 
-1. `./init-secrets.sh demo` creates `secrets/core_token_demo`, the token shared by the core and the agent named `demo`. The `secrets/` folder is ignored by git. Running the script again keeps an existing token.
+1. `./init-secrets.sh demo` creates, in `secrets/`:
+   - `postgres_password` and `database_url`, the database's password and the core's connection URL;
+   - `core_token_demo`, the token shared by the core and the agent named `demo`.
+
+   The `secrets/` folder is ignored by git. Running the script again keeps the existing files and only creates the missing ones: rerun it after an update that adds a secret.
 2. `docker compose up -d --build` builds the `core` and `agent` images from the repository's sources (`compose.override.yaml`, read automatically next to `compose.yaml`) and starts them.
-3. Both containers turn `healthy` once their `/readyz` answers:
+3. The containers turn `healthy` once they answer: `pg_isready` for Postgres, `/readyz` for the core and the agent. The core waits for Postgres to be healthy before it starts, and its `/readyz` answers 503 whenever Postgres does not answer:
 
    ```bash
    docker compose ps
    ```
 
-The front end is on <http://127.0.0.1:8080>. The core is published on `127.0.0.1` only, never on all interfaces; change the host port with `SHEPOD_HTTP_PORT`.
+The front end is on <http://127.0.0.1:8080>. The core is published on `127.0.0.1` only, never on all interfaces; change the host port with `SHEPOD_HTTP_PORT`. Postgres is not published at all: only the core reaches it, on the internal `db` network.
 
 ## Add an agent
 
@@ -40,8 +44,10 @@ The core knows its agents from the files in `core_tokens/`: an agent whose token
 ```bash
 docker compose down              # stop; the agents' disks are kept
 git pull && docker compose up -d --build   # rebuild from the latest sources
-docker compose down -v           # stop and delete the agents' disks (worktrees and sessions are lost)
+docker compose down -v           # stop and delete the database and the agents' disks: everything is lost
 ```
+
+The database lives in the `postgres-data` volume. Its backups are your responsibility, for example with `docker compose exec postgres pg_dump --username=shepod shepod > shepod.sql`.
 
 ## Extend the agent image
 
