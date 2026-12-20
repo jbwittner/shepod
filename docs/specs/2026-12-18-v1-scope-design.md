@@ -510,6 +510,30 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
   - patch: everything else.
 - **One GitHub release per version,** whose notes say whether the contract version changes, what to do to update, and which agent versions the core accepts.
 
+**Branches and continuous integration** (user's decisions).
+
+- **A single long-lived branch, `main`.** Every change goes through a pull request to `main`; there is no `develop` branch, and no release workflow for now. Its design is ready for when it is needed: [release workflow, deferred design](2026-12-20-release-workflow-design.md).
+- **The version** is the `version` field of the `package.json` files, the same in every package. `pnpm check` fails if two packages disagree.
+- **The CI** is one GitHub Actions workflow, `.github/workflows/ci.yml`, with two jobs that run one after the other, on every pull request and every push to `main` (user's decision):
+  - **`verify`**: `pnpm check` (lint and formatting with Biome, module boundaries and versions, typecheck, tests, build), then gitleaks over the whole history. It then sets the version that will be published and packs `@shepod/agent` and `@shepod/agent-protocol` into tarballs (`pnpm pack`), which it hands to `publish` as a workflow artifact;
+  - **`publish`**, which starts only if `verify` passes:
+    - on a pull request it is a dry run: it builds the core and agent images without pushing them, and packs the npm packages without publishing them (`npm publish --dry-run`). This is what checks the Dockerfile and the packages;
+    - on `main` it builds the images for amd64 and arm64 and pushes them to ghcr.io with the tag `main-<sha>`. There is no moving tag such as `latest` or `main-latest`;
+    - on `main` it then publishes the tarballs of `@shepod/agent` and `@shepod/agent-protocol` to npm as `<version>-main-<sha>` (for example `0.1.0-main-3f2a1c9`), under the npm dist-tag `main`, never `latest`.
+  - Until an npm token is configured in the repository's secrets, the npm publication on `main` is skipped with a warning, so that `main` does not fail before the `@shepod` npm organization exists. _(My call.)_
+  - **Why two jobs rather than one:** GitHub grants permissions per job, not per step.
+    - Only `publish` may write packages (`packages: write`).
+    - `publish` neither installs the dependencies nor runs the tests: it publishes the tarballs packed by `verify` as they are, and builds the images inside Docker, where no token is mounted.
+    - Building the images in `publish` builds them once on `main`, and a pull request checks exactly what `main` will publish.
+- **The CI's own safety:**
+  - actions and images are pinned by SHA or digest;
+  - `verify` has a read-only token; `publish` may also write packages;
+  - no job of a pull request uses a secret, so pull requests from forks run safely.
+- **Merging:** the protection of `main` requires both jobs to pass.
+- **Prerequisites the owner handles:**
+  - create the `@shepod` organization on npm, then add an npm token to the repository's secrets;
+  - while the repository is private, the images on ghcr.io stay private too.
+
 **Documentation.**
 
 - One installation guide per target: Kubernetes, Docker Compose, derived image, other image, VM or VPS.

@@ -1,5 +1,6 @@
 // Checks that modules depend only on what they are allowed to see,
-// so that each one can one day move to its own repository.
+// so that each one can one day move to its own repository,
+// and that they all carry the same version: the project has one version.
 // Run by `pnpm check` (node scripts/check-modules.ts).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,6 +29,7 @@ const ALLOWED: Record<string, string[]> = {
 /** The parts of a package.json this check reads. */
 type Manifest = {
   name: string;
+  version: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -36,10 +38,14 @@ type Manifest = {
 const root = join(import.meta.dirname, "..");
 const errors: string[] = [];
 
+/** Each module's version, by module name: they must all be the same. */
+const versions = new Map<string, string>();
+
 for (const folder of readdirSync(join(root, PACKAGES_DIR))) {
   const manifestPath = join(root, PACKAGES_DIR, folder, "package.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
   const allowed = ALLOWED[manifest.name];
+  versions.set(manifest.name, manifest.version);
 
   if (allowed === undefined) {
     const location = `${PACKAGES_DIR}/${folder}`;
@@ -62,6 +68,12 @@ for (const folder of readdirSync(join(root, PACKAGES_DIR))) {
   }
 }
 
+const distinctVersions = new Set(versions.values());
+if (distinctVersions.size > 1) {
+  const listed = [...versions].map(([name, version]) => `${name} ${version}`).join(", ");
+  errors.push(`modules must share one version: ${listed}`);
+}
+
 if (errors.length > 0) {
   for (const error of errors) {
     console.error(`✗ ${error}`);
@@ -69,5 +81,5 @@ if (errors.length > 0) {
   process.exit(EXIT_CODE_INVALID);
 } else {
   const moduleCount = Object.keys(ALLOWED).length;
-  console.log(`✓ module dependencies are valid (${moduleCount} modules)`);
+  console.log(`✓ module dependencies and versions are valid (${moduleCount} modules)`);
 }

@@ -20,8 +20,14 @@ pnpm --filter @shepod/core test                                          # one m
 pnpm --filter @shepod/core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
 
-- **Name trap:** the root `package.json` is named `@shepod/agent-protocol` by mistake. `pnpm --filter @shepod/agent-protocol …` therefore also matches the root, and runs every module's scripts. To target the contract package alone, use `pnpm --dir packages/agent-protocol …`.
 - **Biome formats more than TypeScript:** it also formats Markdown, YAML (the compose files) and Svelte, and `pnpm lint` fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
+
+The CI (`.github/workflows/ci.yml`) has two jobs:
+
+- `verify` runs `pnpm check` and gitleaks;
+- `publish` runs after it. On a pull request, it is a dry run: it builds the images and packs the npm packages. On `main`, it pushes the images as `main-<sha>` and publishes the npm packages as `<version>-main-<sha>`.
+
+There is only one long-lived branch, `main`, and every change goes through a pull request to it. Actions are pinned by SHA, with the version in a comment.
 
 To run the project, see the README's "Run it" section:
 

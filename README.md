@@ -100,4 +100,5 @@ Environment variables carry names, paths and ports only; secrets are always file
 ## Documents
 
 - [V1 design](docs/specs/2026-12-18-v1-scope-design.md): intent, stack, design and milestone order.
+- [Release workflow, deferred design](docs/specs/2026-12-20-release-workflow-design.md): how versions will be released when needed.
 - [Milestone 1 plan: `codex app-server` prototype](docs/plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md).
