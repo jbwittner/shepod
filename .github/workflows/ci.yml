@@ -11,16 +11,15 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its run in progress; a run on main is never cancelled,
-# so that a publication is never cut halfway.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   verify:
     name: verify
     runs-on: ubuntu-24.04
+    # A new push to the same branch, main included, cancels the verification in progress:
+    # the run it belonged to then publishes nothing.
+    concurrency:
+      group: ci-verify-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 20
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
@@ -69,6 +68,11 @@ jobs:
     name: publish
     needs: verify
     runs-on: ubuntu-24.04
+    # On main, a publication in progress is never cut halfway: the next one waits for it, so the
+    # images and packages are pushed in commit order. On a pull request, it is only a dry run.
+    concurrency:
+      group: ci-publish-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 60
     # The only job that may write packages. It never installs dependencies nor runs tests:
     # it publishes the tarballs packed by verify and builds the images inside Docker.

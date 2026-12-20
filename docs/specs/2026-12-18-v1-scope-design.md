@@ -552,6 +552,9 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
   - actions and images are pinned by SHA or digest;
   - `verify` has a read-only token; `publish` may also write packages;
   - no job of a pull request uses a secret, so pull requests from forks run safely.
+- **A new push cancels the run it makes useless** (user's decision), on a pull request as on `main`:
+  - a new push to the same branch cancels the `verify` in progress, and the cancelled run publishes nothing;
+  - on `main`, a `publish` in progress is never cut halfway: the next one waits for it, so that the images and packages are pushed in commit order, and a new push never leaves the core image of a commit without its agent image.
 - **Merging:** the protection of `main` requires both jobs to pass.
 - **Prerequisites the owner handles:**
   - while the repository is private, the images on ghcr.io and the npm packages stay private too.
