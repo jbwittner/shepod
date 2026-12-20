@@ -1,4 +1,4 @@
-import { AgentStatusSchema } from "@shepod/agent-protocol";
+import { AgentStatusSchema } from "@jbwittner/shepod-agent-protocol";
 import { describe, expect, it } from "vitest";
 import { DEMO_STATUS, demoHttpApp } from "../helpers.ts";
 

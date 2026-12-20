@@ -1,4 +1,4 @@
-import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@shepod/agent-protocol";
+import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@jbwittner/shepod-agent-protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { exchange, helloOf, type RunningAgentServer, startAgentServer } from "../helpers.ts";
 

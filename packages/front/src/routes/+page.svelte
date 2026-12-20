@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { AgentListSchema, AgentState, type AgentSummary, CorePath } from "@shepod/front-api";
+  import {
+    AgentListSchema,
+    AgentState,
+    type AgentSummary,
+    CorePath,
+  } from "@jbwittner/shepod-front-api";
   import { describeAgent } from "#lib/agent-label.ts";
   import { CoreState, type CoreStateValue, coreStateFromReadyz } from "#lib/core-state.ts";
 

@@ -22,10 +22,10 @@ Publish a version of Shepod (images and npm packages) on demand, with the exact 
    3. stops if the tag `vX.Y.Z` already exists;
    4. runs the three verification jobs (`pnpm check`, gitleaks, image build);
    5. publishes the core and agent images for amd64 and arm64 to ghcr.io, tagged `X.Y.Z`;
-   6. publishes `@shepod/agent` and `@shepod/agent-protocol` to npm as `X.Y.Z`, under the dist-tag `latest`. This is the only place where `latest` is used: it is what a plain `npm install @shepod/agent` installs;
+   6. publishes `@jbwittner/shepod-agent` and `@jbwittner/shepod-agent-protocol` to the GitHub npm registry as `X.Y.Z`, under the dist-tag `latest`. This is the only place where `latest` is used: it is what a plain `npm install @jbwittner/shepod-agent` installs;
    7. tags the commit `vX.Y.Z` and creates the GitHub release, with notes generated from the pull requests merged since the previous tag.
 3. **The tag is created last.** If a step fails, nothing needs cleaning up: fix the cause and run the workflow again.
-4. **A release fails without an npm token,** like the publication on `main`. A release must never be half published.
+4. **A release fails if publishing fails,** like the publication on `main`. A release must never be half published.
 
 ### Why this option
 
@@ -49,7 +49,7 @@ Today the CI is a single `.github/workflows/ci.yml`. The release needs the same 
 | File          | Triggered by                | Does                                                                                                                  |
 | ------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `verify.yml`  | the others                  | the three verification jobs                                                                                           |
-| `publish.yml` | the others                  | images and npm; inputs: the image tag, the npm version and the npm dist-tag; a missing npm token always fails         |
+| `publish.yml` | the others                  | images and npm; inputs: the image tag, the npm version and the npm dist-tag                                           |
 | `ci.yml`      | pull requests, push to main | `verify`; then, on `main` only, `publish` with `main-<sha>`, `<version>-main-<sha>` and the dist-tag `main`           |
 | `release.yml` | manual run on `main`        | the checks of step 2, `verify`, `publish` with `X.Y.Z` and the dist-tag `latest`, then the tag and the GitHub release |
 
@@ -61,8 +61,7 @@ Permissions:
 
 ## Prerequisites the owner handles
 
-- The `@shepod` organization exists on npm, and an npm token is in the repository's secrets.
-- While the repository is private, the images on ghcr.io are private too, and npm refuses provenance.
+- While the repository is private, the images on ghcr.io and the npm packages are private too.
 - The license is chosen (an open question of the V1 design). Without one, nobody may legally use the published packages.
 
 ## Left to the builder

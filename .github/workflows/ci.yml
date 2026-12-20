@@ -52,11 +52,11 @@ jobs:
           base_version="$(node -p "require('./packages/agent/package.json').version")"
           version="${base_version}-main-${GITHUB_SHA::7}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          pnpm --filter @shepod/agent-protocol --filter @shepod/agent exec npm pkg set "version=${version}"
+          pnpm --filter @jbwittner/shepod-agent-protocol --filter @jbwittner/shepod-agent exec npm pkg set "version=${version}"
       # pnpm pack replaces workspace:* with the exact version set above.
       - name: Pack the npm packages
         run: >-
-          pnpm --filter @shepod/agent-protocol --filter @shepod/agent
+          pnpm --filter @jbwittner/shepod-agent-protocol --filter @jbwittner/shepod-agent
           pack --pack-destination "${GITHUB_WORKSPACE}/npm-packages"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -88,7 +88,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          registry-url: https://registry.npmjs.org
+          # The GitHub npm registry: packages are scoped to the repository owner.
+          registry-url: https://npm.pkg.github.com
+          scope: "@jbwittner"
 
       # On a pull request: a dry run, with no login and no secret, so that forks run safely too.
       - name: Build the images (dry run)
@@ -99,8 +101,8 @@ jobs:
       - name: Pack the npm packages (dry run)
         if: github.event_name == 'pull_request'
         run: |
-          npm publish "./npm-packages/shepod-agent-protocol-${VERSION}.tgz" --dry-run --tag main
-          npm publish "./npm-packages/shepod-agent-${VERSION}.tgz" --dry-run --tag main
+          npm publish "./npm-packages/jbwittner-shepod-agent-protocol-${VERSION}.tgz" --dry-run --tag main
+          npm publish "./npm-packages/jbwittner-shepod-agent-${VERSION}.tgz" --dry-run --tag main
 
       # On main: images for amd64 and arm64, tagged main-<sha>, never a moving tag.
       - name: Log in to ghcr.io
@@ -128,14 +130,10 @@ jobs:
               --tag "ghcr.io/${owner}/shepod-${target}:${tag}" --push .
           done
 
-      # On main: npm under the dist-tag main, never latest. Fails without NPM_TOKEN: nothing is skipped.
+      # On main: npm on the GitHub registry, under the dist-tag main, never latest.
+      # The job's own token publishes, as for ghcr.io: no npm secret to manage.
       - name: Publish the npm packages
         if: github.event_name == 'push'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "::error::NPM_TOKEN is not set: add it to the repository's secrets to publish on npm"
-            exit 1
-          fi
-          .github/scripts/publish-npm.sh "${VERSION}" main
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/publish-npm.sh "${VERSION}" main

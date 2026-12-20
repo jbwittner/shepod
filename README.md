@@ -10,14 +10,14 @@ _Shepod_: from _shepherd_ and _pod_, the shepherd of pods.
 
 A pnpm monorepo, organized like the modules of a Maven project: each module has its own `package.json`, dependencies, build and tests, and could move to its own repository.
 
-| Module                    | Package                  | Role                                                                                          | Depends on                    |
-| ------------------------- | ------------------------ | --------------------------------------------------------------------------------------------- | ----------------------------- |
-| `packages/agent-protocol` | `@shepod/agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API (OpenAPI), contract version  | —                             |
-| `packages/front-api`      | `@shepod/front-api`      | Core ↔ front end contract: JSON API and SSE events (OpenAPI)                                  | —                             |
-| `packages/core`           | `@shepod/core`           | API, SSE streams, agents' WebSocket, Postgres; serves the front end; reads the agents' status | `agent-protocol`, `front-api` |
-| `packages/agent`          | `@shepod/agent`          | Runs conversations with the Claude and Codex SDKs; exposes its status over HTTP               | `agent-protocol`              |
-| `packages/front`          | `@shepod/front`          | Static SvelteKit application                                                                  | `front-api`                   |
-| `spikes/*`                |                          | Throwaway prototypes that nothing imports                                                     | —                             |
+| Module                    | Package                            | Role                                                                                          | Depends on                    |
+| ------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------- |
+| `packages/agent-protocol` | `@jbwittner/shepod-agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API (OpenAPI), contract version  | —                             |
+| `packages/front-api`      | `@jbwittner/shepod-front-api`      | Core ↔ front end contract: JSON API and SSE events (OpenAPI)                                  | —                             |
+| `packages/core`           | `@jbwittner/shepod-core`           | API, SSE streams, agents' WebSocket, Postgres; serves the front end; reads the agents' status | `agent-protocol`, `front-api` |
+| `packages/agent`          | `@jbwittner/shepod-agent`          | Runs conversations with the Claude and Codex SDKs; exposes its status over HTTP               | `agent-protocol`              |
+| `packages/front`          | `@jbwittner/shepod-front`          | Static SvelteKit application                                                                  | `front-api`                   |
+| `spikes/*`                |                                    | Throwaway prototypes that nothing imports                                                     | —                             |
 
 ```
 agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── front
@@ -25,7 +25,7 @@ agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── fron
 
 **Rules that keep the modules separable:**
 
-- A module uses another one **only through its package name** (`import … from "@shepod/agent-protocol"`), declared as `workspace:*` in its `package.json`. Deep imports (`@shepod/agent-protocol/src/…`) and relative imports into another module are rejected by the TypeScript build (`rootDir`), which `pnpm check` runs.
+- A module uses another one **only through its package name** (`import … from "@jbwittner/shepod-agent-protocol"`), declared as `workspace:*` in its `package.json`. Deep imports (`@jbwittner/shepod-agent-protocol/src/…`) and relative imports into another module are rejected by the TypeScript build (`rootDir`), which `pnpm check` runs.
 - The front end never sees `agent-protocol`, the agent never sees `front-api`. The core translates agent events into front-end events. `scripts/check-modules.ts` rejects any other dependency between modules.
 - Each package exposes its sources under the `source` condition (development and tests, no build needed) and its build in `dist/` (production, publishing).
 
@@ -73,9 +73,9 @@ To add an agent, run `./init-secrets.sh <name>`, then copy the `agent-demo` serv
 mkdir -p .dev/core/core_tokens .dev/agent
 openssl rand -hex 32 | tee .dev/core/core_tokens/demo > .dev/agent/core_token
 
-SHEPOD_SECRETS_DIR=$PWD/.dev/core pnpm --filter @shepod/core dev                           # ports 8080 and 8081
-SHEPOD_SECRETS_DIR=$PWD/.dev/agent SHEPOD_AGENT_NAME=demo pnpm --filter @shepod/agent dev  # port 8082
-pnpm --filter @shepod/front dev                                                            # hot reload, API proxied to the core
+SHEPOD_SECRETS_DIR=$PWD/.dev/core pnpm --filter @jbwittner/shepod-core dev                           # ports 8080 and 8081
+SHEPOD_SECRETS_DIR=$PWD/.dev/agent SHEPOD_AGENT_NAME=demo pnpm --filter @jbwittner/shepod-agent dev  # port 8082
+pnpm --filter @jbwittner/shepod-front dev                                                            # hot reload, API proxied to the core
 ```
 
 ### Configuration

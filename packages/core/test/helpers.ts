@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Hello, PROTOCOL_VERSION } from "@shepod/agent-protocol";
+import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { vi } from "vitest";
 import WebSocket from "ws";
 import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";

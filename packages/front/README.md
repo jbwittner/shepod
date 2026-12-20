@@ -1,4 +1,4 @@
-# @shepod/front
+# @jbwittner/shepod-front
 
 Shepod front end: a fully static SvelteKit application (`adapter-static`, no server rendering), served by the core.
 

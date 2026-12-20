@@ -8,7 +8,7 @@ import {
   LiveStatus,
   ReadinessStatus,
   readBearerToken,
-} from "@shepod/agent-protocol";
+} from "@jbwittner/shepod-agent-protocol";
 import { Hono } from "hono";
 import { HttpStatus } from "./http-status.ts";
 

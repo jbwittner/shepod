@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Scope of the repository's own packages. */
-const OWN_SCOPE = "@shepod/";
+const OWN_SCOPE = "@jbwittner/";
 
 /** The only version a module may give to another module of the repository. */
 const WORKSPACE_VERSION = "workspace:*";
@@ -19,11 +19,11 @@ const EXIT_CODE_INVALID = 1;
 
 /** For each module, the repository modules it is allowed to use. */
 const ALLOWED: Record<string, string[]> = {
-  "@shepod/agent-protocol": [],
-  "@shepod/front-api": [],
-  "@shepod/core": ["@shepod/agent-protocol", "@shepod/front-api"],
-  "@shepod/agent": ["@shepod/agent-protocol"],
-  "@shepod/front": ["@shepod/front-api"],
+  "@jbwittner/shepod-agent-protocol": [],
+  "@jbwittner/shepod-front-api": [],
+  "@jbwittner/shepod-core": ["@jbwittner/shepod-agent-protocol", "@jbwittner/shepod-front-api"],
+  "@jbwittner/shepod-agent": ["@jbwittner/shepod-agent-protocol"],
+  "@jbwittner/shepod-front": ["@jbwittner/shepod-front-api"],
 };
 
 /** The parts of a package.json this check reads. */

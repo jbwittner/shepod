@@ -1,4 +1,4 @@
-import { AgentNameSchema } from "@shepod/agent-protocol";
+import { AgentNameSchema } from "@jbwittner/shepod-agent-protocol";
 
 /** Environment variables the agent reads: names, paths and addresses only, never a secret. */
 export const AgentEnv = {

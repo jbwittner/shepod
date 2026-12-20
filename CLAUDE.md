@@ -16,8 +16,8 @@ Requirements: Node 24 or later, and pnpm through corepack (`corepack enable pnpm
 pnpm install
 pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit
 pnpm format    # biome check --write: formatting and import order
-pnpm --filter @shepod/core test                                          # one module's tests
-pnpm --filter @shepod/core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
+pnpm --filter @jbwittner/shepod-core test                                          # one module's tests
+pnpm --filter @jbwittner/shepod-core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
 
 - **Biome formats more than TypeScript:** it also formats Markdown, YAML (the compose files) and Svelte, and `pnpm lint` fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
@@ -25,14 +25,14 @@ pnpm --filter @shepod/core exec vitest run test/registry/accept.test.ts -t "seco
 The CI (`.github/workflows/ci.yml`) has two jobs:
 
 - `verify` runs `pnpm check` and gitleaks;
-- `publish` runs after it. On a pull request, it is a dry run: it builds the images and packs the npm packages. On `main`, it pushes the images as `main-<sha>` and publishes the npm packages as `<version>-main-<sha>`.
+- `publish` runs after it. On a pull request, it is a dry run: it builds the images and packs the npm packages. On `main`, it pushes the images as `main-<sha>` and publishes the npm packages to the GitHub npm registry as `<version>-main-<sha>`.
 
 There is only one long-lived branch, `main`, and every change goes through a pull request to it. Actions are pinned by SHA, with the version in a comment.
 
 To run the project, see the README's "Run it" section:
 
 - Docker Compose in `deploy/compose/`: run `./init-secrets.sh demo` first;
-- or from sources: `pnpm --filter @shepod/core dev`, `pnpm --filter @shepod/agent dev` and `pnpm --filter @shepod/front dev`, with `SHEPOD_SECRETS_DIR` pointing to a `.dev/` folder.
+- or from sources: `pnpm --filter @jbwittner/shepod-core dev`, `pnpm --filter @jbwittner/shepod-agent dev` and `pnpm --filter @jbwittner/shepod-front dev`, with `SHEPOD_SECRETS_DIR` pointing to a `.dev/` folder.
 
 ## Architecture
 

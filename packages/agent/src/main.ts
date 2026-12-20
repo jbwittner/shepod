@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { serve } from "@hono/node-server";
-import { PROTOCOL_VERSION } from "@shepod/agent-protocol";
+import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { readConfig } from "./config.ts";
 import { CoreConnection } from "./connection.ts";
 import { helloMessage } from "./hello.ts";

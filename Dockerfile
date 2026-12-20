@@ -22,8 +22,8 @@ RUN pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./
 COPY packages ./packages
 RUN pnpm build \
- && pnpm --filter @shepod/core deploy --prod /out/core \
- && pnpm --filter @shepod/agent deploy --prod /out/agent
+ && pnpm --filter @jbwittner/shepod-core deploy --prod /out/core \
+ && pnpm --filter @jbwittner/shepod-agent deploy --prod /out/agent
 
 # ---------- Core: API, agents' WebSocket, built front end. No SDK, no git. ----------
 FROM ${NODE_IMAGE} AS core

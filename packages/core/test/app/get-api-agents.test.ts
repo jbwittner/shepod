@@ -1,4 +1,4 @@
-import { AgentListSchema, type AgentSummary } from "@shepod/front-api";
+import { AgentListSchema, type AgentSummary } from "@jbwittner/shepod-front-api";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
 
