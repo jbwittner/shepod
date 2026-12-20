@@ -1,8 +1,12 @@
 {
   "name": "@shepod/agent-protocol",
   "version": "0.0.0",
-  "private": true,
   "description": "Contract between the core and the agents: WebSocket messages, agent status HTTP API, contract version.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jbwittner/shepod.git",
+    "directory": "packages/agent-protocol"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -14,6 +18,9 @@
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
