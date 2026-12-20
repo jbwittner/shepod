@@ -58,7 +58,7 @@ export function helloOf(overrides: Partial<Hello> = {}): Hello {
 /** What the core answered to a connection: its first message, its close code or its HTTP status. */
 export type ExchangeResult = { welcome?: unknown; code?: number; status?: number };
 
-/** Opens a connection with this token, sends the hello, and resolves with the core's first answer. */
+/** Opens a connection with this token, sends the hello, and resolves with the core's answer. */
 export function exchange(url: string, token: string, message: Hello): Promise<ExchangeResult> {
   return new Promise((resolve) => {
     const ws = new WebSocket(url, { headers: { authorization: `Bearer ${token}` } });

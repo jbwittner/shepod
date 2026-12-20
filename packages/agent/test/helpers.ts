@@ -15,7 +15,7 @@ export const DEMO_STATUS = {
   connection: { state: "connected" as const, since: "2026-12-20T10:00:01.000Z" },
 };
 
-/** The HTTP API of a ready agent "demo" whose token is "token-demo", with the given parts replaced. */
+/** The HTTP API of a ready agent "demo" with token "token-demo", with the given parts replaced. */
 export function demoHttpApp(overrides: Partial<HttpDeps> = {}): Hono {
   return createHttpApp({
     status: () => DEMO_STATUS,

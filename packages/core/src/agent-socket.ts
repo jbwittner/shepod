@@ -34,7 +34,7 @@ const INVALID_HELLO_REASON = "invalid hello, or agent name does not match the to
 /** The agents' port: its HTTP server, and how to close it with every agent connection. */
 export type AgentServer = { server: Server; close(): Promise<void> };
 
-/** Opens the agents' port: one WebSocket per agent, authenticated by its core token, then a hello. */
+/** Opens the agents' port: one WebSocket per agent, authenticated by its token, then a hello. */
 export function createAgentServer(registry: AgentRegistry): AgentServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
@@ -118,7 +118,7 @@ function handleAgentConnection(ws: WebSocket, agent: string, registry: AgentRegi
   });
 }
 
-/** Checks the hello and answers it: the accepted connection, or undefined once the socket closes. */
+/** Checks the hello and answers it: the accepted connection, or undefined once it is closed. */
 function answerHello(
   ws: WebSocket,
   agent: string,

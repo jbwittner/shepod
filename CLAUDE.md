@@ -17,7 +17,7 @@ pnpm install
 pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit
 pnpm format    # biome check --write: formatting and import order
 pnpm --filter @shepod/core test                                          # one module's tests
-pnpm --filter @shepod/core exec vitest run src/registry.test.ts -t "second instance"   # one file, one test
+pnpm --filter @shepod/core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
 
 - **Name trap:** the root `package.json` is named `@shepod/agent-protocol` by mistake. `pnpm --filter @shepod/agent-protocol …` therefore also matches the root, and runs every module's scripts. To target the contract package alone, use `pnpm --dir packages/agent-protocol …`.
@@ -42,6 +42,7 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
 
 - **Boundaries are checked:** `scripts/check-modules.ts` holds the allowed-dependency table, and every new module must be declared there. A module imports another only by its package name (`workspace:*`). A deep or relative import into another module fails the TypeScript _build_ (`rootDir`), not the typecheck.
 - **No build needed between modules:** each package exports a `source` condition pointing to `src/*.ts`. Vitest, Vite, `node --conditions=source` (the `dev` scripts) and the front's `tsconfig` (`customConditions`) all resolve it. `tsconfig.build.json` clears it, so the build compiles against `dist/`.
+- **Shared values live in the contracts:** paths, the `Bearer ` prefix and `Authorization` header, close codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `agent-protocol` or `front-api` and used by both sides, never retyped.
 - **No shared package between the two contracts:** the same fact can exist in both. The core translates agent events into front-end events.
 - **Contracts are code-first zod:** a schema is the single source of truth. Each schema has bounds (`.max()`) and is a strict object, and types are inferred from it. The design plans to generate OpenAPI documents from these schemas with zod-openapi, as `openapi.yaml` files committed and checked by `pnpm check`; that is not implemented yet.
 - **Core ↔ agent connection:**
@@ -61,7 +62,7 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
 
 ## Coding rules (mandatory)
 
-These rules were set by the project owner and apply to every change. Code from the initial PR predates them and does not follow them all yet.
+These rules were set by the project owner and apply to every change.
 
 ### 1. Test-driven development, always
 
@@ -158,7 +159,8 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
 - Code is written so it can be tested without a network:
   - `createApp(deps)` and `createHttpApp(deps)` return a Hono app, tested with `app.request()`;
   - `main.ts` only wires the pieces together;
-  - WebSocket tests start a real server on port 0.
+  - WebSocket tests start a real server on port 0 (the agent's tests use a fake core);
+  - the front end's logic lives in `src/lib/` as plain TypeScript, tested with Vitest; the Svelte components only display it.
 - Lint rules worth knowing (`biome.json`):
   - `.ts` extensions are required in imports, except in `front`;
   - `noExplicitAny`, `noNonNullAssertion`, `useImportType`;
