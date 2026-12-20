@@ -1,10 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AgentNameSchema, PROTOCOL_VERSION } from "@shepod/agent-protocol";
-import type { AgentSummary } from "@shepod/front-api";
+import { AgentNameSchema, PROTOCOL_VERSION, StandardCloseCode } from "@shepod/agent-protocol";
+import { AgentState, type AgentSummary } from "@shepod/front-api";
 
-/** An accepted WebSocket connection of an agent. */
+/** An accepted WebSocket connection of an agent, as the registry keeps it. */
 export type AgentConnection = {
   instanceId: string;
   agentVersion: string;
@@ -12,97 +12,137 @@ export type AgentConnection = {
   close(code: number, reason: string): void;
 };
 
+/** An agent online: its connection, and since when. */
 type Online = { connection: AgentConnection; since: Date };
 
+/** Answer of accept(): accepted, or refused with a reason for the agent. */
 export type AcceptResult = { ok: true } | { ok: false; reason: string };
 
 /**
- * The agents the core knows (one file per agent in core_tokens/) and those online.
- * The token files are reread on each call: an added agent or a rotated token takes effect without restart.
+ * The agents the core knows (one token file per agent in core_tokens/) and those online.
+ * Token files are reread on each call, so an added agent or a rotated token needs no restart.
  */
 export class AgentRegistry {
   readonly #tokensDir: string;
   readonly #online = new Map<string, Online>();
   readonly #offlineSince = new Map<string, Date>();
 
+  /** A registry reading the token files of this core_tokens/ folder. */
   constructor(tokensDir: string) {
     this.#tokensDir = tokensDir;
   }
 
-  /** Names of the agents that have a token file, sorted. */
+  /** Names of the agents that have a token file, sorted; empty when the folder is missing. */
   knownAgents(): string[] {
-    let entries: string[];
+    let names: string[] = [];
     try {
-      entries = readdirSync(this.#tokensDir);
+      const entries = readdirSync(this.#tokensDir);
+      // Kubernetes projected volumes add "..data" entries: the name schema leaves them out.
+      names = entries.filter((entry) => AgentNameSchema.safeParse(entry).success).sort();
     } catch {
-      return [];
+      // A missing folder means that no agent is declared yet.
     }
-    // Kubernetes projected volumes add "..data" entries: the name schema leaves them out.
-    return entries.filter((name) => AgentNameSchema.safeParse(name).success).sort();
-  }
-
-  /** The agent whose token is the given one, compared in constant time; undefined when none matches. */
-  authenticate(token: string | undefined): string | undefined {
-    if (!token) return undefined;
-    const given = Buffer.from(token);
-    let match: string | undefined;
-    for (const agent of this.knownAgents()) {
-      const expected = this.#readToken(agent);
-      if (expected && expected.length === given.length && timingSafeEqual(expected, given))
-        match = agent;
-    }
-    return match;
+    return names;
   }
 
   /**
-   * Binds a connection to its agent. The same instance replaces its previous connection;
+   * Finds the agent that owns this core token; undefined when it is missing, empty or unknown.
+   * Every file is compared in constant time, even after a match, so that timing reveals nothing.
+   */
+  authenticate(token: string | undefined): string | undefined {
+    let owner: string | undefined;
+    const hasToken = token !== undefined && token !== "";
+    if (hasToken) {
+      const given = Buffer.from(token);
+      for (const agent of this.knownAgents()) {
+        const expected = this.#readToken(agent);
+        if (expected !== undefined && isSameToken(expected, given)) {
+          owner = agent;
+        }
+      }
+    }
+    return owner;
+  }
+
+  /**
+   * Binds a connection to its agent: the same instance replaces its previous connection,
    * another instance is refused while the first one is online.
    */
   accept(agent: string, connection: AgentConnection): AcceptResult {
+    let result: AcceptResult;
     const current = this.#online.get(agent);
-    if (current && current.connection.instanceId !== connection.instanceId) {
-      return { ok: false, reason: "this agent is already connected from another instance" };
+    const isAnotherInstance =
+      current !== undefined && current.connection.instanceId !== connection.instanceId;
+
+    if (isAnotherInstance) {
+      result = { ok: false, reason: "this agent is already connected from another instance" };
+    } else {
+      if (current !== undefined) {
+        const reason = "replaced by a new connection of the same instance";
+        current.connection.close(StandardCloseCode.normal, reason);
+      }
+      this.#online.set(agent, { connection, since: new Date() });
+      this.#offlineSince.delete(agent);
+      result = { ok: true };
     }
-    if (current)
-      current.connection.close(1000, "replaced by a new connection of the same instance");
-    this.#online.set(agent, { connection, since: new Date() });
-    this.#offlineSince.delete(agent);
-    return { ok: true };
+    return result;
   }
 
-  /** Forgets a connection that closed, unless it was already replaced. */
+  /** Marks the agent offline when this connection closes, unless a newer one replaced it. */
   release(agent: string, connection: AgentConnection): void {
-    if (this.#online.get(agent)?.connection !== connection) return;
-    this.#online.delete(agent);
-    this.#offlineSince.set(agent, new Date());
+    const isCurrentConnection = this.#online.get(agent)?.connection === connection;
+    if (isCurrentConnection) {
+      this.#online.delete(agent);
+      this.#offlineSince.set(agent, new Date());
+    }
   }
 
-  /** Every known agent with its state, for the front end. */
+  /** Every known agent for the front end: online with its version, or offline and since when. */
   list(): AgentSummary[] {
-    return this.knownAgents().map((name) => {
+    const summaries: AgentSummary[] = [];
+    for (const name of this.knownAgents()) {
       const online = this.#online.get(name);
-      if (online) {
-        return {
+      if (online !== undefined) {
+        summaries.push({
           name,
-          state: "online",
+          state: AgentState.online,
           since: online.since.toISOString(),
           agentVersion: online.connection.agentVersion,
           needsUpdate: online.connection.protocolVersion !== PROTOCOL_VERSION,
-        };
+        });
+      } else {
+        const offlineAgent: AgentSummary = { name, state: AgentState.offline };
+        // Absent for an agent that has not connected since the core started.
+        const offlineSince = this.#offlineSince.get(name);
+        if (offlineSince !== undefined) {
+          offlineAgent.since = offlineSince.toISOString();
+        }
+        summaries.push(offlineAgent);
       }
-      const since = this.#offlineSince.get(name);
-      return since
-        ? { name, state: "offline", since: since.toISOString() }
-        : { name, state: "offline" };
-    });
+    }
+    return summaries;
   }
 
+  /** The token in this agent's file; undefined when the file is missing or empty. */
   #readToken(agent: string): Buffer | undefined {
+    let token: Buffer | undefined;
     try {
-      const token = readFileSync(join(this.#tokensDir, agent), "utf8").trim();
-      return token ? Buffer.from(token) : undefined;
+      const content = readFileSync(join(this.#tokensDir, agent), "utf8").trim();
+      if (content !== "") {
+        token = Buffer.from(content);
+      }
     } catch {
-      return undefined;
+      // A file deleted between the listing and the read: the agent is no longer declared.
     }
+    return token;
   }
+}
+
+/** Compares two tokens in constant time; tokens of different lengths are never the same. */
+function isSameToken(expected: Buffer, given: Buffer): boolean {
+  let isSame = false;
+  if (expected.length === given.length) {
+    isSame = timingSafeEqual(expected, given);
+  }
+  return isSame;
 }

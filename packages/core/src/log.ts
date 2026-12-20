@@ -1,4 +1,4 @@
-/** JSON logs on stdout, one object per line. */
+/** Writes one JSON log line on stdout, where Docker and Kubernetes collect it. */
 export function log(
   level: "info" | "warn" | "error",
   msg: string,

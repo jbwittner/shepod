@@ -1,138 +1,180 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type Server } from "node:http";
 import {
+  AUTHORIZATION_HEADER,
   CloseCode,
   HelloSchema,
   isSupportedProtocolVersion,
+  MessageType,
   PROTOCOL_VERSION,
+  readBearerToken,
+  StandardCloseCode,
   type Welcome,
 } from "@shepod/agent-protocol";
 import { type WebSocket, WebSocketServer } from "ws";
+import { HttpStatus } from "./http-status.ts";
 import { log } from "./log.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
+/** Longest wait for the hello once the WebSocket is open. */
 const HELLO_TIMEOUT_MS = 5_000;
-const HEARTBEAT_MS = 30_000;
-const MAX_PAYLOAD = 1024 * 1024;
 
+/** Interval between two pings; a connection that did not answer the previous one is cut. */
+const HEARTBEAT_INTERVAL_MS = 30_000;
+
+/** Largest message an agent may send, on top of the bounds of the contract's schemas. */
+const MAX_PAYLOAD_BYTES = 1024 * 1024;
+
+/** Raw HTTP answer to an upgrade request that carries no valid core token. */
+const UNAUTHORIZED_RESPONSE =
+  "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+
+/** Close reason for a hello that is invalid or names another agent than the token. */
+const INVALID_HELLO_REASON = "invalid hello, or agent name does not match the token";
+
+/** The agents' port: its HTTP server, and how to close it with every agent connection. */
 export type AgentServer = { server: Server; close(): Promise<void> };
 
-/** The agents' port: a WebSocket per agent, authenticated by its core token, then a hello. */
+/** Opens the agents' port: one WebSocket per agent, authenticated by its core token, then a hello. */
 export function createAgentServer(registry: AgentRegistry): AgentServer {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
-  const server = createServer((_req, res) => {
-    res.writeHead(426, { "content-type": "text/plain" }).end("WebSocket only\n");
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
+
+  // This port only accepts WebSocket upgrades: a plain HTTP request is told so.
+  const server = createServer((_request, response) => {
+    response.writeHead(HttpStatus.upgradeRequired, { "content-type": "text/plain" });
+    response.end("WebSocket only\n");
   });
 
-  server.on("upgrade", (req, socket, head) => {
-    const agent = registry.authenticate(bearerToken(req));
-    if (!agent) {
-      log("warn", "agent rejected: unknown core token", { remote: req.socket.remoteAddress });
-      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-      return;
+  server.on("upgrade", (request, socket, head) => {
+    const token = readBearerToken(request.headers[AUTHORIZATION_HEADER]);
+    const agent = registry.authenticate(token);
+    if (agent === undefined) {
+      log("warn", "agent rejected: unknown core token", { remote: request.socket.remoteAddress });
+      socket.end(UNAUTHORIZED_RESPONSE);
+    } else {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        handleAgentConnection(ws, agent, registry);
+      });
     }
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, agent, registry));
   });
 
   // Heartbeat: a connection that did not answer the previous ping is cut.
-  const alive = new WeakMap<WebSocket, boolean>();
+  const answeredLastPing = new WeakMap<WebSocket, boolean>();
   wss.on("connection", (ws) => {
-    alive.set(ws, true);
-    ws.on("pong", () => alive.set(ws, true));
+    answeredLastPing.set(ws, true);
+    ws.on("pong", () => {
+      answeredLastPing.set(ws, true);
+    });
   });
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
-      if (!alive.get(ws)) {
+      if (answeredLastPing.get(ws) === true) {
+        answeredLastPing.set(ws, false);
+        ws.ping();
+      } else {
         ws.terminate();
-        continue;
       }
-      alive.set(ws, false);
-      ws.ping();
     }
-  }, HEARTBEAT_MS);
+  }, HEARTBEAT_INTERVAL_MS);
 
-  return {
-    server,
-    close: () =>
-      new Promise((resolve) => {
-        clearInterval(heartbeat);
-        for (const ws of wss.clients) ws.close(1001, "core shutting down");
-        server.close(() => resolve());
-      }),
-  };
+  /** Closes every agent connection, then the port; resolves once the port is closed. */
+  function close(): Promise<void> {
+    return new Promise((resolve) => {
+      clearInterval(heartbeat);
+      for (const ws of wss.clients) {
+        ws.close(StandardCloseCode.goingAway, "core shutting down");
+      }
+      server.close(() => {
+        resolve();
+      });
+    });
+  }
+
+  return { server, close };
 }
 
-function onConnection(ws: WebSocket, agent: string, registry: AgentRegistry): void {
+/** Waits for the agent's hello and answers it, then follows the connection until it closes. */
+function handleAgentConnection(ws: WebSocket, agent: string, registry: AgentRegistry): void {
   let connection: AgentConnection | undefined;
-  const helloTimer = setTimeout(
-    () => ws.close(CloseCode.invalidHello, "no hello received"),
-    HELLO_TIMEOUT_MS,
-  );
+  const helloTimer = setTimeout(() => {
+    ws.close(CloseCode.invalidHello, "no hello received");
+  }, HELLO_TIMEOUT_MS);
 
   ws.on("message", (data) => {
-    if (connection) {
-      // The turns come with the next milestones: nothing else is expected yet.
+    if (connection === undefined) {
+      clearTimeout(helloTimer);
+      connection = answerHello(ws, agent, registry, data.toString());
+    } else {
+      // Turns come with the next milestones: nothing else is expected yet.
       log("warn", "unexpected message from agent", { agent });
-      return;
     }
-    clearTimeout(helloTimer);
-    const hello = HelloSchema.safeParse(safeJson(data.toString()));
-    if (!hello.success || hello.data.agent !== agent) {
-      log("warn", "agent rejected: invalid hello", { agent });
-      ws.close(CloseCode.invalidHello, "invalid hello, or agent name does not match the token");
-      return;
-    }
-    if (!isSupportedProtocolVersion(hello.data.protocolVersion)) {
-      const reason = `incompatible contract version ${hello.data.protocolVersion}, core speaks ${PROTOCOL_VERSION}`;
-      log("warn", "agent rejected: incompatible version", {
-        agent,
-        protocolVersion: hello.data.protocolVersion,
-      });
-      ws.close(CloseCode.incompatibleVersion, reason);
-      return;
-    }
-    const candidate: AgentConnection = {
-      instanceId: hello.data.instanceId,
-      agentVersion: hello.data.agentVersion,
-      protocolVersion: hello.data.protocolVersion,
-      close: (code, reason) => ws.close(code, reason),
-    };
-    const accepted = registry.accept(agent, candidate);
-    if (!accepted.ok) {
-      log("warn", "agent rejected: already connected", {
-        agent,
-        instanceId: hello.data.instanceId,
-      });
-      ws.close(CloseCode.alreadyConnected, accepted.reason);
-      return;
-    }
-    connection = candidate;
-    ws.send(
-      JSON.stringify({ type: "welcome", protocolVersion: PROTOCOL_VERSION } satisfies Welcome),
-    );
-    log("info", "agent connected", {
-      agent,
-      instanceId: hello.data.instanceId,
-      agentVersion: hello.data.agentVersion,
-    });
   });
 
   ws.on("close", (code) => {
     clearTimeout(helloTimer);
-    if (!connection) return;
-    registry.release(agent, connection);
-    log("info", "agent disconnected", { agent, code });
+    if (connection !== undefined) {
+      registry.release(agent, connection);
+      log("info", "agent disconnected", { agent, code });
+    }
   });
 }
 
-function bearerToken(req: IncomingMessage): string | undefined {
-  const header = req.headers.authorization;
-  return header?.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : undefined;
+/** Checks the hello and answers it: the accepted connection, or undefined once the socket closes. */
+function answerHello(
+  ws: WebSocket,
+  agent: string,
+  registry: AgentRegistry,
+  text: string,
+): AgentConnection | undefined {
+  let accepted: AgentConnection | undefined;
+  const hello = HelloSchema.safeParse(parseJson(text));
+
+  if (!hello.success) {
+    log("warn", "agent rejected: invalid hello", { agent });
+    ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
+  } else if (hello.data.agent !== agent) {
+    // The core answers for the agent of the token, never for a name read from the message.
+    log("warn", "agent rejected: hello names another agent", { agent, named: hello.data.agent });
+    ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
+  } else if (!isSupportedProtocolVersion(hello.data.protocolVersion)) {
+    const version = hello.data.protocolVersion;
+    log("warn", "agent rejected: incompatible version", { agent, protocolVersion: version });
+    const reason = `incompatible contract version ${version}, core speaks ${PROTOCOL_VERSION}`;
+    ws.close(CloseCode.incompatibleVersion, reason);
+  } else {
+    const candidate: AgentConnection = {
+      instanceId: hello.data.instanceId,
+      agentVersion: hello.data.agentVersion,
+      protocolVersion: hello.data.protocolVersion,
+      close: (code, reason) => {
+        ws.close(code, reason);
+      },
+    };
+    const decision = registry.accept(agent, candidate);
+    if (decision.ok) {
+      const welcome: Welcome = { type: MessageType.welcome, protocolVersion: PROTOCOL_VERSION };
+      ws.send(JSON.stringify(welcome));
+      log("info", "agent connected", {
+        agent,
+        instanceId: candidate.instanceId,
+        agentVersion: candidate.agentVersion,
+      });
+      accepted = candidate;
+    } else {
+      log("warn", "agent rejected: already connected", { agent, instanceId: candidate.instanceId });
+      ws.close(CloseCode.alreadyConnected, decision.reason);
+    }
+  }
+
+  return accepted;
 }
 
-function safeJson(text: string): unknown {
+/** Parses JSON text; undefined when the text is not valid JSON. */
+function parseJson(text: string): unknown {
+  let value: unknown;
   try {
-    return JSON.parse(text);
+    value = JSON.parse(text);
   } catch {
-    return undefined;
+    // Invalid JSON is then rejected by the schema, like any other wrong value.
   }
+  return value;
 }
