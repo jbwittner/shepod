@@ -12,7 +12,7 @@ Everything is an environment variable, secrets included: Shepod reads no secret 
 | `SHEPOD_AGENT_NAME` | agent  | required                         | the agent's name, the same as its token file in the core |
 | `SHEPOD_CORE_URL`   | agent  | `ws://localhost:8081`            | the core's WebSocket                                     |
 
-With Docker Compose, `compose.yaml` also reads `SHEPOD_HTTP_PORT` (the core's host port), `SHEPOD_IMAGE_PREFIX` and `SHEPOD_VERSION` (the images' name and tag).
+With Docker Compose, `compose.yaml` also reads `SHEPOD_HTTP_PORT` (the core's host port), `SHEPOD_IMAGE_PREFIX` (the registry and owner of the images, `ghcr.io/jbwittner` by default: the images are `<prefix>/shepod-core` and `<prefix>/shepod-agent`) and `SHEPOD_VERSION` (their tag, `dev` by default, the tag of the images built from sources).
 
 ## Secrets
 

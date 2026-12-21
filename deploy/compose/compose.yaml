@@ -1,11 +1,12 @@
 # Shepod on Docker Compose: Postgres, the core and one agent named "demo".
-# Images pinned by SHEPOD_VERSION; compose.override.yaml builds them from source for local development.
+# Images pulled from ghcr.io and pinned by SHEPOD_VERSION, a tag published by the CI (main-<date>-<sha>);
+# compose.override.yaml, next to this file in the repository, builds them from source instead.
 # Before the first start: ./init-secrets.sh demo, which writes the secrets into .env (ignored by git).
 # Docker Compose reads .env and passes the secrets to the containers as environment variables.
 name: shepod
 
 x-agent: &agent
-  image: ${SHEPOD_IMAGE_PREFIX:-shepod}/agent:${SHEPOD_VERSION:-dev}
+  image: ${SHEPOD_IMAGE_PREFIX:-ghcr.io/jbwittner}/shepod-agent:${SHEPOD_VERSION:-dev}
   restart: unless-stopped
   stop_grace_period: 30s
   # The agent keeps sudo (see the spec), so no no-new-privileges here.
@@ -52,7 +53,7 @@ services:
     networks: [db]
 
   core:
-    image: ${SHEPOD_IMAGE_PREFIX:-shepod}/core:${SHEPOD_VERSION:-dev}
+    image: ${SHEPOD_IMAGE_PREFIX:-ghcr.io/jbwittner}/shepod-core:${SHEPOD_VERSION:-dev}
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
