@@ -2,19 +2,30 @@
   import type { Conversation, ConversationEvent } from "@jbwittner/shepod-common";
   import { onMount } from "svelte";
 
+  import { isAgentAvailable } from "#lib/agent-label.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
   import TurnViewBlock from "#lib/components/TurnView.svelte";
   import { openStream, StreamStatus, type StreamStatusValue } from "#lib/conversation-stream.ts";
   import {
+    announcementOf,
     applyEvent,
     type ConversationView,
     EMPTY_VIEW,
+    isTurnChanged,
     runningTurn,
     TurnState,
   } from "#lib/conversation-view.ts";
   import { readConversation, ReadStatus, sendMessage, stopTurn } from "#lib/conversations.ts";
-  import { isFollowing } from "#lib/follow-scroll.ts";
+  import { followEnd, isFollowing } from "#lib/follow-scroll.ts";
+  import {
+    answerStop,
+    askStop,
+    NO_STOP,
+    type StopState,
+    StopStatus,
+    stopStatusOf,
+  } from "#lib/stop-state.ts";
   import { getWorkspace } from "#lib/workspace.ts";
 
   /** The conversation shown: another one needs another panel, so that nothing of this one stays. */
@@ -27,10 +38,10 @@
   let read = $state.raw<Conversation | undefined>(undefined);
   let status = $state<StreamStatusValue | undefined>(undefined);
   let isNotFound = $state(false);
-  let stoppingTurnId = $state<string | undefined>(undefined);
-  let unstoppedTurnId = $state<string | undefined>(undefined);
-  let scroller = $state<HTMLElement | undefined>(undefined);
-  let stopButton = $state<HTMLButtonElement | undefined>(undefined);
+  let stopState = $state.raw<StopState>(NO_STOP);
+  // Svelte sets both to null when they leave the page, which an answer on its way may outlive.
+  let scroller = $state<HTMLElement | null>(null);
+  let stopButton = $state<HTMLButtonElement | null>(null);
 
   /** Whether the page follows the answer, and where the last scroll left it. */
   let follows = true;
@@ -38,20 +49,7 @@
 
   const conversation = $derived(workspace.conversations.find((one) => one.id === id) ?? read);
   const running = $derived(runningTurn(view));
-  const announcement = $derived.by(() => {
-    let text = "";
-    const last = view.turns.findLast((turn) => turn.state !== TurnState.waiting);
-    if (last?.state === TurnState.running) {
-      text = "The agent is answering.";
-    } else if (last?.state === TurnState.completed) {
-      text = "The answer is complete.";
-    } else if (last?.state === TurnState.stopped) {
-      text = "The turn is stopped.";
-    } else if (last?.state === TurnState.failed) {
-      text = `The turn failed: ${last.error ?? ""}`;
-    }
-    return text;
-  });
+  const stopStatus = $derived(stopStatusOf(stopState, running?.turnId));
 
   onMount(() => {
     let folded = EMPTY_VIEW;
@@ -60,9 +58,9 @@
     /** Shows the events received since the last frame, and reads the lists again when a turn began or ended. */
     function show(): void {
       frame = undefined;
-      const isTurnChanged = runningTurn(view)?.turnId !== runningTurn(folded)?.turnId;
+      const areListsStale = isTurnChanged(view, folded);
       view = folded;
-      if (isTurnChanged) {
+      if (areListsStale) {
         void workspace.refresh();
       }
     }
@@ -86,9 +84,6 @@
           // The core went away or came back: the header and the sidebar say so too.
           void workspace.refresh();
         }
-        if (next === StreamStatus.open && conversation === undefined) {
-          void readAgain();
-        }
       },
       onSignedOut: () => {
         void workspace.leave();
@@ -103,6 +98,14 @@
         cancelAnimationFrame(frame);
       }
     };
+  });
+
+  // Tried again each time the lists are read, until the conversation is known.
+  $effect(() => {
+    const isListed = workspace.conversations.some((one) => one.id === id);
+    if (status === StreamStatus.open && !isListed && read === undefined) {
+      void readAgain();
+    }
   });
 
   /** Reads the conversation itself, for its title and its agent: the list only holds the latest ones. */
@@ -129,29 +132,24 @@
 
   /** Stops this turn, once; the button says so until the turn ends, or that the core did not accept. */
   async function stop(turnId: string): Promise<void> {
-    if (stoppingTurnId !== turnId) {
-      stoppingTurnId = turnId;
-      unstoppedTurnId = undefined;
+    const asked = askStop(stopState, turnId);
+    if (asked !== stopState) {
+      stopState = asked;
       const isAccepted = await stopTurn(id, turnId, fetch);
-      if (!isAccepted) {
-        stoppingTurnId = undefined;
-        unstoppedTurnId = turnId;
-      }
+      stopState = answerStop(stopState, turnId, isAccepted);
     }
   }
 
   /** Shows the end of the conversation while the reader follows it. */
   function scrollToEnd(): void {
-    if (follows && scroller !== undefined) {
-      scroller.scrollTop = scroller.scrollHeight;
-    }
+    followEnd(follows, scroller);
   }
 
   /** Follows the answer as it grows, and when the room left to it changes. */
   function followContent(content: HTMLElement): () => void {
     const observer = new ResizeObserver(scrollToEnd);
     observer.observe(content);
-    if (scroller !== undefined) {
+    if (scroller !== null) {
       observer.observe(scroller);
     }
     return () => {
@@ -162,7 +160,7 @@
   // The stop button goes away with the turn: a keyboard left on it would be sent back to the top.
   $effect.pre(() => {
     const isFocusLost =
-      running === undefined && stopButton !== undefined && document.activeElement === stopButton;
+      running === undefined && stopButton !== null && document.activeElement === stopButton;
     if (isFocusLost) {
       scroller?.focus({ preventScroll: true });
     }
@@ -181,7 +179,8 @@
 {:else}
   <div class="flex min-h-[60px] flex-wrap items-center gap-3.5 border-b border-line px-6 py-3">
     {#if conversation !== undefined}
-      <AgentBadge name={conversation.agent} isAvailable size={26} />
+      {@const isAvailable = isAgentAvailable(workspace.agents ?? [], conversation.agent)}
+      <AgentBadge name={conversation.agent} {isAvailable} size={26} />
     {/if}
     <h1 class="m-0 min-w-0 flex-1 text-[19px] font-bold wrap-anywhere">
       {conversation?.title ?? "Conversation"}
@@ -191,11 +190,11 @@
       <button
         bind:this={stopButton}
         type="button"
-        aria-disabled={stoppingTurnId === turnId}
+        aria-disabled={stopStatus === StopStatus.stopping}
         onclick={() => stop(turnId)}
         class="min-h-9 cursor-pointer rounded-md border border-danger bg-transparent px-3.5 text-sm text-danger hover:bg-surface aria-disabled:cursor-wait aria-disabled:opacity-70"
       >
-        {stoppingTurnId === turnId ? "Stopping…" : "Stop the turn"}
+        {stopStatus === StopStatus.stopping ? "Stopping…" : "Stop the turn"}
       </button>
     {/if}
   </div>
@@ -226,7 +225,7 @@
     </div>
   </div>
   <!-- Says how the answer goes, never the answer itself, which would be read token by token. -->
-  <p role="status" class="sr-only">{announcement}</p>
+  <p role="status" class="sr-only">{announcementOf(view)}</p>
 
   <div class="mx-auto w-full max-w-[980px] px-6 pb-5">
     <div role="status" class="empty:hidden">
@@ -240,7 +239,7 @@
         </p>
       {/if}
     </div>
-    {#if running !== undefined && unstoppedTurnId === running.turnId}
+    {#if stopStatus === StopStatus.refused}
       <p role="alert" class="m-0 pb-2.5 text-[13px] text-danger">
         The core could not stop the turn. Try again in a moment.
       </p>

@@ -45,7 +45,7 @@ describe("sendMessage", () => {
     const result = await sendMessage(CONVERSATION_ID, "a".repeat(20_001), core.fetcher);
     expect(result).toEqual({
       ok: false,
-      message: "This message is too long: 20,001 characters, 20,000 at most.",
+      message: "This message is too long: 20,000 characters at most.",
     });
     expect(core.sent).toEqual([]);
   });

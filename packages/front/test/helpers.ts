@@ -6,6 +6,7 @@ import {
 
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
 import type { Fetcher } from "../src/lib/session.ts";
+import { type WorkspaceLists, WorkspaceReader } from "../src/lib/workspace-reader.ts";
 
 /** A request a fake fetch received: its path, method and body. */
 export type SentRequest = { path: string; method: string; body: string | undefined };
@@ -128,4 +129,31 @@ export class FakeSource extends EventTarget {
   close(): void {
     this.readyState = 2;
   }
+}
+
+/** A workspace reader, the lists it gave to show, and how many times it said that the session has ended. */
+export type FakeWorkspace = {
+  reader: WorkspaceReader;
+  shown: WorkspaceLists[];
+  signedOut: { count: number };
+};
+
+/** A reader of a core that gives each path its answer, which the test may change; 500 for another path. */
+export function readerOf(answers: Record<string, FakeAnswer>): FakeWorkspace {
+  const shown: WorkspaceLists[] = [];
+  const signedOut = { count: 0 };
+  const reader = new WorkspaceReader({
+    fetcher: (path, init) => {
+      const answer = answers[path] ?? { status: 500 };
+      return answering(answer.status, answer.body).fetcher(path, init);
+    },
+    onRead: (lists) => {
+      shown.push(lists);
+    },
+    onSignedOut: () => {
+      signedOut.count += 1;
+      return Promise.resolve();
+    },
+  });
+  return { reader, shown, signedOut };
 }

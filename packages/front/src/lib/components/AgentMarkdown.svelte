@@ -23,12 +23,8 @@
   ] as const;
 </script>
 
-<!--
-  The answer is not trusted: its HTML is shown as text, its images are never loaded, and its links
-  lead only out of Shepod. The snippets close what the library lets through whatever the prefixes
-  say: an address that starts with "/", which it takes for a page of this site, and <Tags />, which
-  it drops. Formulas show as written, without KaTeX.
--->
+<!-- The answer is not trusted: HTML shows as text, images never load, links only lead out of Shepod.
+     The snippets close what the library lets through: addresses in "/", and <Tags />, which it drops. -->
 <div
   class="min-w-0 leading-relaxed wrap-anywhere [&>div>:first-child]:mt-0 [&>div>:last-child]:mb-0 [&_[data-streamdown-image-blocked]]:p-0 [&_[data-streamdown-image-blocked]]:text-muted"
 >

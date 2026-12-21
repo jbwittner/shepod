@@ -23,3 +23,10 @@ export function isFollowing(wasFollowing: boolean, lastTop: number, scroll: Scro
   }
   return follows;
 }
+
+/** Shows the end to a reader who follows the answer; does nothing for null, once the page is left. */
+export function followEnd(follows: boolean, scroller: Scroll | null): void {
+  if (follows && scroller !== null) {
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+}

@@ -31,3 +31,9 @@ export function agentProblem(agent: AgentSummary): string | undefined {
   }
   return problem;
 }
+
+/** Whether the agent of this name can take a message; false for one the core no longer lists. */
+export function isAgentAvailable(agents: AgentSummary[], name: string): boolean {
+  const agent = agents.find((one) => one.name === name);
+  return agent !== undefined && agentProblem(agent) === undefined;
+}

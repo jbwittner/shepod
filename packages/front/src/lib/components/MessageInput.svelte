@@ -1,7 +1,15 @@
 <script lang="ts">
   import { MESSAGE_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
 
-  import { messageProblem } from "#lib/conversations.ts";
+  import { characterCount, messageProblem } from "#lib/conversations.ts";
+  import {
+    canSend,
+    type Draft,
+    EMPTY_DRAFT,
+    settleDraft,
+    submitDraft,
+    writeDraft,
+  } from "#lib/message-draft.ts";
   import { isSendKey } from "#lib/send-key.ts";
 
   type Props = {
@@ -13,7 +21,7 @@
     agent: string | undefined;
     sendLabel: string;
     sendingLabel: string;
-    /** Sends the text; gives why it was refused, and the text then stays, or undefined once sent. */
+    /** Sends the text; gives why it was refused, and the text then stays, or undefined once sent. Never throws. */
     onsend: (text: string) => Promise<string | undefined>;
   };
 
@@ -21,23 +29,17 @@
 
   const id = $props.id();
 
-  let text = $state("");
-  let isSending = $state(false);
-  let refusal = $state<string | undefined>(undefined);
+  let draft = $state.raw<Draft>(EMPTY_DRAFT);
 
-  const isTooLong = $derived(text.length > MESSAGE_TEXT_MAX_LENGTH);
-  const canSend = $derived(!isSending && messageProblem(text) === undefined);
+  const isTooLong = $derived(draft.text.length > MESSAGE_TEXT_MAX_LENGTH);
 
   /** Sends the text once, however many times it is asked before the answer; clears it once sent. */
   async function send(): Promise<void> {
-    if (canSend) {
-      isSending = true;
-      refusal = undefined;
-      refusal = await onsend(text);
-      if (refusal === undefined) {
-        text = "";
-      }
-      isSending = false;
+    const submitted = submitDraft(draft);
+    if (submitted !== draft) {
+      draft = submitted;
+      const refusal = await onsend(submitted.text);
+      draft = settleDraft(draft, refusal);
     }
   }
 </script>
@@ -51,16 +53,18 @@
 >
   <!-- Read-only while it is sent, so that nothing typed meanwhile is cleared with it. -->
   <textarea
-    bind:value={text}
+    bind:value={
+      () => draft.text,
+      (text) => {
+        draft = writeDraft(draft, text);
+      }
+    }
     style:min-height="{rows}lh"
     {placeholder}
     aria-label={label}
     aria-describedby="{id}-problem"
     aria-invalid={isTooLong}
-    readonly={isSending}
-    oninput={() => {
-      refusal = undefined;
-    }}
+    readonly={draft.isSending}
     onkeydown={(event) => {
       if (isSendKey(event)) {
         event.preventDefault();
@@ -72,11 +76,15 @@
 
   <div id="{id}-problem" class="empty:hidden">
     {#if isTooLong}
-      <p role="alert" class="m-0 text-[13px] text-danger">{messageProblem(text)}</p>
-    {:else if refusal !== undefined}
-      <p role="alert" class="m-0 text-[13px] wrap-anywhere text-danger">{refusal}</p>
+      <p role="alert" class="m-0 text-[13px] text-danger">{messageProblem(draft.text)}</p>
+    {:else if draft.refusal !== undefined}
+      <p role="alert" class="m-0 text-[13px] wrap-anywhere text-danger">{draft.refusal}</p>
     {/if}
   </div>
+  <!-- Apart from the alert, which would be read again with each character. -->
+  {#if isTooLong}
+    <p class="m-0 text-[13px] text-muted">{characterCount(draft.text)}</p>
+  {/if}
 
   <div class="flex items-center gap-2.5">
     {#if agent !== undefined}
@@ -90,10 +98,10 @@
     <!-- Not "disabled": a button that is would lose the focus while the message is sent. -->
     <button
       type="submit"
-      aria-disabled={!canSend}
+      aria-disabled={!canSend(draft)}
       class="ml-auto min-h-11 cursor-pointer rounded-lg border-0 bg-brand px-[18px] text-sm font-semibold text-on-brand aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
     >
-      {isSending ? sendingLabel : sendLabel}
+      {draft.isSending ? sendingLabel : sendLabel}
     </button>
   </div>
 </form>

@@ -136,3 +136,27 @@ function finishTools(blocks: TurnBlock[], state: ToolStateValue, toolUseId?: str
 export function runningTurn(view: ConversationView): TurnView | undefined {
   return view.turns.find((turn) => turn.state === TurnState.running);
 }
+
+/** Whether a turn started or ended between these views, even both; a message that waits does not count. */
+export function isTurnChanged(before: ConversationView, after: ConversationView): boolean {
+  // Turns are only ever added at the end: a turn has the same place in both views.
+  return after.turns.some(
+    (turn, index) => turn.state !== TurnState.waiting && turn.state !== before.turns[index]?.state,
+  );
+}
+
+/** How the last turn that started goes, for a screen reader; empty before the first one. */
+export function announcementOf(view: ConversationView): string {
+  let text = "";
+  const last = view.turns.findLast((turn) => turn.state !== TurnState.waiting);
+  if (last?.state === TurnState.running) {
+    text = "The agent is answering.";
+  } else if (last?.state === TurnState.completed) {
+    text = "The answer is complete.";
+  } else if (last?.state === TurnState.stopped) {
+    text = "The turn is stopped.";
+  } else if (last?.state === TurnState.failed) {
+    text = `The turn failed: ${last.error ?? ""}`;
+  }
+  return text;
+}

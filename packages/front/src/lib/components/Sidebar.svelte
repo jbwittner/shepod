@@ -5,7 +5,7 @@
     ConversationState,
   } from "@jbwittner/shepod-common";
 
-  import { agentProblem } from "#lib/agent-label.ts";
+  import { isAgentAvailable } from "#lib/agent-label.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import AgentState from "#lib/components/AgentState.svelte";
   import { groupByAgent } from "#lib/conversations.ts";
@@ -36,7 +36,7 @@
   <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
     <h2 class="m-0 px-2 text-[11px] font-semibold tracking-[1.5px] text-muted uppercase">Agents</h2>
     {#each groups as group (group.name)}
-      {@const isAvailable = group.agent !== undefined && agentProblem(group.agent) === undefined}
+      {@const isAvailable = isAgentAvailable(agents ?? [], group.name)}
       <section class="flex flex-col gap-0.5" aria-label={group.name}>
         <div class="flex items-center gap-2.5 rounded-[10px] border border-line px-3 py-2.5">
           <AgentBadge name={group.name} {isAvailable} size={30} />

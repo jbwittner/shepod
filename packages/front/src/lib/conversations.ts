@@ -43,17 +43,26 @@ const PROXY_ERROR_STATUSES: readonly number[] = [502, 504];
 /** Writes a number of characters the way the page's language does: 20,000. */
 const COUNT_FORMAT = new Intl.NumberFormat("en");
 
-/** Why this message cannot be sent, in words for the user; undefined when it can. */
+/**
+ * Why this message cannot be sent, in words for the user; undefined when it can. The words do not
+ * change with each character: a screen reader would read them again each time.
+ */
 export function messageProblem(text: string): string | undefined {
   let problem: string | undefined;
   if (text.trim() === "") {
     problem = "Write a message first.";
   } else if (text.length > MESSAGE_TEXT_MAX_LENGTH) {
-    const length = COUNT_FORMAT.format(text.length);
     const maximum = COUNT_FORMAT.format(MESSAGE_TEXT_MAX_LENGTH);
-    problem = `This message is too long: ${length} characters, ${maximum} at most.`;
+    problem = `This message is too long: ${maximum} characters at most.`;
   }
   return problem;
+}
+
+/** How long this message is, next to the most it may be: "21,500 / 20,000 characters". */
+export function characterCount(text: string): string {
+  const length = COUNT_FORMAT.format(text.length);
+  const maximum = COUNT_FORMAT.format(MESSAGE_TEXT_MAX_LENGTH);
+  return `${length} / ${maximum} characters`;
 }
 
 /** Starts a conversation with this agent and this first message. Never throws. */

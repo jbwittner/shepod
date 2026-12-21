@@ -13,9 +13,9 @@ describe("messageProblem", () => {
     expect(messageProblem(" \n\t")).toBe("Write a message first.");
   });
 
-  it("says how long a message that is too long is", () => {
-    expect(messageProblem("a".repeat(21_500))).toBe(
-      "This message is too long: 21,500 characters, 20,000 at most.",
-    );
+  it("says the same thing however long a message that is too long is, as it is read aloud", () => {
+    const problem = "This message is too long: 20,000 characters at most.";
+    expect(messageProblem("a".repeat(20_001))).toBe(problem);
+    expect(messageProblem("a".repeat(21_500))).toBe(problem);
   });
 });

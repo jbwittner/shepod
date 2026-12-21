@@ -1,16 +1,13 @@
 <script lang="ts">
-  import type { AgentSummary, Conversation } from "@jbwittner/shepod-common";
   import { onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
 
-  import { readAgents } from "#lib/agents.ts";
   import AccountControls from "#lib/components/AccountControls.svelte";
   import AppHeader from "#lib/components/AppHeader.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
-  import { readConversations } from "#lib/conversations.ts";
-  import { CoreState, type CoreStateValue, readCoreState } from "#lib/core-state.ts";
-  import { FrontPath, readSession, SessionStatus } from "#lib/session.ts";
+  import { FrontPath, SessionStatus } from "#lib/session.ts";
   import { setWorkspace } from "#lib/workspace.ts";
+  import { UNREAD_LISTS, type WorkspaceLists, WorkspaceReader } from "#lib/workspace-reader.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
 
@@ -24,15 +21,10 @@
   /** The sidebar stays beside the page from this width, and opens from a button below it. */
   const isWide = new MediaQuery("min-width: 768px");
 
-  let agents = $state.raw<AgentSummary[] | undefined>(undefined);
-  let conversations = $state.raw<Conversation[]>([]);
-  let core = $state<CoreStateValue>(CoreState.checking);
-  let menu = $state<HTMLDialogElement | undefined>(undefined);
+  let lists = $state.raw<WorkspaceLists>(UNREAD_LISTS);
+  /** Null while the sidebar is beside the page. */
+  let menu = $state<HTMLDialogElement | null>(null);
   let isMenuOpen = $state(false);
-
-  /** Numbers of the last read asked for, and of the last one shown. */
-  let askedRead = 0;
-  let shownRead = 0;
 
   const actorName = $derived.by(() => {
     let name: string | undefined;
@@ -42,53 +34,42 @@
     return name;
   });
 
-  /**
-   * Reads the core's state and both lists again; a list the core does not give stays as it was, and
-   * an ended session leads to the sign-in page. An answer older than the one shown is dropped.
-   */
-  async function refresh(): Promise<void> {
-    askedRead += 1;
-    const number = askedRead;
-    const [nextCore, nextAgents, nextConversations] = await Promise.all([
-      readCoreState(fetch),
-      readAgents(fetch),
-      readConversations(fetch),
-    ]);
-    if (number > shownRead) {
-      shownRead = number;
-      core = nextCore;
-      agents = nextAgents ?? agents;
-      conversations = nextConversations ?? conversations;
-    }
-    if (nextAgents === undefined || nextConversations === undefined) {
-      const session = await readSession(fetch);
-      if (session.status === SessionStatus.signedOut) {
-        await leave();
-      }
-    }
-  }
-
   /** Goes to the sign-in page. */
   async function leave(): Promise<void> {
     await goto(resolve(FrontPath.login), { refreshAll: true });
   }
 
+  const reader = new WorkspaceReader({
+    fetcher: fetch,
+    onRead: (next) => {
+      lists = next;
+    },
+    onSignedOut: leave,
+  });
+
   setWorkspace({
     get agents() {
-      return agents;
+      return lists.agents;
     },
     get conversations() {
-      return conversations;
+      return lists.conversations;
     },
-    refresh,
+    refresh: () => reader.refresh(),
     leave,
   });
 
   /** Reads the lists again unless nobody sees the page. */
   function refreshIfVisible(): void {
     if (document.visibilityState === "visible") {
-      void refresh();
+      void reader.refresh();
     }
+  }
+
+  /** Says that the sidebar is closed when a wider window takes its dialog away, without a close event. */
+  function followMenu(): () => void {
+    return () => {
+      isMenuOpen = false;
+    };
   }
 
   onMount(() => {
@@ -100,14 +81,14 @@
 
   afterNavigate(() => {
     menu?.close();
-    void refresh();
+    void reader.refresh();
   });
 </script>
 
 <svelte:window onfocus={refreshIfVisible} />
 
 {#snippet account()}
-  <AccountControls {core} {actorName} />
+  <AccountControls core={lists.core} {actorName} />
 {/snippet}
 
 {#snippet menuButton()}
@@ -146,25 +127,26 @@
   <div class="flex min-h-0 flex-1">
     {#if isWide.current}
       <aside class="flex w-[280px] shrink-0 flex-col border-r border-line">
-        <Sidebar {agents} {conversations} />
+        <Sidebar agents={lists.agents} conversations={lists.conversations} />
       </aside>
     {:else}
       <!-- A modal dialog: the browser closes it with Escape, and gives the focus back to its button. -->
       <dialog
         bind:this={menu}
+        {@attach followMenu}
         aria-label="Conversations"
         onclose={() => {
           isMenuOpen = false;
         }}
         onclick={(event) => {
-          if (event.target === menu) {
-            menu.close();
+          if (event.target === event.currentTarget) {
+            event.currentTarget.close();
           }
         }}
         class="m-0 h-dvh max-h-none w-[min(320px,85vw)] max-w-none border-0 border-r border-line bg-canvas p-0 text-ink backdrop:bg-black/50"
       >
         <div class="flex h-full flex-col">
-          <Sidebar {agents} {conversations} />
+          <Sidebar agents={lists.agents} conversations={lists.conversations} />
           <div class="flex flex-col gap-3 border-t border-line p-4">
             {@render account()}
             <button
