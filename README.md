@@ -16,7 +16,7 @@ cd deploy/compose
 docker compose up -d --build
 ```
 
-Then open <http://127.0.0.1:8080>. The [installation guide](docs/installation.md) explains each step.
+Then open <http://127.0.0.1:8080>. The [installation guide](docs/installation.md) explains each step, and how to [run the published images](docs/installation.md#run-the-published-images) with only the example `compose.yaml`, without a clone.
 
 ## Documentation
 

@@ -1,0 +1,2 @@
+# Prettier also skips what .gitignore lists (dist/, build/, .svelte-kit/…).
+pnpm-lock.yaml

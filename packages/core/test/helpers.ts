@@ -2,24 +2,22 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
+
+import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { vi } from "vitest";
 import WebSocket from "ws";
-import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
-import { type CoreConfig, readConfig } from "../src/config.ts";
-import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
-import { type AgentConnection, AgentRegistry } from "../src/registry.ts";
 
-/** Creates a temporary core_tokens/ folder holding one token file per agent. */
-export function tokensDir(tokens: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "shepod-tokens-"));
-  for (const [agent, token] of Object.entries(tokens)) {
-    writeFileSync(join(dir, agent), `${token}\n`);
-  }
-  return dir;
+import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
+import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
+import { type CoreConfig, readConfig } from "../src/config/config.ts";
+import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
+
+/** The token of each agent, as the core reads them from SHEPOD_CORE_TOKENS. */
+export function agentTokens(tokens: Record<string, string>): Map<string, string> {
+  return new Map(Object.entries(tokens));
 }
 
 /** URL of a core whose database health is faked: never connected to. */
@@ -72,7 +70,7 @@ export type RunningCore = { url: string; app: NestExpressApplication; close(): P
 export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Promise<RunningCore> {
   const options: CoreModuleOptions = {
     config: testConfig(),
-    registry: new AgentRegistry(tokensDir({})),
+    registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     databaseUrl: UNUSED_DATABASE_URL,
     ...overrides,
@@ -104,7 +102,7 @@ export type RunningAgentServer = { url: string; registry: AgentRegistry; agents:
 
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
 export async function startAgentServer(): Promise<RunningAgentServer> {
-  const registry = new AgentRegistry(tokensDir({ demo: "token-demo" }));
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
   const agents = createAgentServer(registry);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, "127.0.0.1", resolve);
@@ -136,6 +134,8 @@ export function exchange(url: string, token: string, message: Hello): Promise<Ex
       ws.send(JSON.stringify(message));
     });
     ws.on("message", (data) => {
+      // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
       resolve({ welcome: JSON.parse(data.toString()) });
     });
     ws.on("close", (code) => {
@@ -144,6 +144,52 @@ export function exchange(url: string, token: string, message: Hello): Promise<Ex
     ws.on("unexpected-response", (_request, response) => {
       resolve({ status: response.statusCode });
     });
+  });
+}
+
+/** Opens a connection with this token and resolves with the socket once the core welcomed it. */
+export function connectAgent(
+  url: string,
+  token: string,
+  message: Hello,
+  isAnsweringPings: boolean,
+): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, {
+      headers: { authorization: `Bearer ${token}` },
+      autoPong: isAnsweringPings,
+    });
+    ws.on("open", () => {
+      ws.send(JSON.stringify(message));
+    });
+    ws.once("message", () => {
+      resolve(ws);
+    });
+    ws.on("close", (code) => {
+      reject(new Error(`connection closed with ${code} before the welcome`));
+    });
+  });
+}
+
+/** Resolves with "ping" when the core pings this socket, or with the close code if it closes first. */
+export function nextPingOrClose(ws: WebSocket): Promise<"ping" | number> {
+  return new Promise((resolve) => {
+    ws.once("ping", () => {
+      resolve("ping");
+    });
+    ws.once("close", (code) => {
+      resolve(code);
+    });
+  });
+}
+
+/** Resolves once the core answered a ping of this socket, so it has read every frame sent before. */
+export function roundTrip(ws: WebSocket): Promise<void> {
+  return new Promise((resolve) => {
+    ws.once("pong", () => {
+      resolve();
+    });
+    ws.ping();
   });
 }
 

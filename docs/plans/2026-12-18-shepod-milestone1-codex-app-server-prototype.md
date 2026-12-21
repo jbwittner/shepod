@@ -84,11 +84,19 @@ Taken with `codex app-server generate-ts`. Task 1 regenerates these types in `sp
 - **Startup:** `initialize` request, then the `initialized` **notification** (no parameters), then the other requests.
 
   ```ts
-  type InitializeParams = { clientInfo: { name: string; title: string | null; version: string }; capabilities: InitializeCapabilities | null };
-  type InitializeCapabilities = { experimentalApi: boolean; requestAttestation: boolean; requiredHumanApproval?: boolean; /* … */ };
+  type InitializeParams = {
+    clientInfo: { name: string; title: string | null; version: string };
+    capabilities: InitializeCapabilities | null;
+  };
+  type InitializeCapabilities = {
+    experimentalApi: boolean;
+    requestAttestation: boolean;
+    requiredHumanApproval?: boolean; /* … */
+  };
   ```
 
   `experimentalApi: true` is **required** for native questions and dynamic tools.
+
 - Useful options: `codex app-server --enable <FEATURE>` / `--disable <FEATURE>` (repeatable).
 
 ### Client requests used
@@ -276,6 +284,7 @@ The repository already exists and is **initialized as a pnpm monorepo**: `packag
   Run: `pnpm exec codex app-server generate-ts --out schema`
 
   Expected: `schema/ClientRequest.ts`, `schema/ServerRequest.ts`, `schema/ServerNotification.ts`, `schema/ClientNotification.ts` and `schema/v2/` exist. Quick consistency check against the reference above: `grep -c '"method": "thread/start"' schema/ClientRequest.ts` → `1`.
+
 - [ ] **Step 5: ChatGPT sign-in, done by the user.** The implementer stops and asks the user to run, themselves, in `spikes/codex-app-server/`:
 
   ```bash
@@ -283,6 +292,7 @@ The repository already exists and is **initialized as a pnpm monorepo**: `packag
   ```
 
   Without a browser on the machine, see `pnpm exec codex login --help` for sign-in with a code. Expected: `test -f .codex-home/auth.json` succeeds. The implementer does not open this file.
+
 - [ ] **Step 6: the prototype's `README.md`.** Its purpose (the five questions of "What the prototype must decide"), that it is throwaway, the sign-in of step 5, and the command of each scenario (`node scenarios/0X-….ts`).
 - [ ] **Step 7: commit.** Check first: `git status --short` lists nothing under `.codex-home` or `work`.
 
@@ -305,10 +315,18 @@ The repository already exists and is **initialized as a pnpm monorepo**: `packag
   ```ts
   export type TranscriptEntry = { t: number; dir: "out" | "in"; msg: unknown };
   export type Io = { stdin: NodeJS.WritableStream; stdout: NodeJS.ReadableStream };
-  export class RpcError extends Error { code: number; method: string }
+  export class RpcError extends Error {
+    code: number;
+    method: string;
+  }
   export class AppServerClient {
     constructor(io: Io, onTranscript?: (e: TranscriptEntry) => void);
-    static spawn(opts: { codexBin: string; codexHome: string; transcriptPath: string; extraArgs?: string[] }): AppServerClient;
+    static spawn(opts: {
+      codexBin: string;
+      codexHome: string;
+      transcriptPath: string;
+      extraArgs?: string[];
+    }): AppServerClient;
     request<R>(method: string, params: unknown, timeoutMs?: number): Promise<R>; // 30_000 ms by default
     notify(method: string, params?: unknown): void;
     onNotification(method: string, handler: (params: any, method: string) => void): void; // "*" = all
@@ -358,13 +376,28 @@ The repository already exists and is **initialized as a pnpm monorepo**: `packag
 - Produces:
 
   ```ts
-  export const SPIKE_DIR: string;      // spikes/codex-app-server directory (from import.meta.dirname)
-  export const CODEX_BIN: string;      // SPIKE_DIR/node_modules/.bin/codex
-  export const CODEX_HOME: string;     // SPIKE_DIR/.codex-home
-  export async function startClient(name: string, opts?: { codexHome?: string; extraArgs?: string[] }): Promise<AppServerClient>;
+  export const SPIKE_DIR: string; // spikes/codex-app-server directory (from import.meta.dirname)
+  export const CODEX_BIN: string; // SPIKE_DIR/node_modules/.bin/codex
+  export const CODEX_HOME: string; // SPIKE_DIR/.codex-home
+  export async function startClient(
+    name: string,
+    opts?: { codexHome?: string; extraArgs?: string[] },
+  ): Promise<AppServerClient>;
   export function makeWorkRepo(name: string): string;
-  export type TurnResult = { status: string; turnId: string; text: string; methods: string[]; itemTypes: string[]; notifications: { method: string; params: any }[] };
-  export function collectTurn(client: AppServerClient, threadId: string, input: string, opts?: { timeoutMs?: number; onItemStarted?: (item: any, turnId: string) => void }): Promise<TurnResult>;
+  export type TurnResult = {
+    status: string;
+    turnId: string;
+    text: string;
+    methods: string[];
+    itemTypes: string[];
+    notifications: { method: string; params: any }[];
+  };
+  export function collectTurn(
+    client: AppServerClient,
+    threadId: string,
+    input: string,
+    opts?: { timeoutMs?: number; onItemStarted?: (item: any, turnId: string) => void },
+  ): Promise<TurnResult>;
   export class Checks {
     constructor(name: string);
     ok(label: string, condition: boolean, detail?: unknown): void;
@@ -396,6 +429,7 @@ The repository already exists and is **initialized as a pnpm monorepo**: `packag
   - `note` `turn items`: `itemTypes` and the list of `methods` received, for the mapping to Shepod's events.
 
   End with `client.close()` and `checks.save()`.
+
 - [ ] **Step 6: run the scenario.** Run: `node scenarios/01-turn.ts`. Expected: no `ko`; `transcripts/01.jsonl` and `results/01.json` exist.
 - [ ] **Step 7: commit.**
 
@@ -441,17 +475,25 @@ The repository already exists and is **initialized as a pnpm monorepo**: `packag
 - [ ] **Step 4: dynamic tools.** `thread/start` (`makeWorkRepo("03d")`) with:
 
   ```ts
-  dynamicTools: [{
-    type: "function",
-    name: "show_file",
-    description: "Shows a file from the working directory to the user.",
-    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false },
-  }]
+  dynamicTools: [
+    {
+      type: "function",
+      name: "show_file",
+      description: "Shows a file from the working directory to the user.",
+      inputSchema: {
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"],
+        additionalProperties: false,
+      },
+    },
+  ];
   ```
 
   `item/tool/call` handler: keep the parameters, answer `{ contentItems: [{ type: "inputText", text: "File shown: " + arguments.path }], success: true }`. Turn: "Create note.md containing a title, then show it to me with the show_file tool." Checks: `dynamic tool called` (`detail` = parameters received, including `tool` and `arguments`); `dynamicToolCall item` (an `item/started` of type `dynamicToolCall`, otherwise `absent`).
 
   If `thread/start` refuses `dynamicTools` or if the tool is never called: log the error, and `note` `harness tools` = "to do in milestone 3 with a local MCP server declared in the thread's `config.mcp_servers`". Do not implement it here.
+
 - [ ] **Step 5: sub-agents (observation).** If a notification or an item of type `subAgentActivity` or `collabAgentToolCall` appeared during the scenario, `note` it. Do not trigger anything on purpose.
 - [ ] **Step 6: deletion.** `thread/delete` on the thread of step 4. Checks: `thread deleted` (the request succeeds); `thread/deleted notification` (otherwise `absent`); `no more files` (no file under `CODEX_HOME/sessions/` whose name or content contains the `threadId`); `resume refused` (`thread/resume` rejects).
 - [ ] **Step 7: run.** Run: `node scenarios/03-control.ts`. Expected: `results/03.json` exists.
@@ -505,6 +547,7 @@ This scenario runs **last**: it renews the session, which may invalidate any old
   ```
 
   Expected: no lines. Otherwise: fix `redact`, rerun the affected scenarios, and **rewrite the history** of the offending commits before any push (warn the user).
+
 - [ ] **Step 2: write `RESULTS.md`** following this template:
 
   ```markdown
@@ -513,14 +556,17 @@ This scenario runs **last**: it renews the session, which may invalidate any old
   Codex 0.177.4 · <date> · ChatGPT account <plan type>
 
   ## Decision
+
   <app-server | Codex SDK>, because <one sentence that applies the decision rule>.
 
   ## Verdicts
+
   | Question | Check | Verdict | Evidence |
   | 1. Full turn | turn completed | ok | transcripts/01.jsonl, results/01.json |
   | … one line per check of the four scenarios … |
 
   ## Mapping to Shepod's events
+
   | Shepod event | app-server source |
   | streamed text | item/agentMessage/delta |
   | command | item/started|completed of type commandExecution, item/commandExecution/outputDelta |
@@ -534,16 +580,19 @@ This scenario runs **last**: it renews the session, which may invalidate any old
   | end of turn | turn/completed |
 
   ## Consequences for AgentDriver
+
   - Observed capabilities: native questions, quotas, sub-agents, deletion, interruption, parallel threads.
   - SDK requests to handle: <list and shape>.
   - Lost session: <error code and message from thread/resume>.
   - ChatGPT session: <who renews, where, precautions>.
 
   ## Surprises and limits
+
   <experimental features needed, unexpected behaviors, risks of the pinned version>
   ```
 
   Fill in the decision **by applying the rule** of "What the prototype must decide", without reinterpreting it. If a blocking check is `absent` rather than `ko`, say so and count it as not `ok`.
+
 - [ ] **Step 3: carry the decision over to the spec,** if it is in the repository. § 4: replace "If it succeeds… If it fails…" with the choice made and a link to `RESULTS.md`. § 5: keep only the Codex paragraph that matches the choice. Otherwise, state at the top of `RESULTS.md` that the spec still needs updating.
 - [ ] **Step 4: commit.**
 

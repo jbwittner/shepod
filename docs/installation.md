@@ -1,12 +1,12 @@
 # Installation
 
-Shepod runs as one **core** (the API, the front end and the agents' WebSocket), its **Postgres** database, and one container per **agent**. This guide installs it with Docker Compose. The [configuration guide](configuration.md) lists every variable and endpoint.
+Shepod runs as one **core** (the API, the front end and the agents' WebSocket), its **Postgres** database, and one container per **agent**. This guide installs it with Docker Compose; to run the core and an agent from sources with Node, see [Getting started to develop](development.md#3-run-shepod-from-sources). The [configuration guide](configuration.md) lists every variable and endpoint.
 
 ## Requirements
 
 - Docker with the Compose plugin (`docker compose version`).
 - `openssl`, used to generate the agents' tokens.
-- A clone of this repository: the Compose files live in `deploy/compose/`.
+- To build the images from sources, a clone of this repository: the Compose files live in `deploy/compose/`. To run the published images, nothing else: see [Run the published images](#run-the-published-images).
 
 ## Start the core and a first agent
 
@@ -16,11 +16,14 @@ cd deploy/compose
 docker compose up -d --build
 ```
 
-1. `./init-secrets.sh demo` creates, in `secrets/`:
-   - `postgres_password` and `database_url`, the database's password and the core's connection URL;
-   - `core_token_demo`, the token shared by the core and the agent named `demo`.
+1. `./init-secrets.sh demo` writes into `.env`, next to `compose.yaml`:
+   - `POSTGRES_PASSWORD`, the database's password, from which `compose.yaml` builds the core's `SHEPOD_DATABASE_URL`;
+   - `SHEPOD_CORE_TOKEN_DEMO`, the token shared by the core (`SHEPOD_CORE_TOKENS`) and the agent named `demo` (`SHEPOD_CORE_TOKEN`).
 
-   The `secrets/` folder is ignored by git. Running the script again keeps the existing files and only creates the missing ones: rerun it after an update that adds a secret.
+   Docker Compose reads `.env` and passes these values to the containers as environment variables. The file is ignored by git and readable by you only. Running the script again keeps the existing values and only adds the missing ones: rerun it after an update that adds a secret.
+
+   **Upgrading from secret files:** an older version kept the secrets in `secrets/`. `./init-secrets.sh demo` takes their values from there, so that Postgres keeps the password its volume was created with. Check `.env`, then delete `secrets/`.
+
 2. `docker compose up -d --build` builds the `core` and `agent` images from the repository's sources (`compose.override.yaml`, read automatically next to `compose.yaml`) and starts them.
 3. The containers turn `healthy` once they answer: `pg_isready` for Postgres, `/readyz` for the core and the agent. The core waits for Postgres to be healthy before it starts, and its `/readyz` answers 503 whenever Postgres does not answer:
 
@@ -30,14 +33,41 @@ docker compose up -d --build
 
 The front end is on <http://127.0.0.1:8080>. The core is published on `127.0.0.1` only, never on all interfaces; change the host port with `SHEPOD_HTTP_PORT`. Postgres is not published at all: only the core reaches it, on the internal `db` network.
 
+## Run the published images
+
+Without a clone, Docker Compose pulls the images that the CI publishes on ghcr.io, and two files are downloaded from GitHub: the example `compose.yaml` (Postgres, the core and an agent named `demo`) and `init-secrets.sh`. Both are taken from the commit of the images, so that they match them.
+
+1. Choose a tag on the [core's package page](https://github.com/jbwittner/shepod/pkgs/container/shepod-core): every commit on `main` publishes `main-<UTC commit date>-<sha>`. The agent's image has the same tag.
+2. Download the files of that commit, write the secrets and the tag into `.env`, and start:
+
+   ```bash
+   mkdir shepod && cd shepod
+   tag=main-<UTC commit date>-<sha>     # the tag chosen at step 1
+   base="https://raw.githubusercontent.com/jbwittner/shepod/${tag##*-}/deploy/compose"
+   curl -fsSLO "$base/compose.yaml"
+   curl -fsSLO "$base/init-secrets.sh"
+   chmod +x init-secrets.sh
+   ./init-secrets.sh demo
+   echo "SHEPOD_VERSION=$tag" >> .env
+   docker compose up -d
+   ```
+
+   `${tag##*-}` is the commit of the tag, its last part. Without `compose.override.yaml`, which only the repository holds, `docker compose up` pulls the images instead of building them.
+
+3. Check that the containers turn `healthy` (`docker compose ps`), then open <http://127.0.0.1:8080>.
+
+To update, choose a newer tag, download both files again from its commit, replace `SHEPOD_VERSION` in `.env`, then run `./init-secrets.sh demo` (it keeps the existing secrets and adds the missing ones) and `docker compose up -d`. To add an agent, follow the next section without `--build`.
+
+Only the tags published since this guide reached `main` work this way: the `compose.yaml` of an older commit names other images, and its images read the secrets from files.
+
 ## Add an agent
 
 1. Create its token: `./init-secrets.sh <name>`.
-2. In `compose.yaml`, copy the `agent-demo` service, its `agent-demo-home` volume and its `core_token_demo` secret, and rename them after the new agent. Set `SHEPOD_AGENT_NAME` to the new name.
-3. In the `core` service, mount the new token under `/run/secrets/core_tokens/<name>`.
+2. In `compose.yaml`, copy the `agent-demo` service and its `agent-demo-home` volume, and rename them after the new agent. Set `SHEPOD_AGENT_NAME` to the new name, and its `SHEPOD_CORE_TOKEN` to `${SHEPOD_CORE_TOKEN_<NAME>}` (upper case, dashes as underscores).
+3. In the `core` service, add `,<name>=${SHEPOD_CORE_TOKEN_<NAME>}` to `SHEPOD_CORE_TOKENS`.
 4. Apply: `docker compose up -d --build`.
 
-The core knows its agents from the files in `core_tokens/`: an agent whose token is not mounted in the core is refused.
+The core knows its agents from `SHEPOD_CORE_TOKENS`, read at startup: an agent missing from it is refused, and the core restarts when step 4 changes it.
 
 ## Stop, update, remove
 
@@ -51,22 +81,22 @@ The database lives in the `postgres-data` volume. Its backups are your responsib
 
 ## Extend the agent image
 
-The agent image is a contract, stable across minor versions: user `node` (uid 1000), `HOME=/home/node` as the agent's disk, secrets in `/run/secrets`, port 8082, entry point `shepod-agent`, with `git` and `sudo` installed. To add your own tools:
+The agent image is a contract, stable across minor versions: user `node` (uid 1000), `HOME=/home/node` as the agent's disk, secrets in environment variables (`SHEPOD_CORE_TOKEN`), port 8082, entry point `shepod-agent`, with `git` and `sudo` installed. To add your own tools:
 
 ```dockerfile
-FROM shepod/agent:dev
+FROM ghcr.io/jbwittner/shepod-agent:<tag>
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends <your tools> && rm -rf /var/lib/apt/lists/*
 USER node
 ```
 
-Then point the agent's service in `compose.yaml` to your image.
+`<tag>` is a published tag, or `dev` for the image built from sources. Then point the agent's service in `compose.yaml` to your image.
 
 ## Published images and packages
 
 Every commit on `main` publishes:
 
 - the images `ghcr.io/jbwittner/shepod-core` and `ghcr.io/jbwittner/shepod-agent`, tagged `main-<UTC commit date>-<sha>`;
-- the npm packages `@jbwittner/shepod-agent-protocol` and `@jbwittner/shepod-agent` on the GitHub npm registry, as `<version>-main-<sha>` under the dist-tag `main`. The `shepod-agent` package lets you run an agent in another image or on a VM.
+- the npm packages `@jbwittner/shepod-common` and `@jbwittner/shepod-agent` on the GitHub npm registry, as `<version>-main-<sha>` under the dist-tag `main`. The `shepod-agent` package lets you run an agent in another image or on a VM.
 
 There is no released version yet: the [release workflow](specs/2026-12-20-release-workflow-design.md) is designed but deferred.

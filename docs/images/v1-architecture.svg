@@ -93,8 +93,8 @@
     stroke-dasharray="10 6"
   />
   <text x="360" y="128" class="ns">
-    Kubernetes (Kustomize, GitOps) — or Docker Compose: same images, same /run/secrets, one service
-    per agent
+    Kubernetes (Kustomize, GitOps) — or Docker Compose: same images, same secret variables, one
+    service per agent
   </text>
 
   <!-- Core namespace -->
@@ -124,12 +124,12 @@
   <text x="410" y="266" class="t">:8081 WebSocket opened by the agents (ws)</text>
   <text x="474" y="288" class="s">↳ heartbeat · sequences and resend · request → response</text>
   <text x="410" y="314" class="s">Conversations and turns domain (pure, tested)</text>
-  <text x="410" y="334" class="s">zod contracts → OpenAPI: agent-protocol, front-api</text>
+  <text x="410" y="334" class="s">common: zod contracts (agent-protocol, front-api) → OpenAPI</text>
   <text x="410" y="354" class="s">Graceful shutdown on SIGTERM · /livez · /readyz · JSON logs</text>
 
   <rect x="410" y="366" width="480" height="100" rx="8" fill="#fef9c3" stroke="#ca8a04" />
-  <text x="425" y="389" class="t" font-weight="600">/run/secrets (mounted files)</text>
-  <text x="425" y="410" class="s">database_url · agents' core tokens · front token</text>
+  <text x="425" y="389" class="t" font-weight="600">Secrets (environment variables)</text>
+  <text x="425" y="410" class="s">database URL · agents' core tokens · front token</text>
   <text x="425" y="430" class="s">No model credentials, no GitHub access</text>
 
   <rect x="410" y="476" width="480" height="34" rx="8" fill="#f1f5f9" stroke="#64748b" />

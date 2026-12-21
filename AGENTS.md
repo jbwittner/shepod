@@ -6,6 +6,8 @@ This file provides guidance to coding agents (Codex, Claude Code and others) wor
 
 A self-hosted harness for coding agents. A **core** holds the conversations and serves a **front end**. Each **agent** (worker) runs in its own container, VM or VPS, and runs the turns with the Claude or Codex SDK. The V1 design is the reference for any decision: [docs/specs/2026-12-18-v1-scope-design.md](docs/specs/2026-12-18-v1-scope-design.md). Its "Milestone order", "Open questions" and "Left to the builder" sections say what is planned and what is still undecided.
 
+The design of the application, its screens and how they look, is here: [Shepod — agents hub](https://claude.ai/code/artifact/a580fa55-fdf7-4548-badc-bd18dee0a6a5). The front end follows it.
+
 The project is public and open source. Every file, code string, comment and commit message is in **English**.
 
 ## Commands
@@ -15,12 +17,12 @@ Requirements: Node 24 or later, and pnpm through corepack (`corepack enable pnpm
 ```bash
 pnpm install
 pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit (needs Docker)
-pnpm format    # biome check --write: formatting and import order
+pnpm format    # eslint --fix (import order and fixable rules), then prettier --write
 pnpm --filter @jbwittner/shepod-core test                                          # one module's tests
-pnpm --filter @jbwittner/shepod-core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
+pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
 
-- **Biome formats more than TypeScript:** it also formats Markdown, YAML (the compose files) and Svelte, and `pnpm lint` fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
+- **Prettier formats more than TypeScript:** it also formats Markdown, YAML (the compose files), JSON, HTML and Svelte, and `pnpm lint` (`prettier --check`, then `eslint`) fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
 
 The CI (`.github/workflows/ci.yml`) has two jobs:
 
@@ -33,34 +35,41 @@ There is only one long-lived branch, `main`, and every change goes through a pul
 To run the project, see [docs/installation.md](docs/installation.md) and [docs/development.md](docs/development.md):
 
 - Docker Compose in `deploy/compose/`: run `./init-secrets.sh demo` first;
-- or from sources: `pnpm --filter @jbwittner/shepod-core dev`, `pnpm --filter @jbwittner/shepod-agent dev` and `pnpm --filter @jbwittner/shepod-front dev`, with `SHEPOD_SECRETS_DIR` pointing to a `.dev/` folder.
+- or from sources: `pnpm dev` starts Postgres in Docker (`compose.dev.yaml`), then the core, an agent named `demo` and the front end with Node; `pnpm dev:db`, `dev:core`, `dev:agent` and `dev:front` start one piece each. The core and the agent load `packages/<module>/dev.env`, created from `dev.env.example` when missing.
 
 ## Architecture
 
-Five modules live in `packages/`. Each one may someday move to its own repository, so the dependencies between them are restricted:
+Four modules live in `packages/`. Each one may someday move to its own repository, so the dependencies between them are restricted:
 
-| Module           | May depend on                 | Role                                                                                  |
-| ---------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
-| `agent-protocol` | nothing (zod only)            | core ↔ agent contract: WebSocket messages, agent HTTP API, contract version           |
-| `front-api`      | nothing (zod only)            | core ↔ front contract: JSON bodies, SSE events; must stay browser-safe (no `node:`)   |
-| `core`           | `agent-protocol`, `front-api` | NestJS server: API on 8080, agents' WebSocket on 8081, Postgres; serves the front end |
-| `agent`          | `agent-protocol`              | NestJS worker: opens the WebSocket to the core, HTTP API on 8082                      |
-| `front`          | `front-api`                   | static SvelteKit SPA (Svelte 5 runes, Tailwind 4), served by the core                 |
+| Module   | May depend on      | Role                                                                                        |
+| -------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| `common` | nothing (zod only) | what the others share: both contracts, JSON logs, HTTP status codes; must stay browser-safe |
+| `core`   | `common`           | NestJS server: API on 8080, agents' WebSocket on 8081, Postgres; serves the front end       |
+| `agent`  | `common`           | NestJS worker: opens the WebSocket to the core, HTTP API on 8082                            |
+| `front`  | `common`           | static SvelteKit SPA (Svelte 5 runes, Tailwind 4), served by the core                       |
 
 - **Boundaries are checked:** `scripts/check-modules.ts` holds the allowed-dependency table, and every new module must be declared there. A module imports another only by its package name (`workspace:*`). A deep or relative import into another module fails the TypeScript _build_ (`rootDir`), not the typecheck.
 - **No build needed between modules:** each package exports a `source` condition pointing to `src/*.ts`. Vitest, Vite, `node --conditions=source` (the `dev` scripts) and the front's `tsconfig` (`customConditions`) all resolve it. `tsconfig.build.json` clears it, so the build compiles against `dist/`.
-- **Shared values live in the contracts:** paths, the `Bearer ` prefix and `Authorization` header, close codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `agent-protocol` or `front-api` and used by both sides, never retyped. The one exception is by design: the two contracts each define the same fact (the agent name format, for example), since they share no package.
-- **No shared package between the two contracts:** the same fact can exist in both. The core translates agent events into front-end events.
+- **`common` holds both contracts, apart:** `src/agent-protocol/` (core ↔ agent: WebSocket messages, agent HTTP API, contract version) and `src/front-api/` (core ↔ front: JSON bodies, SSE events), plus `src/log/` and `src/http-status.ts`. One entry point exports it all.
+  - The front end imports `common` too, so nothing in it may import `node:` or load Nest: `JsonLogger` matches Nest's `LoggerService` by shape instead of importing it.
+  - A fact both contracts need (the agent name format, the `/livez` value) is defined once and imported by the other folder. The core still translates agent events into front-end events.
+- **Shared values live in `common`:** paths, the `Bearer ` prefix and `Authorization` header, close codes, HTTP status codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `common` and used by every side, never retyped.
 - **Contracts are code-first zod:** a schema is the single source of truth. Each schema has bounds (`.max()`) and is a strict object, and types are inferred from it. The design plans to generate OpenAPI documents from these schemas with zod-openapi, as `openapi.yaml` files committed and checked by `pnpm check`; that is not implemented yet.
 - **Core ↔ agent connection:**
-  - the agent opens the WebSocket with `Authorization: Bearer <core_token>`, then sends a `hello`;
-  - the core finds the agent from the token: it compares the token in constant time against `core_tokens/<agent>`, rereading those files on each connection;
+  - the agent opens the WebSocket with `Authorization: Bearer <SHEPOD_CORE_TOKEN>`, then sends a `hello`;
+  - the core finds the agent from the token: it compares the token in constant time against every token of `SHEPOD_CORE_TOKENS`;
   - the core rejects the agent with the close codes of `CloseCode`: wrong agent name, contract version other than the current or the previous one (`isSupportedProtocolVersion`), or a second live instance of the same agent (`instanceId`);
   - the agent's `/status` is authenticated with the same token, and reports the last rejection reason.
+- **Folders in `core` and `agent`:** `main.ts`, `index.ts` and the root module (`core.module.ts`, `agent.module.ts`) stay at the root of `src/`; the rest goes in a folder by role:
+  - `api/`: HTTP controllers, guards and filters, and what only they use (`shutdown-state.ts`);
+  - `config/`: environment variables, secrets and what is read from them;
+  - `database/` (core): the TypeORM module, the connector and the Postgres health check;
+  - `agents/` (core): the agents' registry and WebSocket server; `core-connection/` (agent): the WebSocket to the core and the `hello`;
+  - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
-  - configuration comes from environment variables, which carry names, paths and ports only (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md));
-  - secrets are **always files** under `SHEPOD_SECRETS_DIR` (default `/run/secrets`), reread on each use, never environment variables. The one exception is `database_url`, read once at startup by the core, as TypeORM keeps a connection pool;
-  - the core knows its agents from the files in `core_tokens/`.
+  - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**;
+  - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
+  - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**
   - one `Dockerfile` with `core` and `agent` targets, which share a build stage that runs `pnpm deploy`;
@@ -69,10 +78,10 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
 
 ## Secrets, and what an agent never does alone
 
-- **Secrets are never displayed nor committed:** no `auth.json`, token or file from `/run/secrets/` or a `.dev/` or `deploy/compose/secrets/` folder.
+- **Secrets are never displayed nor committed:** no `auth.json`, token, or value from a `.env` file (`deploy/compose/.env`). The fixed development values of `compose.dev.yaml` and the `dev.env.example` files are the only exception: they protect nothing.
   - Copy one only when a plan asks for it, and only into a folder git ignores, such as `.codex-home*`.
   - Every transcript or result that gets committed goes through the plan's redaction function.
-  - Before a commit, `git status --short` must list nothing under `.codex-home*`, `work/`, `.dev/` or `deploy/compose/secrets/`.
+  - Before a commit, `git status --short` must list no `.env` or `dev.env` file (only `dev.env.example`) and nothing under `.codex-home*`, `work/`, `.dev/` or `deploy/compose/secrets/` (the last two hold older file secrets).
 - **An agent stops and asks the owner** before:
   - logging in to ChatGPT or Claude (`codex login`, `claude setup-token`): the owner does it;
   - rewriting git history (force push, rebase of a pushed branch);
@@ -91,7 +100,7 @@ These rules were set by the project owner and apply to every change.
 - A bug fix starts with a test that reproduces the bug and fails.
 - When reporting work, say that each test was seen failing before the code was written, then passing.
 - Exceptions, checked instead by `pnpm check` or a real run (for example `docker compose up`):
-  - configuration (`package.json`, `tsconfig`, `biome.json`, Dockerfile, compose);
+  - configuration (`package.json`, `tsconfig`, `eslint.config.ts`, `.prettierrc.json`, Dockerfile, compose);
   - documentation;
   - `main.ts` files, which only wire the pieces together.
 
@@ -104,9 +113,9 @@ These rules were set by the project owner and apply to every change.
 - Code shared by tests goes in the module's `test/helpers.ts`.
 
 ```
-src/registry.ts                  ← class AgentRegistry
-test/registry/authenticate.test.ts
-test/registry/accept.test.ts
+src/agents/registry.ts                  ← class AgentRegistry
+test/agents/registry/authenticate.test.ts
+test/agents/registry/accept.test.ts
 test/helpers.ts
 ```
 
@@ -123,10 +132,10 @@ test/helpers.ts
   - This holds for route handlers and callbacks too; a `void` method has no `return` at all.
   - A `throw` that refuses an invalid input is allowed anywhere: it is not a return. The normal path still ends with the single `return`.
 - **Always braces, one statement per line:** never `if (x) return;` on one line.
-- **Types are always explicit, and never `any`** (enforced by Biome):
-  - every parameter and every return type is declared, on functions, methods and named arrow functions (`useExplicitType`);
-  - a `let` without a value declares its type (`noImplicitAnyLet`, `noEvolvingTypes`);
-  - a variable initialized with a value may let TypeScript infer its type (`const registry = new AgentRegistry(dir);`), except a module-level object built from other values, which Biome asks to type: `const DEMO_HELLO: Hello = { … }`;
+- **Types are always explicit, and never `any`** (enforced by ESLint and TypeScript):
+  - every parameter and every return type is declared, on functions, methods and named arrow functions (`explicit-function-return-type`; TypeScript's `strict` rejects an untyped parameter);
+  - a `let` without a value declares its type (a `no-restricted-syntax` rule of `eslint.config.ts`);
+  - a variable initialized with a value may let TypeScript infer its type (`const registry = new AgentRegistry(dir);`), except a module-level object built from other values, which is typed too: `const DEMO_HELLO: Hello = { … }`;
   - inline callbacks typed by their context, such as `list.map((agent) => agent.name)`, need no annotation;
   - no `any` anywhere, `spikes/` included: use `unknown` and check the value with a zod schema.
 - **No language tricks when a plain form exists:** no `??=`, no `&&` used to trigger an action, no long `.filter().map().reduce()` chains.
@@ -147,6 +156,7 @@ test/helpers.ts
   - what it returns in edge cases.
 
   It never restates the name. There are no `@param` or `@returns` tags; any detail goes in the sentence. If two lines are not enough, either the method does too much, or the explanation belongs in the spec or the README.
+
 - **Comments inside a body explain why, not what,** in at most two lines.
 - **Exported classes, types and constants** are commented too.
 - **Test names are the documentation of the tests;** the functions of `test/helpers.ts` are commented.
@@ -157,7 +167,7 @@ test/helpers.ts
 ```ts
 /**
  * Lists by name what this agent misses to work, for /readyz and /status; empty when ready.
- * Checked on each call, so that a secret mounted after startup is picked up.
+ * The home folder is checked on each call, so that a volume mounted after startup is picked up.
  */
 function listMissingRequirements(): string[] {
 ```
@@ -179,16 +189,20 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
 
 ## Conventions
 
-- Logs are one JSON object per line on stdout (`log.ts` in each server module). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
+- **Keep the `dev.env.example` files up to date:** a change that adds, renames or removes an environment variable of the core or the agent updates `packages/core/dev.env.example` or `packages/agent/dev.env.example` in the same commit, as well as `docs/configuration.md`.
+- Logs are one JSON object per line on stdout (`log` and `JsonLogger` from `common`). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
 - Code is written so it can be tested without a network:
   - `CoreModule.register(options)` and `AgentModule.register(options)` build the root module from values; tests start the real application on port 0 with `startCore` and `startAgent` (`test/helpers.ts`);
   - the exception: the core's Postgres tests start a real Postgres with Testcontainers, so `pnpm check` needs Docker;
   - `main.ts` only wires the pieces together;
   - WebSocket tests start a real server on port 0 (the agent's tests use a fake core);
   - the front end's logic lives in `src/lib/` as plain TypeScript, tested with Vitest; the Svelte components only display it.
-- Lint rules worth knowing (`biome.json`):
-  - `.ts` extensions are required in imports. Biome does not enforce it in `front`, but the front needs them too for its `#lib/*` imports (`#lib/core-state.ts`), which do not resolve extensions;
-  - `noExplicitAny`, `useExplicitType` (a nursery rule, stable while Biome stays pinned), `noNonNullAssertion`, `useImportType`;
+- Lint rules worth knowing (`eslint.config.ts`, one file for every module):
+  - typescript-eslint's `strictTypeChecked` rules read the types: a promise is awaited or marked `void` (`no-floating-promises`), no `any` reaches a value (`no-unsafe-*`), no needless condition or assertion;
+  - `.ts` extensions are required in relative and `#lib/*` imports (`#lib/core-state.ts`), which do not resolve extensions; Node's modules are imported as `node:…`;
+  - `curly`, `no-nested-ternary` and `logical-assignment-operators` check rules 3 and 5; imports are sorted by `simple-import-sort`;
+  - `no-explicit-any`, `explicit-function-return-type`, `no-non-null-assertion`, `consistent-type-imports`;
+  - typescript-eslint needs the JavaScript API of TypeScript 6: the root installs it (`catalog:front`), while the modules build with TypeScript 7;
   - TypeScript runs with `erasableSyntaxOnly`, except in `core` and `agent`, which use NestJS decorators (`experimentalDecorators`, `emitDecoratorMetadata`). Everywhere, there are no parameter properties (fields are declared and assigned in the constructor) and no enums;
-  - `useImportType` is off in `core/src` and `agent/src` (their own `biome.json`): a class Nest injects must be a value import, or its metadata is erased and injection fails.
-- Library versions are declared only in the `pnpm-workspace.yaml` catalog (`catalogMode: strict`); a module writes `catalog:`. The front uses TypeScript 6 (`catalog:front`) because svelte-check needs it.
+  - `consistent-type-imports` is off in `core/src` and `agent/src`: a class Nest injects must be a value import, or its metadata is erased and injection fails.
+- Library versions are declared only in the `pnpm-workspace.yaml` catalog (`catalogMode: strict`); a module writes `catalog:`. The front and the root use TypeScript 6 (`catalog:front`) because svelte-check and typescript-eslint need it.

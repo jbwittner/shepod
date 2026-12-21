@@ -51,11 +51,11 @@ jobs:
           base_version="$(node -p "require('./packages/agent/package.json').version")"
           version="${base_version}-main-${GITHUB_SHA::7}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          pnpm --filter @jbwittner/shepod-agent-protocol --filter @jbwittner/shepod-agent exec npm pkg set "version=${version}"
+          pnpm --filter @jbwittner/shepod-common --filter @jbwittner/shepod-agent exec npm pkg set "version=${version}"
       # pnpm pack replaces workspace:* with the exact version set above.
       - name: Pack the npm packages
         run: >-
-          pnpm --filter @jbwittner/shepod-agent-protocol --filter @jbwittner/shepod-agent
+          pnpm --filter @jbwittner/shepod-common --filter @jbwittner/shepod-agent
           pack --pack-destination "${GITHUB_WORKSPACE}/npm-packages"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -105,7 +105,7 @@ jobs:
       - name: Pack the npm packages (dry run)
         if: github.event_name == 'pull_request'
         run: |
-          npm publish "./npm-packages/jbwittner-shepod-agent-protocol-${VERSION}.tgz" --dry-run --tag main
+          npm publish "./npm-packages/jbwittner-shepod-common-${VERSION}.tgz" --dry-run --tag main
           npm publish "./npm-packages/jbwittner-shepod-agent-${VERSION}.tgz" --dry-run --tag main
 
       # On main: images for amd64 and arm64, tagged main-<commit date>-<sha>, never a moving tag.

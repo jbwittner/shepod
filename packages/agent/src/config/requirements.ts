@@ -1,0 +1,28 @@
+import { accessSync, constants } from "node:fs";
+
+import { AgentSecretEnv } from "./secrets.ts";
+
+/**
+ * Lists by name what this agent misses to work, for /readyz and /status; empty when ready.
+ * The home folder is checked on each call, so that a volume mounted after startup is picked up.
+ */
+export function listMissingRequirements(
+  readToken: () => string | undefined,
+  home: string,
+): string[] {
+  const missing: string[] = [];
+
+  // Without its token, the agent can neither connect to the core nor check calls to /status.
+  if (readToken() === undefined) {
+    missing.push(`variable ${AgentSecretEnv.coreToken}`);
+  }
+
+  // The home folder is the agent's disk: worktrees and SDK sessions are written there.
+  try {
+    accessSync(home, constants.W_OK);
+  } catch {
+    missing.push(`writable home ${home}`);
+  }
+
+  return missing;
+}

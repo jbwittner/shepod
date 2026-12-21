@@ -1,17 +1,18 @@
 import { type DynamicModule, Module, type Provider } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
-import { AgentSocketService } from "./agent-socket.service.ts";
-import { AGENT_REGISTRY, AgentsController } from "./agents.controller.ts";
-import { ApiNotFoundController } from "./api-not-found.controller.ts";
-import type { CoreConfig } from "./config.ts";
-import { CORE_CONFIG } from "./core-config.ts";
-import { DatabaseModule } from "./database.module.ts";
-import { DATABASE_RETRY_DELAY_MS } from "./database-connector.ts";
-import { DatabaseHealth } from "./database-health.ts";
-import { HealthController } from "./health.controller.ts";
-import type { AgentRegistry } from "./registry.ts";
-import { ShutdownState } from "./shutdown-state.ts";
+
+import { AgentSocketService } from "./agents/agent-socket.service.ts";
+import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
+import { AgentsController } from "./api/agents.controller.ts";
+import { ApiNotFoundController } from "./api/api-not-found.controller.ts";
+import { HealthController } from "./api/health.controller.ts";
+import { ShutdownState } from "./api/shutdown-state.ts";
+import type { CoreConfig } from "./config/config.ts";
+import { CORE_CONFIG } from "./config/core-config.ts";
+import { DatabaseModule } from "./database/database.module.ts";
+import { DATABASE_RETRY_DELAY_MS } from "./database/database-connector.ts";
+import { DatabaseHealth } from "./database/database-health.ts";
 
 /** Express' header naming the framework, which tells an attacker nothing useful to the user. */
 const POWERED_BY_SETTING = "x-powered-by";
@@ -28,7 +29,7 @@ export type CoreModuleOptions = {
   config: CoreConfig;
   /** The agents the core knows, and those online. */
   registry: AgentRegistry;
-  /** The Postgres URL, read from the database_url secret. */
+  /** The Postgres URL, read from SHEPOD_DATABASE_URL. */
   databaseUrl: string;
   /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
   databaseRetryDelayMs?: number | undefined;
@@ -38,7 +39,6 @@ export type CoreModuleOptions = {
 
 /** The core's root module: health probes, the agents' API and WebSocket, Postgres and, when built, the front end. */
 @Module({})
-// biome-ignore lint/complexity/noStaticOnlyClass: Nest builds a dynamic module from a static method of its class.
 export class CoreModule {
   /** The module for these options; it serves the front end only when SHEPOD_STATIC_DIR is set. */
   static register(options: CoreModuleOptions): DynamicModule {

@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { type LoadFnOutput, type LoadHookContext, registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
+
 import { type Options, transformSync } from "@swc/core";
 
 /** Extension of the files this hook compiles. */

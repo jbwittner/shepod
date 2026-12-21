@@ -1,6 +1,8 @@
 node_modules/
 .env
 .env.*
+# The development environment of the core and the agent; their dev.env.example is committed, and kept up to date.
+dev.env
 spikes/codex-app-server/.codex-home*/
 spikes/codex-app-server/work/
 dist/

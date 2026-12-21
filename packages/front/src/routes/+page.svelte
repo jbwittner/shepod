@@ -4,9 +4,10 @@
     AgentState,
     type AgentSummary,
     CorePath,
-  } from "@jbwittner/shepod-front-api";
+  } from "@jbwittner/shepod-common";
+
   import { describeAgent } from "#lib/agent-label.ts";
-  import { CoreState, type CoreStateValue, coreStateFromReadyz } from "#lib/core-state.ts";
+  import { CoreState, coreStateFromReadyz, type CoreStateValue } from "#lib/core-state.ts";
 
   let core = $state<CoreStateValue>(CoreState.checking);
   let agents = $state<AgentSummary[]>([]);
@@ -30,7 +31,8 @@
   }
 
   $effect(() => {
-    refresh();
+    // refresh() catches its own failures: nothing is left to await here.
+    void refresh();
   });
 </script>
 
@@ -49,7 +51,7 @@
 
   <h2 class="mt-8 text-lg font-medium">Agents</h2>
   {#if agents.length === 0}
-    <p class="mt-2 text-sm text-gray-600">No agent declared in the core's core_tokens/.</p>
+    <p class="mt-2 text-sm text-gray-600">No agent declared in the core's SHEPOD_CORE_TOKENS.</p>
   {:else}
     <ul class="mt-2 divide-y rounded border">
       {#each agents as agent (agent.name)}

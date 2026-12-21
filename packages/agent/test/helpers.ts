@@ -1,14 +1,16 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+
 import {
   type AgentStatus,
   type Hello,
   MessageType,
   PROTOCOL_VERSION,
-} from "@jbwittner/shepod-agent-protocol";
+} from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { WebSocketServer } from "ws";
+
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
 
 /** The status a test agent "demo" gives, connected to the core. */

@@ -6,24 +6,25 @@ The design and its reasons are in the [V1 design](specs/2026-12-18-v1-scope-desi
 
 A pnpm monorepo, organized like the modules of a Maven project: each module has its own `package.json`, dependencies, build and tests, and could move to its own repository.
 
-| Module                    | Package                            | Role                                                                                           | Depends on                    |
-| ------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------- |
-| `packages/agent-protocol` | `@jbwittner/shepod-agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API, contract version             | —                             |
-| `packages/front-api`      | `@jbwittner/shepod-front-api`      | Core ↔ front end contract: JSON API and SSE events; browser-safe                               | —                             |
-| `packages/core`           | `@jbwittner/shepod-core`           | NestJS server: API, agents' WebSocket, Postgres (TypeORM); serves the built front end          | `agent-protocol`, `front-api` |
-| `packages/agent`          | `@jbwittner/shepod-agent`          | NestJS worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP | `agent-protocol`              |
-| `packages/front`          | `@jbwittner/shepod-front`          | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                      | `front-api`                   |
+| Module            | Package                    | Role                                                                                                           | Depends on |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------- |
+| `packages/common` | `@jbwittner/shepod-common` | What the others share: core ↔ agent and core ↔ front end contracts, JSON logs, HTTP status codes; browser-safe | —          |
+| `packages/core`   | `@jbwittner/shepod-core`   | NestJS server: API, agents' WebSocket, Postgres (TypeORM); serves the built front end                          | `common`   |
+| `packages/agent`  | `@jbwittner/shepod-agent`  | NestJS worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP                 | `common`   |
+| `packages/front`  | `@jbwittner/shepod-front`  | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                                      | `common`   |
 
 ```
-agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── front
+agent ──▶ common ◀── core
+             ▲
+           front
 ```
 
 ## Rules that keep the modules separable
 
-- A module uses another one **only through its package name** (`import … from "@jbwittner/shepod-agent-protocol"`), declared as `workspace:*` in its `package.json`. Deep imports and relative imports into another module are rejected by the TypeScript build (`rootDir`), which `pnpm check` runs.
-- The front end never sees `agent-protocol`, the agent never sees `front-api`. The core translates agent events into front-end events. `scripts/check-modules.ts` holds the allowed dependencies and rejects any other; a new module must be declared there.
+- A module uses another one **only through its package name** (`import … from "@jbwittner/shepod-common"`), declared as `workspace:*` in its `package.json`. Deep imports and relative imports into another module are rejected by the TypeScript build (`rootDir`), which `pnpm check` runs.
+- `common` keeps the two contracts in two folders, `src/agent-protocol/` and `src/front-api/`; a fact both need is defined once. The core translates agent events into front-end events. `common` stays browser-safe, since the front end imports it: no `node:` and no Nest. `scripts/check-modules.ts` holds the allowed dependencies and rejects any other; a new module must be declared there.
 - Each package exposes its sources under the `source` condition (development and tests, no build needed) and its build in `dist/` (production, publishing).
-- Values shared by both sides of a contract (paths, header names, close codes, enum values) are exported by the contract and never retyped.
+- Values shared by several modules (paths, header names, close codes, HTTP status codes, enum values) are exported by `common` and never retyped.
 - Contracts are zod schemas: each schema is the single source of truth, bounded and strict, and the types are inferred from it.
 
 ## NestJS in the core and the agent
@@ -32,7 +33,7 @@ agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── fron
 - The protocol code is plain TypeScript wrapped in providers: the agents' WebSocket server (`AgentSocketService`), the agent's connection to the core (`CoreConnectionService`).
 - Postgres is a TypeORM data source with `manualInitialization`: `DatabaseConnector` connects it in the background and retries every 5 seconds, so that the core starts while Postgres is down. `/readyz` uses Terminus' TypeORM ping check.
 - Nest's own logs go through `JsonLogger`, as one JSON object per line like the rest.
-- **Decorators need a compile step.** Node strips types but cannot run decorators, so `core` and `agent` turn `erasableSyntaxOnly` off and decorator metadata on. SWC compiles them on the fly: in Vitest through `unplugin-swc`, in development through `scripts/register-swc.ts`, a Node loader hook. The build uses `tsc`, which emits the metadata too. The contracts stay erasable and run from their sources.
+- **Decorators need a compile step.** Node strips types but cannot run decorators, so `core` and `agent` turn `erasableSyntaxOnly` off and decorator metadata on. SWC compiles them on the fly: in Vitest through `unplugin-swc`, in development through `scripts/register-swc.ts`, a Node loader hook. The build uses `tsc`, which emits the metadata too. `common` stays erasable and runs from its sources.
 
 ## Library versions
 
@@ -40,11 +41,12 @@ All versions are in the catalog of `pnpm-workspace.yaml`, like Maven's `dependen
 
 ## Lint and formatting
 
-A single tool, **Biome**, is both the linter (instead of ESLint) and the formatter (Prettier-compatible), for the whole repository: TypeScript, JSON, Svelte, HTML, CSS, Markdown and YAML.
+**ESLint** lints the TypeScript and Svelte code, and **Prettier** formats the whole repository: TypeScript, JSON, Svelte, HTML, CSS, Markdown and YAML. `pnpm lint` runs `prettier --check`, then `eslint`; `pnpm format` runs `eslint --fix`, then `prettier --write`.
 
-- The rules are written **once**, in the root `biome.json`: style (2 spaces, double quotes, 120 columns), recommended rules, and stricter ones (no `any`, explicit types, `import type` required, `.ts` extension in relative imports, no non-null `!`, unused imports and variables rejected).
-- Each module has a one-line `biome.json`, `"extends": "//"`, that inherits from the root, like a child `pom.xml` inherits from its parent. A module can add its own exceptions there.
-- `.vscode/` configures the editor: Biome formats on save, Prettier and ESLint are disabled.
+- The lint rules are written **once**, in the root `eslint.config.ts`, for every module: ESLint's recommended rules, typescript-eslint's `strictTypeChecked` rules, which read the types (promises awaited, no unsafe `any`, no needless condition), `eslint-plugin-svelte`, and the coding rules of `AGENTS.md` a linter can check (braces, no nested ternary, no `??=`, explicit return types, typed `let`, `node:` imports, `.ts` extensions, sorted imports). A module's exceptions are blocks of that file, matched by path, such as `consistent-type-imports` off in `core/src` and `agent/src` for Nest.
+- The rules that read the types run on TypeScript 6, whose JavaScript API typescript-eslint needs; the modules build with TypeScript 7. `eslint.config.ts` is loaded by Node itself (`--flag unstable_native_nodejs_ts_config`).
+- The format is written once too, in `.prettierrc.json`: 2 spaces, double quotes, semicolons, trailing commas, 100 columns, with `prettier-plugin-svelte`. `eslint-config-prettier` turns off the lint rules that would fight it.
+- `.vscode/` configures the editor: Prettier formats on save, and ESLint fixes on save.
 
 ## Deployment
 

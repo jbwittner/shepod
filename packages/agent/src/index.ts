@@ -1,1 +1,1 @@
-export { helloMessage } from "./hello.ts";
+export { helloMessage } from "./core-connection/hello.ts";

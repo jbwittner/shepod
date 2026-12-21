@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { coreStateFromReadyz } from "../../src/lib/core-state.ts";
 
 describe("coreStateFromReadyz", () => {

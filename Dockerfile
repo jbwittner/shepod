@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The Shepod images, built from the same commit:
-#   docker build --target core  -t shepod/core:dev .
-#   docker build --target agent -t shepod/agent:dev .
+#   docker build --target core  -t ghcr.io/jbwittner/shepod-core:dev .
+#   docker build --target agent -t ghcr.io/jbwittner/shepod-agent:dev .
 ARG NODE_IMAGE=node:24-trixie-slim
 
 # ---------- Build: the whole workspace, then one self-contained folder per image ----------
@@ -12,8 +12,7 @@ WORKDIR /src
 
 # Dependencies first, so that a source change does not reinstall them.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/agent-protocol/package.json packages/agent-protocol/
-COPY packages/front-api/package.json packages/front-api/
+COPY packages/common/package.json packages/common/
 COPY packages/core/package.json packages/core/
 COPY packages/agent/package.json packages/agent/
 COPY packages/front/package.json packages/front/
@@ -39,7 +38,7 @@ CMD ["node", "dist/main.js"]
 
 # ---------- Agent base image ----------
 # Contract, stable across minor versions: user node (uid 1000), HOME=/home/node as the agent's disk,
-# secrets in /run/secrets, port 8082, entry point shepod-agent, git and sudo installed.
+# secrets in environment variables, port 8082, entry point shepod-agent, git and sudo installed.
 # To extend it: FROM this image, USER root, install your tools, then USER node.
 FROM ${NODE_IMAGE} AS agent
 RUN apt-get update \
