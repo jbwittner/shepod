@@ -11,7 +11,7 @@
     "typecheck": "pnpm --recursive --filter \"./packages/*\" run typecheck",
     "test": "pnpm --recursive --filter \"./packages/*\" run test",
     "lint": "prettier --check . && eslint --flag unstable_native_nodejs_ts_config .",
-    "format": "prettier --write . && eslint --flag unstable_native_nodejs_ts_config --fix .",
+    "format": "eslint --flag unstable_native_nodejs_ts_config --fix . && prettier --write .",
     "check": "pnpm lint && pnpm check:modules && pnpm dedupe --check && pnpm typecheck && pnpm test && pnpm build",
     "check:modules": "node scripts/check-modules.ts",
     "dev": "pnpm dev:env && pnpm dev:db && pnpm run \"/^dev:(core|agent|front)$/\"",

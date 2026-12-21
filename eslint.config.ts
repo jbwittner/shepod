@@ -1,10 +1,11 @@
 import { builtinModules } from "node:module";
+
 import javascript from "@eslint/js";
 import type { Linter } from "eslint";
+import { defineConfig } from "eslint/config";
 import prettier from "eslint-config-prettier";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
 import svelte from "eslint-plugin-svelte";
-import { defineConfig } from "eslint/config";
 import globals from "globals";
 import typescript from "typescript-eslint";
 
@@ -62,8 +63,7 @@ export default defineConfig(
     },
     plugins: { "simple-import-sort": simpleImportSort },
     rules: {
-      // Always braces, no nested ternary, no ??= (AGENTS.md, rules 3 and 5).
-      curly: ["error", "all"],
+      // No nested ternary, no ??= (AGENTS.md, rules 3 and 5).
       "no-nested-ternary": "error",
       "logical-assignment-operators": ["error", "never"],
       "no-param-reassign": "error",
@@ -131,4 +131,8 @@ export default defineConfig(
   },
   prettier,
   svelte.configs.prettier,
+  {
+    // Always braces (AGENTS.md, rule 3); eslint-config-prettier turns curly off, "all" agrees with it.
+    rules: { curly: ["error", "all"] },
+  },
 );
