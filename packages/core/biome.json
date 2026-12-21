@@ -1,5 +1,17 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "root": false,
-  "extends": "//"
+  "extends": "//",
+  "overrides": [
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "useImportType": "off"
+          }
+        }
+      }
+    }
+  ]
 }

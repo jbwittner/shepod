@@ -1,7 +1,11 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "root": true,
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "files": {
     "includes": ["**", "!**/dist", "!**/build", "!**/.svelte-kit", "!**/schema"]
   },
@@ -13,7 +17,9 @@
     "lineEnding": "lf"
   },
   "javascript": {
-    "parser": { "unsafeParameterDecoratorsEnabled": true },
+    "parser": {
+      "unsafeParameterDecoratorsEnabled": true
+    },
     "formatter": {
       "quoteStyle": "double",
       "semicolons": "always",
@@ -21,11 +27,20 @@
       "arrowParentheses": "always"
     }
   },
-  "json": { "formatter": { "trailingCommas": "none" } },
+  "json": {
+    "formatter": {
+      "trailingCommas": "none"
+    }
+  },
   "html": {
     "experimentalFullSupportEnabled": true,
-    "formatter": { "enabled": true, "indentScriptAndStyle": true },
-    "linter": { "enabled": true }
+    "formatter": {
+      "enabled": true,
+      "indentScriptAndStyle": true
+    },
+    "linter": {
+      "enabled": true
+    }
   },
   "linter": {
     "enabled": true,
@@ -55,11 +70,23 @@
       }
     }
   },
-  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
   "overrides": [
     {
       "includes": ["packages/front/**"],
-      "linter": { "rules": { "correctness": { "useImportExtensions": "off" } } }
+      "linter": {
+        "rules": {
+          "correctness": {
+            "useImportExtensions": "off"
+          }
+        }
+      }
     }
   ]
 }

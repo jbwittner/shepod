@@ -1,14 +1,19 @@
 import { AgentListSchema, type AgentSummary } from "@jbwittner/shepod-front-api";
-import { describe, expect, it } from "vitest";
-import { createApp } from "../../src/app.ts";
-import { appDeps } from "../helpers.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { type RunningCore, startCore } from "../helpers.ts";
 
 const registry = { list: (): AgentSummary[] => [{ name: "demo", state: "offline" }] };
 
+let core: RunningCore | undefined;
+
+afterEach(async () => {
+  await core?.close();
+});
+
 describe("GET /api/agents", () => {
   it("lists the agents according to the front-end contract", async () => {
-    const app = createApp(appDeps({ registry }));
-    const response = await app.request("/api/agents");
+    core = await startCore({ registry });
+    const response = await fetch(`${core.url}/api/agents`);
     expect(AgentListSchema.parse(await response.json())).toEqual({
       agents: [{ name: "demo", state: "offline" }],
     });

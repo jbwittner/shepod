@@ -1,19 +1,30 @@
 import { LiveSchema } from "@jbwittner/shepod-front-api";
-import { describe, expect, it } from "vitest";
-import { createApp } from "../../src/app.ts";
-import { appDeps } from "../helpers.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { type RunningCore, startCore } from "../helpers.ts";
+
+let core: RunningCore | undefined;
+
+afterEach(async () => {
+  await core?.close();
+});
 
 describe("GET /livez", () => {
   it("responds according to the front-end contract", async () => {
-    const response = await createApp(appDeps()).request("/livez");
+    core = await startCore();
+    const response = await fetch(`${core.url}/livez`);
     expect(response.status).toBe(200);
     expect(LiveSchema.parse(await response.json())).toEqual({ status: "ok" });
   });
 
   it("stays alive when the database does not answer", async () => {
-    const response = await createApp(
-      appDeps({ isDatabaseReady: () => Promise.resolve(false) }),
-    ).request("/livez");
+    core = await startCore({ databaseHealth: { isReady: () => Promise.resolve(false) } });
+    const response = await fetch(`${core.url}/livez`);
     expect(response.status).toBe(200);
+  });
+
+  it("sends no X-Powered-By header", async () => {
+    core = await startCore();
+    const response = await fetch(`${core.url}/livez`);
+    expect(response.headers.get("x-powered-by")).toBeNull();
   });
 });

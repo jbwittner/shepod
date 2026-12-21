@@ -1,9 +1,11 @@
-import { serve } from "@hono/node-server";
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { createAgentServer } from "./agent-socket.ts";
-import { createApp } from "./app.ts";
 import { coreTokensDir, databaseUrlFile, readConfig } from "./config.ts";
+import { CoreModule, prepareApp } from "./core.module.ts";
 import { DATABASE_CHECK_TIMEOUT_SECONDS, isDatabaseReady } from "./database.ts";
+import { JsonLogger } from "./json-logger.ts";
 import { log } from "./log.ts";
 import { AgentRegistry } from "./registry.ts";
 
@@ -25,24 +27,25 @@ function checkDatabase(): Promise<boolean> {
   return isDatabaseReady(databaseUrlFile(config), DATABASE_CHECK_TIMEOUT_SECONDS);
 }
 
-const app = createApp({
-  registry,
-  isShuttingDown: () => isShuttingDown,
-  isDatabaseReady: checkDatabase,
-  staticDir: config.staticDir,
+const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
+  CoreModule.register({ config, registry, databaseHealth: { isReady: checkDatabase } }),
+  { logger: new JsonLogger() },
+);
+prepareApp(app);
+await app.listen(config.httpPort);
+log("info", "core started", {
+  port: config.httpPort,
+  protocolVersion: PROTOCOL_VERSION,
+  agents: registry.knownAgents(),
 });
-const http = serve({ fetch: app.fetch, port: config.httpPort }, (info) => {
-  const agents = registry.knownAgents();
-  log("info", "core started", { port: info.port, protocolVersion: PROTOCOL_VERSION, agents });
-  // Only a yes or no: the URL holds the password and is never logged.
-  checkDatabase()
-    .then((isReachable) => {
-      log("info", "database checked", { isReachable });
-    })
-    .catch((error: unknown) => {
-      log("error", "database check failed", { error: String(error) });
-    });
-});
+// Only a yes or no: the URL holds the password and is never logged.
+checkDatabase()
+  .then((isReachable) => {
+    log("info", "database checked", { isReachable });
+  })
+  .catch((error: unknown) => {
+    log("error", "database check failed", { error: String(error) });
+  });
 
 const agentServer = createAgentServer(registry);
 agentServer.server.listen(config.agentPort, () => {
@@ -58,9 +61,9 @@ async function shutdown(signal: string): Promise<void> {
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();
     await agentServer.close();
-    http.close(() => {
-      process.exit(EXIT_CODE_CLEAN);
-    });
+    // Nest marks the core as shutting down first (ShutdownState), then closes the HTTP server.
+    await app.close();
+    process.exit(EXIT_CODE_CLEAN);
   }
 }
 

@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import type { AgentSummary } from "@jbwittner/shepod-front-api";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { vi } from "vitest";
 import WebSocket from "ws";
 import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
-import type { AppDeps } from "../src/app.ts";
+import { readConfig } from "../src/config.ts";
+import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
 import { type AgentConnection, AgentRegistry } from "../src/registry.ts";
 
 /** Creates a temporary core_tokens/ folder holding one token file per agent. */
@@ -19,14 +22,25 @@ export function tokensDir(tokens: Record<string, string>): string {
   return dir;
 }
 
-/** The dependencies of a running core with no agent and a reachable database, with the given ones replaced. */
-export function appDeps(overrides: Partial<AppDeps> = {}): AppDeps {
-  return {
+/** A core listening on a free local port; close() stops it as a SIGTERM would. */
+export type RunningCore = { url: string; app: NestExpressApplication; close(): Promise<void> };
+
+/** Starts the core's HTTP application with no agent and a ready database, with the given options replaced. */
+export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Promise<RunningCore> {
+  const options: CoreModuleOptions = {
+    config: readConfig({}),
     registry: { list: (): AgentSummary[] => [] },
-    isShuttingDown: (): boolean => false,
-    isDatabaseReady: (): Promise<boolean> => Promise.resolve(true),
+    databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     ...overrides,
   };
+  const app = await NestFactory.create<NestExpressApplication>(CoreModule.register(options), {
+    logger: false,
+    abortOnError: false,
+  });
+  prepareApp(app);
+  await app.listen(0, "127.0.0.1");
+  const url = await app.getUrl();
+  return { url, app, close: (): Promise<void> => app.close() };
 }
 
 /** Creates a temporary built front end holding only an index.html with this content. */

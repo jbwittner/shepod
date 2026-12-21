@@ -22,7 +22,6 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@hono/node-server": "catalog:",
     "@jbwittner/shepod-agent-protocol": "workspace:*",
     "@jbwittner/shepod-front-api": "workspace:*",
     "@nestjs/common": "catalog:",
@@ -31,7 +30,6 @@
     "@nestjs/serve-static": "catalog:",
     "@nestjs/terminus": "catalog:",
     "@nestjs/typeorm": "catalog:",
-    "hono": "catalog:",
     "pg": "catalog:",
     "postgres": "catalog:",
     "reflect-metadata": "catalog:",

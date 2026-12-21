@@ -1,0 +1,58 @@
+import { type DynamicModule, Module, type Provider } from "@nestjs/common";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { ServeStaticModule } from "@nestjs/serve-static";
+import { AGENT_REGISTRY, type AgentListing, AgentsController } from "./agents.controller.ts";
+import { ApiNotFoundController } from "./api-not-found.controller.ts";
+import type { CoreConfig } from "./config.ts";
+import { DatabaseHealth } from "./database-health.ts";
+import { HealthController } from "./health.controller.ts";
+import { ShutdownState } from "./shutdown-state.ts";
+
+/** Express' header naming the framework, which tells an attacker nothing useful to the user. */
+const POWERED_BY_SETTING = "x-powered-by";
+
+/** API paths the static front end must never answer. */
+const API_PATHS = "/api/{*path}";
+
+/** What the core's root module is built from: values, so that tests pass their own. */
+export type CoreModuleOptions = {
+  /** The configuration read from the environment. */
+  config: CoreConfig;
+  /** The agents the core knows, and those online. */
+  registry: AgentListing;
+  /** Whether Postgres answers. */
+  databaseHealth: DatabaseHealth;
+};
+
+/** The core's root module: health probes, the agents' API and, when built, the front end. */
+@Module({})
+// biome-ignore lint/complexity/noStaticOnlyClass: Nest builds a dynamic module from a static method of its class.
+export class CoreModule {
+  /** The module for these options; it serves the front end only when SHEPOD_STATIC_DIR is set. */
+  static register(options: CoreModuleOptions): DynamicModule {
+    const imports: DynamicModule[] = [];
+    if (options.config.staticDir !== undefined) {
+      // Unknown paths get index.html, so that the client-side router shows the page.
+      imports.push(
+        ServeStaticModule.forRoot({ rootPath: options.config.staticDir, exclude: [API_PATHS] }),
+      );
+    }
+    const providers: Provider[] = [
+      ShutdownState,
+      { provide: AGENT_REGISTRY, useValue: options.registry },
+      { provide: DatabaseHealth, useValue: options.databaseHealth },
+    ];
+    return {
+      module: CoreModule,
+      imports,
+      // The catch-all of the API comes last, after the routes it must not hide.
+      controllers: [HealthController, AgentsController, ApiNotFoundController],
+      providers,
+    };
+  }
+}
+
+/** Settings of the Express application that Nest does not take as options. */
+export function prepareApp(app: NestExpressApplication): void {
+  app.disable(POWERED_BY_SETTING);
+}

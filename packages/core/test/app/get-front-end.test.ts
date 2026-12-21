@@ -1,13 +1,25 @@
-import { describe, expect, it } from "vitest";
-import { createApp } from "../../src/app.ts";
-import { appDeps, frontEndDir } from "../helpers.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { readConfig } from "../../src/config.ts";
+import { frontEndDir, type RunningCore, startCore } from "../helpers.ts";
+
+let core: RunningCore | undefined;
+
+afterEach(async () => {
+  await core?.close();
+});
 
 describe("GET on a front-end route", () => {
   it("serves index.html for a client-side route", async () => {
     const staticDir = frontEndDir("<html>shepod</html>");
-    const app = createApp(appDeps({ staticDir }));
-    const response = await app.request("/agents/demo");
+    core = await startCore({ config: { ...readConfig({}), staticDir } });
+    const response = await fetch(`${core.url}/agents/demo`);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("<html>shepod</html>");
+  });
+
+  it("serves nothing but the API without a front end", async () => {
+    core = await startCore();
+    const response = await fetch(`${core.url}/agents/demo`);
+    expect(response.status).toBe(404);
   });
 });
