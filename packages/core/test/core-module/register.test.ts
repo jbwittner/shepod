@@ -1,7 +1,9 @@
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AgentTurns } from "../../src/agents/agent-turns.ts";
 import { ConversationStore } from "../../src/conversations/conversation-store.ts";
+import { ConversationsService } from "../../src/conversations/conversations.service.ts";
 import { EventStream } from "../../src/conversations/event-stream.ts";
 import {
   InMemoryConversationStore,
@@ -40,6 +42,15 @@ describe("CoreModule.register", () => {
     core = await startCore({ conversationStore });
     expect(core.app.get(ConversationStore)).toBe(conversationStore);
     expect(core.app.get(EventStream)).toBeInstanceOf(EventStream);
+  });
+
+  it("provides the conversations' rules on this store, and the agents' turns", async () => {
+    const conversationStore = new InMemoryConversationStore();
+    const input = newConversation();
+    await conversationStore.create(input);
+    core = await startCore({ conversationStore });
+    expect(await core.app.get(ConversationsService).find(input.id)).toMatchObject({ id: input.id });
+    expect(core.app.get(AgentTurns)).toBeInstanceOf(AgentTurns);
   });
 
   it(

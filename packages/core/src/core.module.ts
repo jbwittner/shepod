@@ -4,6 +4,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
 
 import { AgentSocketService } from "./agents/agent-socket.service.ts";
+import { AgentTurns } from "./agents/agent-turns.ts";
 import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
 import { AgentsController } from "./api/agents.controller.ts";
 import { ApiNotFoundController } from "./api/api-not-found.controller.ts";
@@ -15,6 +16,7 @@ import { ShutdownState } from "./api/shutdown-state.ts";
 import type { CoreConfig } from "./config/config.ts";
 import { CORE_CONFIG } from "./config/core-config.ts";
 import { ConversationStore } from "./conversations/conversation-store.ts";
+import { ConversationsService } from "./conversations/conversations.service.ts";
 import { EventStream } from "./conversations/event-stream.ts";
 import { DatabaseModule } from "./database/database.module.ts";
 import { DATABASE_RETRY_DELAY_MS } from "./database/database-connector.ts";
@@ -63,6 +65,20 @@ export class CoreModule {
       ShutdownState,
       AgentSocketService,
       EventStream,
+      {
+        provide: AgentTurns,
+        useFactory: (registry: AgentRegistry): AgentTurns => new AgentTurns(registry),
+        inject: [AGENT_REGISTRY],
+      },
+      {
+        provide: ConversationsService,
+        useFactory: (
+          store: ConversationStore,
+          turns: AgentTurns,
+          events: EventStream,
+        ): ConversationsService => new ConversationsService(store, turns, events),
+        inject: [ConversationStore, AgentTurns, EventStream],
+      },
       { provide: CORE_CONFIG, useValue: options.config },
       { provide: AGENT_REGISTRY, useValue: options.registry },
       { provide: FRONT_TOKEN, useValue: options.frontToken },

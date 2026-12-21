@@ -11,10 +11,14 @@ import {
   PROTOCOL_VERSION,
   readBearerToken,
   StandardCloseCode,
+  TurnEventSchema,
+  type TurnStart,
+  type TurnStop,
   type Welcome,
 } from "@jbwittner/shepod-common";
-import { type WebSocket, WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 
+import type { AgentTurns } from "./agent-turns.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */
@@ -39,8 +43,8 @@ const INVALID_HELLO_REASON = "invalid hello, or agent name does not match the to
 /** The agents' port: its HTTP server, and how to close it with every agent connection. */
 export type AgentServer = { server: Server; close(): Promise<void> };
 
-/** Opens the agents' port: one WebSocket per agent, authenticated by its token, then a hello. */
-export function createAgentServer(registry: AgentRegistry): AgentServer {
+/** Opens the agents' port: one WebSocket per agent, authenticated by its token, then a hello, then its turns. */
+export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): AgentServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
   // This port only accepts WebSocket upgrades: a plain HTTP request is told so.
@@ -65,7 +69,7 @@ export function createAgentServer(registry: AgentRegistry): AgentServer {
         ws.on("pong", () => {
           answeredLastPing.set(ws, true);
         });
-        handleAgentConnection(ws, agent, registry);
+        handleAgentConnection(ws, agent, registry, turns);
       });
     }
   });
@@ -98,21 +102,32 @@ export function createAgentServer(registry: AgentRegistry): AgentServer {
 }
 
 /** Waits for the agent's hello and answers it, then follows the connection until it closes. */
-function handleAgentConnection(ws: WebSocket, agent: string, registry: AgentRegistry): void {
+function handleAgentConnection(
+  ws: WebSocket,
+  agent: string,
+  registry: AgentRegistry,
+  turns: AgentTurns,
+): void {
   let connection: AgentConnection | undefined;
   const helloTimer = setTimeout(() => {
     ws.close(CloseCode.invalidHello, "no hello received");
   }, HELLO_TIMEOUT_MS);
 
   ws.on("message", (data) => {
+    // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+    // eslint-disable-next-line @typescript-eslint/no-base-to-string
+    const text = data.toString();
     if (connection === undefined) {
       clearTimeout(helloTimer);
-      // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
-      // eslint-disable-next-line @typescript-eslint/no-base-to-string
-      connection = answerHello(ws, agent, registry, data.toString());
+      connection = answerHello(ws, agent, registry, turns, text);
     } else {
-      // Turns come with the next milestones: nothing else is expected yet.
-      log("warn", "unexpected message from agent", { agent });
+      const message = TurnEventSchema.safeParse(parseJson(text));
+      if (message.success) {
+        turns.receive(connection, message.data);
+      } else {
+        // Without the message nor the schema's issues, which could quote it.
+        log("warn", "invalid message from agent", { agent });
+      }
     }
   });
 
@@ -120,6 +135,8 @@ function handleAgentConnection(ws: WebSocket, agent: string, registry: AgentRegi
     clearTimeout(helloTimer);
     if (connection !== undefined) {
       registry.release(agent, connection);
+      // Here and not in release(), which ignores a connection that was replaced.
+      turns.lose(connection);
       log("info", "agent disconnected", { agent, code });
     }
   });
@@ -130,6 +147,7 @@ function answerHello(
   ws: WebSocket,
   agent: string,
   registry: AgentRegistry,
+  turns: AgentTurns,
   text: string,
 ): AgentConnection | undefined {
   let accepted: AgentConnection | undefined;
@@ -152,14 +170,28 @@ function answerHello(
       instanceId: hello.data.instanceId,
       agentVersion: hello.data.agentVersion,
       protocolVersion: hello.data.protocolVersion,
+      // Absent from a version 1 agent, which gets no turn anyway.
+      missing: hello.data.missing ?? [],
+      send: (message: TurnStart | TurnStop): void => {
+        // ws drops in silence what is sent on a closing socket, which would look like success.
+        if (ws.readyState !== WebSocket.OPEN) {
+          throw new Error("socket not open");
+        }
+        ws.send(JSON.stringify(message));
+      },
       close: (code: number, reason: string): void => {
         ws.close(code, reason);
       },
     };
+    const previous = registry.find(agent);
     const decision = registry.accept(agent, candidate);
     if (decision.ok) {
       const welcome: Welcome = { type: MessageType.welcome, protocolVersion: PROTOCOL_VERSION };
       ws.send(JSON.stringify(welcome));
+      // At once: the replaced socket may take long to close, or never answer.
+      if (previous !== undefined) {
+        turns.lose(previous);
+      }
       log("info", "agent connected", {
         agent,
         instanceId: candidate.instanceId,

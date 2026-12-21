@@ -184,6 +184,11 @@ export class ConversationsService {
     return this.#store.find(id);
   }
 
+  /** Nest's first shutdown step: closes before the agents' sockets and the database do, in any module. */
+  onModuleDestroy(): void {
+    this.close();
+  }
+
   /** Stops every timer and gives no more turn; the next start of the core fails the unfinished turns. */
   close(): void {
     this.#isClosed = true;

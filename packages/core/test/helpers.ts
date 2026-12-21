@@ -22,6 +22,7 @@ import { vi } from "vitest";
 import WebSocket from "ws";
 
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
+import { AgentTurns } from "../src/agents/agent-turns.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
 import {
@@ -273,23 +274,72 @@ export function frontEndDir(indexHtml: string): string {
   return dir;
 }
 
-/** A connection of the given instance whose close() is a spy, as the registry receives it. */
-export function fakeConnection(instanceId: string): AgentConnection {
-  return { instanceId, agentVersion: "0.0.0", protocolVersion: PROTOCOL_VERSION, close: vi.fn() };
+/** A connection of the given instance whose send() and close() are spies, with the given fields replaced. */
+export function fakeConnection(
+  instanceId: string,
+  overrides: Partial<AgentConnection> = {},
+): AgentConnection {
+  return {
+    instanceId,
+    agentVersion: "0.0.0",
+    protocolVersion: PROTOCOL_VERSION,
+    missing: [],
+    send: vi.fn(),
+    close: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** A turn_start as the core sends it, for a new conversation and a new turn. */
+export function turnStartOf(overrides: Partial<TurnStart> = {}): TurnStart {
+  return {
+    type: "turn_start",
+    conversationId: randomUUID(),
+    turnId: randomUUID(),
+    text: "Hello",
+    hasHistory: false,
+    ...overrides,
+  };
+}
+
+/** A listener of a turn whose two methods are spies. */
+export function spyListener(): TurnListener {
+  return { onEvent: vi.fn(), onLost: vi.fn() };
+}
+
+/** The turns of the agent "demo", which is online through a fake connection, all visible to the test. */
+export type TurnsUnderTest = {
+  registry: AgentRegistry;
+  turns: AgentTurns;
+  connection: AgentConnection;
+};
+
+/** Builds the turns of an online agent whose connection has these fields replaced. */
+export function turnsUnderTest(overrides: Partial<AgentConnection> = {}): TurnsUnderTest {
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
+  const connection = fakeConnection("i1", overrides);
+  registry.accept("demo", connection);
+  return { registry, turns: new AgentTurns(registry), connection };
 }
 
 /** A running agents' server for the agent "demo" (token "token-demo"), on a free local port. */
-export type RunningAgentServer = { url: string; registry: AgentRegistry; agents: AgentServer };
+export type RunningAgentServer = {
+  url: string;
+  registry: AgentRegistry;
+  turns: AgentTurns;
+  agents: AgentServer;
+};
 
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
 export async function startAgentServer(): Promise<RunningAgentServer> {
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
-  const agents = createAgentServer(registry);
+  const turns = new AgentTurns(registry);
+  const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, "127.0.0.1", resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
-  return { url: `ws://127.0.0.1:${port}`, registry, agents };
+  return { url: `ws://127.0.0.1:${port}`, registry, turns, agents };
 }
 
 /** A valid hello of the agent "demo", with the given fields replaced. */
@@ -348,6 +398,17 @@ export function connectAgent(
     });
     ws.on("close", (code) => {
       reject(new Error(`connection closed with ${code} before the welcome`));
+    });
+  });
+}
+
+/** Resolves with the next message this socket receives, parsed; ask for it before it can arrive. */
+export function nextMessage(ws: WebSocket): Promise<unknown> {
+  return new Promise((resolve) => {
+    ws.once("message", (data) => {
+      // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      resolve(JSON.parse(data.toString()));
     });
   });
 }
