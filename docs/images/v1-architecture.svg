@@ -124,7 +124,7 @@
   <text x="410" y="266" class="t">:8081 WebSocket opened by the agents (ws)</text>
   <text x="474" y="288" class="s">↳ heartbeat · sequences and resend · request → response</text>
   <text x="410" y="314" class="s">Conversations and turns domain (pure, tested)</text>
-  <text x="410" y="334" class="s">zod contracts → OpenAPI: agent-protocol, front-api</text>
+  <text x="410" y="334" class="s">common: zod contracts (agent-protocol, front-api) → OpenAPI</text>
   <text x="410" y="354" class="s">Graceful shutdown on SIGTERM · /livez · /readyz · JSON logs</text>
 
   <rect x="410" y="366" width="480" height="100" rx="8" fill="#fef9c3" stroke="#ca8a04" />

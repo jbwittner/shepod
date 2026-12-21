@@ -37,20 +37,21 @@ To run the project, see [docs/installation.md](docs/installation.md) and [docs/d
 
 ## Architecture
 
-Five modules live in `packages/`. Each one may someday move to its own repository, so the dependencies between them are restricted:
+Four modules live in `packages/`. Each one may someday move to its own repository, so the dependencies between them are restricted:
 
-| Module           | May depend on                 | Role                                                                                  |
-| ---------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
-| `agent-protocol` | nothing (zod only)            | core ↔ agent contract: WebSocket messages, agent HTTP API, contract version           |
-| `front-api`      | nothing (zod only)            | core ↔ front contract: JSON bodies, SSE events; must stay browser-safe (no `node:`)   |
-| `core`           | `agent-protocol`, `front-api` | NestJS server: API on 8080, agents' WebSocket on 8081, Postgres; serves the front end |
-| `agent`          | `agent-protocol`              | NestJS worker: opens the WebSocket to the core, HTTP API on 8082                      |
-| `front`          | `front-api`                   | static SvelteKit SPA (Svelte 5 runes, Tailwind 4), served by the core                 |
+| Module   | May depend on      | Role                                                                                        |
+| -------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| `common` | nothing (zod only) | what the others share: both contracts, JSON logs, HTTP status codes; must stay browser-safe |
+| `core`   | `common`           | NestJS server: API on 8080, agents' WebSocket on 8081, Postgres; serves the front end       |
+| `agent`  | `common`           | NestJS worker: opens the WebSocket to the core, HTTP API on 8082                            |
+| `front`  | `common`           | static SvelteKit SPA (Svelte 5 runes, Tailwind 4), served by the core                       |
 
 - **Boundaries are checked:** `scripts/check-modules.ts` holds the allowed-dependency table, and every new module must be declared there. A module imports another only by its package name (`workspace:*`). A deep or relative import into another module fails the TypeScript _build_ (`rootDir`), not the typecheck.
 - **No build needed between modules:** each package exports a `source` condition pointing to `src/*.ts`. Vitest, Vite, `node --conditions=source` (the `dev` scripts) and the front's `tsconfig` (`customConditions`) all resolve it. `tsconfig.build.json` clears it, so the build compiles against `dist/`.
-- **Shared values live in the contracts:** paths, the `Bearer ` prefix and `Authorization` header, close codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `agent-protocol` or `front-api` and used by both sides, never retyped. The one exception is by design: the two contracts each define the same fact (the agent name format, for example), since they share no package.
-- **No shared package between the two contracts:** the same fact can exist in both. The core translates agent events into front-end events.
+- **`common` holds both contracts, apart:** `src/agent-protocol/` (core ↔ agent: WebSocket messages, agent HTTP API, contract version) and `src/front-api/` (core ↔ front: JSON bodies, SSE events), plus `src/log/` and `src/http-status.ts`. One entry point exports it all.
+  - The front end imports `common` too, so nothing in it may import `node:` or load Nest: `JsonLogger` matches Nest's `LoggerService` by shape instead of importing it.
+  - A fact both contracts need (the agent name format, the `/livez` value) is defined once and imported by the other folder. The core still translates agent events into front-end events.
+- **Shared values live in `common`:** paths, the `Bearer ` prefix and `Authorization` header, close codes, HTTP status codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `common` and used by every side, never retyped.
 - **Contracts are code-first zod:** a schema is the single source of truth. Each schema has bounds (`.max()`) and is a strict object, and types are inferred from it. The design plans to generate OpenAPI documents from these schemas with zod-openapi, as `openapi.yaml` files committed and checked by `pnpm check`; that is not implemented yet.
 - **Core ↔ agent connection:**
   - the agent opens the WebSocket with `Authorization: Bearer <core_token>`, then sends a `hello`;
@@ -62,7 +63,7 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
   - `config/`: environment variables, secrets and what is read from them;
   - `database/` (core): the TypeORM module, the connector and the Postgres health check;
   - `agents/` (core): the agents' registry and WebSocket server; `core-connection/` (agent): the WebSocket to the core and the `hello`;
-  - `common/`: what every folder uses (`log.ts`, `json-logger.ts`, `http-status.ts`).
+  - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
   - configuration comes from environment variables, which carry names, paths and ports only (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md));
   - secrets are **always files** under `SHEPOD_SECRETS_DIR` (default `/run/secrets`), reread on each use, never environment variables. The one exception is `database_url`, read once at startup by the core, as TypeORM keeps a connection pool;
@@ -185,7 +186,7 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
 
 ## Conventions
 
-- Logs are one JSON object per line on stdout (`common/log.ts` in each server module). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
+- Logs are one JSON object per line on stdout (`log` and `JsonLogger` from `common`). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
 - Code is written so it can be tested without a network:
   - `CoreModule.register(options)` and `AgentModule.register(options)` build the root module from values; tests start the real application on port 0 with `startCore` and `startAgent` (`test/helpers.ts`);
   - the exception: the core's Postgres tests start a real Postgres with Testcontainers, so `pnpm check` needs Docker;

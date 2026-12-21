@@ -6,24 +6,25 @@ The design and its reasons are in the [V1 design](specs/2026-12-18-v1-scope-desi
 
 A pnpm monorepo, organized like the modules of a Maven project: each module has its own `package.json`, dependencies, build and tests, and could move to its own repository.
 
-| Module                    | Package                            | Role                                                                                           | Depends on                    |
-| ------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------- |
-| `packages/agent-protocol` | `@jbwittner/shepod-agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API, contract version             | —                             |
-| `packages/front-api`      | `@jbwittner/shepod-front-api`      | Core ↔ front end contract: JSON API and SSE events; browser-safe                               | —                             |
-| `packages/core`           | `@jbwittner/shepod-core`           | NestJS server: API, agents' WebSocket, Postgres (TypeORM); serves the built front end          | `agent-protocol`, `front-api` |
-| `packages/agent`          | `@jbwittner/shepod-agent`          | NestJS worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP | `agent-protocol`              |
-| `packages/front`          | `@jbwittner/shepod-front`          | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                      | `front-api`                   |
+| Module            | Package                    | Role                                                                                                           | Depends on |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------- |
+| `packages/common` | `@jbwittner/shepod-common` | What the others share: core ↔ agent and core ↔ front end contracts, JSON logs, HTTP status codes; browser-safe | —          |
+| `packages/core`   | `@jbwittner/shepod-core`   | NestJS server: API, agents' WebSocket, Postgres (TypeORM); serves the built front end                          | `common`   |
+| `packages/agent`  | `@jbwittner/shepod-agent`  | NestJS worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP                 | `common`   |
+| `packages/front`  | `@jbwittner/shepod-front`  | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                                      | `common`   |
 
 ```
-agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── front
+agent ──▶ common ◀── core
+             ▲
+           front
 ```
 
 ## Rules that keep the modules separable
 
-- A module uses another one **only through its package name** (`import … from "@jbwittner/shepod-agent-protocol"`), declared as `workspace:*` in its `package.json`. Deep imports and relative imports into another module are rejected by the TypeScript build (`rootDir`), which `pnpm check` runs.
-- The front end never sees `agent-protocol`, the agent never sees `front-api`. The core translates agent events into front-end events. `scripts/check-modules.ts` holds the allowed dependencies and rejects any other; a new module must be declared there.
+- A module uses another one **only through its package name** (`import … from "@jbwittner/shepod-common"`), declared as `workspace:*` in its `package.json`. Deep imports and relative imports into another module are rejected by the TypeScript build (`rootDir`), which `pnpm check` runs.
+- `common` keeps the two contracts in two folders, `src/agent-protocol/` and `src/front-api/`; a fact both need is defined once. The core translates agent events into front-end events. `common` stays browser-safe, since the front end imports it: no `node:` and no Nest. `scripts/check-modules.ts` holds the allowed dependencies and rejects any other; a new module must be declared there.
 - Each package exposes its sources under the `source` condition (development and tests, no build needed) and its build in `dist/` (production, publishing).
-- Values shared by both sides of a contract (paths, header names, close codes, enum values) are exported by the contract and never retyped.
+- Values shared by several modules (paths, header names, close codes, HTTP status codes, enum values) are exported by `common` and never retyped.
 - Contracts are zod schemas: each schema is the single source of truth, bounded and strict, and the types are inferred from it.
 
 ## NestJS in the core and the agent
@@ -32,7 +33,7 @@ agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── fron
 - The protocol code is plain TypeScript wrapped in providers: the agents' WebSocket server (`AgentSocketService`), the agent's connection to the core (`CoreConnectionService`).
 - Postgres is a TypeORM data source with `manualInitialization`: `DatabaseConnector` connects it in the background and retries every 5 seconds, so that the core starts while Postgres is down. `/readyz` uses Terminus' TypeORM ping check.
 - Nest's own logs go through `JsonLogger`, as one JSON object per line like the rest.
-- **Decorators need a compile step.** Node strips types but cannot run decorators, so `core` and `agent` turn `erasableSyntaxOnly` off and decorator metadata on. SWC compiles them on the fly: in Vitest through `unplugin-swc`, in development through `scripts/register-swc.ts`, a Node loader hook. The build uses `tsc`, which emits the metadata too. The contracts stay erasable and run from their sources.
+- **Decorators need a compile step.** Node strips types but cannot run decorators, so `core` and `agent` turn `erasableSyntaxOnly` off and decorator metadata on. SWC compiles them on the fly: in Vitest through `unplugin-swc`, in development through `scripts/register-swc.ts`, a Node loader hook. The build uses `tsc`, which emits the metadata too. `common` stays erasable and runs from its sources.
 
 ## Library versions
 

@@ -67,6 +67,6 @@ Then point the agent's service in `compose.yaml` to your image.
 Every commit on `main` publishes:
 
 - the images `ghcr.io/jbwittner/shepod-core` and `ghcr.io/jbwittner/shepod-agent`, tagged `main-<UTC commit date>-<sha>`;
-- the npm packages `@jbwittner/shepod-agent-protocol` and `@jbwittner/shepod-agent` on the GitHub npm registry, as `<version>-main-<sha>` under the dist-tag `main`. The `shepod-agent` package lets you run an agent in another image or on a VM.
+- the npm packages `@jbwittner/shepod-common` and `@jbwittner/shepod-agent` on the GitHub npm registry, as `<version>-main-<sha>` under the dist-tag `main`. The `shepod-agent` package lets you run an agent in another image or on a VM.
 
 There is no released version yet: the [release workflow](specs/2026-12-20-release-workflow-design.md) is designed but deferred.

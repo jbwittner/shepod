@@ -29,9 +29,9 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 | Item       | Choice                                                                                                                                                                                                                                                                                                                                     |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Repository | **pnpm monorepo** `shepod`: `packages/agent-protocol`, `packages/front-api`, `packages/core`, `packages/agent`, `packages/front` (`@jbwittner/…` packages), each separable like a Maven module; versions centralized in a pnpm catalog, plus `deploy/k8s/` (Kustomize base) and `deploy/compose/` (Docker Compose)                         |
+| Repository | **pnpm monorepo** `shepod`: `packages/common`, `packages/core`, `packages/agent`, `packages/front` (`@jbwittner/…` packages), each separable like a Maven module; versions centralized in a pnpm catalog, plus `deploy/k8s/` (Kustomize base) and `deploy/compose/` (Docker Compose)                                                       |
 | Runtime    | Current **Node LTS**, which runs TypeScript without any extra tool                                                                                                                                                                                                                                                                         |
-| Contract   | **zod**, in two contracts: `agent-protocol` (core ↔ agent) and `front-api` (core ↔ front). The HTTP APIs are described in **OpenAPI 3.1**, generated from the zod schemas by **zod-openapi** (code-first)                                                                                                                                  |
+| Contract   | **zod**, in two contracts kept in one shared package, `common`: `agent-protocol` (core ↔ agent) and `front-api` (core ↔ front). The HTTP APIs are described in **OpenAPI 3.1**, generated from the zod schemas by **zod-openapi** (code-first)                                                                                             |
 | Core       | **NestJS** on Express (HTTP, SSE, cookies, security headers, body size limit, validation with the contracts' zod schemas). Agent WebSocket on **`ws`**, in a Nest provider                                                                                                                                                                 |
 | Database   | **Postgres**, with **TypeORM** (`@nestjs/typeorm`) for the schema and migrations, and **`@nestjs/terminus`** for its readiness check                                                                                                                                                                                                       |
 | Front end  | **SvelteKit (Svelte 5) in static mode** (`adapter-static`, no server rendering), built by Vite and served by the core. **shadcn-svelte** (Bits UI) + **Tailwind**. **Svelte AI Elements** for the chat components, copied and adapted. **svelte-streamdown** for streaming Markdown. **highlight.js** for code, **xterm** for the terminal |
@@ -137,23 +137,23 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 ## Design
 
-### 1. The contracts (`agent-protocol` and `front-api`)
+### 1. The contracts (`agent-protocol` and `front-api`, in `common`)
 
-- **Two contract packages, one per boundary** (user's decision). The zod schemas are the source of truth: the TypeScript types and the OpenAPI documents are derived from them, never written separately.
+- **Two contracts, one per boundary, in one package `common`** (user's decision, 2026-12-21: first two packages, then merged into one, which also holds the JSON logs and the HTTP status codes). Each contract has its own folder, `src/agent-protocol/` and `src/front-api/`. The zod schemas are the source of truth: the TypeScript types and the OpenAPI documents are derived from them, never written separately.
   - **`agent-protocol` (core ↔ agent)**, used by the core and the agent:
     - on the WebSocket: `hello` and the contract version, turns, agent events (`AgentEvent`), requests and responses (changes view, deletion, terminal), sequences and acknowledgments;
-    - the **agent's HTTP API** (point 4): `/livez`, `/readyz` and `/status`, described in `packages/agent-protocol/openapi.yaml`.
-  - **`front-api` (core ↔ front)**, used by the core and the front end: JSON request and response bodies, conversation events as the front end receives them over SSE (`ConversationEvent`, with number and date), and the core's `/livez` and `/readyz`. All of it is described in `packages/front-api/openapi.yaml`.
+    - the **agent's HTTP API** (point 4): `/livez`, `/readyz` and `/status`, described in `packages/common/agent-openapi.yaml`.
+  - **`front-api` (core ↔ front)**, used by the core and the front end: JSON request and response bodies, conversation events as the front end receives them over SSE (`ConversationEvent`, with number and date), and the core's `/livez` and `/readyz`. All of it is described in `packages/common/core-openapi.yaml`.
 - **OpenAPI, code-first** (user's decision):
-  - each contract package describes its routes in `src/openapi.ts`: method, path, zod schemas of the request and of each response, errors included. Schemas are named there with `.meta({ id })`, to become components of the document;
-  - `pnpm generate:openapi` writes `openapi.yaml` (OpenAPI 3.1) at the package root, with **zod-openapi**. The file is committed, starts with a "generated, do not edit" comment, and is reviewed in PRs as the contract;
+  - each contract describes its routes in its folder's `openapi.ts`: method, path, zod schemas of the request and of each response, errors included. Schemas are named there with `.meta({ id })`, to become components of the document;
+  - `pnpm generate:openapi` writes one document per contract (OpenAPI 3.1) at the root of `common`, with **zod-openapi**. The file is committed, starts with a "generated, do not edit" comment, and is reviewed in PRs as the contract;
   - `pnpm check` regenerates the document in memory and fails if the committed file differs;
-  - `src/openapi.ts` is exported by no entry point that the front end or the agent imports. zod-openapi is a development dependency: at runtime, the contracts depend only on zod;
-  - the core serves its document at `GET /openapi.yaml` on port 8080, and the agent serves its own on port 8082. Each reads the file shipped with its contract package, which therefore declares it in `files` and exports it as `./openapi.yaml`. _(My call.)_
+  - the `openapi.ts` files are exported by no entry point that the front end or the agent imports. zod-openapi is a development dependency: at runtime, the contracts depend only on zod;
+  - the core serves its document at `GET /openapi.yaml` on port 8080, and the agent serves its own on port 8082. Each reads its document shipped with `common`, which therefore declares both in `files` and exports them. _(My call.)_
   - an SSE route responds with `text/event-stream` and, in its description, points to the component of its events (`ConversationEvent`, or the one of the global stream). We will switch to OpenAPI 3.2's `itemSchema` when zod-openapi supports it. _(My call.)_
   - WebSocket messages are described in zod only: OpenAPI does not describe a WebSocket.
-- **No shared package.** The front end never sees `agent-protocol`, the agent never sees `front-api`. The same fact (a tool called, text received) therefore exists in both contracts: **the core translates** each `AgentEvent` into a `ConversationEvent`. A core test checks that each `AgentEvent` type has its translation. A shared package may come later if the duplication becomes a burden.
-- **At runtime, the contracts depend on nothing but zod** and remain usable in the browser (no Node API in `front-api`).
+- **One shared package, two contracts.** The front end and the agent both import `common`, but each side keeps its own contract: an agent event and a conversation event stay two schemas, and **the core translates** each `AgentEvent` into a `ConversationEvent`. A core test checks that each `AgentEvent` type has its translation. A plain fact both contracts need (the agent name format) is defined once.
+- **At runtime, `common` depends on nothing but zod** and remains usable in the browser (no Node API, no Nest: `JsonLogger` matches Nest's `LoggerService` by shape).
 - **Checked boundaries:** `pnpm check` runs `scripts/check-modules.ts`, which rejects any dependency between modules that is not planned.
 - **Every schema has its bounds:** `.max()` on strings and file contents, limited array sizes. They appear in the OpenAPI documents (`maxLength`, `maxItems`).
 - **Contract version.** The core and an agent can run different versions: during a deployment, but also durably, since a worker installed in another image or on a VM is updated by the person who installs it. The agent announces the contract version, its own version and an instance identifier when it opens the WebSocket (`hello`). **The core accepts the current contract version and the previous one.** It rejects any other version with a clear message, and the agent shows as "incompatible" in the front end instead of exchanging misunderstood messages. `/status` also gives the agent's contract version, which lets the core explain the rejection even when the WebSocket is closed. An agent accepted with the previous version shows as "needs updating" in the front end. A contract version only changes with a major or minor version of the project, noted in the release notes.
@@ -273,7 +273,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **The agent's HTTP API.**
 
-- A NestJS server on port **8082**, described by `packages/agent-protocol/openapi.yaml` (point 1). It only reads: only `GET`s, no body accepted, nothing that modifies the agent.
+- A NestJS server on port **8082**, described by `packages/common/agent-openapi.yaml` (point 1). It only reads: only `GET`s, no body accepted, nothing that modifies the agent.
 - `GET /livez`: 200 as long as the process responds. It depends **neither on the WebSocket nor on the core**: a stopped or redeployed core must not make the agents restart, which would make them lose their turns in progress.
 - `GET /readyz`: 200 when the agent can work, 503 otherwise, with the **names** of the missing items. It checks:
   - that `core_token` is present;
@@ -522,11 +522,11 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
 **Release** (user's decision: the project is public).
 
 - **Public images** on ghcr.io, multi-arch: the core image and the agent base image.
-- **npm packages on the GitHub npm registry** (`npm.pkg.github.com`, user's decision): `@jbwittner/shepod-agent` and `@jbwittner/shepod-agent-protocol`, which it depends on. They are published together, with the same version.
+- **npm packages on the GitHub npm registry** (`npm.pkg.github.com`, user's decision): `@jbwittner/shepod-agent` and `@jbwittner/shepod-common`, which it depends on. They are published together, with the same version.
   - The registry only accepts packages scoped to the repository owner, hence `@jbwittner/…` for every module of the repository.
   - Installing them needs a GitHub token with `read:packages`, even when they are public, and an `.npmrc` that maps `@jbwittner` to `https://npm.pkg.github.com`. The installation guide documents it. The images on ghcr.io need no token once public.
   - A package follows the visibility of the repository it is linked to.
-    _(My call: publish the contract rather than embed it in the agent package, which would require one more bundling tool.)_ `front-api`, `core` and `front` are not published on npm: the core is shipped as an image.
+    _(My call: publish the shared package rather than embed it in the agent package, which would require one more bundling tool.)_ `core` and `front` are not published on npm: the core is shipped as an image.
 - **One semver version for the whole project:**
   - major: a contract change that the compatibility window does not cover, or a configuration to modify;
   - minor: a new contract version, compatible with the previous one, or a new feature;
@@ -538,12 +538,12 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
 - **A single long-lived branch, `main`.** Every change goes through a pull request to `main`; there is no `develop` branch, and no release workflow for now. Its design is ready for when it is needed: [release workflow, deferred design](2026-12-20-release-workflow-design.md).
 - **The version** is the `version` field of the `package.json` files, the same in every package. `pnpm check` fails if two packages disagree.
 - **The CI** is one GitHub Actions workflow, `.github/workflows/ci.yml`, with two jobs that run one after the other, on every pull request and every push to `main` (user's decision):
-  - **`verify`**: `pnpm check` (lint and formatting with Biome, module boundaries and versions, typecheck, tests, build), then gitleaks over the whole history. It then sets the version that will be published and packs `@jbwittner/shepod-agent` and `@jbwittner/shepod-agent-protocol` into tarballs (`pnpm pack`), which it hands to `publish` as a workflow artifact;
+  - **`verify`**: `pnpm check` (lint and formatting with Biome, module boundaries and versions, typecheck, tests, build), then gitleaks over the whole history. It then sets the version that will be published and packs `@jbwittner/shepod-agent` and `@jbwittner/shepod-common` into tarballs (`pnpm pack`), which it hands to `publish` as a workflow artifact;
   - **`publish`**, which starts only if `verify` passes:
     - on a pull request it is a dry run: it builds the core and agent images without pushing them, and packs the npm packages without publishing them (`npm publish --dry-run`). This is what checks the Dockerfile and the packages;
     - on `main` it builds the images for amd64 and arm64 and pushes them to ghcr.io with the tag `main-<date>-<sha>`, where `<date>` is the commit's UTC date as `YYYYMMDDHHMMSS` (for example `main-20261220170326-6eb3feb`). There is no moving tag such as `latest` or `main-latest`;
     - the date makes these tags sortable, so that a tool such as Renovate can follow `main` in a deployment repository and propose each new image (user's decision). It is the commit date, not the build date, so that a rerun of the same commit gives the same tag. Renovate reads the tags with a regex versioning, such as `regex:^main-(?<major>\d{8})(?<minor>\d{6})-[0-9a-f]{7}$`, which also ignores the future semver tags;
-    - on `main` it then publishes the tarballs of `@jbwittner/shepod-agent` and `@jbwittner/shepod-agent-protocol` to the GitHub npm registry as `<version>-main-<sha>` (for example `0.1.0-main-3f2a1c9`), under the npm dist-tag `main`, never `latest`.
+    - on `main` it then publishes the tarballs of `@jbwittner/shepod-agent` and `@jbwittner/shepod-common` to the GitHub npm registry as `<version>-main-<sha>` (for example `0.1.0-main-3f2a1c9`), under the npm dist-tag `main`, never `latest`.
   - The npm packages go to the GitHub npm registry, published with the job's own token (`GITHUB_TOKEN` with `packages: write`), as for ghcr.io: there is no npm secret to manage. If publishing fails, the CI fails.
   - **Why two jobs rather than one:** GitHub grants permissions per job, not per step.
     - Only `publish` may write packages (`packages: write`).
@@ -615,7 +615,7 @@ Each milestone delivers a harness that works end to end.
 1. **`codex app-server` prototype,** disposable, outside the repository's packages. It settles the Codex driver and the shape of `AgentDriver`.
 2. **End-to-end foundation with Claude,** in two steps:
    - **2a. The shortest path:**
-     - monorepo, `agent-protocol` and `front-api` with their generated and checked OpenAPI documents;
+     - monorepo, `common` with the two contracts and their generated and checked OpenAPI documents;
      - core: NestJS, Postgres, a plain WebSocket, `/livez` and `/readyz`, authentication gate and actor;
      - agent: `AgentDriver` and the Claude driver with the mounted token, profiles, worktree, configuration through environment variables, HTTP API `/livez`, `/readyz` and `/status`;
      - front end: login, list with agent states, streamed conversation;
