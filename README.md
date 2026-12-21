@@ -31,6 +31,7 @@ Then open <http://127.0.0.1:8080>. The [installation guide](docs/installation.md
 Design documents:
 
 - [V1 design](docs/specs/2026-12-18-v1-scope-design.md): intent, stack, design and milestone order.
+- [Projects](docs/specs/2026-12-22-projects-design.md), not built yet: describe a project and give its tasks to specialized agents.
 - [Release workflow, deferred design](docs/specs/2026-12-20-release-workflow-design.md): how versions will be released when needed.
 - [Milestone 1 plan: `codex app-server` prototype](docs/plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md).
 - [CI plan](docs/plans/2026-12-20-ci.md).
