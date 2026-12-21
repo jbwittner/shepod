@@ -1,5 +1,5 @@
 import { type ConversationEvent, log } from "@jbwittner/shepod-common";
-import { Injectable } from "@nestjs/common";
+import { Injectable, type OnModuleDestroy } from "@nestjs/common";
 
 /** Who follows a conversation: a browser's stream. */
 export type EventListener = {
@@ -11,7 +11,7 @@ export type EventListener = {
 
 /** Gives the stored events of each conversation to those who follow it now; it remembers none. */
 @Injectable()
-export class EventStream {
+export class EventStream implements OnModuleDestroy {
   readonly #listeners = new Map<string, Set<EventListener>>();
   #isClosed = false;
 
@@ -39,6 +39,11 @@ export class EventStream {
     return () => {
       this.#unsubscribe(conversationId, listener);
     };
+  }
+
+  /** Nest's first shutdown step: the browsers' streams end before the HTTP server waits for them. */
+  onModuleDestroy(): void {
+    this.close();
   }
 
   /** Tells every listener that nothing more will come, and forgets them. */

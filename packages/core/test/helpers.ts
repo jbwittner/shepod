@@ -9,6 +9,7 @@ import {
   type ApiError,
   type Conversation,
   type ConversationEvent,
+  ConversationEventSchema,
   type Hello,
   isFinalEvent,
   PROTOCOL_VERSION,
@@ -734,4 +735,128 @@ export function followed(events: EventStream, conversationId: string): Conversat
 /** Lets the work already queued finish, with fake timers, without reaching any delay. */
 export async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
+}
+
+/** A core whose agent "demo" is online and takes turns, with a signed-in browser. */
+export type ConversationCore = {
+  core: RunningCore;
+  store: InMemoryConversationStore;
+  registry: AgentRegistry;
+  /** The fake connection of the agent, whose send() is a spy. */
+  connection: AgentConnection;
+  headers: Record<string, string>;
+};
+
+/** Starts a core on an in-memory store, with the agent "demo" online and the agent "away" offline. */
+export async function startConversationCore(
+  overrides: Partial<AgentConnection> = {},
+): Promise<ConversationCore> {
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
+  const connection = fakeConnection("i1", overrides);
+  registry.accept("demo", connection);
+  const store = new InMemoryConversationStore();
+  const core = await startCore({ registry, conversationStore: store });
+  return { core, store, registry, connection, headers: await signIn(core) };
+}
+
+/** Posts this JSON body with these headers. */
+export function postJson(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+): Promise<Response> {
+  return fetch(url, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** What separates two frames of an SSE stream. */
+const FRAME_END = "\n\n";
+
+/** A browser that follows a conversation: it reads the SSE frames one by one. */
+export class BrowserStream {
+  readonly response: Response;
+  readonly #reader: ReadableStreamDefaultReader<string>;
+  readonly #abort: AbortController;
+  #text = "";
+
+  /** A browser that received this response, and leaves with this controller. */
+  constructor(response: Response, abort: AbortController) {
+    if (response.body === null) {
+      throw new Error("the response has no body");
+    }
+    this.response = response;
+    this.#reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    this.#abort = abort;
+  }
+
+  /** The next frame, without its end; undefined once the core ended the stream. */
+  async nextFrame(): Promise<string | undefined> {
+    let isOver = false;
+    while (!isOver && !this.#text.includes(FRAME_END)) {
+      const { value, done } = await this.#reader.read();
+      this.#text += value ?? "";
+      isOver = done;
+    }
+    let frame: string | undefined;
+    if (!isOver) {
+      const end = this.#text.indexOf(FRAME_END);
+      frame = this.#text.slice(0, end);
+      this.#text = this.#text.slice(end + FRAME_END.length);
+    }
+    return frame;
+  }
+
+  /** The next events, this many or fewer if the stream ends; throws when an id is not its event's number. */
+  async read(count: number): Promise<ConversationEvent[]> {
+    const events: ConversationEvent[] = [];
+    let isOver = false;
+    while (!isOver && events.length < count) {
+      const frame = await this.nextFrame();
+      isOver = frame === undefined;
+      if (frame !== undefined && !frame.startsWith(":")) {
+        const [, id, data] = /^id: (\d+)\ndata: (.*)$/.exec(frame) ?? [];
+        const event = ConversationEventSchema.parse(JSON.parse(data ?? "null"));
+        if (Number(id) !== event.number) {
+          throw new Error(`the event ${event.number} has the id ${id}`);
+        }
+        events.push(event);
+      }
+    }
+    return events;
+  }
+
+  /** Closes the connection, as a browser that leaves the page. */
+  leave(): void {
+    this.#abort.abort();
+  }
+}
+
+/** Follows this conversation, after this event when given; resolves with the headers of the answer. */
+export async function followConversation(
+  core: RunningCore,
+  headers: Record<string, string>,
+  id: string,
+  lastEventId?: string,
+): Promise<BrowserStream> {
+  const abort = new AbortController();
+  const allHeaders = { ...headers };
+  if (lastEventId !== undefined) {
+    allHeaders["last-event-id"] = lastEventId;
+  }
+  const url = `${core.url}/api/conversations/${id}/events`;
+  const response = await fetch(url, { headers: allHeaders, signal: abort.signal });
+  return new BrowserStream(response, abort);
+}
+
+/** The numbers of these events. */
+export function numbersOf(events: ConversationEvent[]): number[] {
+  return events.map((event) => event.number);
+}
+
+/** The whole numbers from the first to the last, both included. */
+export function range(first: number, last: number): number[] {
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
 }

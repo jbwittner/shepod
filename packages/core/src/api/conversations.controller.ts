@@ -1,0 +1,135 @@
+import {
+  type Conversation,
+  type ConversationList,
+  ConversationPath,
+  CorePath,
+  HttpStatus,
+  NewConversationRequestSchema,
+  NewTurnRequestSchema,
+  StopTurnRequestSchema,
+} from "@jbwittner/shepod-common";
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+  UseFilters,
+} from "@nestjs/common";
+
+import { AGENT_REGISTRY } from "../agents/registry.ts";
+import {
+  ConversationsService,
+  TurnRefusedError,
+  UnknownConversationError,
+} from "../conversations/conversations.service.ts";
+import { conversationIdOf } from "./conversation-id.ts";
+import { StoreUnavailableFilter } from "./store-unavailable.filter.ts";
+
+/** Name of the conversation's id in the routes' paths. */
+const ID_PARAMETER = "id";
+
+/** The conversation's id as a route pattern writes it. */
+const ID_PATTERN = `:${ID_PARAMETER}`;
+
+/** What the conversations' routes need from the registry. */
+export type KnownAgents = { knownAgents(): string[] };
+
+/** The conversations of the front end: list, start, read, send a message, stop a turn. */
+@Controller()
+@UseFilters(StoreUnavailableFilter)
+export class ConversationsController {
+  readonly #conversations: ConversationsService;
+  readonly #agents: KnownAgents;
+
+  /** A controller on these conversations, with these agents. */
+  constructor(conversations: ConversationsService, @Inject(AGENT_REGISTRY) agents: KnownAgents) {
+    this.#conversations = conversations;
+    this.#agents = agents;
+  }
+
+  /** The most recently active conversations, newest first. */
+  @Get(CorePath.conversations)
+  async list(): Promise<ConversationList> {
+    return { conversations: await this.#conversations.list() };
+  }
+
+  /** Starts a conversation; 400 for another body, 404 for an unknown agent, 409 if it cannot take the message. */
+  @Post(CorePath.conversations)
+  @HttpCode(HttpStatus.created)
+  async create(@Body() body: unknown): Promise<Conversation> {
+    const request = NewConversationRequestSchema.safeParse(body);
+    if (!request.success) {
+      throw new BadRequestException();
+    }
+    const { agent, text } = request.data;
+    if (!this.#agents.knownAgents().includes(agent)) {
+      throw new NotFoundException();
+    }
+    let conversation: Conversation;
+    try {
+      conversation = await this.#conversations.create(agent, text);
+    } catch (error: unknown) {
+      throw toHttpError(error);
+    }
+    return conversation;
+  }
+
+  /** The conversation with this id; 404 when there is none. */
+  @Get(ConversationPath.conversation(ID_PATTERN))
+  async read(@Param(ID_PARAMETER) id: string): Promise<Conversation> {
+    const conversation = await this.#conversations.find(conversationIdOf(id));
+    if (conversation === undefined) {
+      throw new NotFoundException();
+    }
+    return conversation;
+  }
+
+  /** Sends a message, which waits for its turn; 404 for an unknown conversation, 409 if the agent cannot take it. */
+  @Post(ConversationPath.turns(ID_PATTERN))
+  @HttpCode(HttpStatus.accepted)
+  async addTurn(@Param(ID_PARAMETER) id: string, @Body() body: unknown): Promise<void> {
+    const conversationId = conversationIdOf(id);
+    const request = NewTurnRequestSchema.safeParse(body);
+    if (!request.success) {
+      throw new BadRequestException();
+    }
+    try {
+      await this.#conversations.addTurn(conversationId, request.data.text);
+    } catch (error: unknown) {
+      throw toHttpError(error);
+    }
+  }
+
+  /** Stops this turn if it is the one running; 202 either way, 404 for an unknown conversation. */
+  @Post(ConversationPath.stop(ID_PATTERN))
+  @HttpCode(HttpStatus.accepted)
+  async stop(@Param(ID_PARAMETER) id: string, @Body() body: unknown): Promise<void> {
+    const conversationId = conversationIdOf(id);
+    const request = StopTurnRequestSchema.safeParse(body);
+    if (!request.success) {
+      throw new BadRequestException();
+    }
+    try {
+      await this.#conversations.stop(conversationId, request.data.turnId.toLowerCase());
+    } catch (error: unknown) {
+      throw toHttpError(error);
+    }
+  }
+}
+
+/** The HTTP error for a refusal of the conversations' rules; any other error stays the same. */
+function toHttpError(error: unknown): unknown {
+  let httpError = error;
+  if (error instanceof TurnRefusedError) {
+    httpError = new ConflictException(error.reason);
+  } else if (error instanceof UnknownConversationError) {
+    httpError = new NotFoundException();
+  }
+  return httpError;
+}

@@ -43,6 +43,12 @@ describe("POST /api/session", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
+  it("refuses a body over 100 kB with 413: only the conversations' routes read more", async () => {
+    core = await startCore();
+    const response = await postSession(core, JSON.stringify({ token: "a".repeat(110_000) }));
+    expect(response.status).toBe(413);
+  });
+
   it("refuses a sign-in from another origin with 403", async () => {
     core = await startCore();
     const response = await fetch(`${core.url}/api/session`, {

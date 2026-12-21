@@ -65,8 +65,8 @@ async function shutdown(signal: string): Promise<void> {
     setTimeout(() => {
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();
-    // Nest closes the conversations first, then runs the other hooks (ShutdownState and the agents,
-    // then Postgres), and closes the HTTP server last.
+    // Nest closes the conversations and the browsers' streams first, then runs the other hooks
+    // (ShutdownState and the agents, then Postgres), and closes the HTTP server last.
     await app.close();
     process.exit(EXIT_CODE_CLEAN);
   }

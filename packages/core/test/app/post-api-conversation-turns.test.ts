@@ -1,0 +1,81 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiErrorSchema } from "@jbwittner/shepod-common";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  type ConversationCore,
+  newConversation,
+  postJson,
+  type RunningCore,
+  startConversationCore,
+} from "../helpers.ts";
+
+let core: RunningCore | undefined;
+
+afterEach(async () => {
+  await core?.close();
+});
+
+/** Starts a core that stores one conversation of this agent, whose turns' URL is given. */
+async function startWithConversation(
+  agent: string,
+): Promise<ConversationCore & { id: string; url: string }> {
+  const started = await startConversationCore();
+  core = started.core;
+  const { id } = newConversation();
+  await started.store.create(newConversation({ id, agent }));
+  return { ...started, id, url: `${started.core.url}/api/conversations/${id}/turns` };
+}
+
+describe("POST /api/conversations/<id>/turns", () => {
+  it("stores the message and answers 202", async () => {
+    const { store, headers, id, url } = await startWithConversation("demo");
+    expect((await postJson(url, headers, { text: "Next" })).status).toBe(202);
+    expect(store.storedEvents(id)[1]).toMatchObject({ kind: "user_message", text: "Next" });
+  });
+
+  it("accepts the longest message, even when JSON escapes it", async () => {
+    const { headers, url } = await startWithConversation("demo");
+    const text = `a${"\u0001".repeat(19_999)}`;
+    expect((await postJson(url, headers, { text })).status).toBe(202);
+  });
+
+  it("answers 400 to an invalid body or id, and stores nothing", async () => {
+    const { store, headers, id, url, ...started } = await startWithConversation("demo");
+    expect((await postJson(url, headers, { text: "" })).status).toBe(400);
+    const invalidUrl = `${started.core.url}/api/conversations/not-a-uuid/turns`;
+    expect((await postJson(invalidUrl, headers, { text: "Hi" })).status).toBe(400);
+    expect(store.storedEvents(id)).toHaveLength(1);
+  });
+
+  it("answers 404 for an unknown conversation", async () => {
+    const { headers, ...started } = await startWithConversation("demo");
+    const url = `${started.core.url}/api/conversations/${randomUUID()}/turns`;
+    expect((await postJson(url, headers, { text: "Hi" })).status).toBe(404);
+  });
+
+  it("answers 409 with the reason when the agent is offline, and stores nothing", async () => {
+    const { store, headers, id, url } = await startWithConversation("away");
+    const response = await postJson(url, headers, { text: "Hi" });
+    expect(response.status).toBe(409);
+    expect(ApiErrorSchema.parse(await response.json()).code).toBe("agent_offline");
+    expect(store.storedEvents(id)).toHaveLength(1);
+  });
+
+  it("answers 401 without a session and 403 from another origin, and stores nothing", async () => {
+    const { store, headers, id, url, ...started } = await startWithConversation("demo");
+    const body = { text: "Hi" };
+    expect((await postJson(url, { origin: started.core.url }, body)).status).toBe(401);
+    const foreign = { ...headers, origin: "https://evil.example" };
+    expect((await postJson(url, foreign, body)).status).toBe(403);
+    expect(store.storedEvents(id)).toHaveLength(1);
+  });
+
+  it("answers 503 while the store is unavailable, and stores nothing", async () => {
+    const { store, headers, id, url } = await startWithConversation("demo");
+    store.failure = "before";
+    expect((await postJson(url, headers, { text: "Hi" })).status).toBe(503);
+    expect(store.storedEvents(id)).toHaveLength(1);
+  });
+});
