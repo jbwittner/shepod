@@ -1,6 +1,6 @@
 # Postgres for development from sources: the core and the agents run with Node, outside Docker.
-# Started by `pnpm dev` or `pnpm dev:db`. Its password is a fixed development value, also written in the
-# root package.json scripts: never use this file for a real installation.
+# Started by `pnpm dev` or `pnpm dev:db`. Its password is a fixed development value, also written in
+# packages/core/.env.example: never use this file for a real installation.
 name: shepod-dev
 
 services:

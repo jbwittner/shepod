@@ -14,11 +14,12 @@
     "format": "biome check --write .",
     "check": "pnpm lint && pnpm check:modules && pnpm dedupe --check && pnpm typecheck && pnpm test && pnpm build",
     "check:modules": "node scripts/check-modules.ts",
-    "dev": "pnpm dev:db && pnpm run \"/^dev:(core|agent|front)$/\"",
+    "dev": "pnpm dev:env && pnpm dev:db && pnpm run \"/^dev:(core|agent|front)$/\"",
+    "dev:env": "node scripts/dev-env.ts",
     "dev:db": "docker compose --file compose.dev.yaml up --detach --wait",
     "dev:db:stop": "docker compose --file compose.dev.yaml stop",
-    "dev:core": "SHEPOD_DATABASE_URL=postgres://shepod:shepod-dev@127.0.0.1:5432/shepod SHEPOD_CORE_TOKENS=demo=dev-token-demo pnpm --filter @jbwittner/shepod-core dev",
-    "dev:agent": "SHEPOD_AGENT_NAME=demo SHEPOD_CORE_TOKEN=dev-token-demo pnpm --filter @jbwittner/shepod-agent dev",
+    "dev:core": "node scripts/dev-env.ts core && pnpm --filter @jbwittner/shepod-core dev",
+    "dev:agent": "node scripts/dev-env.ts agent && pnpm --filter @jbwittner/shepod-agent dev",
     "dev:front": "pnpm --filter @jbwittner/shepod-front dev"
   },
   "devDependencies": {

@@ -28,7 +28,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "dev": "node --import ../../scripts/register-swc.ts --conditions=source --watch src/main.ts",
+    "dev": "node --env-file-if-exists=.env --import ../../scripts/register-swc.ts --conditions=source --watch src/main.ts",
     "start": "node dist/main.js"
   },
   "dependencies": {
