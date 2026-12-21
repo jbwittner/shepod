@@ -4,7 +4,12 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { AgentRegistry } from "./agents/registry.ts";
 import { readConfig } from "./config/config.ts";
-import { CoreSecretEnv, readCoreTokens, readDatabaseUrl } from "./config/secrets.ts";
+import {
+  CoreSecretEnv,
+  readCoreTokens,
+  readDatabaseUrl,
+  readFrontToken,
+} from "./config/secrets.ts";
 import { CoreModule, prepareApp } from "./core.module.ts";
 
 /** Longest wait for a graceful shutdown before the process is forced to exit. */
@@ -23,9 +28,11 @@ const config = readConfig(process.env);
 // Read once: a missing or malformed secret stops the core here, before anything listens.
 let databaseUrl = "";
 let coreTokens = new Map<string, string>();
+let frontToken = "";
 try {
   databaseUrl = readDatabaseUrl(process.env);
   coreTokens = readCoreTokens(process.env);
+  frontToken = readFrontToken(process.env);
 } catch (error: unknown) {
   // The message names the variable, never the value it holds.
   log("error", "core cannot start", { error: String(error) });
@@ -34,11 +41,12 @@ try {
 // Removed once read, so that no child process or dependency finds them in the environment.
 delete process.env[CoreSecretEnv.databaseUrl];
 delete process.env[CoreSecretEnv.coreTokens];
+delete process.env[CoreSecretEnv.frontToken];
 const registry = new AgentRegistry(coreTokens);
 let isShuttingDown = false;
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
-  CoreModule.register({ config, registry, databaseUrl }),
+  CoreModule.register({ config, registry, databaseUrl, frontToken }),
   { logger: new JsonLogger() },
 );
 prepareApp(app);

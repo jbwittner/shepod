@@ -34,7 +34,7 @@ The core and the agent each load their environment from a `dev.env` file in thei
 - edit your `dev.env` to change a port or add an agent; a variable set in the shell wins over the file, for a single run (`SHEPOD_HTTP_PORT=9080 pnpm dev:core`);
 - the `dev.env.example` files are committed and **kept up to date**: a change that adds or renames a variable of the core or the agent updates them in the same commit.
 
-The examples hold fixed development values, which protect nothing: the Postgres password of `compose.dev.yaml` and the token `dev-token-demo` of the agent `demo`. After an update that changes an example, compare it with your `dev.env`, or delete your `dev.env` to start again from the example.
+The examples hold fixed development values, which protect nothing: the Postgres password of `compose.dev.yaml`, the access token `dev-front-token-demo` of the sign-in page, and the token `dev-token-demo` of the agent `demo`. After an update that changes an example, compare it with your `dev.env`, or delete your `dev.env` to start again from the example.
 
 ### Start everything
 
@@ -64,17 +64,21 @@ For example each in its own terminal:
 | `pnpm dev:front`   | runs the front end's dev server                                           |
 | `pnpm dev:db:stop` | stops Postgres; its data stays in the `shepod-dev_postgres-data` volume   |
 
-Check that the agent is connected:
+Check that the agent is connected: sign in on the front end with `dev-front-token-demo`, and it lists `demo` as `online`. With curl, sign in first and keep the session cookie, then read the agents:
 
 ```bash
-curl http://localhost:8080/api/agents
+curl -c "${TMPDIR:-/tmp}/shepod-cookies.txt" -H "Origin: http://localhost:8080" -H "Content-Type: application/json" -d '{"token":"dev-front-token-demo"}' http://localhost:8080/api/session
+```
+
+```bash
+curl -b "${TMPDIR:-/tmp}/shepod-cookies.txt" http://localhost:8080/api/agents
 ```
 
 ```bash
 curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
 ```
 
-For the second, set `SHEPOD_CORE_TOKEN` in your shell to the agent's token first, the one of `packages/agent/dev.env`. The first lists `demo` as `online`; the second shows `"state":"connected"`. Without Postgres, the core still starts: its `/readyz` answers 503 `database_unavailable`, and the rest works.
+For the last one, set `SHEPOD_CORE_TOKEN` in your shell to the agent's token first, the one of `packages/agent/dev.env`. `/api/agents` lists `demo` as `online`; `/status` shows `"state":"connected"`. Without Postgres, the core still starts: its `/readyz` answers 503 `database_unavailable`, and the rest works.
 
 - **Ports:** they must be free. Stop a Docker Compose installation of Shepod first (`docker compose down` in `deploy/compose/`), since it publishes the core on 8080, and any Postgres already listening on 5432.
 - **Another agent:** add its entry to `SHEPOD_CORE_TOKENS` in `packages/core/dev.env` (`demo=dev-token-demo,other=dev-token-other`) and restart the core, then start the agent with its own name, token and port: `SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other SHEPOD_HTTP_PORT=8083 pnpm dev:agent`.

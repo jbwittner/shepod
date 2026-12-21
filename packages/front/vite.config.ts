@@ -3,6 +3,9 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defaultClientConditions, defineConfig } from "vite";
 
+/** The local core that serves the API in development. */
+const CORE_URL = "http://localhost:8080";
+
 /** Runes mode for the project's own components; libraries (undefined) keep their own mode. */
 function runesMode({ filename }: { filename: string }): boolean | undefined {
   let mode: boolean | undefined = true;
@@ -17,11 +20,12 @@ export default defineConfig({
   // "source": the shared package (@jbwittner/shepod-common) is read from its sources, without a prior build.
   resolve: { conditions: ["source", ...defaultClientConditions] },
   server: {
-    // In development, the API is served by the local core.
+    // In development, the API is served by the local core. changeOrigin stays false, unlike Vite's
+    // short form: the core refuses a write whose Origin names another host than the Host header.
     proxy: {
-      "/api": "http://localhost:8080",
-      "/livez": "http://localhost:8080",
-      "/readyz": "http://localhost:8080",
+      "/api": { target: CORE_URL, changeOrigin: false },
+      "/livez": { target: CORE_URL, changeOrigin: false },
+      "/readyz": { target: CORE_URL, changeOrigin: false },
     },
   },
   plugins: [

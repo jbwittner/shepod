@@ -1,4 +1,5 @@
 import { type DynamicModule, Module, type Provider } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
 
@@ -7,6 +8,9 @@ import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
 import { AgentsController } from "./api/agents.controller.ts";
 import { ApiNotFoundController } from "./api/api-not-found.controller.ts";
 import { HealthController } from "./api/health.controller.ts";
+import { FRONT_TOKEN, SessionController } from "./api/session.controller.ts";
+import { SessionGuard } from "./api/session.guard.ts";
+import { SessionCookies } from "./api/session-cookies.ts";
 import { ShutdownState } from "./api/shutdown-state.ts";
 import type { CoreConfig } from "./config/config.ts";
 import { CORE_CONFIG } from "./config/core-config.ts";
@@ -29,6 +33,8 @@ export type CoreModuleOptions = {
   config: CoreConfig;
   /** The agents the core knows, and those online. */
   registry: AgentRegistry;
+  /** The token that signs the front end in, read from SHEPOD_FRONT_TOKEN. */
+  frontToken: string;
   /** The Postgres URL, read from SHEPOD_DATABASE_URL. */
   databaseUrl: string;
   /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
@@ -37,7 +43,7 @@ export type CoreModuleOptions = {
   databaseHealth?: DatabaseHealth | undefined;
 };
 
-/** The core's root module: health probes, the agents' API and WebSocket, Postgres and, when built, the front end. */
+/** The core's root module: health probes, the session gate, the agents' API and WebSocket, Postgres and, when built, the front end. */
 @Module({})
 export class CoreModule {
   /** The module for these options; it serves the front end only when SHEPOD_STATIC_DIR is set. */
@@ -54,6 +60,10 @@ export class CoreModule {
       AgentSocketService,
       { provide: CORE_CONFIG, useValue: options.config },
       { provide: AGENT_REGISTRY, useValue: options.registry },
+      { provide: FRONT_TOKEN, useValue: options.frontToken },
+      { provide: SessionCookies, useValue: new SessionCookies(options.frontToken) },
+      // Every route goes through the session gate; only those marked @Public() are open without a session.
+      { provide: APP_GUARD, useClass: SessionGuard },
     ];
     if (options.databaseHealth === undefined) {
       const retryDelayMs = options.databaseRetryDelayMs ?? DATABASE_RETRY_DELAY_MS;
@@ -65,7 +75,7 @@ export class CoreModule {
       module: CoreModule,
       imports,
       // The catch-all of the API comes last, after the routes it must not hide.
-      controllers: [HealthController, AgentsController, ApiNotFoundController],
+      controllers: [HealthController, SessionController, AgentsController, ApiNotFoundController],
       providers,
     };
   }

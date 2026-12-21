@@ -1,5 +1,6 @@
 #!/bin/sh
-# Writes into .env the secrets it does not hold yet: Postgres' password, and the core token of each agent given as argument:
+# Writes into .env the secrets it does not hold yet: Postgres' password, the access token of the sign-in page, and the
+# core token of each agent given as argument:
 #   ./init-secrets.sh demo
 # Docker Compose reads .env next to compose.yaml and passes these values to the containers as environment variables.
 # Existing values are kept, so running the script again changes nothing. A secret still in the secrets/ folder of an
@@ -29,6 +30,7 @@ add() {
 }
 
 add POSTGRES_PASSWORD secrets/postgres_password
+add SHEPOD_FRONT_TOKEN secrets/front_token
 for agent in "$@"; do
   # An agent name is a DNS label: in a variable name, its dashes become underscores.
   variable="SHEPOD_CORE_TOKEN_$(printf '%s' "$agent" | tr 'a-z-' 'A-Z_')"

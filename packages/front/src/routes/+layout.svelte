@@ -2,10 +2,14 @@
   import "./layout.css";
 
   import favicon from "#lib/assets/favicon.svg";
+  import { applyTheme, readTheme } from "#lib/theme.ts";
 
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
+
+  // The page starts dark; a saved light or system theme replaces it as soon as the app runs.
+  applyTheme(document.documentElement, readTheme(localStorage));
 </script>
 
 <svelte:head>

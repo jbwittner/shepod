@@ -18,6 +18,7 @@ docker compose up -d --build
 
 1. `./init-secrets.sh demo` writes into `.env`, next to `compose.yaml`:
    - `POSTGRES_PASSWORD`, the database's password, from which `compose.yaml` builds the core's `SHEPOD_DATABASE_URL`;
+   - `SHEPOD_FRONT_TOKEN`, the access token you paste on the sign-in page;
    - `SHEPOD_CORE_TOKEN_DEMO`, the token shared by the core (`SHEPOD_CORE_TOKENS`) and the agent named `demo` (`SHEPOD_CORE_TOKEN`).
 
    Docker Compose reads `.env` and passes these values to the containers as environment variables. The file is ignored by git and readable by you only. Running the script again keeps the existing values and only adds the missing ones: rerun it after an update that adds a secret.
@@ -31,7 +32,7 @@ docker compose up -d --build
    docker compose ps
    ```
 
-The front end is on <http://127.0.0.1:8080>. The core is published on `127.0.0.1` only, never on all interfaces; change the host port with `SHEPOD_HTTP_PORT`. Postgres is not published at all: only the core reaches it, on the internal `db` network.
+The front end is on <http://127.0.0.1:8080>. Sign in with the value of `SHEPOD_FRONT_TOKEN` in `.env`; the session lasts 30 days. The session cookie is `Secure`: browsers keep it over HTTP only on `127.0.0.1` and `localhost`, so serve the front end over HTTPS (a reverse proxy, or a VPN such as Tailscale) to open it from another machine. The core is published on `127.0.0.1` only, never on all interfaces; change the host port with `SHEPOD_HTTP_PORT`. Postgres is not published at all: only the core reaches it, on the internal `db` network.
 
 ## Run the published images
 

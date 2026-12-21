@@ -58,6 +58,24 @@ export async function waitForStatus(url: string, status: number, timeoutMs: numb
   }
 }
 
+/** The front token of the cores startCore starts: what the sign-in form receives. */
+export const TEST_FRONT_TOKEN = "test-front-token-0123456789";
+
+/** Signs in to this core with TEST_FRONT_TOKEN; resolves with the headers of a signed-in browser request. */
+export async function signIn(core: RunningCore): Promise<Record<string, string>> {
+  const response = await fetch(`${core.url}/api/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: core.url },
+    body: JSON.stringify({ token: TEST_FRONT_TOKEN }),
+  });
+  const setCookie = response.headers.get("set-cookie") ?? "";
+  if (response.status !== 200 || setCookie === "") {
+    throw new Error(`sign-in answered ${response.status}`);
+  }
+  // A browser sends back only the name=value pair, with the page's origin on writes.
+  return { cookie: setCookie.split(";")[0] ?? "", origin: core.url };
+}
+
 /** The core's default configuration with the agents' port on 0, since test files run in parallel. */
 export function testConfig(overrides: Partial<CoreConfig> = {}): CoreConfig {
   return { ...readConfig({}), agentPort: 0, ...overrides };
@@ -73,6 +91,7 @@ export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Pro
     registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     databaseUrl: UNUSED_DATABASE_URL,
+    frontToken: TEST_FRONT_TOKEN,
     ...overrides,
   };
   const app = await NestFactory.create<NestExpressApplication>(CoreModule.register(options), {
