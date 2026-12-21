@@ -87,8 +87,10 @@ The agent image is a contract, stable across minor versions: user `node` (uid 10
 FROM ghcr.io/jbwittner/shepod-agent:<tag>
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends <your tools> && rm -rf /var/lib/apt/lists/*
-USER node
+USER 1000:1000
 ```
+
+Switch back with the numeric `USER 1000:1000`, not `USER node`: Kubernetes' `runAsNonRoot` can only check a numeric user, and refuses to start a container whose user is a name.
 
 `<tag>` is a published tag, or `dev` for the image built from sources. Then point the agent's service in `compose.yaml` to your image.
 
