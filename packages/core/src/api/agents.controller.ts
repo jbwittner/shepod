@@ -1,4 +1,4 @@
-import { type AgentList, type AgentSummary, CorePath } from "@jbwittner/shepod-front-api";
+import { type AgentList, type AgentSummary, CorePath } from "@jbwittner/shepod-common";
 import { Controller, Get, Inject } from "@nestjs/common";
 import { AGENT_REGISTRY } from "../agents/registry.ts";
 

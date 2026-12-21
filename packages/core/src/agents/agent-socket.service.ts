@@ -1,11 +1,11 @@
 import type { AddressInfo } from "node:net";
+import { log } from "@jbwittner/shepod-common";
 import {
   type BeforeApplicationShutdown,
   Inject,
   Injectable,
   type OnApplicationBootstrap,
 } from "@nestjs/common";
-import { log } from "../common/log.ts";
 import type { CoreConfig } from "../config/config.ts";
 import { CORE_CONFIG } from "../config/core-config.ts";
 import { type AgentServer, createAgentServer } from "./agent-socket.ts";

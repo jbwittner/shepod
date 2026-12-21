@@ -1,4 +1,4 @@
-import { LiveSchema } from "@jbwittner/shepod-front-api";
+import { LiveSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RunningCore, startCore } from "../helpers.ts";
 

@@ -3,16 +3,16 @@ import {
   AUTHORIZATION_HEADER,
   CloseCode,
   HelloSchema,
+  HttpStatus,
   isSupportedProtocolVersion,
+  log,
   MessageType,
   PROTOCOL_VERSION,
   readBearerToken,
   StandardCloseCode,
   type Welcome,
-} from "@jbwittner/shepod-agent-protocol";
+} from "@jbwittner/shepod-common";
 import { type WebSocket, WebSocketServer } from "ws";
-import { HttpStatus } from "../common/http-status.ts";
-import { log } from "../common/log.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */

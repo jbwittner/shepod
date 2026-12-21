@@ -5,12 +5,12 @@ import {
   type ConnectionState,
   ConnectionStatus,
   type Hello,
+  HttpStatus,
+  log,
   StandardCloseCode,
   WelcomeSchema,
-} from "@jbwittner/shepod-agent-protocol";
+} from "@jbwittner/shepod-common";
 import WebSocket from "ws";
-import { HttpStatus } from "../common/http-status.ts";
-import { log } from "../common/log.ts";
 
 /** First delay before reconnecting, doubled after each failed attempt. */
 const MIN_RETRY_DELAY_MS = 1_000;

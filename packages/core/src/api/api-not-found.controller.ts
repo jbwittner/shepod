@@ -1,6 +1,5 @@
-import { CorePath } from "@jbwittner/shepod-front-api";
+import { CorePath, HttpStatus } from "@jbwittner/shepod-common";
 import { All, Controller, Res } from "@nestjs/common";
-import { HttpStatus } from "../common/http-status.ts";
 
 /** The part of Express' response a route needs to set its status and still return its body. */
 type StatusSetter = { status(code: number): unknown };

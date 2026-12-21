@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { log } from "@jbwittner/shepod-common";
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -6,7 +7,6 @@ import {
   type OnApplicationBootstrap,
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
-import { log } from "../common/log.ts";
 
 /** Injection token of the delay between two connection attempts, in milliseconds. */
 export const DATABASE_RETRY_DELAY = Symbol("DatabaseRetryDelay");

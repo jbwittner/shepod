@@ -1,4 +1,4 @@
-import type { AgentStatus } from "@jbwittner/shepod-agent-protocol";
+import type { AgentStatus } from "@jbwittner/shepod-common";
 
 /** What the agent's root module is built from: functions, so that tests pass their own. */
 export type AgentModuleOptions = {

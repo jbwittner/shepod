@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { AUTHORIZATION_HEADER, readBearerToken } from "@jbwittner/shepod-agent-protocol";
+import { AUTHORIZATION_HEADER, readBearerToken } from "@jbwittner/shepod-common";
 import {
   type CanActivate,
   type ExecutionContext,

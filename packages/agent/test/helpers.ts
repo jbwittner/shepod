@@ -5,7 +5,7 @@ import {
   type Hello,
   MessageType,
   PROTOCOL_VERSION,
-} from "@jbwittner/shepod-agent-protocol";
+} from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { WebSocketServer } from "ws";

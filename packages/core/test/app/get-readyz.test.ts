@@ -1,4 +1,4 @@
-import { ReadySchema } from "@jbwittner/shepod-front-api";
+import { ReadySchema } from "@jbwittner/shepod-common";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterEach, describe, expect, it } from "vitest";
 import { ShutdownState } from "../../src/api/shutdown-state.ts";

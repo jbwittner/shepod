@@ -2,12 +2,10 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
+import { JsonLogger, log, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AgentModule, prepareApp } from "./agent.module.ts";
-import { JsonLogger } from "./common/json-logger.ts";
-import { log } from "./common/log.ts";
 import { readConfig } from "./config/config.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
 import { CORE_TOKEN_FILE, readSecret } from "./config/secrets.ts";

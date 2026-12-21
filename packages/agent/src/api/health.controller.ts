@@ -2,11 +2,11 @@ import {
   type AgentLive,
   AgentPath,
   type AgentReady,
+  HttpStatus,
   LiveStatus,
   ReadinessStatus,
-} from "@jbwittner/shepod-agent-protocol";
+} from "@jbwittner/shepod-common";
 import { Controller, Get, Inject, Res } from "@nestjs/common";
-import { HttpStatus } from "../common/http-status.ts";
 import { AGENT_OPTIONS, type AgentModuleOptions } from "../config/agent-options.ts";
 
 /** The part of Express' response a route needs to set its status and still return its body. */

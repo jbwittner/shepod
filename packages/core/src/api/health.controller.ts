@@ -1,12 +1,12 @@
 import {
   CorePath,
+  HttpStatus,
   type Live,
   LiveStatus,
   type Ready,
   ReadyStatus,
-} from "@jbwittner/shepod-front-api";
+} from "@jbwittner/shepod-common";
 import { Controller, Get, Res } from "@nestjs/common";
-import { HttpStatus } from "../common/http-status.ts";
 import { DatabaseHealth } from "../database/database-health.ts";
 import { ShutdownState } from "./shutdown-state.ts";
 

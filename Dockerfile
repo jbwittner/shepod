@@ -12,8 +12,7 @@ WORKDIR /src
 
 # Dependencies first, so that a source change does not reinstall them.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/agent-protocol/package.json packages/agent-protocol/
-COPY packages/front-api/package.json packages/front-api/
+COPY packages/common/package.json packages/common/
 COPY packages/core/package.json packages/core/
 COPY packages/agent/package.json packages/agent/
 COPY packages/front/package.json packages/front/

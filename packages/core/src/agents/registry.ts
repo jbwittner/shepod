@@ -3,10 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AgentNameSchema,
+  AgentState,
+  type AgentSummary,
   PROTOCOL_VERSION,
   StandardCloseCode,
-} from "@jbwittner/shepod-agent-protocol";
-import { AgentState, type AgentSummary } from "@jbwittner/shepod-front-api";
+} from "@jbwittner/shepod-common";
 
 /** Injection token of the registry, which the module receives already built. */
 export const AGENT_REGISTRY = Symbol("AgentRegistry");

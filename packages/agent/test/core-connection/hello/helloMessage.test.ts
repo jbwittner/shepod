@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
+import { PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 import { helloMessage } from "../../../src/index.ts";
 

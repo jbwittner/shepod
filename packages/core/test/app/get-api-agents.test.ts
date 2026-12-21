@@ -1,4 +1,4 @@
-import { AgentListSchema } from "@jbwittner/shepod-front-api";
+import { AgentListSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentRegistry } from "../../src/agents/registry.ts";
 import { type RunningCore, startCore, tokensDir } from "../helpers.ts";

@@ -4,7 +4,7 @@
     AgentState,
     type AgentSummary,
     CorePath,
-  } from "@jbwittner/shepod-front-api";
+  } from "@jbwittner/shepod-common";
   import { describeAgent } from "#lib/agent-label.ts";
   import { CoreState, type CoreStateValue, coreStateFromReadyz } from "#lib/core-state.ts";
 

@@ -1,4 +1,4 @@
-import { AgentPath, type AgentStatus } from "@jbwittner/shepod-agent-protocol";
+import { AgentPath, type AgentStatus } from "@jbwittner/shepod-common";
 import { Controller, Get, Inject, UseFilters, UseGuards } from "@nestjs/common";
 import { AGENT_OPTIONS, type AgentModuleOptions } from "../config/agent-options.ts";
 import { CoreTokenGuard } from "./core-token.guard.ts";

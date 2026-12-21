@@ -19,11 +19,10 @@ const EXIT_CODE_INVALID = 1;
 
 /** For each module, the repository modules it is allowed to use. */
 const ALLOWED: Record<string, string[]> = {
-  "@jbwittner/shepod-agent-protocol": [],
-  "@jbwittner/shepod-front-api": [],
-  "@jbwittner/shepod-core": ["@jbwittner/shepod-agent-protocol", "@jbwittner/shepod-front-api"],
-  "@jbwittner/shepod-agent": ["@jbwittner/shepod-agent-protocol"],
-  "@jbwittner/shepod-front": ["@jbwittner/shepod-front-api"],
+  "@jbwittner/shepod-common": [],
+  "@jbwittner/shepod-core": ["@jbwittner/shepod-common"],
+  "@jbwittner/shepod-agent": ["@jbwittner/shepod-common"],
+  "@jbwittner/shepod-front": ["@jbwittner/shepod-common"],
 };
 
 /** The parts of a package.json this check reads. */

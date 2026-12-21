@@ -1,10 +1,10 @@
+import { HttpStatus } from "@jbwittner/shepod-common";
 import {
   type ArgumentsHost,
   Catch,
   type ExceptionFilter,
   UnauthorizedException,
 } from "@nestjs/common";
-import { HttpStatus } from "../common/http-status.ts";
 
 /** The part of Express' response the filter needs. */
 type EndableResponse = { status(code: number): { end(): void } };

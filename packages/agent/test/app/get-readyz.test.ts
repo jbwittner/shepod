@@ -1,4 +1,4 @@
-import { AgentReadySchema } from "@jbwittner/shepod-agent-protocol";
+import { AgentReadySchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RunningAgent, startAgent } from "../helpers.ts";
 
