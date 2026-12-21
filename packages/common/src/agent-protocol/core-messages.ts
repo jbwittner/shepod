@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
+import { TurnStartSchema, TurnStopSchema } from "./turns.ts";
 
 /** The core's answer to an accepted hello. */
 export const WelcomeSchema = z.strictObject({
@@ -10,6 +11,15 @@ export const WelcomeSchema = z.strictObject({
 });
 
 export type Welcome = z.infer<typeof WelcomeSchema>;
+
+/** Every message the core sends to an agent. */
+export const CoreMessageSchema = z.discriminatedUnion("type", [
+  WelcomeSchema,
+  TurnStartSchema,
+  TurnStopSchema,
+]);
+
+export type CoreMessage = z.infer<typeof CoreMessageSchema>;
 
 /** Close codes defined by the WebSocket standard (RFC 6455) that both sides use. */
 export const StandardCloseCode = {

@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  type ConversationEvent,
+  ConversationEventSchema,
+  EVENT_TEXT_MAX_LENGTH,
+  FAILURE_MESSAGE_MAX_LENGTH,
+  MESSAGE_TEXT_MAX_LENGTH,
+  TOOL_SUMMARY_MAX_LENGTH,
+} from "../../../src/index.ts";
+
+const base = {
+  number: 1,
+  at: "2026-12-21T10:00:00.000Z",
+  turnId: "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11",
+};
+
+const events: ConversationEvent[] = [
+  { ...base, kind: "user_message", text: "Say hello." },
+  { ...base, kind: "text", text: "Hello" },
+  { ...base, kind: "tool_started", toolUseId: "toolu_1", name: "Bash", summary: "echo hello" },
+  { ...base, kind: "tool_finished", toolUseId: "toolu_1", isError: false },
+  { ...base, kind: "context_lost" },
+  { ...base, kind: "turn_started" },
+  { ...base, kind: "turn_completed" },
+  { ...base, kind: "turn_stopped" },
+  { ...base, kind: "turn_failed", message: "The agent disconnected, turn lost." },
+];
+
+/** Tells whether the schema accepts this value. */
+function isAccepted(value: unknown): boolean {
+  return ConversationEventSchema.safeParse(value).success;
+}
+
+describe("ConversationEventSchema", () => {
+  it.each(events)("accepts a valid $kind event", (event) => {
+    expect(ConversationEventSchema.parse(event)).toEqual(event);
+  });
+
+  it.each(events)("rejects an unknown field on a $kind event", (event) => {
+    expect(isAccepted({ ...event, extra: true })).toBe(false);
+  });
+
+  it("rejects an unknown kind", () => {
+    expect(isAccepted({ ...base, kind: "completed" })).toBe(false);
+  });
+
+  it("rejects a number that is not a positive integer", () => {
+    expect(isAccepted({ ...base, kind: "turn_started", number: 0 })).toBe(false);
+    expect(isAccepted({ ...base, kind: "turn_started", number: 1.5 })).toBe(false);
+  });
+
+  it("rejects a malformed date or turn identifier", () => {
+    expect(isAccepted({ ...base, kind: "turn_started", at: "yesterday" })).toBe(false);
+    expect(isAccepted({ ...base, kind: "turn_started", turnId: "1" })).toBe(false);
+  });
+
+  it("bounds a user message like a request, and rejects a blank one", () => {
+    const message = { ...base, kind: "user_message" };
+
+    expect(isAccepted({ ...message, text: "a".repeat(MESSAGE_TEXT_MAX_LENGTH) })).toBe(true);
+    expect(isAccepted({ ...message, text: "a".repeat(MESSAGE_TEXT_MAX_LENGTH + 1) })).toBe(false);
+    expect(isAccepted({ ...message, text: " \n" })).toBe(false);
+  });
+
+  it("bounds the agent's text, which may be only line breaks", () => {
+    const text = { ...base, kind: "text" };
+
+    expect(isAccepted({ ...text, text: "\n\n" })).toBe(true);
+    expect(isAccepted({ ...text, text: "a".repeat(EVENT_TEXT_MAX_LENGTH) })).toBe(true);
+    expect(isAccepted({ ...text, text: "a".repeat(EVENT_TEXT_MAX_LENGTH + 1) })).toBe(false);
+  });
+
+  it("bounds a tool summary and a failure message", () => {
+    const started = { ...base, kind: "tool_started", toolUseId: "1", name: "Bash" };
+    const failed = { ...base, kind: "turn_failed" };
+
+    expect(isAccepted({ ...started, summary: "a".repeat(TOOL_SUMMARY_MAX_LENGTH + 1) })).toBe(
+      false,
+    );
+    expect(isAccepted({ ...failed, message: "a".repeat(FAILURE_MESSAGE_MAX_LENGTH + 1) })).toBe(
+      false,
+    );
+  });
+});

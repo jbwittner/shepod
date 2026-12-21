@@ -11,6 +11,17 @@ export const AGENT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 /** Longest version string an agent may announce. */
 export const VERSION_MAX_LENGTH = 64;
 
+/** Longest name of a missing item. */
+export const MISSING_ITEM_MAX_LENGTH = 128;
+
+/** Most missing items an agent reports. */
+export const MISSING_ITEMS_MAX = 32;
+
+/** Names of what an agent lacks to work: in its hello, its /readyz and the front end's list. */
+export const MissingItemsSchema = z
+  .array(z.string().max(MISSING_ITEM_MAX_LENGTH))
+  .max(MISSING_ITEMS_MAX);
+
 /** Agent name, the same as its entry in the core's SHEPOD_CORE_TOKENS. */
 export const AgentNameSchema = z
   .string()
@@ -28,6 +39,8 @@ export const HelloSchema = z.strictObject({
   agentVersion: z.string().min(1).max(VERSION_MAX_LENGTH),
   /** Drawn at random on each worker startup: tells a reconnection from a second instance. */
   instanceId: z.uuid(),
+  /** What the agent lacks to work; absent from a version 1 agent. */
+  missing: MissingItemsSchema.optional(),
 });
 
 export type Hello = z.infer<typeof HelloSchema>;

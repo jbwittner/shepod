@@ -113,7 +113,7 @@ export function frontEndDir(indexHtml: string): string {
 
 /** A connection of the given instance whose close() is a spy, as the registry receives it. */
 export function fakeConnection(instanceId: string): AgentConnection {
-  return { instanceId, agentVersion: "0.0.0", protocolVersion: 1, close: vi.fn() };
+  return { instanceId, agentVersion: "0.0.0", protocolVersion: PROTOCOL_VERSION, close: vi.fn() };
 }
 
 /** A running agents' server for the agent "demo" (token "token-demo"), on a free local port. */

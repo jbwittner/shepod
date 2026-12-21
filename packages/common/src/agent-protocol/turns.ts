@@ -1,0 +1,107 @@
+import { z } from "zod";
+
+import { MessageType } from "./message-type.ts";
+
+/** Longest message a user writes. */
+export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
+
+/** Longest text of one event. */
+export const EVENT_TEXT_MAX_LENGTH = 16_000;
+
+/** Longest identifier a driver gives to one use of a tool. */
+export const TOOL_USE_ID_MAX_LENGTH = 128;
+
+/** Longest name of a tool. */
+export const TOOL_NAME_MAX_LENGTH = 128;
+
+/** Longest summary of what a tool was asked to do. */
+export const TOOL_SUMMARY_MAX_LENGTH = 200;
+
+/** Longest explanation of a failed turn. */
+export const FAILURE_MESSAGE_MAX_LENGTH = 2_000;
+
+/** A user's message: kept as written, but it must hold more than spaces. */
+export const MessageTextSchema = z.string().max(MESSAGE_TEXT_MAX_LENGTH).regex(/\S/);
+
+/** A piece of the agent's answer: spaces and line breaks alone are part of it. */
+export const EventTextSchema = z.string().max(EVENT_TEXT_MAX_LENGTH);
+
+/** Why a turn failed, in words for the user. */
+export const FailureMessageSchema = z.string().max(FAILURE_MESSAGE_MAX_LENGTH);
+
+/** What both contracts say when a tool starts. */
+export const TOOL_STARTED_FIELDS: {
+  toolUseId: z.ZodString;
+  name: z.ZodString;
+  summary: z.ZodString;
+} = {
+  toolUseId: z.string().min(1).max(TOOL_USE_ID_MAX_LENGTH),
+  name: z.string().min(1).max(TOOL_NAME_MAX_LENGTH),
+  summary: z.string().max(TOOL_SUMMARY_MAX_LENGTH),
+};
+
+/** What both contracts say when a tool ends. */
+export const TOOL_FINISHED_FIELDS: { toolUseId: z.ZodString; isError: z.ZodBoolean } = {
+  toolUseId: TOOL_STARTED_FIELDS.toolUseId,
+  isError: z.boolean(),
+};
+
+/** Kinds of the events an agent reports during a turn. */
+export const AgentEventKind = {
+  textDelta: "text_delta",
+  toolStarted: "tool_started",
+  toolFinished: "tool_finished",
+  contextLost: "context_lost",
+  completed: "completed",
+  stopped: "stopped",
+  failed: "failed",
+} as const;
+
+/** One thing that happened during a turn; a turn ends with exactly one final event. */
+export const AgentEventSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal(AgentEventKind.textDelta), text: EventTextSchema }),
+  z.strictObject({ kind: z.literal(AgentEventKind.toolStarted), ...TOOL_STARTED_FIELDS }),
+  z.strictObject({ kind: z.literal(AgentEventKind.toolFinished), ...TOOL_FINISHED_FIELDS }),
+  z.strictObject({ kind: z.literal(AgentEventKind.contextLost) }),
+  z.strictObject({ kind: z.literal(AgentEventKind.completed) }),
+  z.strictObject({ kind: z.literal(AgentEventKind.stopped) }),
+  z.strictObject({ kind: z.literal(AgentEventKind.failed), message: FailureMessageSchema }),
+]);
+
+export type AgentEvent = z.infer<typeof AgentEventSchema>;
+
+/** True when this event ends its turn: completed, stopped or failed. */
+export function isFinalEvent(event: AgentEvent): boolean {
+  const isCompleted = event.kind === AgentEventKind.completed;
+  const isStopped = event.kind === AgentEventKind.stopped;
+  const isFailed = event.kind === AgentEventKind.failed;
+  return isCompleted || isStopped || isFailed;
+}
+
+/** The core asks an agent to run a turn. */
+export const TurnStartSchema = z.strictObject({
+  type: z.literal(MessageType.turnStart),
+  /** Also names the conversation's folder on the agent, hence a UUID. */
+  conversationId: z.uuid(),
+  turnId: z.uuid(),
+  text: MessageTextSchema,
+  /** True when an earlier turn completed, so the agent should still remember it. */
+  hasHistory: z.boolean(),
+});
+
+/** The core asks an agent to stop a turn. */
+export const TurnStopSchema = z.strictObject({
+  type: z.literal(MessageType.turnStop),
+  turnId: z.uuid(),
+});
+
+/** An agent reports what happened during a turn. */
+export const TurnEventSchema = z.strictObject({
+  type: z.literal(MessageType.turnEvent),
+  turnId: z.uuid(),
+  event: AgentEventSchema,
+});
+
+export type TurnStart = z.infer<typeof TurnStartSchema>;
+export type TurnStop = z.infer<typeof TurnStopSchema>;
+export type TurnEvent = z.infer<typeof TurnEventSchema>;

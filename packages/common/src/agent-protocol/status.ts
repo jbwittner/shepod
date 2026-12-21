@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { AgentNameSchema, VERSION_MAX_LENGTH } from "./hello.ts";
+import { AgentNameSchema, MissingItemsSchema, VERSION_MAX_LENGTH } from "./hello.ts";
 
 /** Paths of the agent's HTTP API. */
 export const AgentPath = {
@@ -22,12 +22,6 @@ export const ConnectionStatus = {
   disconnected: "disconnected",
 } as const;
 
-/** Longest name of a missing item in the /readyz answer. */
-export const MISSING_ITEM_MAX_LENGTH = 128;
-
-/** Most missing items listed in the /readyz answer. */
-export const MISSING_ITEMS_MAX = 32;
-
 /** Longest explanation of a connection error. */
 export const CONNECTION_ERROR_MAX_LENGTH = 512;
 
@@ -39,7 +33,7 @@ export const AgentLiveSchema = z.strictObject({
 /** Response of the agent's GET /readyz: 200 when ready, 503 with the names of what is missing. */
 export const AgentReadySchema = z.strictObject({
   status: z.enum(ReadinessStatus),
-  missing: z.array(z.string().max(MISSING_ITEM_MAX_LENGTH)).max(MISSING_ITEMS_MAX),
+  missing: MissingItemsSchema,
 });
 
 /** State of the agent's WebSocket to the core. */

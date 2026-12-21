@@ -1,6 +1,8 @@
 export { AUTHORIZATION_HEADER, BEARER_PREFIX, readBearerToken } from "./agent-protocol/auth.ts";
 export {
   CloseCode,
+  type CoreMessage,
+  CoreMessageSchema,
   StandardCloseCode,
   type Welcome,
   WelcomeSchema,
@@ -11,6 +13,8 @@ export {
   AgentNameSchema,
   type Hello,
   HelloSchema,
+  MISSING_ITEM_MAX_LENGTH,
+  MISSING_ITEMS_MAX,
   VERSION_MAX_LENGTH,
 } from "./agent-protocol/hello.ts";
 export { MessageType } from "./agent-protocol/message-type.ts";
@@ -27,11 +31,31 @@ export {
   ConnectionStateSchema,
   ConnectionStatus,
   LiveStatus,
-  MISSING_ITEM_MAX_LENGTH,
-  MISSING_ITEMS_MAX,
   ReadinessStatus,
 } from "./agent-protocol/status.ts";
-export { isSupportedProtocolVersion, PROTOCOL_VERSION } from "./agent-protocol/version.ts";
+export {
+  type AgentEvent,
+  AgentEventKind,
+  AgentEventSchema,
+  EVENT_TEXT_MAX_LENGTH,
+  FAILURE_MESSAGE_MAX_LENGTH,
+  isFinalEvent,
+  MESSAGE_TEXT_MAX_LENGTH,
+  TOOL_NAME_MAX_LENGTH,
+  TOOL_SUMMARY_MAX_LENGTH,
+  TOOL_USE_ID_MAX_LENGTH,
+  type TurnEvent,
+  TurnEventSchema,
+  type TurnStart,
+  TurnStartSchema,
+  type TurnStop,
+  TurnStopSchema,
+} from "./agent-protocol/turns.ts";
+export {
+  isSupportedProtocolVersion,
+  PROTOCOL_VERSION,
+  TURNS_PROTOCOL_VERSION,
+} from "./agent-protocol/version.ts";
 export {
   AGENT_LIST_MAX,
   type AgentList,
@@ -40,8 +64,28 @@ export {
   type AgentSummary,
   AgentSummarySchema,
 } from "./front-api/agents.ts";
+export {
+  API_ERROR_MESSAGE_MAX_LENGTH,
+  type ApiError,
+  ApiErrorCode,
+  ApiErrorSchema,
+  type Conversation,
+  CONVERSATION_LIST_MAX,
+  type ConversationEvent,
+  ConversationEventKind,
+  ConversationEventSchema,
+  type ConversationList,
+  ConversationListSchema,
+  ConversationSchema,
+  ConversationState,
+  type NewConversationRequest,
+  NewConversationRequestSchema,
+  type NewTurnRequest,
+  NewTurnRequestSchema,
+  TITLE_MAX_LENGTH,
+} from "./front-api/conversations.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
-export { CorePath } from "./front-api/paths.ts";
+export { ConversationPath, CorePath } from "./front-api/paths.ts";
 export {
   type Actor,
   ACTOR_NAME_MAX_LENGTH,

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { type Hello, HelloSchema, PROTOCOL_VERSION } from "../../../src/index.ts";
+import {
+  type Hello,
+  HelloSchema,
+  MISSING_ITEM_MAX_LENGTH,
+  MISSING_ITEMS_MAX,
+  PROTOCOL_VERSION,
+} from "../../../src/index.ts";
 
 const hello: Hello = {
   type: "hello",
@@ -25,5 +31,24 @@ describe("HelloSchema", () => {
 
   it("rejects an instance identifier that is not a UUID", () => {
     expect(HelloSchema.safeParse({ ...hello, instanceId: "1" }).success).toBe(false);
+  });
+
+  it("accepts a version 1 hello, which names nothing missing", () => {
+    expect(HelloSchema.parse({ ...hello, protocolVersion: 1 })).not.toHaveProperty("missing");
+  });
+
+  it("accepts the names of what the agent lacks", () => {
+    const notReady: Hello = { ...hello, missing: ["SHEPOD_CLAUDE_OAUTH_TOKEN"] };
+
+    expect(HelloSchema.parse(notReady)).toEqual(notReady);
+  });
+
+  it("bounds the number and the length of the missing names", () => {
+    const longest = "a".repeat(MISSING_ITEM_MAX_LENGTH);
+    const full = Array.from({ length: MISSING_ITEMS_MAX }, () => longest);
+
+    expect(HelloSchema.safeParse({ ...hello, missing: full }).success).toBe(true);
+    expect(HelloSchema.safeParse({ ...hello, missing: [...full, "a"] }).success).toBe(false);
+    expect(HelloSchema.safeParse({ ...hello, missing: [`${longest}a`] }).success).toBe(false);
   });
 });

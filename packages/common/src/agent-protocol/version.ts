@@ -1,5 +1,8 @@
 /** Version of the contract between the core and the agents. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+
+/** First version whose agents run turns: the core gives none to an older one. */
+export const TURNS_PROTOCOL_VERSION = 2;
 
 /** True when the core accepts this contract version: the current one or the previous one. */
 export function isSupportedProtocolVersion(version: number): boolean {

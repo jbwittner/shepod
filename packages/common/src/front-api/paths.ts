@@ -7,4 +7,26 @@ export const CorePath = {
   agents: "/api/agents",
   /** Sign in (POST), read the signed-in actor (GET), sign out (DELETE). */
   session: "/api/session",
+  /** List the conversations (GET), start one (POST). */
+  conversations: "/api/conversations",
+} as const;
+
+/** Paths of one conversation; given ":id", they are the core's route patterns. */
+export const ConversationPath = {
+  /** Path that reads the conversation (GET). */
+  conversation(id: string): string {
+    return `${CorePath.conversations}/${id}`;
+  },
+  /** Path that sends it a message (POST). */
+  turns(id: string): string {
+    return `${CorePath.conversations}/${id}/turns`;
+  },
+  /** Path that stops its turn in progress (POST). */
+  stop(id: string): string {
+    return `${CorePath.conversations}/${id}/stop`;
+  },
+  /** Path of its event stream (GET, SSE). */
+  events(id: string): string {
+    return `${CorePath.conversations}/${id}/events`;
+  },
 } as const;

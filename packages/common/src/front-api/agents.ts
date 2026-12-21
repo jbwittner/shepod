@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { AgentNameSchema, VERSION_MAX_LENGTH } from "../agent-protocol/hello.ts";
+import {
+  AgentNameSchema,
+  MissingItemsSchema,
+  VERSION_MAX_LENGTH,
+} from "../agent-protocol/hello.ts";
 
 /** Most agents the list may hold. */
 export const AGENT_LIST_MAX = 256;
@@ -18,6 +22,8 @@ export const AgentSummarySchema = z.strictObject({
   agentVersion: z.string().max(VERSION_MAX_LENGTH).optional(),
   /** Set while online: true when the agent speaks the previous contract version. */
   needsUpdate: z.boolean().optional(),
+  /** Set while online: what the agent lacks to work. */
+  missing: MissingItemsSchema.optional(),
 });
 
 /** Response of GET /api/agents: every agent the core knows, online or not. */
