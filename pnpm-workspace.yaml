@@ -10,7 +10,6 @@ catalogMode: strict
 
 catalog:
   "@biomejs/biome": 2.6.11
-  "@hono/node-server": ^2.1.13
   "@nestjs/common": ^12.7.3
   "@nestjs/core": ^12.7.3
   "@nestjs/platform-express": ^12.7.3
@@ -26,7 +25,6 @@ catalog:
   "@testcontainers/postgresql": ^12.2.3
   "@types/node": ^24.19.5
   "@types/ws": ^8.18.1
-  hono: ^5.0.3
   pg: ^8.23.1
   reflect-metadata: ^0.2.2
   rxjs: ^7.8.2

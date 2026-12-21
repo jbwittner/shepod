@@ -58,7 +58,7 @@ These would make the migration a failure even if it runs:
 ### Shared by both modules
 
 - **Bootstrap:** `main.ts` creates the Nest application, turns on the shutdown hooks and listens. It stays wiring only.
-- **Configuration:** `@nestjs/config`, validated by a zod schema. The environment variables keep their names (`SHEPOD_*`) and defaults.
+- **Configuration:** the environment variables keep their names (`SHEPOD_*`) and defaults. They are read by the existing `readConfig`, and the result is passed to the root module as a value (`CoreModule.register(options)`). _Changed during the build: `@nestjs/config` was left out, since passing values lets the tests build the module with their own configuration, and `readConfig` already validates it._
 - **Secrets:** still files under `SHEPOD_SECRETS_DIR`, reread on each use, **except `database_url`**, read once at startup (see below).
 - **Logs:** one JSON object per line on stdout, Nest's own messages included. The fields of today's log lines are kept.
 - **Graceful shutdown on SIGTERM and SIGINT:** `/readyz` answers 503 as soon as shutdown starts, connections are closed, and the process is forced to exit after 10 seconds, as today.

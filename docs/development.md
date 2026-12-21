@@ -8,7 +8,7 @@ This guide takes you from a fresh machine to a running Shepod built from sources
 - **pnpm**, at the version pinned by `packageManager` in `package.json`. Either:
   - let Node's corepack provide it: `corepack enable pnpm`;
   - or install pnpm with your package manager (Homebrew, Nix…). Check with `pnpm --version` from the repository: it must print the pinned version. See [Tips](tips.md#pnpm) if it does not.
-- **Docker**, to run Postgres, build the images or run Docker Compose.
+- **Docker**, to run Postgres, the core's Postgres tests (`pnpm check` needs it), build the images or run Docker Compose.
 - **VS Code** is optional; the repository recommends the Biome extension (`.vscode/extensions.json`), which formats on save.
 
 ## 2. Install the workspace
@@ -61,7 +61,7 @@ pnpm --filter @jbwittner/shepod-front dev
 | agent  | 8082 (status API)                    | restarts on each change (`node --watch`)                       |
 | front  | the Vite port shown in its terminal  | hot reload; `/api`, `/livez`, `/readyz` go to the core on 8080 |
 
-The core logs `"database checked"` with `"isReachable": true` once it reaches Postgres. Open the front end at the address Vite prints (by default <http://localhost:5173>). No build is needed between modules: each one reads the others' TypeScript sources directly.
+The core logs `"database checked"` with `"isReachable": true` once it reaches Postgres. Open the front end at the address Vite prints (by default <http://localhost:5173>). No build is needed between modules: each one reads the others' TypeScript sources directly. The core and the agent use NestJS decorators, which Node cannot run on its own: their `dev` script compiles them on the fly with SWC (`scripts/register-swc.ts`).
 
 ## 4. Everyday commands
 
