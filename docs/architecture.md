@@ -41,11 +41,12 @@ All versions are in the catalog of `pnpm-workspace.yaml`, like Maven's `dependen
 
 ## Lint and formatting
 
-A single tool, **Biome**, is both the linter (instead of ESLint) and the formatter (Prettier-compatible), for the whole repository: TypeScript, JSON, Svelte, HTML, CSS, Markdown and YAML.
+**ESLint** lints the TypeScript and Svelte code, and **Prettier** formats the whole repository: TypeScript, JSON, Svelte, HTML, CSS, Markdown and YAML. `pnpm lint` runs `prettier --check`, then `eslint`; `pnpm format` runs `eslint --fix`, then `prettier --write`.
 
-- The rules are written **once**, in the root `biome.json`: style (2 spaces, double quotes, 120 columns), recommended rules, and stricter ones (no `any`, explicit types, `import type` required, `.ts` extension in relative imports, no non-null `!`, unused imports and variables rejected).
-- Each module has a one-line `biome.json`, `"extends": "//"`, that inherits from the root, like a child `pom.xml` inherits from its parent. A module can add its own exceptions there.
-- `.vscode/` configures the editor: Biome formats on save, Prettier and ESLint are disabled.
+- The lint rules are written **once**, in the root `eslint.config.ts`, for every module: ESLint's recommended rules, typescript-eslint's `strictTypeChecked` rules, which read the types (promises awaited, no unsafe `any`, no needless condition), `eslint-plugin-svelte`, and the coding rules of `AGENTS.md` a linter can check (braces, no nested ternary, no `??=`, explicit return types, typed `let`, `node:` imports, `.ts` extensions, sorted imports). A module's exceptions are blocks of that file, matched by path, such as `consistent-type-imports` off in `core/src` and `agent/src` for Nest.
+- The rules that read the types run on TypeScript 6, whose JavaScript API typescript-eslint needs; the modules build with TypeScript 7. `eslint.config.ts` is loaded by Node itself (`--flag unstable_native_nodejs_ts_config`).
+- The format is written once too, in `.prettierrc.json`: 2 spaces, double quotes, semicolons, trailing commas, 100 columns, with `prettier-plugin-svelte`. `eslint-config-prettier` turns off the lint rules that would fight it.
+- `.vscode/` configures the editor: Prettier formats on save, and ESLint fixes on save.
 
 ## Deployment
 

@@ -16,9 +16,10 @@
 
 ## Lint and formatting
 
-- **`pnpm lint` fails on a Markdown table or a compose file**: Biome formats Markdown and YAML too. Run `pnpm format`.
-- **Nest cannot resolve a dependency (`Nest can't resolve dependencies of …`)**: the injected class is imported with `import type`, which erases it at runtime. Import it as a value; `useImportType` is off in `core` and `agent` for that reason.
-- **Biome asks for a type you find obvious**: types are explicit on every parameter and return type (`useExplicitType`), and `any` is forbidden; use `unknown` and check the value with a zod schema.
+- **`pnpm lint` fails on a Markdown table or a compose file**: Prettier formats Markdown and YAML too. Run `pnpm format`.
+- **Nest cannot resolve a dependency (`Nest can't resolve dependencies of …`)**: the injected class is imported with `import type`, which erases it at runtime. Import it as a value; `consistent-type-imports` is off in `core` and `agent` for that reason.
+- **ESLint asks for a type you find obvious**: types are explicit on every return type (`explicit-function-return-type`), and `any` is forbidden; use `unknown` and check the value with a zod schema.
+- **ESLint reports a floating promise**: await it, or mark it `void` with a comment when nothing is left to wait for (the promise catches its own failures).
 
 ## Running locally
 

@@ -6,6 +6,8 @@ This file provides guidance to coding agents (Codex, Claude Code and others) wor
 
 A self-hosted harness for coding agents. A **core** holds the conversations and serves a **front end**. Each **agent** (worker) runs in its own container, VM or VPS, and runs the turns with the Claude or Codex SDK. The V1 design is the reference for any decision: [docs/specs/2026-12-18-v1-scope-design.md](docs/specs/2026-12-18-v1-scope-design.md). Its "Milestone order", "Open questions" and "Left to the builder" sections say what is planned and what is still undecided.
 
+The design of the application, its screens and how they look, is here: [Shepod — agents hub](https://claude.ai/code/artifact/a580fa55-fdf7-4548-badc-bd18dee0a6a5). The front end follows it.
+
 The project is public and open source. Every file, code string, comment and commit message is in **English**.
 
 ## Commands
@@ -15,12 +17,12 @@ Requirements: Node 24 or later, and pnpm through corepack (`corepack enable pnpm
 ```bash
 pnpm install
 pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit (needs Docker)
-pnpm format    # biome check --write: formatting and import order
+pnpm format    # eslint --fix (import order and fixable rules), then prettier --write
 pnpm --filter @jbwittner/shepod-core test                                          # one module's tests
 pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
 
-- **Biome formats more than TypeScript:** it also formats Markdown, YAML (the compose files) and Svelte, and `pnpm lint` fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
+- **Prettier formats more than TypeScript:** it also formats Markdown, YAML (the compose files), JSON, HTML and Svelte, and `pnpm lint` (`prettier --check`, then `eslint`) fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
 
 The CI (`.github/workflows/ci.yml`) has two jobs:
 
@@ -98,7 +100,7 @@ These rules were set by the project owner and apply to every change.
 - A bug fix starts with a test that reproduces the bug and fails.
 - When reporting work, say that each test was seen failing before the code was written, then passing.
 - Exceptions, checked instead by `pnpm check` or a real run (for example `docker compose up`):
-  - configuration (`package.json`, `tsconfig`, `biome.json`, Dockerfile, compose);
+  - configuration (`package.json`, `tsconfig`, `eslint.config.ts`, `.prettierrc.json`, Dockerfile, compose);
   - documentation;
   - `main.ts` files, which only wire the pieces together.
 
@@ -130,10 +132,10 @@ test/helpers.ts
   - This holds for route handlers and callbacks too; a `void` method has no `return` at all.
   - A `throw` that refuses an invalid input is allowed anywhere: it is not a return. The normal path still ends with the single `return`.
 - **Always braces, one statement per line:** never `if (x) return;` on one line.
-- **Types are always explicit, and never `any`** (enforced by Biome):
-  - every parameter and every return type is declared, on functions, methods and named arrow functions (`useExplicitType`);
-  - a `let` without a value declares its type (`noImplicitAnyLet`, `noEvolvingTypes`);
-  - a variable initialized with a value may let TypeScript infer its type (`const registry = new AgentRegistry(dir);`), except a module-level object built from other values, which Biome asks to type: `const DEMO_HELLO: Hello = { … }`;
+- **Types are always explicit, and never `any`** (enforced by ESLint and TypeScript):
+  - every parameter and every return type is declared, on functions, methods and named arrow functions (`explicit-function-return-type`; TypeScript's `strict` rejects an untyped parameter);
+  - a `let` without a value declares its type (a `no-restricted-syntax` rule of `eslint.config.ts`);
+  - a variable initialized with a value may let TypeScript infer its type (`const registry = new AgentRegistry(dir);`), except a module-level object built from other values, which is typed too: `const DEMO_HELLO: Hello = { … }`;
   - inline callbacks typed by their context, such as `list.map((agent) => agent.name)`, need no annotation;
   - no `any` anywhere, `spikes/` included: use `unknown` and check the value with a zod schema.
 - **No language tricks when a plain form exists:** no `??=`, no `&&` used to trigger an action, no long `.filter().map().reduce()` chains.
@@ -195,9 +197,12 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
   - `main.ts` only wires the pieces together;
   - WebSocket tests start a real server on port 0 (the agent's tests use a fake core);
   - the front end's logic lives in `src/lib/` as plain TypeScript, tested with Vitest; the Svelte components only display it.
-- Lint rules worth knowing (`biome.json`):
-  - `.ts` extensions are required in imports. Biome does not enforce it in `front`, but the front needs them too for its `#lib/*` imports (`#lib/core-state.ts`), which do not resolve extensions;
-  - `noExplicitAny`, `useExplicitType` (a nursery rule, stable while Biome stays pinned), `noNonNullAssertion`, `useImportType`;
+- Lint rules worth knowing (`eslint.config.ts`, one file for every module):
+  - typescript-eslint's `strictTypeChecked` rules read the types: a promise is awaited or marked `void` (`no-floating-promises`), no `any` reaches a value (`no-unsafe-*`), no needless condition or assertion;
+  - `.ts` extensions are required in relative and `#lib/*` imports (`#lib/core-state.ts`), which do not resolve extensions; Node's modules are imported as `node:…`;
+  - `curly`, `no-nested-ternary` and `logical-assignment-operators` check rules 3 and 5; imports are sorted by `simple-import-sort`;
+  - `no-explicit-any`, `explicit-function-return-type`, `no-non-null-assertion`, `consistent-type-imports`;
+  - typescript-eslint needs the JavaScript API of TypeScript 6: the root installs it (`catalog:front`), while the modules build with TypeScript 7;
   - TypeScript runs with `erasableSyntaxOnly`, except in `core` and `agent`, which use NestJS decorators (`experimentalDecorators`, `emitDecoratorMetadata`). Everywhere, there are no parameter properties (fields are declared and assigned in the constructor) and no enums;
-  - `useImportType` is off in `core/src` and `agent/src` (their own `biome.json`): a class Nest injects must be a value import, or its metadata is erased and injection fails.
-- Library versions are declared only in the `pnpm-workspace.yaml` catalog (`catalogMode: strict`); a module writes `catalog:`. The front uses TypeScript 6 (`catalog:front`) because svelte-check needs it.
+  - `consistent-type-imports` is off in `core/src` and `agent/src`: a class Nest injects must be a value import, or its metadata is erased and injection fails.
+- Library versions are declared only in the `pnpm-workspace.yaml` catalog (`catalogMode: strict`); a module writes `catalog:`. The front and the root use TypeScript 6 (`catalog:front`) because svelte-check and typescript-eslint need it.

@@ -9,7 +9,7 @@ This guide takes you from a fresh machine to a running Shepod built from sources
   - let Node's corepack provide it: `corepack enable pnpm`;
   - or install pnpm with your package manager (Homebrew, Nix…). Check with `pnpm --version` from the repository: it must print the pinned version. See [Tips](tips.md#pnpm) if it does not.
 - **Docker**, to run Postgres in development (`pnpm dev`), the core's Postgres tests (`pnpm check` needs it), to build the images or to run Docker Compose.
-- **VS Code** is optional; the repository recommends the Biome extension (`.vscode/extensions.json`), which formats on save.
+- **VS Code** is optional; the repository recommends the ESLint and Prettier extensions (`.vscode/extensions.json`): Prettier formats on save, and ESLint fixes on save.
 
 ## 2. Install the workspace
 
