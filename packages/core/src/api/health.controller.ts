@@ -9,12 +9,14 @@ import {
 import { Controller, Get, Res } from "@nestjs/common";
 
 import { DatabaseHealth } from "../database/database-health.ts";
+import { Public } from "./public.decorator.ts";
 import { ShutdownState } from "./shutdown-state.ts";
 
 /** The part of Express' response a route needs to set its status and still return its body. */
 type StatusSetter = { status(code: number): unknown };
 
-/** The core's health probes, used by Kubernetes, Compose and the front end. */
+/** The core's health probes, used by Kubernetes, Compose and the front end; open, as probes send no cookie. */
+@Public()
 @Controller()
 export class HealthController {
   readonly #shutdown: ShutdownState;

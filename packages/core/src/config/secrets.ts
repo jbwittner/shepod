@@ -1,10 +1,14 @@
-import { AGENT_LIST_MAX, AgentNameSchema } from "@jbwittner/shepod-common";
+import { AGENT_LIST_MAX, AgentNameSchema, LOGIN_TOKEN_MAX_LENGTH } from "@jbwittner/shepod-common";
 
 /** Environment variables that hold the core's secrets; main.ts removes them once read. */
 export const CoreSecretEnv = {
   databaseUrl: "SHEPOD_DATABASE_URL",
   coreTokens: "SHEPOD_CORE_TOKENS",
+  frontToken: "SHEPOD_FRONT_TOKEN",
 } as const;
+
+/** Shortest front token the core accepts: shorter ones are too easy to guess. */
+export const FRONT_TOKEN_MIN_LENGTH = 16;
 
 /** URL schemes of a Postgres connection, as URL.protocol gives them. */
 const POSTGRES_SCHEMES = ["postgres:", "postgresql:"];
@@ -33,6 +37,25 @@ export function readDatabaseUrl(env: NodeJS.ProcessEnv): string {
     throw new Error(`${name}: the URL must start with postgres:// or postgresql://`);
   }
   return text;
+}
+
+/**
+ * The token of SHEPOD_FRONT_TOKEN, which signs the front end in, read once at startup. Throws when it is
+ * missing, blank, too short or too long: the core never runs without a sign-in, and never quotes the value.
+ */
+export function readFrontToken(env: NodeJS.ProcessEnv): string {
+  const name = CoreSecretEnv.frontToken;
+  const token = env[name]?.trim() ?? "";
+  if (token === "") {
+    throw new Error(`${name} must be set to the token that signs the front end in`);
+  }
+  if (token.length < FRONT_TOKEN_MIN_LENGTH) {
+    throw new Error(`${name} must hold at least ${FRONT_TOKEN_MIN_LENGTH} characters`);
+  }
+  if (token.length > LOGIN_TOKEN_MAX_LENGTH) {
+    throw new Error(`${name} must hold at most ${LOGIN_TOKEN_MAX_LENGTH} characters`);
+  }
+  return token;
 }
 
 /**
