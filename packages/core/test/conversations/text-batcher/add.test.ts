@@ -44,4 +44,24 @@ describe("TextBatcher.add", () => {
     vi.advanceTimersByTime(100);
     expect(texts).toEqual(["a", "😀b"]);
   });
+
+  it("gives a text that fills an event at once, without waiting for the delay", () => {
+    const texts: string[] = [];
+    const batcher = new TextBatcher((text) => texts.push(text));
+    batcher.add("a".repeat(15_999));
+    expect(texts).toEqual([]);
+    batcher.add("b");
+    expect(texts).toEqual([`${"a".repeat(15_999)}b`]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps the half of an emoji that ends a full text", () => {
+    const texts: string[] = [];
+    const batcher = new TextBatcher((text) => texts.push(text));
+    batcher.add(`${"a".repeat(15_999)}\ud83d`);
+    expect(texts).toEqual(["a".repeat(15_999)]);
+    batcher.add("\ude00");
+    vi.advanceTimersByTime(100);
+    expect(texts).toEqual(["a".repeat(15_999), "😀"]);
+  });
 });

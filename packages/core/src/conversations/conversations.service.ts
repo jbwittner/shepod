@@ -68,6 +68,12 @@ const AGENT_LOST_MESSAGE = "The agent disconnected, turn lost.";
 /** Why the turns failed that the database could not follow. */
 const STORE_FAILED_MESSAGE = "The database was unavailable, turn lost.";
 
+/** Why a turn failed whose agent reports faster than the database writes. */
+const TOO_MANY_EVENTS_MESSAGE = "The agent sent too many events, turn lost.";
+
+/** Most events of one turn that wait to be written: past it, they would fill the memory. */
+const MAX_WAITING_EVENTS = 1000;
+
 /** Delay before the core tries again to record a failure. */
 const FAILURE_RETRY_DELAY_MS = 5000;
 
@@ -87,6 +93,8 @@ type RunningTurn = {
   batcher: TextBatcher;
   /** True once its end is known, even if not stored yet: what comes next about it is ignored. */
   hasEnded: boolean;
+  /** Events queued for the store and not written yet. */
+  waitingWrites: number;
 };
 
 /** What the core knows of a conversation it wrote to since it started. */
@@ -295,9 +303,9 @@ export class ConversationsService {
   #giveTurn(work: ConversationWork, next: StartedTurn): void {
     const { turnId, text, hasHistory } = next;
     const batcher = new TextBatcher((joined) => {
-      this.#append(work, turn, { kind: AgentEventKind.textDelta, text: joined });
+      this.#record(work, turn, { kind: AgentEventKind.textDelta, text: joined });
     });
-    const turn: RunningTurn = { turnId, batcher, hasEnded: false };
+    const turn: RunningTurn = { turnId, batcher, hasEnded: false, waitingWrites: 0 };
     // Set before start(), which may already report events or a lost connection.
     work.running = turn;
     let isTaken = false;
@@ -331,6 +339,23 @@ export class ConversationsService {
         turn.batcher.add(event.text);
       } else {
         turn.batcher.flush();
+        this.#record(work, turn, event);
+      }
+    }
+  }
+
+  /** Queues the write of what a turn reports, unless it has ended; fails a turn too far ahead of the store. */
+  #record(work: ConversationWork, turn: RunningTurn, event: AgentEvent): void {
+    if (!turn.hasEnded) {
+      // A final event passes: it is the last one, so nothing more can pile up.
+      const isPastBound = turn.waitingWrites >= MAX_WAITING_EVENTS && !isFinalEvent(event);
+      if (isPastBound) {
+        turn.hasEnded = true;
+        turn.batcher.discard();
+        const kind = AgentEventKind.failed;
+        this.#append(work, turn, { kind, message: TOO_MANY_EVENTS_MESSAGE });
+        this.#gateway.stop(work.agent, turn.turnId);
+      } else {
         turn.hasEnded = isFinalEvent(event);
         this.#append(work, turn, event);
       }
@@ -339,8 +364,9 @@ export class ConversationsService {
 
   /** Fails the turn and those that wait after it, unless the turn has ended. */
   #onLost(work: ConversationWork, turn: RunningTurn): void {
+    // Nothing waits once the turn has ended; the flush itself may end it, past the bound.
+    turn.batcher.flush();
     if (!turn.hasEnded) {
-      turn.batcher.flush();
       turn.hasEnded = true;
       void this.#enqueue(work, async () => {
         // Otherwise the store failed first: the turn is already abandoned.
@@ -355,10 +381,11 @@ export class ConversationsService {
 
   /** Queues the write of an event of this turn; a final one makes room for the next turn. */
   #append(work: ConversationWork, turn: RunningTurn, event: AgentEvent): void {
+    turn.waitingWrites += 1;
     void this.#enqueue(work, async () => {
-      // An earlier event could not be stored: the answer would have a hole.
-      if (work.running === turn) {
-        try {
+      try {
+        // An earlier event could not be stored: the answer would have a hole.
+        if (work.running === turn) {
           const stored = await this.#store.append(work.id, turn.turnId, event);
           if (stored !== undefined) {
             this.#publish(work, stored);
@@ -370,10 +397,12 @@ export class ConversationsService {
             // The store ended the turn without this service: the agent must not work for nothing.
             this.#abandonTurns(work);
           }
-        } catch (error: unknown) {
-          logStoreFailure(work, error);
-          this.#abandonTurns(work);
         }
+      } catch (error: unknown) {
+        logStoreFailure(work, error);
+        this.#abandonTurns(work);
+      } finally {
+        turn.waitingWrites -= 1;
       }
     });
   }

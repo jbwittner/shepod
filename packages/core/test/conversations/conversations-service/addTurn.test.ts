@@ -1,14 +1,39 @@
 import { randomUUID } from "node:crypto";
 
+import { EVENT_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
 import {
   ConversationsService,
+  type TurnListener,
   TurnRefusedError,
   UnknownConversationError,
 } from "../../../src/conversations/conversations.service.ts";
 import { followed, type ServiceUnderTest, serviceUnderTest, settle } from "../../helpers.ts";
+
+/** Most events of one turn that wait to be written. */
+const MAX_WAITING_EVENTS = 1000;
+
+/** Why a turn past that bound failed. */
+const TOO_MANY_EVENTS_MESSAGE = "The agent sent too many events, turn lost.";
+
+/** Reports this many tools at once, so that none is written before the last one is reported. */
+function sendTools(listener: TurnListener, count: number): void {
+  for (let index = 0; index < count; index += 1) {
+    listener.onEvent({ kind: "tool_started", toolUseId: "tool", name: "Read", summary: "" });
+  }
+}
+
+/** The kinds stored for this many reported tools. */
+function toolsStored(count: number): string[] {
+  return Array.from({ length: count }, () => "tool_started");
+}
+
+/** The kinds of the events stored for a conversation, in order. */
+function kindsOf({ store }: ServiceUnderTest, id: string): string[] {
+  return store.storedEvents(id).map((event) => event.kind);
+}
 
 let tested: ServiceUnderTest;
 
@@ -155,5 +180,95 @@ describe("ConversationsService.addTurn", () => {
       "turn_started",
       "turn_completed",
     ]);
+  });
+
+  it("keeps a turn whose events waiting to be written reach the bound", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    sendTools(listener, MAX_WAITING_EVENTS);
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.stops).toEqual([]);
+    expect(kindsOf(tested, id)).toEqual([
+      "user_message",
+      "turn_started",
+      ...toolsStored(MAX_WAITING_EVENTS),
+      "turn_completed",
+    ]);
+  });
+
+  it("fails a turn past the bound, after what waited, and starts the next message", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two");
+    await settle();
+    const { listener, turn } = tested.gateway.turnAt(0);
+    sendTools(listener, MAX_WAITING_EVENTS + 1);
+    sendTools(listener, 3);
+    listener.onEvent({ kind: "text_delta", text: "late" });
+    listener.onEvent({ kind: "completed" });
+    listener.onLost();
+    await settle();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(kindsOf(tested, id)).toEqual([
+      "user_message",
+      "turn_started",
+      "user_message",
+      ...toolsStored(MAX_WAITING_EVENTS),
+      "turn_failed",
+      "turn_started",
+    ]);
+    expect(tested.store.storedEvents(id).at(-2)).toMatchObject({
+      turnId: turn.turnId,
+      message: TOO_MANY_EVENTS_MESSAGE,
+    });
+    expect(tested.gateway.stops).toEqual([{ agent: "demo", turnId: turn.turnId }]);
+    expect(tested.gateway.turnAt(1).turn.text).toBe("Two");
+  });
+
+  it("stores nothing after the failure when the text before an event passes the bound", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    sendTools(listener, MAX_WAITING_EVENTS);
+    listener.onEvent({ kind: "text_delta", text: "one too many" });
+    sendTools(listener, 1);
+    await settle();
+    expect(kindsOf(tested, id)).toEqual([
+      "user_message",
+      "turn_started",
+      ...toolsStored(MAX_WAITING_EVENTS),
+      "turn_failed",
+    ]);
+    expect(tested.gateway.stops).toHaveLength(1);
+  });
+
+  it("bounds text too, since a full batch waits to be written like an event", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    const fullBatch = "a".repeat(EVENT_TEXT_MAX_LENGTH);
+    for (let index = 0; index <= MAX_WAITING_EVENTS; index += 1) {
+      listener.onEvent({ kind: "text_delta", text: fullBatch });
+    }
+    await settle();
+    expect(kindsOf(tested, id)).toEqual([
+      "user_message",
+      "turn_started",
+      ...Array.from({ length: MAX_WAITING_EVENTS }, () => "text"),
+      "turn_failed",
+    ]);
+  });
+
+  it("counts only what still waits: a long turn that is written as it goes goes on", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    sendTools(listener, MAX_WAITING_EVENTS);
+    await settle();
+    sendTools(listener, MAX_WAITING_EVENTS);
+    await settle();
+    expect(tested.gateway.stops).toEqual([]);
+    expect(kindsOf(tested, id)).toHaveLength(2 + 2 * MAX_WAITING_EVENTS);
   });
 });
