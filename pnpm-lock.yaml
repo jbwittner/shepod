@@ -186,9 +186,6 @@ catalogs:
     '@biomejs/biome':
       specifier: 2.6.11
       version: 2.6.11
-    '@hono/node-server':
-      specifier: ^2.1.13
-      version: 2.1.13
     '@nestjs/common':
       specifier: ^12.7.3
       version: 12.7.3
@@ -234,9 +231,6 @@ catalogs:
     '@types/ws':
       specifier: ^8.18.1
       version: 8.18.2
-    hono:
-      specifier: ^5.0.3
-      version: 5.0.3
     pg:
       specifier: ^8.23.1
       version: 8.23.1
@@ -294,19 +288,31 @@ importers:
 
   packages/agent:
     dependencies:
-      '@hono/node-server':
-        specifier: 'catalog:'
-        version: 2.1.13(hono@5.0.3)
       '@jbwittner/shepod-agent-protocol':
         specifier: workspace:*
         version: link:../agent-protocol
-      hono:
+      '@nestjs/common':
         specifier: 'catalog:'
-        version: 5.0.3
+        version: 12.7.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/core':
+        specifier: 'catalog:'
+        version: 12.7.3(@nestjs/common@12.7.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.7.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/platform-express':
+        specifier: 'catalog:'
+        version: 12.7.3(@nestjs/common@12.7.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.7.3)(rxjs@7.8.2)
+      reflect-metadata:
+        specifier: 'catalog:'
+        version: 0.2.2
+      rxjs:
+        specifier: 'catalog:'
+        version: 7.8.2
       ws:
         specifier: 'catalog:'
         version: 8.23.4
     devDependencies:
+      '@swc/core':
+        specifier: 'catalog:'
+        version: 1.16.32
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
@@ -316,6 +322,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.1.2
+      unplugin-swc:
+        specifier: 'catalog:'
+        version: 2.0.0(@swc/core@1.16.32)(rolldown@1.5.1)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1)
@@ -558,12 +567,6 @@ packages:
     resolution: {integrity: sha512-wtF6h+DY6M3YaDBPAmvuuA6jV8Sif9MjtOI5euKFWRgCDl5PeDpPsHR9u2l6St5ceY8AZgoNDww5+HvEsXFsGg==}
     engines: {node: '>=6'}
     hasBin: true
-
-  '@hono/node-server@2.1.13':
-    resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
-    engines: {node: '>=20'}
-    peerDependencies:
-      hono: ^4 || ^5.0.0-0
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1672,10 +1675,6 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@5.0.3:
-    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
-    engines: {node: '>=22.12.0'}
-
   http-errors@2.0.1:
     resolution: {integrity: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==}
     engines: {node: '>= 0.8'}
@@ -2577,10 +2576,6 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.3
 
-  '@hono/node-server@2.1.13(hono@5.0.3)':
-    dependencies:
-      hono: 5.0.3
-
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -3435,8 +3430,6 @@ snapshots:
   hasown@2.0.4:
     dependencies:
       function-bind: 1.1.2
-
-  hono@5.0.3: {}
 
   http-errors@2.0.1:
     dependencies:

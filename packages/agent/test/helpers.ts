@@ -6,9 +6,10 @@ import {
   MessageType,
   PROTOCOL_VERSION,
 } from "@jbwittner/shepod-agent-protocol";
-import type { Hono } from "hono";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { WebSocketServer } from "ws";
-import { createHttpApp, type HttpDeps } from "../src/http.ts";
+import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
 
 /** The status a test agent "demo" gives, connected to the core. */
 export const DEMO_STATUS: AgentStatus = {
@@ -20,14 +21,27 @@ export const DEMO_STATUS: AgentStatus = {
   connection: { state: "connected", since: "2026-12-20T10:00:01.000Z" },
 };
 
-/** The HTTP API of a ready agent "demo" with token "token-demo", with the given parts replaced. */
-export function demoHttpApp(overrides: Partial<HttpDeps> = {}): Hono {
-  return createHttpApp({
+/** An agent's HTTP API listening on a free local port; close() stops it as a SIGTERM would. */
+export type RunningAgent = { url: string; app: NestExpressApplication; close(): Promise<void> };
+
+/** Starts the HTTP API of a ready agent "demo" with token "token-demo", with the given options replaced. */
+export async function startAgent(
+  overrides: Partial<AgentModuleOptions> = {},
+): Promise<RunningAgent> {
+  const options: AgentModuleOptions = {
     status: () => DEMO_STATUS,
     missing: () => [],
     readToken: () => "token-demo",
     ...overrides,
+  };
+  const app = await NestFactory.create<NestExpressApplication>(AgentModule.register(options), {
+    logger: false,
+    abortOnError: false,
   });
+  prepareApp(app);
+  await app.listen(0, "127.0.0.1");
+  const url = await app.getUrl();
+  return { url, app, close: (): Promise<void> => app.close() };
 }
 
 /** How the fake core answers: a welcome, a 401 on the upgrade, or a close after the hello. */

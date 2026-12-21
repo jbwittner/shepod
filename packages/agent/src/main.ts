@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { serve } from "@hono/node-server";
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { AgentModule, prepareApp } from "./agent.module.ts";
 import { readConfig } from "./config.ts";
 import { CoreConnection } from "./connection.ts";
 import { helloMessage } from "./hello.ts";
-import { createHttpApp } from "./http.ts";
+import { JsonLogger } from "./json-logger.ts";
 import { log } from "./log.ts";
+import { listMissingRequirements } from "./requirements.ts";
 import { CORE_TOKEN_FILE, readSecret } from "./secrets.ts";
 
 /** The agent's package.json, one folder above both src/ and dist/: it holds the version. */
@@ -20,7 +23,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 /** Exit code once the shutdown completed. */
 const EXIT_CODE_CLEAN = 0;
 
-/** Exit code when the shutdown took too long. */
+/** Exit code when the shutdown took too long or failed. */
 const EXIT_CODE_FORCED = 1;
 
 const config = readConfig(process.env);
@@ -33,70 +36,66 @@ function readCoreToken(): string | undefined {
   return readSecret(config.secretsDir, CORE_TOKEN_FILE);
 }
 
-/**
- * Lists by name what this agent misses to work, for /readyz and /status; empty when ready.
- * Checked on each call, so that a secret mounted after startup is picked up.
- */
-function listMissingRequirements(): string[] {
-  const missing: string[] = [];
-
-  // Without its token, the agent can neither connect to the core nor check calls to /status.
-  if (readCoreToken() === undefined) {
-    missing.push(`secret ${CORE_TOKEN_FILE}`);
-  }
-
-  // The home folder is the agent's disk: worktrees and SDK sessions are written there.
-  const home = homedir();
-  try {
-    accessSync(home, constants.W_OK);
-  } catch {
-    missing.push(`writable home ${home}`);
-  }
-
-  return missing;
-}
-
 const connection = new CoreConnection({
   url: config.coreUrl,
   hello: helloMessage(config.agent, version, instanceId),
   readToken: readCoreToken,
 });
 
-const app = createHttpApp({
-  readToken: readCoreToken,
-  missing: listMissingRequirements,
-  status: () => ({
-    agent: config.agent,
-    agentVersion: version,
-    protocolVersion: PROTOCOL_VERSION,
-    instanceId,
-    startedAt,
-    connection: connection.state,
+const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
+  AgentModule.register({
+    readToken: readCoreToken,
+    missing: () => listMissingRequirements(readCoreToken, homedir()),
+    status: () => ({
+      agent: config.agent,
+      agentVersion: version,
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId,
+      startedAt,
+      connection: connection.state,
+    }),
+    connection,
   }),
+  { logger: new JsonLogger() },
+);
+prepareApp(app);
+await app.listen(config.httpPort);
+log("info", "agent started", {
+  agent: config.agent,
+  port: config.httpPort,
+  version,
+  instanceId,
+  core: config.coreUrl,
 });
 
-const http = serve({ fetch: app.fetch, port: config.httpPort }, (info) => {
-  const { agent, coreUrl } = config;
-  log("info", "agent started", { agent, port: info.port, version, instanceId, core: coreUrl });
-});
-connection.start();
+let isShuttingDown = false;
 
 /** Closes the connection to the core and the HTTP API, then exits. */
-function shutdown(signal: string): void {
-  log("info", "shutting down", { signal });
-  setTimeout(() => {
-    process.exit(EXIT_CODE_FORCED);
-  }, SHUTDOWN_TIMEOUT_MS).unref();
-  connection.stop();
-  http.close(() => {
+async function shutdown(signal: string): Promise<void> {
+  if (!isShuttingDown) {
+    isShuttingDown = true;
+    log("info", "shutting down", { signal });
+    setTimeout(() => {
+      process.exit(EXIT_CODE_FORCED);
+    }, SHUTDOWN_TIMEOUT_MS).unref();
+    // Nest runs the shutdown hooks first (the connection to the core), then closes the HTTP server.
+    await app.close();
     process.exit(EXIT_CODE_CLEAN);
+  }
+}
+
+/** Runs the shutdown for this signal, and forces the exit if it fails. */
+function onSignal(signal: string): void {
+  shutdown(signal).catch((error: unknown) => {
+    log("error", "shutdown failed", { error: String(error) });
+    process.exit(EXIT_CODE_FORCED);
   });
 }
 
 // Graceful shutdown: Kubernetes, Docker and systemd send SIGTERM before killing the process.
 process.on("SIGTERM", () => {
-  shutdown("SIGTERM");
+  onSignal("SIGTERM");
 });
 process.on("SIGINT", () => {
-  shutdown("SIGINT");
+  onSignal("SIGINT");
 });
