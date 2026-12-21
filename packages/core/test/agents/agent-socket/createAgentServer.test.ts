@@ -1,3 +1,5 @@
+import { connect } from "node:net";
+
 import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
@@ -15,6 +17,19 @@ import {
   startAgentServer,
   turnStartOf,
 } from "../../helpers.ts";
+
+/** An upgrade request as a peer without a token sends it. */
+const UPGRADE_WITHOUT_TOKEN =
+  "GET / HTTP/1.1\r\nHost: core\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
+
+/** The largest message the core reads from an agent. */
+const ONE_MEBIBYTE = 1024 * 1024;
+
+/** How long the core waits for the hello. */
+const HELLO_TIMEOUT_MS = 5_000;
+
+/** How long the core's main gives the whole shutdown before it forces the exit. */
+const FORCED_EXIT_DELAY_MS = 10_000;
 
 let running: RunningAgentServer | undefined;
 
@@ -116,7 +131,7 @@ describe("createAgentServer", () => {
     expect(running.registry.find("demo")?.missing).toEqual([]);
   });
 
-  it("logs an invalid message without its content, and keeps the connection", async () => {
+  it("logs the first invalid message without its content, and keeps the connection", async () => {
     const output = vi.spyOn(console, "log").mockImplementation(() => {});
     running = await startAgentServer();
     const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
@@ -127,10 +142,16 @@ describe("createAgentServer", () => {
     agent.send(JSON.stringify({ type: "turn_event", turnId: turn.turnId, "a-private-text": 1 }));
     await roundTrip(agent);
     const lines = output.mock.calls.map(([line]) => String(line));
-    expect(lines.filter((line) => line.includes("invalid message from agent"))).toHaveLength(2);
+    expect(lines.filter((line) => line.includes("invalid message from agent"))).toHaveLength(1);
     expect(lines.join()).not.toContain("a-private-text");
     expect(listener.onEvent).not.toHaveBeenCalled();
     expect(agent.readyState).toBe(WebSocket.OPEN);
+    agent.close();
+    await vi.waitFor(() => {
+      // A connection of an earlier test may log its end here too: any line may be this one's.
+      const logged = output.mock.calls.map(([line]) => String(line)).join("\n");
+      expect(logged).toMatch(/"msg":"agent disconnected".*"invalidMessages":2/);
+    });
   });
 
   it("says each turn of a closed socket is lost, once", async () => {
@@ -195,5 +216,105 @@ describe("createAgentServer", () => {
     const listener = spyListener();
     expect(running.turns.start("demo", turnStartOf(), listener)).toBe(false);
     agent.terminate();
+  });
+
+  it("survives a peer without token that resets the connection once refused", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const serverSocketClosed = new Promise<void>((resolve) => {
+      running?.agents.server.on("upgrade", (_request, socket) => {
+        // Not events.once(), which would listen to "error" itself and hide the crash.
+        socket.once("close", () => {
+          resolve();
+        });
+      });
+    });
+    const peer = connect(Number(new URL(running.url).port), "127.0.0.1", () => {
+      peer.write(UPGRADE_WITHOUT_TOKEN);
+    });
+    peer.once("data", () => {
+      peer.resetAndDestroy();
+    });
+    await serverSocketClosed;
+    const result = await exchange(running.url, "token-demo", helloOf());
+    expect(result.welcome).toMatchObject({ type: "welcome" });
+  });
+
+  it("survives a frame over the limit: logs its code, closes, and loses the turns", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const listener = spyListener();
+    running.turns.start("demo", turnStartOf(), listener);
+    const closed = new Promise((resolve) => {
+      agent.once("close", resolve);
+    });
+    agent.send("x".repeat(ONE_MEBIBYTE + 1));
+    expect(await closed).toBe(1009);
+    await vi.waitFor(() => {
+      expect(listener.onLost).toHaveBeenCalledTimes(1);
+    });
+    const lines = output.mock.calls.map(([line]) => String(line));
+    expect(lines.join()).toContain('"code":"WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"');
+  });
+
+  it("ignores a hello that follows a rejected one on the closing socket", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    await connectAgent(running.url, "token-demo", helloOf(), true);
+    const live = running.registry.find("demo");
+    const listener = spyListener();
+    running.turns.start("demo", turnStartOf(), listener);
+    const second = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    second.on("open", () => {
+      const otherInstance = helloOf({ instanceId: "9b2f1c3e-1111-4a2b-8c3d-123456789abc" });
+      second.send(JSON.stringify(otherInstance));
+      second.send(JSON.stringify(helloOf()));
+    });
+    const code = await new Promise((resolve) => {
+      second.once("close", resolve);
+    });
+    expect(code).toBe(CloseCode.alreadyConnected);
+    expect(running.registry.find("demo")).toBe(live);
+    expect(listener.onLost).not.toHaveBeenCalled();
+  });
+
+  it("ignores a hello that arrives once the wait for it is over", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    await connectAgent(running.url, "token-demo", helloOf(), true);
+    const live = running.registry.find("demo");
+    const listener = spyListener();
+    running.turns.start("demo", turnStartOf(), listener);
+    // Only the timeouts are faked, so that the hello's one passes at once.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const late = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    await new Promise((resolve) => {
+      late.once("open", resolve);
+    });
+    // Paused, the client does not answer the closing frame before it sends its hello.
+    late.pause();
+    vi.advanceTimersByTime(HELLO_TIMEOUT_MS);
+    vi.useRealTimers();
+    const closed = new Promise((resolve) => {
+      late.once("close", resolve);
+    });
+    late.send(JSON.stringify(helloOf()));
+    late.resume();
+    await closed;
+    expect(running.registry.find("demo")).toBe(live);
+    expect(listener.onLost).not.toHaveBeenCalled();
+  });
+
+  it("closes in time although an agent never answers the closing handshake", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const silent = await connectAgent(running.url, "token-demo", helloOf(), true);
+    silent.pause();
+    const startedAt = Date.now();
+    await running.agents.close();
+    running = undefined;
+    expect(Date.now() - startedAt).toBeLessThan(FORCED_EXIT_DELAY_MS / 2);
+    silent.terminate();
   });
 });

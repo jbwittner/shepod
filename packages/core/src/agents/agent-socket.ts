@@ -18,6 +18,7 @@ import {
 } from "@jbwittner/shepod-common";
 import { WebSocket, WebSocketServer } from "ws";
 
+import { errorCode } from "../database/error-code.ts";
 import type { AgentTurns } from "./agent-turns.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
@@ -29,6 +30,9 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
 
 /** Largest message an agent may send, on top of the bounds of the contract's schemas. */
 const MAX_PAYLOAD_BYTES = 1024 * 1024;
+
+/** Longest wait for the agents to answer the closing handshake before their sockets are cut. */
+const CLOSING_TIMEOUT_MS = 2_000;
 
 /** Raw HTTP answer to an upgrade request that carries no valid core token. */
 const UNAUTHORIZED_RESPONSE =
@@ -57,6 +61,11 @@ export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): A
   const answeredLastPing = new WeakMap<WebSocket, boolean>();
 
   server.on("upgrade", (request, socket, head) => {
+    // Node hands the socket over without one: a reset would end the process. Not logged, since
+    // a peer without a token must not be able to write lines at will.
+    socket.on("error", () => {
+      socket.destroy();
+    });
     const token = readBearerToken(request.headers[AUTHORIZATION_HEADER]);
     const agent = registry.authenticate(token);
     if (agent === undefined) {
@@ -92,7 +101,14 @@ export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): A
       for (const ws of wss.clients) {
         ws.close(StandardCloseCode.goingAway, "core shutting down");
       }
+      // An agent that does not answer would outlast the forced exit of the core.
+      const closingTimer = setTimeout(() => {
+        for (const ws of wss.clients) {
+          ws.terminate();
+        }
+      }, CLOSING_TIMEOUT_MS);
       server.close(() => {
+        clearTimeout(closingTimer);
         resolve();
       });
     });
@@ -109,6 +125,11 @@ function handleAgentConnection(
   turns: AgentTurns,
 ): void {
   let connection: AgentConnection | undefined;
+  let invalidMessages = 0;
+  // ws closes the socket after an error, such as a frame over the limit; unheard, it would crash.
+  ws.on("error", (error) => {
+    log("warn", "agent connection failed", { agent, code: errorCode(error) });
+  });
   const helloTimer = setTimeout(() => {
     ws.close(CloseCode.invalidHello, "no hello received");
   }, HELLO_TIMEOUT_MS);
@@ -118,15 +139,22 @@ function handleAgentConnection(
     // eslint-disable-next-line @typescript-eslint/no-base-to-string
     const text = data.toString();
     if (connection === undefined) {
-      clearTimeout(helloTimer);
-      connection = answerHello(ws, agent, registry, turns, text);
+      // A frame read once the socket is closing must not replace the live connection.
+      if (ws.readyState === WebSocket.OPEN) {
+        clearTimeout(helloTimer);
+        connection = answerHello(ws, agent, registry, turns, text);
+      }
     } else {
       const message = TurnEventSchema.safeParse(parseJson(text));
       if (message.success) {
         turns.receive(connection, message.data);
       } else {
-        // Without the message nor the schema's issues, which could quote it.
-        log("warn", "invalid message from agent", { agent });
+        invalidMessages += 1;
+        // Only the first is logged, so that a flood of frames does not flood the logs. Without
+        // the message nor the schema's issues, which could quote it.
+        if (invalidMessages === 1) {
+          log("warn", "invalid message from agent", { agent });
+        }
       }
     }
   });
@@ -137,7 +165,7 @@ function handleAgentConnection(
       registry.release(agent, connection);
       // Here and not in release(), which ignores a connection that was replaced.
       turns.lose(connection);
-      log("info", "agent disconnected", { agent, code });
+      log("info", "agent disconnected", { agent, code, invalidMessages });
     }
   });
 }
