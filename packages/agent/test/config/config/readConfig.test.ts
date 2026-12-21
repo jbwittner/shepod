@@ -6,24 +6,30 @@ describe("readConfig", () => {
     expect(readConfig({ SHEPOD_AGENT_NAME: "demo" })).toEqual({
       agent: "demo",
       coreUrl: "ws://localhost:8081",
-      secretsDir: "/run/secrets",
       httpPort: 8082,
     });
   });
 
-  it("reads the core address, the secrets folder and the port from the environment", () => {
+  it("reads the core address and the port from the environment", () => {
     const env = {
       SHEPOD_AGENT_NAME: "demo",
       SHEPOD_CORE_URL: "ws://core:8081",
-      SHEPOD_SECRETS_DIR: "/secrets",
       SHEPOD_HTTP_PORT: "9082",
     };
     expect(readConfig(env)).toEqual({
       agent: "demo",
       coreUrl: "ws://core:8081",
-      secretsDir: "/secrets",
       httpPort: 9082,
     });
+  });
+
+  it("keeps the core token out of the configuration", () => {
+    expect(readConfig({ SHEPOD_AGENT_NAME: "demo", SHEPOD_CORE_TOKEN: "abc" })).not.toHaveProperty(
+      "coreToken",
+    );
+    expect(
+      JSON.stringify(readConfig({ SHEPOD_AGENT_NAME: "demo", SHEPOD_CORE_TOKEN: "abc" })),
+    ).not.toContain("abc");
   });
 
   it("treats empty values as not set", () => {

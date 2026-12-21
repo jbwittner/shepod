@@ -1,6 +1,7 @@
 # Shepod on Docker Compose: Postgres, the core and one agent named "demo".
 # Images pinned by SHEPOD_VERSION; compose.override.yaml builds them from source for local development.
-# Before the first start: ./init-secrets.sh demo
+# Before the first start: ./init-secrets.sh demo, which writes the secrets into .env (ignored by git).
+# Docker Compose reads .env and passes the secrets to the containers as environment variables.
 name: shepod
 
 x-agent: &agent
@@ -34,10 +35,7 @@ services:
     environment:
       POSTGRES_USER: shepod
       POSTGRES_DB: shepod
-      # The password is a secret file, never an environment variable.
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets:
-      - postgres_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./init-secrets.sh demo first}
     volumes:
       # Since Postgres 18, PGDATA is /var/lib/postgresql/18/docker: the volume is mounted one level up.
       - postgres-data:/var/lib/postgresql
@@ -66,12 +64,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    secrets:
+    environment:
       # Postgres connection URL, password included; /readyz answers 503 while Postgres does not answer.
-      - database_url
-      # One file per agent: the core checks each agent's token and calls its /status with it.
-      - source: core_token_demo
-        target: /run/secrets/core_tokens/demo
+      SHEPOD_DATABASE_URL: postgres://shepod:${POSTGRES_PASSWORD:?run ./init-secrets.sh demo first}@postgres:5432/shepod
+      # One <agent>=<token> entry per agent, separated by commas: the core checks each agent's token
+      # and calls its /status with it. Read at startup: a new agent needs a restart of the core.
+      SHEPOD_CORE_TOKENS: demo=${SHEPOD_CORE_TOKEN_DEMO:?run ./init-secrets.sh demo first}
     healthcheck:
       test:
         [
@@ -94,9 +92,7 @@ services:
     environment:
       SHEPOD_AGENT_NAME: demo
       SHEPOD_CORE_URL: ws://core:8081
-    secrets:
-      - source: core_token_demo
-        target: core_token
+      SHEPOD_CORE_TOKEN: ${SHEPOD_CORE_TOKEN_DEMO:?run ./init-secrets.sh demo first}
     volumes:
       # The agent's disk: disposable, deleting the volume loses worktrees and sessions.
       - agent-demo-home:/home/node
@@ -117,11 +113,3 @@ volumes:
   # The core's state: deleting it loses every conversation. Its backups are the user's responsibility.
   postgres-data: {}
   agent-demo-home: {}
-
-secrets:
-  postgres_password:
-    file: ./secrets/postgres_password
-  database_url:
-    file: ./secrets/database_url
-  core_token_demo:
-    file: ./secrets/core_token_demo

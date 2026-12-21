@@ -1,32 +1,36 @@
 #!/bin/sh
-# Creates the secrets that do not exist yet: Postgres' password and URL, and the core token of each agent given as argument:
+# Writes into .env the secrets it does not hold yet: Postgres' password, and the core token of each agent given as argument:
 #   ./init-secrets.sh demo
-# The same token file is mounted in the core (core_tokens/<agent>) and in the agent (core_token).
-# Existing files are kept, so running the script again changes nothing.
+# Docker Compose reads .env next to compose.yaml and passes these values to the containers as environment variables.
+# Existing values are kept, so running the script again changes nothing. A secret still in the secrets/ folder of an
+# older version is taken from there, so that Postgres keeps the password its volume was created with.
 set -eu
 cd "$(dirname "$0")"
 [ "$#" -gt 0 ] || { echo "usage: $0 <agent>..." >&2; exit 1; }
-mkdir -p secrets
-chmod 700 secrets
+touch .env
+chmod 600 .env
 
-# Writes a new secret into this file, unless it already holds one.
-# Readable inside the containers (Postgres' or node's user); the secrets/ folder itself stays private.
-create() {
-  file="$1"
-  value="$2"
-  if [ -s "$file" ]; then
-    echo "kept    $file"
+# Appends NAME=value to .env, unless NAME is already there: the value of this older secret file when it exists,
+# otherwise a new hex value, so that the database URL needs no encoding.
+add() {
+  name="$1"
+  old_file="$2"
+  if grep -q "^${name}=" .env; then
+    echo "kept    ${name}"
   else
-    printf '%s\n' "$value" > "$file"
-    chmod 644 "$file"
-    echo "created $file"
+    if [ -s "$old_file" ]; then
+      value="$(tr -d '[:space:]' < "$old_file")"
+    else
+      value="$(openssl rand -hex 32)"
+    fi
+    printf '%s=%s\n' "$name" "$value" >> .env
+    echo "created ${name}"
   fi
 }
 
-# A hex password, so that the URL needs no encoding.
-create secrets/postgres_password "$(openssl rand -hex 32)"
-create secrets/database_url "postgres://shepod:$(cat secrets/postgres_password)@postgres:5432/shepod"
-
+add POSTGRES_PASSWORD secrets/postgres_password
 for agent in "$@"; do
-  create "secrets/core_token_${agent}" "$(openssl rand -hex 32)"
+  # An agent name is a DNS label: in a variable name, its dashes become underscores.
+  variable="SHEPOD_CORE_TOKEN_$(printf '%s' "$agent" | tr 'a-z-' 'A-Z_')"
+  add "$variable" "secrets/core_token_${agent}"
 done

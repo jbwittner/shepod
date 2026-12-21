@@ -8,7 +8,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AgentModule, prepareApp } from "./agent.module.ts";
 import { readConfig } from "./config/config.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
-import { CORE_TOKEN_FILE, readSecret } from "./config/secrets.ts";
+import { AgentSecretEnv, readCoreToken } from "./config/secrets.ts";
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
 
@@ -25,25 +25,28 @@ const EXIT_CODE_CLEAN = 0;
 const EXIT_CODE_FORCED = 1;
 
 const config = readConfig(process.env);
+const coreToken = readCoreToken(process.env);
+// Read once, then removed: the SDKs' shells and tools inherit the environment, never this token.
+delete process.env[AgentSecretEnv.coreToken];
 const { version } = JSON.parse(readFileSync(PACKAGE_FILE, "utf8")) as { version: string };
 const instanceId = randomUUID();
 const startedAt = new Date().toISOString();
 
-/** The agent's core token, reread on each call so that a rotated token needs no restart. */
-function readCoreToken(): string | undefined {
-  return readSecret(config.secretsDir, CORE_TOKEN_FILE);
+/** The agent's core token, read at startup: a new token needs a restart. */
+function currentCoreToken(): string | undefined {
+  return coreToken;
 }
 
 const connection = new CoreConnection({
   url: config.coreUrl,
   hello: helloMessage(config.agent, version, instanceId),
-  readToken: readCoreToken,
+  readToken: currentCoreToken,
 });
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
   AgentModule.register({
-    readToken: readCoreToken,
-    missing: () => listMissingRequirements(readCoreToken, homedir()),
+    readToken: currentCoreToken,
+    missing: () => listMissingRequirements(currentCoreToken, homedir()),
     status: () => ({
       agent: config.agent,
       agentVersion: version,

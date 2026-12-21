@@ -1,7 +1,7 @@
 import { AgentListSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentRegistry } from "../../src/agents/registry.ts";
-import { type RunningCore, startCore, tokensDir } from "../helpers.ts";
+import { agentTokens, type RunningCore, startCore } from "../helpers.ts";
 
 let core: RunningCore | undefined;
 
@@ -11,7 +11,7 @@ afterEach(async () => {
 
 describe("GET /api/agents", () => {
   it("lists the agents according to the front-end contract", async () => {
-    core = await startCore({ registry: new AgentRegistry(tokensDir({ demo: "token-demo" })) });
+    core = await startCore({ registry: new AgentRegistry(agentTokens({ demo: "token-demo" })) });
     const response = await fetch(`${core.url}/api/agents`);
     expect(AgentListSchema.parse(await response.json())).toEqual({
       agents: [{ name: "demo", state: "offline" }],

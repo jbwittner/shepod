@@ -7,7 +7,7 @@ import { DATABASE_CHECK_TIMEOUT_MS, TerminusDatabaseHealth } from "./terminus-da
 
 /** What the database module is built from. */
 export type DatabaseModuleOptions = {
-  /** The Postgres URL, password included, read from the database_url secret. */
+  /** The Postgres URL, password included, read from SHEPOD_DATABASE_URL. */
   url: string;
   /** Delay between two connection attempts, in milliseconds. */
   retryDelayMs: number;

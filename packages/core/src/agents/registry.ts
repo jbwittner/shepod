@@ -1,8 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
-  AgentNameSchema,
   AgentState,
   type AgentSummary,
   PROTOCOL_VERSION,
@@ -27,44 +24,39 @@ type Online = { connection: AgentConnection; since: Date };
 export type AcceptResult = { ok: true } | { ok: false; reason: string };
 
 /**
- * The agents the core knows (one token file per agent in core_tokens/) and those online.
- * Token files are reread on each call, so an added agent or a rotated token needs no restart.
+ * The agents the core knows (one token per agent, from SHEPOD_CORE_TOKENS) and those online.
+ * The tokens are read at startup: adding an agent or rotating a token needs a restart of the core.
  */
 export class AgentRegistry {
-  readonly #tokensDir: string;
+  readonly #tokens: ReadonlyMap<string, Buffer>;
   readonly #online = new Map<string, Online>();
   readonly #offlineSince = new Map<string, Date>();
 
-  /** A registry reading the token files of this core_tokens/ folder. */
-  constructor(tokensDir: string) {
-    this.#tokensDir = tokensDir;
+  /** A registry of the agents of these tokens, by agent name. */
+  constructor(tokens: ReadonlyMap<string, string>) {
+    const bytes = new Map<string, Buffer>();
+    for (const [agent, token] of tokens) {
+      bytes.set(agent, Buffer.from(token));
+    }
+    this.#tokens = bytes;
   }
 
-  /** Names of the agents that have a token file, sorted; empty when the folder is missing. */
+  /** Names of the agents that have a token, sorted. */
   knownAgents(): string[] {
-    let names: string[] = [];
-    try {
-      const entries = readdirSync(this.#tokensDir);
-      // Kubernetes projected volumes add "..data" entries: the name schema leaves them out.
-      names = entries.filter((entry) => AgentNameSchema.safeParse(entry).success).sort();
-    } catch {
-      // A missing folder means that no agent is declared yet.
-    }
-    return names;
+    return [...this.#tokens.keys()].sort();
   }
 
   /**
    * Finds the agent that owns this core token; undefined when it is missing, empty or unknown.
-   * Every file is compared in constant time, even after a match, so that timing reveals nothing.
+   * Every token is compared in constant time, even after a match, so that timing reveals nothing.
    */
   authenticate(token: string | undefined): string | undefined {
     let owner: string | undefined;
     const hasToken = token !== undefined && token !== "";
     if (hasToken) {
       const given = Buffer.from(token);
-      for (const agent of this.knownAgents()) {
-        const expected = this.#readToken(agent);
-        if (expected !== undefined && isSameToken(expected, given)) {
+      for (const [agent, expected] of this.#tokens) {
+        if (isSameToken(expected, given)) {
           owner = agent;
         }
       }
@@ -129,20 +121,6 @@ export class AgentRegistry {
       }
     }
     return summaries;
-  }
-
-  /** The token in this agent's file; undefined when the file is missing or empty. */
-  #readToken(agent: string): Buffer | undefined {
-    let token: Buffer | undefined;
-    try {
-      const content = readFileSync(join(this.#tokensDir, agent), "utf8").trim();
-      if (content !== "") {
-        token = Buffer.from(content);
-      }
-    } catch {
-      // A file deleted between the listing and the read: the agent is no longer declared.
-    }
-    return token;
   }
 }
 

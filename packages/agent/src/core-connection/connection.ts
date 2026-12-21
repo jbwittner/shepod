@@ -11,6 +11,7 @@ import {
   WelcomeSchema,
 } from "@jbwittner/shepod-common";
 import WebSocket from "ws";
+import { AgentSecretEnv } from "../config/secrets.ts";
 
 /** First delay before reconnecting, doubled after each failed attempt. */
 const MIN_RETRY_DELAY_MS = 1_000;
@@ -25,7 +26,7 @@ const RETRY_DELAY_FACTOR = 2;
 export type CoreConnectionOptions = {
   url: string;
   hello: Hello;
-  /** Reread before each attempt: a rotated token takes effect on the next connection. */
+  /** Called before each attempt; undefined when the agent has no token, which retries later. */
   readToken: () => string | undefined;
 };
 
@@ -70,7 +71,7 @@ export class CoreConnection {
   #connect(): void {
     const token = this.#options.readToken();
     if (token === undefined) {
-      this.#setState(ConnectionStatus.disconnected, "core_token is missing");
+      this.#setState(ConnectionStatus.disconnected, `${AgentSecretEnv.coreToken} is missing`);
       this.#scheduleRetry();
     } else {
       this.#setState(ConnectionStatus.connecting, this.#state.lastError);

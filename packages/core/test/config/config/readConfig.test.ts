@@ -6,24 +6,29 @@ describe("readConfig", () => {
     expect(readConfig({})).toEqual({
       httpPort: 8080,
       agentPort: 8081,
-      secretsDir: "/run/secrets",
       staticDir: undefined,
     });
   });
 
-  it("reads the ports and folders from the environment", () => {
+  it("reads the ports and the front end folder from the environment", () => {
     const env = {
       SHEPOD_HTTP_PORT: "9080",
       SHEPOD_AGENT_PORT: "9081",
-      SHEPOD_SECRETS_DIR: "/secrets",
       SHEPOD_STATIC_DIR: "/app/front",
     };
     expect(readConfig(env)).toEqual({
       httpPort: 9080,
       agentPort: 9081,
-      secretsDir: "/secrets",
       staticDir: "/app/front",
     });
+  });
+
+  it("keeps the secrets out of the configuration", () => {
+    const env = {
+      SHEPOD_DATABASE_URL: "postgres://u:secret@h/d",
+      SHEPOD_CORE_TOKENS: "demo=secret",
+    };
+    expect(JSON.stringify(readConfig(env))).not.toContain("secret");
   });
 
   it("treats empty values as not set", () => {

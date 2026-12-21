@@ -2,7 +2,8 @@ import { JsonLogger, log, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AgentRegistry } from "./agents/registry.ts";
-import { coreTokensDir, databaseUrlFile, readConfig, readDatabaseUrl } from "./config/config.ts";
+import { readConfig } from "./config/config.ts";
+import { CoreSecretEnv, readCoreTokens, readDatabaseUrl } from "./config/secrets.ts";
 import { CoreModule, prepareApp } from "./core.module.ts";
 
 /** Longest wait for a graceful shutdown before the process is forced to exit. */
@@ -18,16 +19,21 @@ const EXIT_CODE_FORCED = 1;
 const EXIT_CODE_INVALID_CONFIGURATION = 1;
 
 const config = readConfig(process.env);
-// Read once: a missing or malformed URL stops the core here, before anything listens.
+// Read once: a missing or malformed secret stops the core here, before anything listens.
 let databaseUrl = "";
+let coreTokens = new Map<string, string>();
 try {
-  databaseUrl = readDatabaseUrl(databaseUrlFile(config));
+  databaseUrl = readDatabaseUrl(process.env);
+  coreTokens = readCoreTokens(process.env);
 } catch (error: unknown) {
-  // The message names the file, never the URL it holds.
+  // The message names the variable, never the value it holds.
   log("error", "core cannot start", { error: String(error) });
   process.exit(EXIT_CODE_INVALID_CONFIGURATION);
 }
-const registry = new AgentRegistry(coreTokensDir(config));
+// Removed once read, so that no child process or dependency finds them in the environment.
+delete process.env[CoreSecretEnv.databaseUrl];
+delete process.env[CoreSecretEnv.coreTokens];
+const registry = new AgentRegistry(coreTokens);
 let isShuttingDown = false;
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(

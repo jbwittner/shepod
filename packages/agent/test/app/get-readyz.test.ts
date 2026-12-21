@@ -17,12 +17,12 @@ describe("GET /readyz", () => {
   });
 
   it("names what is missing with 503", async () => {
-    agent = await startAgent({ missing: () => ["secret core_token"] });
+    agent = await startAgent({ missing: () => ["variable SHEPOD_CORE_TOKEN"] });
     const response = await fetch(`${agent.url}/readyz`);
     expect(response.status).toBe(503);
     expect(AgentReadySchema.parse(await response.json())).toEqual({
       status: "not_ready",
-      missing: ["secret core_token"],
+      missing: ["variable SHEPOD_CORE_TOKEN"],
     });
   });
 });

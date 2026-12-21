@@ -1,18 +1,14 @@
 import { AgentNameSchema } from "@jbwittner/shepod-common";
 
-/** Environment variables the agent reads: names, paths and addresses only, never a secret. */
+/** Environment variables of the agent's configuration: names and addresses; its secrets are in secrets.ts. */
 export const AgentEnv = {
   agentName: "SHEPOD_AGENT_NAME",
   coreUrl: "SHEPOD_CORE_URL",
-  secretsDir: "SHEPOD_SECRETS_DIR",
   httpPort: "SHEPOD_HTTP_PORT",
 } as const;
 
 /** Address of the core's WebSocket when SHEPOD_CORE_URL is not set: a core on the same machine. */
 export const DEFAULT_CORE_URL = "ws://localhost:8081";
-
-/** Secrets folder when SHEPOD_SECRETS_DIR is not set: where Docker and Kubernetes mount them. */
-export const DEFAULT_SECRETS_DIR = "/run/secrets";
 
 /** Port of the agent's HTTP API when SHEPOD_HTTP_PORT is not set. */
 export const DEFAULT_HTTP_PORT = 8082;
@@ -25,12 +21,10 @@ const MAX_PORT = 65535;
 
 /** The agent's configuration, read once at startup. */
 export type AgentConfig = {
-  /** The agent's name, the same as its token file in the core's core_tokens/. */
+  /** The agent's name, the same as in the core's SHEPOD_CORE_TOKENS. */
   agent: string;
   /** Address of the core's WebSocket (port 8081). */
   coreUrl: string;
-  /** Folder of the agent's secrets: core_token, later the model and GitHub credentials. */
-  secretsDir: string;
   /** Port of the agent's HTTP API: /livez, /readyz, /status. */
   httpPort: number;
 };
@@ -45,7 +39,6 @@ export function readConfig(env: NodeJS.ProcessEnv): AgentConfig {
   const config: AgentConfig = {
     agent: agent.data,
     coreUrl: readText(env, AgentEnv.coreUrl) ?? DEFAULT_CORE_URL,
-    secretsDir: readText(env, AgentEnv.secretsDir) ?? DEFAULT_SECRETS_DIR,
     httpPort: readPort(env, AgentEnv.httpPort, DEFAULT_HTTP_PORT),
   };
   return config;

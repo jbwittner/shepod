@@ -21,7 +21,7 @@ describe("listMissingRequirements", () => {
   it("lists the missing token and an unwritable home", () => {
     const home = homeFolder(false);
     expect(listMissingRequirements(() => undefined, home)).toEqual([
-      "secret core_token",
+      "variable SHEPOD_CORE_TOKEN",
       `writable home ${home}`,
     ]);
   });

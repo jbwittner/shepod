@@ -10,7 +10,7 @@ export const AGENT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 /** Longest version string an agent may announce. */
 export const VERSION_MAX_LENGTH = 64;
 
-/** Agent name, the same as its token file in the core's core_tokens/. */
+/** Agent name, the same as its entry in the core's SHEPOD_CORE_TOKENS. */
 export const AgentNameSchema = z
   .string()
   .min(1)

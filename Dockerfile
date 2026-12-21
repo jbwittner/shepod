@@ -38,7 +38,7 @@ CMD ["node", "dist/main.js"]
 
 # ---------- Agent base image ----------
 # Contract, stable across minor versions: user node (uid 1000), HOME=/home/node as the agent's disk,
-# secrets in /run/secrets, port 8082, entry point shepod-agent, git and sudo installed.
+# secrets in environment variables, port 8082, entry point shepod-agent, git and sudo installed.
 # To extend it: FROM this image, USER root, install your tools, then USER node.
 FROM ${NODE_IMAGE} AS agent
 RUN apt-get update \

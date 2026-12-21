@@ -49,7 +49,7 @@
 
   <h2 class="mt-8 text-lg font-medium">Agents</h2>
   {#if agents.length === 0}
-    <p class="mt-2 text-sm text-gray-600">No agent declared in the core's core_tokens/.</p>
+    <p class="mt-2 text-sm text-gray-600">No agent declared in the core's SHEPOD_CORE_TOKENS.</p>
   {:else}
     <ul class="mt-2 divide-y rounded border">
       {#each agents as agent (agent.name)}

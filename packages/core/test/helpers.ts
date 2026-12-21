@@ -13,13 +13,9 @@ import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
 
-/** Creates a temporary core_tokens/ folder holding one token file per agent. */
-export function tokensDir(tokens: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "shepod-tokens-"));
-  for (const [agent, token] of Object.entries(tokens)) {
-    writeFileSync(join(dir, agent), `${token}\n`);
-  }
-  return dir;
+/** The token of each agent, as the core reads them from SHEPOD_CORE_TOKENS. */
+export function agentTokens(tokens: Record<string, string>): Map<string, string> {
+  return new Map(Object.entries(tokens));
 }
 
 /** URL of a core whose database health is faked: never connected to. */
@@ -72,7 +68,7 @@ export type RunningCore = { url: string; app: NestExpressApplication; close(): P
 export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Promise<RunningCore> {
   const options: CoreModuleOptions = {
     config: testConfig(),
-    registry: new AgentRegistry(tokensDir({})),
+    registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     databaseUrl: UNUSED_DATABASE_URL,
     ...overrides,
@@ -104,7 +100,7 @@ export type RunningAgentServer = { url: string; registry: AgentRegistry; agents:
 
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
 export async function startAgentServer(): Promise<RunningAgentServer> {
-  const registry = new AgentRegistry(tokensDir({ demo: "token-demo" }));
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
   const agents = createAgentServer(registry);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, "127.0.0.1", resolve);

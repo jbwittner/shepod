@@ -52,7 +52,7 @@ describe("CoreConnection.start", () => {
     connection.start();
     expect(connection.state).toMatchObject({
       state: "disconnected",
-      lastError: "core_token is missing",
+      lastError: "SHEPOD_CORE_TOKEN is missing",
     });
   });
 });

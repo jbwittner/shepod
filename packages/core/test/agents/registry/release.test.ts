@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
-import { fakeConnection, tokensDir } from "../../helpers.ts";
+import { agentTokens, fakeConnection } from "../../helpers.ts";
 
 describe("AgentRegistry.release", () => {
   it("marks the agent offline and accepts another instance afterwards", () => {
-    const registry = new AgentRegistry(tokensDir({ demo: "t" }));
+    const registry = new AgentRegistry(agentTokens({ demo: "t" }));
     const first = fakeConnection("i1");
     registry.accept("demo", first);
     registry.release("demo", first);

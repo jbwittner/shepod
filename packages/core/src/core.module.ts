@@ -28,7 +28,7 @@ export type CoreModuleOptions = {
   config: CoreConfig;
   /** The agents the core knows, and those online. */
   registry: AgentRegistry;
-  /** The Postgres URL, read from the database_url secret. */
+  /** The Postgres URL, read from SHEPOD_DATABASE_URL. */
   databaseUrl: string;
   /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
   databaseRetryDelayMs?: number | undefined;

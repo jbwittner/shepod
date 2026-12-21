@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
-import { tokensDir } from "../../helpers.ts";
+import { agentTokens } from "../../helpers.ts";
 
 describe("AgentRegistry.knownAgents", () => {
-  it("knows the agents of core_tokens/ and ignores other entries", () => {
-    const registry = new AgentRegistry(tokensDir({ demo: "a", other: "b", "..data": "c" }));
+  it("knows the agents it was given a token for, sorted by name", () => {
+    const registry = new AgentRegistry(agentTokens({ other: "b", demo: "a" }));
     expect(registry.knownAgents()).toEqual(["demo", "other"]);
   });
 
-  it("knows no agent when the folder is missing", () => {
-    expect(new AgentRegistry("/nonexistent").knownAgents()).toEqual([]);
+  it("knows no agent without tokens", () => {
+    expect(new AgentRegistry(agentTokens({})).knownAgents()).toEqual([]);
   });
 });
