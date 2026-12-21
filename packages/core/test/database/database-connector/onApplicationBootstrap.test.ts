@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseConnector } from "../../../src/database/database-connector.ts";
 import { databaseOptions } from "../../../src/database/database-options.ts";
 import { TypeormConversationStore } from "../../../src/database/typeorm-conversation-store.ts";
-import { newConversation, startPostgres } from "../../helpers.ts";
+import { newConversation, startDatabaseProxy, startPostgres } from "../../helpers.ts";
 
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
@@ -113,6 +113,43 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
       expect(await store.eventsAfter(input.id, 2, 10)).toMatchObject([
         { number: 3, kind: "turn_failed", message: "The core restarted, turn lost." },
       ]);
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "tries again when the database goes silent while it connects or recovers",
+    async () => {
+      postgres = await startPostgres();
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const proxy = await startDatabaseProxy(postgres.getConnectionUri());
+      const dataSource = new DataSource(databaseOptions(proxy.url));
+      const store = new TypeormConversationStore(dataSource);
+      const open = store.open.bind(store);
+      const opening = vi.spyOn(store, "open").mockImplementationOnce((message) => {
+        proxy.silence();
+        return open(message);
+      });
+      const migrating = vi.spyOn(dataSource, "runMigrations").mockImplementationOnce(() => {
+        proxy.silence();
+        return dataSource.runMigrations();
+      });
+      connector = new DatabaseConnector(dataSource, store, TEST_RETRY_DELAY_MS);
+      connector.onApplicationBootstrap();
+      const connections = vi.spyOn(dataSource, "initialize");
+      for (const step of [migrating, opening]) {
+        await vi.waitFor(() => {
+          expect(step).toHaveBeenCalled();
+        }, 10_000);
+        const attempts = connections.mock.calls.length;
+        await vi.waitFor(() => {
+          expect(connections.mock.calls.length).toBeGreaterThan(attempts);
+        }, 20_000);
+        proxy.restore();
+      }
+      await vi.waitFor(() => store.list(), 20_000);
+      await connector.beforeApplicationShutdown();
+      proxy.close();
     },
     POSTGRES_TEST_TIMEOUT_MS,
   );

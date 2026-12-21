@@ -98,6 +98,10 @@ type ConversationWork = {
   /** Number of the last event published. */
   lastNumber: number;
   running: RunningTurn | undefined;
+  /** True while the store marks the next turn running, which is then not known here yet. */
+  isStarting: boolean;
+  /** Turns to stop that were named meanwhile: the one that starts may be among them. */
+  stopsWhileStarting: Set<string>;
   /** Why the unfinished turns failed, until the store has recorded it. */
   unrecordedFailure: string | undefined;
   retryTimer: NodeJS.Timeout | undefined;
@@ -153,13 +157,15 @@ export class ConversationsService {
     }));
   }
 
-  /** Asks the agent to stop the running turn, if any; throws UnknownConversationError. */
-  async stop(id: string): Promise<void> {
-    // Read before anything is awaited: the turn meant is the one running now, never the next one.
+  /** Asks the agent to stop this turn, or does nothing when it is not running; throws UnknownConversationError. */
+  async stop(id: string, turnId: string): Promise<void> {
     const work = this.#works.get(id);
     const running = work?.running;
-    if (work !== undefined && running !== undefined && !running.hasEnded) {
-      this.#gateway.stop(work.agent, running.turnId);
+    const isRunning = running !== undefined && running.turnId === turnId && !running.hasEnded;
+    if (work !== undefined && isRunning) {
+      this.#gateway.stop(work.agent, turnId);
+    } else if (work?.isStarting === true) {
+      work.stopsWhileStarting.add(turnId);
     } else {
       const conversation = await this.#store.find(id);
       if (conversation === undefined) {
@@ -206,6 +212,8 @@ export class ConversationsService {
       lastPiece: Promise.resolve(),
       lastNumber,
       running: undefined,
+      isStarting: false,
+      stopsWhileStarting: new Set(),
       unrecordedFailure: undefined,
       retryTimer: undefined,
     };
@@ -236,8 +244,11 @@ export class ConversationsService {
       try {
         result = await write();
       } catch (error: unknown) {
-        // Possibly stored all the same: failed, so that a message reported as lost never runs.
-        this.#abandonTurns(work);
+        const isCertainlyNotStored = error instanceof StoreUnavailableError && !error.mayBeStored;
+        if (!isCertainlyNotStored) {
+          // Failed with the others, so that a message reported as refused never runs.
+          this.#abandonTurns(work);
+        }
         throw error;
       }
       this.#publish(work, result.event);
@@ -256,6 +267,7 @@ export class ConversationsService {
     try {
       await this.#recordFailure(work);
       if (work.running === undefined) {
+        work.isStarting = true;
         const next = await this.#store.startNextTurn(work.id);
         if (next !== undefined && !this.#isClosed) {
           this.#publish(work, next.event);
@@ -268,6 +280,9 @@ export class ConversationsService {
         work.unrecordedFailure = STORE_FAILED_MESSAGE;
       }
       this.#retryLater(work);
+    } finally {
+      work.isStarting = false;
+      work.stopsWhileStarting.clear();
     }
   }
 
@@ -299,6 +314,8 @@ export class ConversationsService {
     }
     if (!isTaken) {
       this.#onLost(work, turn);
+    } else if (work.stopsWhileStarting.has(turnId) && !turn.hasEnded) {
+      this.#gateway.stop(work.agent, turnId);
     }
   }
 

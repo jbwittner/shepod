@@ -1,12 +1,25 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
-import { newConversation, type RunningStore, startStore, unconnectedStore } from "../../helpers.ts";
+import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
+import { EventStream } from "../../../src/conversations/event-stream.ts";
+import {
+  FakeTurnGateway,
+  newConversation,
+  openStore,
+  type RunningStore,
+  startDatabaseProxy,
+  startStore,
+  unconnectedStore,
+} from "../../helpers.ts";
 
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
+
+/** Longest wait for a store to give up on a silent database, and to work again. */
+const SILENCE_LIMIT_MS = 30_000;
 
 let running: RunningStore;
 
@@ -76,4 +89,67 @@ describe("TypeormConversationStore.append", () => {
       unconnectedStore().append(randomUUID(), randomUUID(), { kind: "completed" }),
     ).rejects.toThrow(StoreUnavailableError);
   });
+
+  it(
+    "ends as failed a turn during which the database goes silent, then runs the next message",
+    async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const proxy = await startDatabaseProxy(running.url);
+      const { store, dataSource } = await openStore(proxy.url);
+      const gateway = new FakeTurnGateway();
+      const service = new ConversationsService(store, gateway, new EventStream());
+      const { id } = await service.create("demo", "One");
+      await vi.waitFor(() => gateway.turnAt(0));
+      proxy.silence();
+      gateway.turnAt(0).listener.onEvent({ kind: "context_lost" });
+      const calls = [service.list(), service.find(id), service.addTurn(id, "Refused")];
+      for (const call of await Promise.allSettled(calls)) {
+        expect(call).toMatchObject({ status: "rejected" });
+        expect((call as PromiseRejectedResult).reason).toBeInstanceOf(StoreUnavailableError);
+      }
+      await vi.waitFor(() => {
+        expect(gateway.stops).toHaveLength(1);
+      }, SILENCE_LIMIT_MS);
+      proxy.restore();
+      await vi.waitFor(() => service.addTurn(id, "Two"), { timeout: SILENCE_LIMIT_MS });
+      await vi.waitFor(() => gateway.turnAt(1), SILENCE_LIMIT_MS);
+      expect(gateway.turnAt(1).turn.text).toBe("Two");
+      const events = await running.store.eventsAfter(id, 2, 10);
+      expect(events).toMatchObject([
+        { number: 3, kind: "turn_failed", message: "The database was unavailable, turn lost." },
+        { number: 4, kind: "user_message", text: "Two" },
+        { number: 5, kind: "turn_started" },
+      ]);
+      service.close();
+      await dataSource.destroy();
+      proxy.close();
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "gives its connection up after a silence, and the server frees the conversation",
+    async () => {
+      const proxy = await startDatabaseProxy(running.url);
+      const { store, dataSource } = await openStore(proxy.url);
+      const input = newConversation();
+      await store.create(input);
+      await store.startNextTurn(input.id);
+      proxy.silence();
+      const start = Date.now();
+      const event = { kind: "context_lost" } as const;
+      const failure = store.append(input.id, input.turnId, event);
+      await expect(failure).rejects.toMatchObject({ code: "timed_out", mayBeStored: false });
+      expect(Date.now() - start).toBeLessThan(8_000);
+      proxy.restore();
+      // Every connection of the pool answers: none of them holds a query or a transaction left open.
+      const appended = Array.from({ length: 10 }, () =>
+        store.append(input.id, input.turnId, event),
+      );
+      expect((await Promise.all(appended)).map((stored) => stored?.kind)).not.toContain(undefined);
+      await dataSource.destroy();
+      proxy.close();
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
 });

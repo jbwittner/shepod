@@ -24,12 +24,15 @@ export type StartedTurn = {
 /** The store cannot be used now. It carries a code only: a message could quote a URL or a text. */
 export class StoreUnavailableError extends Error {
   readonly code: string;
+  /** True when the database may have committed the write all the same: its COMMIT was sent. */
+  readonly mayBeStored: boolean;
 
   /** An error with this Postgres or network code. */
-  constructor(code: string) {
+  constructor(code: string, mayBeStored: boolean) {
     super(`the conversation store is unavailable (${code})`);
     this.name = "StoreUnavailableError";
     this.code = code;
+    this.mayBeStored = mayBeStored;
   }
 }
 

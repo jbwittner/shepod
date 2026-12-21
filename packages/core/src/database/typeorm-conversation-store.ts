@@ -30,12 +30,25 @@ import { errorCode } from "./error-code.ts";
 /** Code of the calls made before open(), or after close(). */
 const NOT_CONNECTED_CODE = "not_connected";
 
+/** Code of the calls that Postgres did not answer in time. */
+const TIMED_OUT_CODE = "timed_out";
+
+/** Longest duration of a call once it has a connection: a silent database blocks no conversation. */
+const CALL_TIMEOUT_MS = 5000;
+
+/** Longest duration of the recovery at startup, which may fail the turns of many conversations. */
+const RECOVERY_TIMEOUT_MS = 30_000;
+
+/** The part of pg's client the store needs: end() breaks the connection, even during a query. */
+type DatabaseClient = { end(): Promise<void> };
+
 /** What UPDATE … RETURNING gives for the conversation whose event is numbered. */
 type NumberedRow = { last_event_number: number };
 
 /**
- * The conversations in Postgres. Every write locks the conversation's row first: the writes of one
- * conversation follow each other, and two of them can never wait for each other.
+ * The conversations in Postgres. Every write locks its conversation first, a creation included: the
+ * writes of one conversation follow each other, even one whose connection the core gave up. Every
+ * call ends in time, and a connection whose call failed is never used again.
  */
 @Injectable()
 export class TypeormConversationStore extends ConversationStore {
@@ -50,7 +63,10 @@ export class TypeormConversationStore extends ConversationStore {
 
   /** Fails with this message the turns a previous run left, then accepts calls; stays closed if that fails. */
   async open(message: string): Promise<void> {
-    await this.#transaction((manager) => failUnfinishedTurns(manager, message, undefined));
+    await this.#transaction(
+      (manager) => failUnfinishedTurns(manager, message, undefined),
+      RECOVERY_TIMEOUT_MS,
+    );
     this.#isOpen = true;
   }
 
@@ -62,6 +78,7 @@ export class TypeormConversationStore extends ConversationStore {
   /** Creates a conversation with its first message, as a turn that waits. */
   create(input: NewConversation): Promise<CreatedConversation> {
     return this.#whenOpen(async (manager) => {
+      await lockConversation(manager, input.id);
       const now = new Date();
       await manager.insert(ConversationEntity, {
         id: input.id,
@@ -112,7 +129,10 @@ export class TypeormConversationStore extends ConversationStore {
 
   /** Adds a message to an existing conversation, as a turn that waits. */
   addTurn(conversationId: string, turnId: string, text: string): Promise<ConversationEvent> {
-    return this.#whenOpen((manager) => addMessage(manager, conversationId, turnId, text));
+    return this.#whenOpen(async (manager) => {
+      await lockConversation(manager, conversationId);
+      return addMessage(manager, conversationId, turnId, text);
+    });
   }
 
   /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
@@ -193,19 +213,51 @@ export class TypeormConversationStore extends ConversationStore {
   /** Runs this work in a transaction, or rejects when the store is not open. */
   async #whenOpen<Result>(work: (manager: EntityManager) => Promise<Result>): Promise<Result> {
     if (!this.#isOpen || !this.#dataSource.isInitialized) {
-      throw new StoreUnavailableError(NOT_CONNECTED_CODE);
+      throw new StoreUnavailableError(NOT_CONNECTED_CODE, false);
     }
-    return this.#transaction(work);
+    return this.#transaction(work, CALL_TIMEOUT_MS);
   }
 
-  /** Runs this work in a transaction; any failure becomes a StoreUnavailableError. */
-  async #transaction<Result>(work: (manager: EntityManager) => Promise<Result>): Promise<Result> {
-    let result: Result;
+  /**
+   * Runs this work in a transaction, for this long at most; any failure becomes a
+   * StoreUnavailableError, and closes the connection, which also cancels the transaction.
+   */
+  async #transaction<Result>(
+    work: (manager: EntityManager) => Promise<Result>,
+    timeoutMs: number,
+  ): Promise<Result> {
+    const queryRunner = this.#dataSource.createQueryRunner();
+    let client: DatabaseClient;
     try {
-      result = await this.#dataSource.transaction(work);
+      client = (await queryRunner.connect()) as DatabaseClient;
     } catch (error: unknown) {
+      throw new StoreUnavailableError(errorCode(error), false);
+    }
+    let result: Result;
+    let isCommitSent = false;
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+      deadline.abort();
+      // The query in progress then fails, and the work with it.
+      void client.end();
+    }, timeoutMs);
+    try {
+      await queryRunner.startTransaction();
+      result = await work(queryRunner.manager);
+      isCommitSent = true;
+      await queryRunner.commitTransaction();
+    } catch (error: unknown) {
+      // Never back to the pool: it may still hold a query or a transaction without an answer.
+      void client.end();
       // Only the code goes on: TypeORM's error holds the query and its parameters, texts included.
-      throw new StoreUnavailableError(errorCode(error));
+      let code = errorCode(error);
+      if (deadline.signal.aborted) {
+        code = TIMED_OUT_CODE;
+      }
+      throw new StoreUnavailableError(code, isCommitSent);
+    } finally {
+      clearTimeout(timer);
+      await queryRunner.release();
     }
     return result;
   }
@@ -224,15 +276,17 @@ function conversationQuery(manager: EntityManager): SelectQueryBuilder<Conversat
     );
 }
 
-/** Makes the other writes of this conversation wait for the end of this transaction. */
+/**
+ * Makes the other writes of this conversation wait for the end of this transaction. A lock on its id
+ * and not on its row, which nobody else sees while the transaction that creates it is not committed.
+ */
 async function lockConversation(manager: EntityManager, conversationId: string): Promise<void> {
-  await manager.findOne(ConversationEntity, {
-    where: { id: conversationId },
-    lock: { mode: "pessimistic_write" },
-  });
+  await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))", [
+    conversationId,
+  ]);
 }
 
-/** Gives the next event number of this conversation, whose row it locks; rejects when it is unknown. */
+/** Gives the next event number of this conversation; rejects when it is unknown. */
 async function nextEventNumber(
   manager: EntityManager,
   conversationId: string,
@@ -302,6 +356,8 @@ async function failUnfinishedTurns(
   const state = In([TurnState.queued, TurnState.running]);
   let conversationIds: string[];
   if (onlyConversationId === undefined) {
+    // Waits for the writes still in progress, such as the last ones of a core that was killed.
+    await manager.query("LOCK TABLE turns IN SHARE ROW EXCLUSIVE MODE");
     const turns = await manager.findBy(TurnEntity, { state });
     // Always locked in the same order, so that two such calls never wait for each other.
     conversationIds = [...new Set(turns.map((turn) => turn.conversationId))].sort();

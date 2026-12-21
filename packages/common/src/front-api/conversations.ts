@@ -49,6 +49,11 @@ export const NewTurnRequestSchema = z.strictObject({
   text: MessageTextSchema,
 });
 
+/** Body of POST /api/conversations/<id>/stop: the turn to stop, ignored when it no longer runs. */
+export const StopTurnRequestSchema = z.strictObject({
+  turnId: z.uuid(),
+});
+
 /** Kinds of the events of a conversation's stream; those an agent reports keep their name. */
 export const ConversationEventKind = {
   userMessage: "user_message",
@@ -120,5 +125,6 @@ export type Conversation = z.infer<typeof ConversationSchema>;
 export type ConversationList = z.infer<typeof ConversationListSchema>;
 export type NewConversationRequest = z.infer<typeof NewConversationRequestSchema>;
 export type NewTurnRequest = z.infer<typeof NewTurnRequestSchema>;
+export type StopTurnRequest = z.infer<typeof StopTurnRequestSchema>;
 export type ConversationEvent = z.infer<typeof ConversationEventSchema>;
 export type ApiError = z.infer<typeof ApiErrorSchema>;

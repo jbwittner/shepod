@@ -36,4 +36,22 @@ describe("databaseOptions", () => {
     },
     POSTGRES_TEST_TIMEOUT_MS,
   );
+
+  it(
+    "makes the server free what a lost connection holds",
+    async () => {
+      const postgres = await startPostgres();
+      const dataSource = new DataSource(databaseOptions(postgres.getConnectionUri()));
+      await dataSource.initialize();
+      const abandoned = dataSource.createQueryRunner();
+      await abandoned.startTransaction();
+      await abandoned.query("LOCK TABLE turns");
+      const waiting = dataSource.query("SELECT count(*) FROM turns");
+      await expect(waiting).rejects.toMatchObject({ code: "55P03" });
+      await vi.waitFor(() => dataSource.query("SELECT count(*) FROM turns"), { timeout: 10_000 });
+      await dataSource.destroy();
+      await postgres.stop();
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
 });

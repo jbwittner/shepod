@@ -50,4 +50,15 @@ describe("TypeormConversationStore.addTurn", () => {
       StoreUnavailableError,
     );
   });
+
+  it("says that a message was not stored when every connection is busy", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    const busy = Array.from({ length: 10 }, () => running.dataSource.createQueryRunner());
+    await Promise.all(busy.map((queryRunner) => queryRunner.connect()));
+    const adding = running.store.addTurn(input.id, randomUUID(), "Too busy");
+    await expect(adding).rejects.toMatchObject({ mayBeStored: false });
+    await Promise.all(busy.map((queryRunner) => queryRunner.release()));
+    expect(await running.store.lastEventNumber(input.id)).toBe(1);
+  });
 });

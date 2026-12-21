@@ -82,6 +82,8 @@ export {
   NewConversationRequestSchema,
   type NewTurnRequest,
   NewTurnRequestSchema,
+  type StopTurnRequest,
+  StopTurnRequestSchema,
   TITLE_MAX_LENGTH,
 } from "./front-api/conversations.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";

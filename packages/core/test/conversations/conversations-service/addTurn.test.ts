@@ -125,11 +125,13 @@ describe("ConversationsService.addTurn", () => {
     ]);
   });
 
-  it("stops and fails the running turn too when a message cannot be stored", async () => {
+  it("stops and fails the running turn too when a message may have been stored", async () => {
     const { id } = await tested.service.create("demo", "One");
     const received = followed(tested.events, id);
     await settle();
-    vi.spyOn(tested.store, "addTurn").mockRejectedValueOnce(new StoreUnavailableError("57P01"));
+    vi.spyOn(tested.store, "addTurn").mockRejectedValueOnce(
+      new StoreUnavailableError("57P01", true),
+    );
     await expect(tested.service.addTurn(id, "Two")).rejects.toThrow(StoreUnavailableError);
     await settle();
     expect(tested.gateway.stops).toHaveLength(1);
@@ -137,5 +139,21 @@ describe("ConversationsService.addTurn", () => {
     await tested.service.addTurn(id, "Three");
     await settle();
     expect(tested.gateway.turnAt(1).turn.text).toBe("Three");
+  });
+
+  it("leaves the running turn alone when a message was certainly not stored", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const busy = new StoreUnavailableError("unknown", false);
+    vi.spyOn(tested.store, "addTurn").mockRejectedValueOnce(busy);
+    await expect(tested.service.addTurn(id, "Two")).rejects.toThrow(StoreUnavailableError);
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(tested.gateway.stops).toEqual([]);
+    expect(tested.store.storedEvents(id).map((event) => event.kind)).toEqual([
+      "user_message",
+      "turn_started",
+      "turn_completed",
+    ]);
   });
 });

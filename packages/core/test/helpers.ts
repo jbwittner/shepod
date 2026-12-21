@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { type AddressInfo, createServer, type Socket } from "node:net";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -91,6 +91,98 @@ export async function startStore(): Promise<RunningStore> {
     await postgres.stop();
   };
   return { store, dataSource, url, stop };
+}
+
+/** The network between a core and its Postgres, which the test can silence or cut. */
+export type DatabaseProxy = {
+  /** The database's URL through the proxy. */
+  url: string;
+  /** Loses every byte from now on, both ways, without closing a connection. */
+  silence(): void;
+  /** Carries the bytes again; those lost stay lost. */
+  restore(): void;
+  /** Cuts the core's side of the next connection that sends COMMIT, which is kept for deliverCommit. */
+  holdNextCommit(): void;
+  /** Gives Postgres the COMMIT that was kept. */
+  deliverCommit(): void;
+  close(): void;
+};
+
+/** Starts a proxy on a free port, in front of the Postgres of this URL. */
+export async function startDatabaseProxy(databaseUrl: string): Promise<DatabaseProxy> {
+  const target = new URL(databaseUrl);
+  const sockets: Socket[] = [];
+  let isSilent = false;
+  let isHoldingCommit = false;
+  let deliver = (): void => {};
+  const server = createServer((client) => {
+    const postgres = connect(Number(target.port), target.hostname);
+    let isCommitHeld = false;
+    sockets.push(client, postgres);
+    client.on("data", (data) => {
+      if (isHoldingCommit && data.includes("COMMIT")) {
+        isHoldingCommit = false;
+        isCommitHeld = true;
+        deliver = (): void => {
+          postgres.write(data);
+        };
+        client.destroy();
+      } else if (!isSilent) {
+        postgres.write(data);
+      }
+    });
+    postgres.on("data", (data) => {
+      if (!isSilent) {
+        client.write(data);
+      }
+    });
+    client.on("close", () => {
+      if (!isCommitHeld) {
+        postgres.destroy();
+      }
+    });
+    postgres.on("close", () => client.destroy());
+    client.on("error", () => {});
+    postgres.on("error", () => {});
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const url = new URL(databaseUrl);
+  url.hostname = "127.0.0.1";
+  url.port = String((server.address() as AddressInfo).port);
+  return {
+    url: url.toString(),
+    silence: (): void => {
+      isSilent = true;
+    },
+    restore: (): void => {
+      isSilent = false;
+    },
+    holdNextCommit: (): void => {
+      isHoldingCommit = true;
+    },
+    deliverCommit: (): void => {
+      deliver();
+    },
+    close: (): void => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      server.close();
+    },
+  };
+}
+
+/** Opens another store on this URL, as a second core would; the caller destroys its data source. */
+export async function openStore(
+  url: string,
+): Promise<{ store: TypeormConversationStore; dataSource: DataSource }> {
+  const dataSource = new DataSource(databaseOptions(url));
+  await dataSource.initialize();
+  const store = new TypeormConversationStore(dataSource);
+  await store.open("The core restarted, turn lost.");
+  return { store, dataSource };
 }
 
 /** A store whose data source never connected, as before Postgres first answers. */
@@ -376,7 +468,7 @@ export class InMemoryConversationStore extends ConversationStore {
     return this.#write(() => {
       const stored = this.#conversations.get(id);
       if (stored === undefined) {
-        throw new StoreUnavailableError("unknown");
+        throw new StoreUnavailableError("unknown", false);
       }
       stored.turns.push({ id: turnId, text, state: "queued" });
       return storeInMemory(stored, turnId, { kind: "user_message", text });
@@ -464,7 +556,7 @@ export class InMemoryConversationStore extends ConversationStore {
   async #read<Result>(work: () => Result): Promise<Result> {
     await Promise.resolve();
     if (this.failure !== "none") {
-      throw new StoreUnavailableError("ECONNREFUSED");
+      throw new StoreUnavailableError("ECONNREFUSED", false);
     }
     return work();
   }
@@ -473,11 +565,11 @@ export class InMemoryConversationStore extends ConversationStore {
   async #write<Result>(work: () => Result): Promise<Result> {
     await Promise.resolve();
     if (this.failure === "before") {
-      throw new StoreUnavailableError("ECONNREFUSED");
+      throw new StoreUnavailableError("ECONNREFUSED", false);
     }
     const result = work();
     if (this.failure === "after_commit") {
-      throw new StoreUnavailableError("ECONNRESET");
+      throw new StoreUnavailableError("ECONNRESET", true);
     }
     return result;
   }

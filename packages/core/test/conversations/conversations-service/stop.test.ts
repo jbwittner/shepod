@@ -24,8 +24,8 @@ describe("ConversationsService.stop", () => {
     const { id } = await tested.service.create("demo", "One");
     await tested.service.addTurn(id, "Two");
     await settle();
-    await tested.service.stop(id);
     const { turn, listener } = tested.gateway.turnAt(0);
+    await tested.service.stop(id, turn.turnId);
     expect(tested.gateway.stops).toEqual([{ agent: "demo", turnId: turn.turnId }]);
     listener.onEvent({ kind: "stopped" });
     await settle();
@@ -38,7 +38,7 @@ describe("ConversationsService.stop", () => {
     await settle();
     tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
     await settle();
-    await tested.service.stop(id);
+    await tested.service.stop(id, tested.gateway.turnAt(0).turn.turnId);
     expect(tested.gateway.stops).toEqual([]);
   });
 
@@ -48,21 +48,72 @@ describe("ConversationsService.stop", () => {
     await settle();
     tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
     // The final event is received but not stored yet: the next turn starts while stop() runs.
-    await tested.service.stop(id);
+    await tested.service.stop(id, tested.gateway.turnAt(0).turn.turnId);
     await settle();
     expect(tested.gateway.given).toHaveLength(2);
     expect(tested.gateway.stops).toEqual([]);
   });
 
   it("refuses an unknown conversation", async () => {
-    await expect(tested.service.stop(randomUUID())).rejects.toThrow(UnknownConversationError);
+    await expect(tested.service.stop(randomUUID(), randomUUID())).rejects.toThrow(
+      UnknownConversationError,
+    );
   });
 
   it("stops the turn even while the database is down", async () => {
     const { id } = await tested.service.create("demo", "One");
     await settle();
     tested.store.failure = "before";
-    await tested.service.stop(id);
+    await tested.service.stop(id, tested.gateway.turnAt(0).turn.turnId);
+    expect(tested.gateway.stops).toHaveLength(1);
+  });
+
+  it("leaves the next turn alone when it names the one that completed", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two");
+    await settle();
+    const first = tested.gateway.turnAt(0);
+    first.listener.onEvent({ kind: "completed" });
+    await settle();
+    await tested.service.stop(id, first.turn.turnId);
+    await settle();
+    expect(tested.gateway.stops).toEqual([]);
+    expect(await tested.service.find(id)).toMatchObject({ state: "running" });
+  });
+
+  it("does nothing for a turn that waits", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two");
+    await settle();
+    const waiting = tested.store.storedEvents(id).at(-1)?.turnId ?? "";
+    await tested.service.stop(id, waiting);
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.turnAt(1).turn.turnId).toBe(waiting);
+    expect(tested.gateway.stops).toEqual([]);
+  });
+
+  it("stops a turn marked running in the store but not given to the agent yet", async () => {
+    const startNextTurn = tested.store.startNextTurn.bind(tested.store);
+    let release = (): void => {};
+    vi.spyOn(tested.store, "startNextTurn").mockImplementationOnce(async (conversationId) => {
+      const started = await startNextTurn(conversationId);
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return started;
+    });
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const turnId = tested.store.storedEvents(id)[0]?.turnId ?? "";
+    await tested.service.stop(id, turnId);
+    expect(tested.gateway.given).toEqual([]);
+    release();
+    await settle();
+    expect(tested.gateway.given).toHaveLength(1);
+    expect(tested.gateway.stops).toEqual([{ agent: "demo", turnId }]);
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "stopped" });
+    await settle();
     expect(tested.gateway.stops).toHaveLength(1);
   });
 });

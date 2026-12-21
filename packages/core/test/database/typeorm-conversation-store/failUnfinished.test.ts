@@ -3,7 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
-import { newConversation, type RunningStore, startStore, unconnectedStore } from "../../helpers.ts";
+import {
+  newConversation,
+  openStore,
+  type RunningStore,
+  startDatabaseProxy,
+  startStore,
+  unconnectedStore,
+} from "../../helpers.ts";
 
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
@@ -60,5 +67,36 @@ describe("TypeormConversationStore.failUnfinished", () => {
 
   it("rejects with StoreUnavailableError before the connection", async () => {
     await expect(unconnectedStore().failUnfinished("Lost.")).rejects.toThrow(StoreUnavailableError);
+  });
+
+  it("waits for a creation whose COMMIT was still on its way, and fails its turn", async () => {
+    const proxy = await startDatabaseProxy(running.url);
+    const { store, dataSource } = await openStore(proxy.url);
+    const input = newConversation();
+    proxy.holdNextCommit();
+    await expect(store.create(input)).rejects.toMatchObject({ mayBeStored: true });
+    const failing = store.failUnfinished("Lost.", input.id);
+    setTimeout(() => {
+      proxy.deliverCommit();
+    }, 500);
+    expect(await failing).toMatchObject([{ number: 2, turnId: input.turnId, message: "Lost." }]);
+    expect(await store.startNextTurn(input.id)).toBeUndefined();
+    await dataSource.destroy();
+    proxy.close();
+  });
+
+  it("waits for it too when it fails the turns of every conversation", async () => {
+    const proxy = await startDatabaseProxy(running.url);
+    const { store, dataSource } = await openStore(proxy.url);
+    const input = newConversation();
+    proxy.holdNextCommit();
+    await expect(store.create(input)).rejects.toMatchObject({ mayBeStored: true });
+    const failing = store.failUnfinished("Lost.");
+    setTimeout(() => {
+      proxy.deliverCommit();
+    }, 500);
+    expect(await failing).toMatchObject([{ number: 2, turnId: input.turnId }]);
+    await dataSource.destroy();
+    proxy.close();
   });
 });
