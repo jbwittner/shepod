@@ -61,7 +61,7 @@ These would make the migration a failure even if it runs:
 - **Configuration:** the environment variables keep their names (`SHEPOD_*`) and defaults. They are read by the existing `readConfig`, and the result is passed to the root module as a value (`CoreModule.register(options)`). _Changed during the build: `@nestjs/config` was left out, since passing values lets the tests build the module with their own configuration, and `readConfig` already validates it._
 - **Secrets:** still files under `SHEPOD_SECRETS_DIR`, reread on each use, **except `database_url`**, read once at startup (see below).
 - **Logs:** one JSON object per line on stdout, Nest's own messages included. The fields of today's log lines are kept.
-- **Graceful shutdown on SIGTERM and SIGINT:** `/readyz` answers 503 as soon as shutdown starts, connections are closed, and the process is forced to exit after 10 seconds, as today.
+- **Graceful shutdown on SIGTERM and SIGINT:** `/readyz` answers 503 as soon as shutdown starts, connections are closed, and the process is forced to exit after 10 seconds, as today. _Built with the existing signal handler of `main.ts`, which calls `app.close()` and keeps the forced exit, rather than Nest's `enableShutdownHooks()`._
 - **Validation:** no route takes a body, a query or parameters yet, so no validation pipe is added. When one does, it validates with the contract's zod schema. `nestjs-zod` is left out for now: its latest version (5.6.0) declares support for Nest 10 and 11 only. _Builder's call, accepted._
 - **Code style:** the coding rules of `AGENTS.md` stay, parameter properties included: providers, controllers and guards keep explicit `#private` fields assigned in the constructor. _My call: one way to write classes in the whole repository._
 
@@ -97,7 +97,7 @@ These would make the migration a failure even if it runs:
 - **Tests:** Vitest with `unplugin-swc`, and Nest's `Test.createTestingModule`, with real servers on port 0 where today's tests use them. The rule "one test file per tested method, a route counts as a method" stays.
 - **Postgres in the tests: Testcontainers** (`@testcontainers/postgresql`, the same `postgres:18-alpine` image as Compose). The core's tests prove against a real Postgres that `/readyz` answers 200 `ready`, and that a core started while Postgres is down turns ready once it comes up. _Owner's decision._ Consequences:
   - `pnpm check` needs Docker on the machine; the CI's `verify` job already has it on its Ubuntu runner;
-  - the container is started once per test file that needs it, not per test, to keep the suite fast;
+  - the container is started by each test that needs it (four tests, a few seconds each), so that every test starts from a clean Postgres. _Changed during the build: one container per file would save little at this size._
   - the other tests (failures, fakes, everything else) still need neither Docker nor a network.
 - **Docker:** same two targets and same image contract. The core image still serves the front end from `/app/front`.
 

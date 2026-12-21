@@ -18,11 +18,15 @@ export class CoreConnectionService implements OnApplicationBootstrap, BeforeAppl
 
   /** Opens the connection, which then reconnects by itself until shutdown. */
   onApplicationBootstrap(): void {
-    this.#connection?.start();
+    if (this.#connection !== undefined) {
+      this.#connection.start();
+    }
   }
 
   /** Closes the connection, telling the core the agent is going away. */
   beforeApplicationShutdown(): void {
-    this.#connection?.stop();
+    if (this.#connection !== undefined) {
+      this.#connection.stop();
+    }
   }
 }

@@ -10,6 +10,9 @@ export type { AgentModuleOptions } from "./agent-options.ts";
 /** Express' header naming the framework, which tells an attacker nothing useful to the user. */
 const POWERED_BY_SETTING = "x-powered-by";
 
+/** Express' ETag on JSON answers: the API is not cached, and Hono sent none before NestJS. */
+const ETAG_SETTING = "etag";
+
 /** The agent's root module: its read-only HTTP API on port 8082, and its connection to the core. */
 @Module({})
 // biome-ignore lint/complexity/noStaticOnlyClass: Nest builds a dynamic module from a static method of its class.
@@ -27,4 +30,5 @@ export class AgentModule {
 /** Settings of the Express application that Nest does not take as options. */
 export function prepareApp(app: NestExpressApplication): void {
   app.disable(POWERED_BY_SETTING);
+  app.disable(ETAG_SETTING);
 }

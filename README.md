@@ -34,5 +34,6 @@ Design documents:
 - [Release workflow, deferred design](docs/specs/2026-12-20-release-workflow-design.md): how versions will be released when needed.
 - [Milestone 1 plan: `codex app-server` prototype](docs/plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md).
 - [CI plan](docs/plans/2026-12-20-ci.md).
+- [Migration of the core and the agent to NestJS and TypeORM](docs/specs/2026-12-21-nestjs-migration-design.md), and its [plan](docs/plans/2026-12-21-nestjs-migration.md).
 
 Coding agents working on this repository follow [AGENTS.md](AGENTS.md).

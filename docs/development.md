@@ -61,7 +61,7 @@ pnpm --filter @jbwittner/shepod-front dev
 | agent  | 8082 (status API)                    | restarts on each change (`node --watch`)                       |
 | front  | the Vite port shown in its terminal  | hot reload; `/api`, `/livez`, `/readyz` go to the core on 8080 |
 
-The core logs `"database checked"` with `"isReachable": true` once it reaches Postgres. Open the front end at the address Vite prints (by default <http://localhost:5173>). No build is needed between modules: each one reads the others' TypeScript sources directly. The core and the agent use NestJS decorators, which Node cannot run on its own: their `dev` script compiles them on the fly with SWC (`scripts/register-swc.ts`).
+The core logs `"database connected"` once it reaches Postgres, or `"database connection failed"` with an error code every 5 seconds until it does. Open the front end at the address Vite prints (by default <http://localhost:5173>). No build is needed between modules: each one reads the others' TypeScript sources directly. The core and the agent use NestJS decorators, which Node cannot run on its own: their `dev` script compiles them on the fly with SWC (`scripts/register-swc.ts`).
 
 ## 4. Everyday commands
 

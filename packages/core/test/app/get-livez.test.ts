@@ -27,4 +27,10 @@ describe("GET /livez", () => {
     const response = await fetch(`${core.url}/livez`);
     expect(response.headers.get("x-powered-by")).toBeNull();
   });
+
+  it("sends no ETag header, which a probe has no use for", async () => {
+    core = await startCore();
+    const response = await fetch(`${core.url}/livez`);
+    expect(response.headers.get("etag")).toBeNull();
+  });
 });
