@@ -23,18 +23,18 @@
 ## Running locally
 
 - **Check that an agent is connected**: `curl http://localhost:8080/api/agents` lists the agents and their state.
-- **Read an agent's status**, with its token:
+- **Read an agent's status**, with its token in `SHEPOD_CORE_TOKEN` (`dev-token-demo` with `pnpm dev`):
 
   ```bash
-  curl -H "Authorization: Bearer $(cat .dev/agent/core_token)" http://localhost:8082/status
+  curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
   ```
 
   It reports the last reason the core refused the agent, if any.
-- **An agent is refused**: its token must be the same in the core (`core_tokens/<agent>`) and the agent (`core_token`), and its name must match the token file's name. Only one instance of an agent may be connected at a time.
-- **A new token is taken without a restart**: secrets are reread on each use, except `database_url`, read once when the core starts.
-- **The core stops at once with `core cannot start`**: `database_url` is missing, empty, or not a `postgres://` URL. The log line names the file to fix.
-- **`/readyz` answers `database_unavailable`**: Postgres is stopped or unreachable, or `database_url` holds a wrong password or database name (the core logs `"database connection failed"` with the error code, `28P01` for a wrong password). From sources, check `docker ps` for `shepod-dev-postgres` and the URL in `.dev/core/database_url`. With Compose, check `docker compose ps postgres`, and rerun `./init-secrets.sh` if the secret files are missing.
-- **The core cannot log in to Postgres after the secrets were regenerated**: Postgres reads its password only when its volume is created. Restore the previous `postgres_password` and `database_url`, or delete the volume to start an empty database: `docker compose down -v`, or `docker rm -f shepod-dev-postgres && docker volume rm shepod-dev-postgres` from sources.
+- **An agent is refused**: its `SHEPOD_CORE_TOKEN` must be the token of its own entry in the core's `SHEPOD_CORE_TOKENS`, and its `SHEPOD_AGENT_NAME` the name of that entry. Only one instance of an agent may be connected at a time.
+- **A new token or a new agent is not taken into account**: secrets are read once at startup. Restart the core, and the agent whose token changed (`docker compose up -d` recreates the containers whose variables changed).
+- **The core stops at once with `core cannot start`**: `SHEPOD_DATABASE_URL` is missing or not a `postgres://` URL, or an entry of `SHEPOD_CORE_TOKENS` is malformed. The log line names the variable, and the entry by its position.
+- **`/readyz` answers `database_unavailable`**: Postgres is stopped or unreachable, or `SHEPOD_DATABASE_URL` holds a wrong password or database name (the core logs `"database connection failed"` with the error code, `28P01` for a wrong password). From sources, run `pnpm dev:db`. With Compose, check `docker compose ps postgres`.
+- **The core cannot log in to Postgres after the secrets were regenerated**: Postgres reads its password only when its volume is created. Restore the previous `POSTGRES_PASSWORD` in `.env`, or delete the volume to start an empty database: `docker compose down -v`, or `docker compose --file compose.dev.yaml down -v` from sources.
 - **The front end shows no data**: the core must be running on port 8080, since the Vite server proxies `/api` to it.
 
 ## Docker Compose
@@ -47,5 +47,5 @@
 
 ## Secrets
 
-- Never commit a token, an `auth.json` or a file from `.dev/` or `deploy/compose/secrets/`; both folders are ignored by git. Before a commit, `git status --short` must list nothing under them.
+- Never commit a token, an `auth.json` or a `.env` file; `.env` files are ignored by git. Before a commit, `git status --short` must list none. The `.dev/` and `deploy/compose/secrets/` folders of older versions held secret files: they are no longer read, and can be deleted.
 - The CI runs gitleaks on every pull request.

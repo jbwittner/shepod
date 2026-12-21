@@ -16,7 +16,7 @@ What the harness brings beyond the vendors' tools: a single screen for several p
 
 Four ideas drive V1:
 
-1. **Each agent holds its own secrets** in V1, to keep things simple (user's decision): its model credential and GitHub access are files in its environment (mounted in its container, or placed on its VM), and only it receives them. The core only holds its own. Isolation is between agents, done by the orchestrator (Kubernetes namespaces or per-service secrets in Compose).
+1. **Each agent holds its own secrets** in V1, to keep things simple (user's decision): its model credential and GitHub access are environment variables of its process (set on its container, or in its systemd unit on a VM), and only it receives them. The core only holds its own. Isolation is between agents, done by the orchestrator (Kubernetes namespaces or per-service secrets in Compose).
 2. **The agent works with git and gh like a developer.** There are no harness tools to open a repository or a PR.
 3. **As little state as possible.** The core keeps its state in Postgres and has no disk. An agent's disk is a disposable cache: if it is lost, the agent starts over.
 4. **One language, one contract.** Core, agent and front end are in TypeScript and share the protocol's zod schemas, from which the OpenAPI documents of the HTTP APIs are generated. The code specific to each SDK sits behind a common interface, where Copilot can plug in later.
@@ -94,7 +94,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - **Anti-goals** (a failure even if it works)
   - A GitHub token **written to the agent's disk**, in the git config or in the gh config.
   - An agent that obtains a secret of **another** agent, for example by mounting a Secret from another namespace or a Compose secret declared for another service.
-  - A secret in a container environment variable or in an image.
+  - A secret in an image. _(Secrets are environment variables, never files: user's decision of 2026-12-21, see point 5.)_
   - A git command that waits forever because the agent or the core is dead.
   - A core redeployment that loses turns in progress.
   - A conversation that can no longer move forward because the agent's disk was lost.
@@ -106,7 +106,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 ### Accepted assumptions
 
-- An agent can read all its own secrets from its shell at any time: they are mounted in its container. Isolation is **between agents**, not between an agent and its own secrets.
+- An agent can read all its own secrets from its shell at any time: they are in its container's environment (the worker removes its core token from its own environment, but `docker inspect`, `/proc/1/environ` or the pod's spec still show them). Isolation is **between agents**, not between an agent and its own secrets.
 - Codex's ChatGPT session lives on the agent's disposable disk. As soon as Codex has renewed it once, the copy in the Secret is probably stale: its refresh token was replaced. Scenario 4 of milestone 1 confirms it. **Losing the disk therefore almost always means running `codex login` again** and updating the Secret.
 - **An agent's disk is disposable.** If it is lost, unpushed work and SDK sessions are lost. The only durable data is in Postgres and in the remote git repositories.
 - Repositories are on **github.com**.
@@ -122,7 +122,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 | 3   | Front end                                        | **Svelte 5**, an application that receives typed events                                                                                                                                                                                 | **htmx**, see "Stack"                                                                                                                                                                                                                                                                |
 | 4   | Where do the secrets live?                       | **In each agent's container** in V1: model credential and GitHub access (user's decisions)                                                                                                                                              | **In the core**, supplied on each turn or each git call: no secret at rest on the agent, but Codex's ChatGPT session must be kept in Postgres, exchanged on each turn and its renewals collected, plus one request to the core per git command. To reconsider after V1               |
 | 5   | How does the agent access GitHub?                | **git and gh directly**, with the agent's GitHub secret (user's decision)                                                                                                                                                               | **Harness tools** (`open_repo`, `create_pull_request`): to maintain for each SDK, and poorer than gh                                                                                                                                                                                 |
-| 6   | How do git and gh get the token?                 | **Read on each call**: the PAT reread from its file, the App token kept in memory by the agent process until 5 minutes before it expires. A changed PAT takes effect without restarting the pod                                         | **`gh auth login` or the token in the git config**: the token ends up written to the agent's disk                                                                                                                                                                                    |
+| 6   | How do git and gh get the token?                 | **Read at startup**: the PAT from its variable, the App token kept in memory by the agent process until 5 minutes before it expires. A changed PAT needs a restart of the pod                                                           | **`gh auth login` or the token in the git config**: the token ends up written to the agent's disk                                                                                                                                                                                    |
 | 7   | Where does the state live?                       | **Postgres for the core, a disposable PVC for each agent** (user's decision)                                                                                                                                                            | **SQLite on a PVC**: the core stays stateful. **Diskless agents**: in-progress work would have to be pushed and SDK sessions saved on each turn                                                                                                                                      |
 | 8   | Shape of `AgentDriver`                           | **Per session and in both directions**: open or resume, send, receive SDK requests, cancel, delete                                                                                                                                      | **A `runTurn()` that returns a result**, modeled on `codex exec`: it suits neither `app-server` nor Copilot                                                                                                                                                                          |
 | 9   | Delete a conversation?                           | **Delete everything**: the history in the core, the folders and branches on the agent (user's decision)                                                                                                                                 | **Archive**, that is keep the history readable and only delete the folders                                                                                                                                                                                                           |
@@ -174,7 +174,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **Postgres.**
 
-- The connection URL is read from the secret `/run/secrets/database_url`, **once at startup**: a missing or malformed URL stops the core, but an unreachable Postgres does not; the connection is retried in the background while `/readyz` answers 503. Where Postgres runs (CloudNativePG, an existing Postgres…) is not the harness's concern.
+- The connection URL is read from the variable `SHEPOD_DATABASE_URL`, **once at startup**: a missing or malformed URL stops the core, but an unreachable Postgres does not; the connection is retried in the background while `/readyz` answers 503. Where Postgres runs (CloudNativePG, an existing Postgres…) is not the harness's concern.
 - Tables, at a minimum: `conversations`, `events`, `files`, `turns` (in progress and pending), `pending_deletions`. Schema and migrations by TypeORM.
 - The text deltas of a turn are batched before writing.
 
@@ -206,8 +206,8 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **Agent state, without the WebSocket.**
 
-- The core knows its agents through the `core_tokens/<agent>` files. It finds the address of their HTTP API through a URL template in its configuration, `AGENT_URL_TEMPLATE`, for example `http://agent.shepod-agent-{agent}.svc:8082` on Kubernetes or `http://agent-{agent}:8082` in Compose. This URL is not a secret. _(My call.)_ An agent that runs outside the core's private network is reached over `https://`, just as its WebSocket then switches to `wss://`.
-- **The core only calls the agents it knows.** The `{agent}` name received from the front end is validated by the agent name schema, then looked up among the agents of `core_tokens/`. An unknown name gets a 404, and only a known name is put into the URL template. The front end therefore cannot make the core call an address of its choosing.
+- The core knows its agents through `SHEPOD_CORE_TOKENS`, one `<agent>=<token>` entry per agent, read at startup: adding an agent needs a restart of the core. It finds the address of their HTTP API through a URL template in its configuration, `AGENT_URL_TEMPLATE`, for example `http://agent.shepod-agent-{agent}.svc:8082` on Kubernetes or `http://agent-{agent}:8082` in Compose. This URL is not a secret. _(My call.)_ An agent that runs outside the core's private network is reached over `https://`, just as its WebSocket then switches to `wss://`.
+- **The core only calls the agents it knows.** The `{agent}` name received from the front end is validated by the agent name schema, then looked up among the agents of `SHEPOD_CORE_TOKENS`. An unknown name gets a 404, and only a known name is put into the URL template. The front end therefore cannot make the core call an address of its choosing.
 - It calls `GET /status` on the agent with that agent's core token (`Authorization: Bearer`), with a short delay, and validates the response with the contract schema.
 - It calls it in two cases:
   - every 30 seconds, as long as the agent's WebSocket is closed _(my call)_. The "no periodic polling" rule of point 3 applies between the front end and the core: the front end receives this state through the global SSE stream;
@@ -261,7 +261,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - receive SDK requests (question, credentials, tool);
   - cancel;
   - delete the session.
-- **Credentials:** the driver reads the mounted secret and hands it to the SDK: the Claude token reread on each turn and passed in the SDK's `env`, the Codex session in its `CODEX_HOME` (point 5). Commands launched by the agent do not receive these variables, insofar as the SDK allows it.
+- **Credentials:** the driver hands the agent's secret to the SDK: the Claude token, read at startup, passed in the SDK's `env` on each turn, the Codex session in its `CODEX_HOME` (point 5). Commands launched by the agent do not receive these variables, insofar as the SDK allows it.
   - _Nuance with the anti-goals:_ the `env` passed to the SDK is not the container's environment, and the token is written nowhere. If the SDK still passes this variable to the commands it launches (Claude Code's Bash tool), the accepted assumption covers it: an agent can read its own secrets anyway. To check during milestone 2a and to note, without blocking.
 - **Declared capabilities,** for example native questions, sub-agents, quotas, read-only, terminal.
   - A missing **security** capability blocks the turn: read-only.
@@ -276,9 +276,9 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - A NestJS server on port **8082**, described by `packages/common/agent-openapi.yaml` (point 1). It only reads: only `GET`s, no body accepted, nothing that modifies the agent.
 - `GET /livez`: 200 as long as the process responds. It depends **neither on the WebSocket nor on the core**: a stopped or redeployed core must not make the agents restart, which would make them lose their turns in progress.
 - `GET /readyz`: 200 when the agent can work, 503 otherwise, with the **names** of the missing items. It checks:
-  - that `core_token` is present;
+  - that `SHEPOD_CORE_TOKEN` is set;
   - that `/home/node` is writable;
-  - that the secrets of the last profile received are present. This profile is kept on the agent's disk, since the core sends it with each turn. On first startup, before any turn, only `core_token` is checked. _(My call.)_
+  - that the secrets of the last profile received are present. This profile is kept on the agent's disk, since the core sends it with each turn. On first startup, before any turn, only `SHEPOD_CORE_TOKEN` is checked. _(My call.)_
   - that the required tools are there: Node version, git, gh, and the Codex binary for an `sdk: codex` profile.
 
   It does not depend on the WebSocket either.
@@ -293,7 +293,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - the optional ones, such as `node-pty`, present or missing with the reason. They never make `/readyz` answer 503: an agent without a terminal can still work.
 
   It never gives the content of a secret, nor the text of a conversation.
-- **Authentication of `/status`:** the `Authorization: Bearer` header is compared in constant time with the content of `/run/secrets/core_token`, reread on each call. It is the token the core already holds for this agent: no new secret. Without the right token, the response is 401, without details.
+- **Authentication of `/status`:** the `Authorization: Bearer` header is compared in constant time with `SHEPOD_CORE_TOKEN`, read at startup. It is the token the core already holds for this agent: no new secret. Without the right token, the response is 401, without details.
 - `GET /livez`, `GET /readyz` and `GET /openapi.yaml` require no token: probes do not send one, and they reveal nothing sensitive.
 
 **Where the worker runs.**
@@ -304,16 +304,15 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   3. **the npm package on a VM or a VPS**, launched by the provided systemd unit.
 - **The base image contract,** documented and stable across minor versions:
   - the `node` user (uid 1000), with `HOME=/home/node` as the agent's disk;
-  - secrets read from `/run/secrets/`;
+  - secrets read from environment variables (point 5);
   - port 8082;
   - the `shepod-agent` entry point;
   - git, gh, the SDKs and `node-pty` installed, and `sudo` available (point 7).
 
   To extend it: switch to `USER root`, install your tools, then switch back to `USER node`. End with `RUN shepod-agent doctor --no-secrets`, so that a missing tool fails the image build rather than the deployment.
-- **Configuration through environment variables,** which only carry names, paths and addresses, never a secret _(names are my call)_:
+- **Configuration through environment variables** _(names are my call)_; the secrets are variables too (point 5):
   - `SHEPOD_AGENT_NAME`: the agent's name;
   - `SHEPOD_CORE_URL`: the address of the core's WebSocket;
-  - `SHEPOD_SECRETS_DIR`: the secrets folder, `/run/secrets` by default;
   - `SHEPOD_HTTP_PORT`: the HTTP API port, 8082 by default.
 
   The agent's disk is always its `HOME`.
@@ -359,27 +358,28 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **Where they are.**
 
-| File                  | Mounted in | For                                                                        |
-| --------------------- | ---------- | -------------------------------------------------------------------------- |
-| `database_url`        | the core   | connection to Postgres                                                     |
-| `core_tokens/<agent>` | the core   | check each agent's token, and call its `/status`                           |
-| `front_token`         | the core   | front end login                                                            |
-| `core_token`          | the agent  | connection to the core, and checking of calls to `/status`                 |
-| `claude_oauth_token`  | the agent  | `sdk: claude` profile (token from `claude setup-token`)                    |
-| `codex_auth.json`     | the agent  | `sdk: codex` profile (ChatGPT session from `codex login`), **import only** |
-| `github_pat`          | the agent  | `github.auth: pat` profile                                                 |
-| `github_app_key`      | the agent  | `github.auth: app` profile                                                 |
+| Variable                    | Set on    | For                                                                                        |
+| --------------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `SHEPOD_DATABASE_URL`       | the core  | connection to Postgres                                                                     |
+| `SHEPOD_CORE_TOKENS`        | the core  | each agent's token, as `<agent>=<token>` entries: check it, and call the agent's `/status` |
+| `SHEPOD_FRONT_TOKEN`        | the core  | front end login                                                                            |
+| `SHEPOD_CORE_TOKEN`         | the agent | connection to the core, and checking of calls to `/status`                                 |
+| `SHEPOD_CLAUDE_OAUTH_TOKEN` | the agent | `sdk: claude` profile (token from `claude setup-token`)                                    |
+| `SHEPOD_CODEX_AUTH_JSON`    | the agent | `sdk: codex` profile (content of the `auth.json` of `codex login`), **import only**        |
+| `SHEPOD_GITHUB_PAT`         | the agent | `github.auth: pat` profile                                                                 |
+| `SHEPOD_GITHUB_APP_KEY`     | the agent | `github.auth: app` profile                                                                 |
 
-- All are mounted under `/run/secrets/`: by a projected volume on Kubernetes, by the Compose `secrets:` key, which also places them under `/run/secrets/<name>`. On a VM, or in another image, they are in the `SHEPOD_SECRETS_DIR` folder (point 4). They are files, never environment variables.
+- **Environment variables, never files** (user's decision of 2026-12-21, which replaces files under `/run/secrets/`): from `secretKeyRef` or `envFrom` on Kubernetes, from the `.env` file that `init-secrets.sh` writes with Compose, from the systemd unit's `EnvironmentFile` on a VM. Only `SHEPOD_CORE_TOKEN`, `SHEPOD_CORE_TOKENS` and `SHEPOD_DATABASE_URL` exist today; the names of the others are planned.
+- **Read at startup.** The core and the worker read their secrets once, then remove them from their own environment, so that no child process (an SDK's shell, a tool) inherits them. Accepted cost: adding an agent, or changing a token, a password or a credential, needs a restart of the process (the pod on Kubernetes, the container with Compose).
 - An agent's secrets are given to it alone: in its namespace on Kubernetes, declared for its service only in Compose.
 - The core never sees the model credentials or the GitHub access.
-- **Missing secret:** the agent checks at startup, and at the start of each turn, that the secrets required by its profile are there. If one is missing, the turn fails with a message that names the file.
+- **Missing secret:** the agent checks at startup, and at the start of each turn, that the secrets required by its profile are there. If one is missing, the turn fails with a message that names the variable.
 
-**Claude token.** Reread on each turn: a token changed in the secret takes effect on the next turn, without restarting the container (on Kubernetes; with Compose, a changed secret requires recreating the container).
+**Claude token.** Read at startup and passed in the SDK's `env` on each turn: a changed token needs a restart of the agent.
 
 **Codex's ChatGPT session.**
 
-- Codex renews its session by rewriting `auth.json`. Since the Secret is read-only, the agent **imports** `codex_auth.json` into the agent's `CODEX_HOME`, on its disk: on first startup, and each time the content of the Secret changes (new `codex login`), detected by the hash of its content. Codex then renews the session in place.
+- Codex renews its session by rewriting `auth.json`. Since the Secret is read-only, the agent **imports** `SHEPOD_CODEX_AUTH_JSON` into the agent's `CODEX_HOME`, on its disk: on first startup, and at each startup where its content changed (new `codex login`), detected by the hash of its content. Codex then renews the session in place.
 - **With `app-server`,** a single process uses this `CODEX_HOME`: a single renewal at a time.
 - **With the Codex SDK,** all of the agent's conversations share this `auth.json`. Accepted limitation: two simultaneous renewals can invalidate the session; you then have to run `codex login` again.
 - **Expired or invalid session:** the turn fails with a message that says to run `codex login` again and update the Secret.
@@ -389,8 +389,8 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 - **Profile:** `github: { auth: "pat" }` or `github: { auth: "app", appId, installationId }`.
 - **In the agent,** a single function `getGitHubToken()`, depending on the profile:
-  - in `pat`, it rereads `/run/secrets/github_pat` on each call: a PAT changed in the secret takes effect without restarting the container, on Kubernetes;
-  - in `app`, it creates an installation token with `/run/secrets/github_app_key`, valid for all repositories of the installation, and keeps it **in memory** until 5 minutes before it expires.
+  - in `pat`, it uses `SHEPOD_GITHUB_PAT`, read at startup: a changed PAT needs a restart of the agent;
+  - in `app`, it creates an installation token with `SHEPOD_GITHUB_APP_KEY`, valid for all repositories of the installation, and keeps it **in memory** until 5 minutes before it expires.
 - **It serves two purposes:**
   - a git credential helper, configured for `https://github.com` only, which stores nothing;
   - a wrapper around `gh`, which sets `GH_TOKEN` for the launched command only.
@@ -428,7 +428,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 ### 7. Deployment and operations
 
-Two targets, chosen by the user: **Kubernetes** and **Docker Compose**. They use the same images, the same secret paths (`/run/secrets/…`), the same agent disk (`/home/node`) and the same ports.
+Two targets, chosen by the user: **Kubernetes** and **Docker Compose**. They use the same images, the same secret variables, the same agent disk (`/home/node`) and the same ports.
 
 **Common to both.**
 
@@ -452,7 +452,7 @@ Manifests in `deploy/k8s/` (Kustomize base, images pinned by Kustomize's `images
 - `terminationGracePeriodSeconds` long enough for the graceful shutdown.
 - A PriorityClass higher than the agents'.
 - Requests and limits.
-- Secrets mounted by a projected volume (no `subPath`), so that kubelet updates them in place: `database_url`, the agents' core tokens, the front token.
+- Secrets passed as environment variables (`secretKeyRef`): `SHEPOD_DATABASE_URL`, `SHEPOD_CORE_TOKENS`, `SHEPOD_FRONT_TOKEN`. A changed Secret takes effect when the pod restarts.
 - `/livez` as liveness, `/readyz` as readiness.
 - JSON logs on stdout.
 
@@ -460,7 +460,7 @@ Manifests in `deploy/k8s/` (Kustomize base, images pinned by Kustomize's `images
 
 - A Deployment with one replica, `Recreate` strategy.
 - A **disposable** PVC mounted on `/home/node`, with `fsGroup: 1000`.
-- Its Secrets, mounted by a projected volume (no `subPath`): `core_token`, its model credential (`claude_oauth_token` or `codex_auth.json`) and its GitHub access (`github_pat` or `github_app_key`).
+- Its Secrets, passed as environment variables (`secretKeyRef`): `SHEPOD_CORE_TOKEN`, its model credential (`SHEPOD_CLAUDE_OAUTH_TOKEN` or `SHEPOD_CODEX_AUTH_JSON`) and its GitHub access (`SHEPOD_GITHUB_PAT` or `SHEPOD_GITHUB_APP_KEY`).
 - `automountServiceAccountToken: false`.
 - `seccompProfile: RuntimeDefault`.
 - Probes on port 8082:

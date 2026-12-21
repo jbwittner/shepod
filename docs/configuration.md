@@ -2,32 +2,32 @@
 
 ## Environment variables
 
-Environment variables carry names, paths and ports only; secrets are always files.
+Everything is an environment variable, secrets included: Shepod reads no secret file.
 
-| Variable             | Module | Default                          | Meaning                                                            |
-| -------------------- | ------ | -------------------------------- | ------------------------------------------------------------------ |
-| `SHEPOD_SECRETS_DIR` | both   | `/run/secrets`                   | secrets folder: `core_tokens/<agent>` (core), `core_token` (agent) |
-| `SHEPOD_HTTP_PORT`   | both   | `8080` / `8082`                  | front end and API (core), status API (agent)                       |
-| `SHEPOD_AGENT_PORT`  | core   | `8081`                           | agents' WebSocket                                                  |
-| `SHEPOD_STATIC_DIR`  | core   | none (`/app/front` in the image) | built front end; without it the core serves the API only           |
-| `SHEPOD_AGENT_NAME`  | agent  | required                         | the agent's name, the same as its token file in the core           |
-| `SHEPOD_CORE_URL`    | agent  | `ws://localhost:8081`            | the core's WebSocket                                               |
+| Variable            | Module | Default                          | Meaning                                                  |
+| ------------------- | ------ | -------------------------------- | -------------------------------------------------------- |
+| `SHEPOD_HTTP_PORT`  | both   | `8080` / `8082`                  | front end and API (core), status API (agent)             |
+| `SHEPOD_AGENT_PORT` | core   | `8081`                           | agents' WebSocket                                        |
+| `SHEPOD_STATIC_DIR` | core   | none (`/app/front` in the image) | built front end; without it the core serves the API only |
+| `SHEPOD_AGENT_NAME` | agent  | required                         | the agent's name, the same as its token file in the core |
+| `SHEPOD_CORE_URL`   | agent  | `ws://localhost:8081`            | the core's WebSocket                                     |
 
 With Docker Compose, `compose.yaml` also reads `SHEPOD_HTTP_PORT` (the core's host port), `SHEPOD_IMAGE_PREFIX` and `SHEPOD_VERSION` (the images' name and tag).
 
 ## Secrets
 
-Secrets are files under `SHEPOD_SECRETS_DIR`, never environment variables. They are reread on each use, so a secret mounted after startup is picked up without a restart, except `database_url`.
+| Variable              | Read by | Content                                                                               |
+| --------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `SHEPOD_DATABASE_URL` | core    | the Postgres connection URL, password included: `postgres://` or `postgresql://`      |
+| `SHEPOD_CORE_TOKENS`  | core    | each agent's token, as `<agent>=<token>` entries separated by commas, spaces or lines |
+| `SHEPOD_CORE_TOKEN`   | agent   | this agent's token, the same value as its entry in the core's `SHEPOD_CORE_TOKENS`    |
 
-| File                  | Read by | Content                                                    |
-| --------------------- | ------- | ---------------------------------------------------------- |
-| `database_url`        | core    | the Postgres connection URL, password included             |
-| `core_tokens/<agent>` | core    | one file per agent: the token that agent must present      |
-| `core_token`          | agent   | this agent's token, the same value as in the core's folder |
-
-The core reads `database_url` once at startup: a missing or empty file, or a URL that is not `postgres://` or `postgresql://`, stops it with an error that names the file, never the URL. Changing the URL needs a restart. An unreachable Postgres does not stop the core: it retries every 5 seconds and logs only the error code.
-
-The core compares the token in constant time against `core_tokens/<agent>`, rereading those files on each connection. It refuses an agent with a wrong name, a contract version other than the current or the previous one, or a second live instance of the same agent.
+- **Read once at startup**, then removed from the process's environment, so that no child process (an SDK's shell, a tool) inherits them. Changing a secret or adding an agent needs a restart.
+- The core stops at once, with an error that names the variable and never quotes its value, when `SHEPOD_DATABASE_URL` is missing or not a Postgres URL, or when an entry of `SHEPOD_CORE_TOKENS` is malformed (named by its position), has an invalid agent name, or repeats an agent. Without `SHEPOD_CORE_TOKENS`, it knows no agent.
+- An unreachable Postgres does not stop the core: it retries every 5 seconds and logs only the error code.
+- Without `SHEPOD_CORE_TOKEN`, the agent starts but stays not ready: `/readyz` answers 503 and names the variable.
+- The core compares the token in constant time against every token of `SHEPOD_CORE_TOKENS`. It refuses an agent with a wrong name, a contract version other than the current or the previous one, or a second live instance of the same agent.
+- The values remain visible to whoever can inspect the container (`docker inspect`, the pod's spec, `/proc/1/environ`): protect access to Docker or to the cluster.
 
 ## Endpoints
 

@@ -33,7 +33,7 @@ There is only one long-lived branch, `main`, and every change goes through a pul
 To run the project, see [docs/installation.md](docs/installation.md) and [docs/development.md](docs/development.md):
 
 - Docker Compose in `deploy/compose/`: run `./init-secrets.sh demo` first;
-- or from sources: `pnpm --filter @jbwittner/shepod-core dev`, `pnpm --filter @jbwittner/shepod-agent dev` and `pnpm --filter @jbwittner/shepod-front dev`, with `SHEPOD_SECRETS_DIR` pointing to a `.dev/` folder.
+- or from sources: `pnpm dev` starts Postgres in Docker (`compose.dev.yaml`), then the core, an agent named `demo` and the front end with Node, with fixed development secrets; `pnpm dev:db`, `dev:core`, `dev:agent` and `dev:front` start one piece each.
 
 ## Architecture
 
@@ -54,8 +54,8 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 - **Shared values live in `common`:** paths, the `Bearer ` prefix and `Authorization` header, close codes, HTTP status codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `common` and used by every side, never retyped.
 - **Contracts are code-first zod:** a schema is the single source of truth. Each schema has bounds (`.max()`) and is a strict object, and types are inferred from it. The design plans to generate OpenAPI documents from these schemas with zod-openapi, as `openapi.yaml` files committed and checked by `pnpm check`; that is not implemented yet.
 - **Core ↔ agent connection:**
-  - the agent opens the WebSocket with `Authorization: Bearer <core_token>`, then sends a `hello`;
-  - the core finds the agent from the token: it compares the token in constant time against `core_tokens/<agent>`, rereading those files on each connection;
+  - the agent opens the WebSocket with `Authorization: Bearer <SHEPOD_CORE_TOKEN>`, then sends a `hello`;
+  - the core finds the agent from the token: it compares the token in constant time against every token of `SHEPOD_CORE_TOKENS`;
   - the core rejects the agent with the close codes of `CloseCode`: wrong agent name, contract version other than the current or the previous one (`isSupportedProtocolVersion`), or a second live instance of the same agent (`instanceId`);
   - the agent's `/status` is authenticated with the same token, and reports the last rejection reason.
 - **Folders in `core` and `agent`:** `main.ts`, `index.ts` and the root module (`core.module.ts`, `agent.module.ts`) stay at the root of `src/`; the rest goes in a folder by role:
@@ -65,9 +65,9 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `agents/` (core): the agents' registry and WebSocket server; `core-connection/` (agent): the WebSocket to the core and the `hello`;
   - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
-  - configuration comes from environment variables, which carry names, paths and ports only (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md));
-  - secrets are **always files** under `SHEPOD_SECRETS_DIR` (default `/run/secrets`), reread on each use, never environment variables. The one exception is `database_url`, read once at startup by the core, as TypeORM keeps a connection pool;
-  - the core knows its agents from the files in `core_tokens/`.
+  - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**;
+  - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
+  - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**
   - one `Dockerfile` with `core` and `agent` targets, which share a build stage that runs `pnpm deploy`;
@@ -76,10 +76,10 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 
 ## Secrets, and what an agent never does alone
 
-- **Secrets are never displayed nor committed:** no `auth.json`, token or file from `/run/secrets/` or a `.dev/` or `deploy/compose/secrets/` folder.
+- **Secrets are never displayed nor committed:** no `auth.json`, token, or value from a `.env` file (`deploy/compose/.env`). The fixed development values of `compose.dev.yaml` and the root `package.json` are the only exception: they protect nothing.
   - Copy one only when a plan asks for it, and only into a folder git ignores, such as `.codex-home*`.
   - Every transcript or result that gets committed goes through the plan's redaction function.
-  - Before a commit, `git status --short` must list nothing under `.codex-home*`, `work/`, `.dev/` or `deploy/compose/secrets/`.
+  - Before a commit, `git status --short` must list no `.env` file and nothing under `.codex-home*`, `work/`, `.dev/` or `deploy/compose/secrets/` (the last two hold older file secrets).
 - **An agent stops and asks the owner** before:
   - logging in to ChatGPT or Claude (`codex login`, `claude setup-token`): the owner does it;
   - rewriting git history (force push, rebase of a pushed branch);
@@ -164,7 +164,7 @@ test/helpers.ts
 ```ts
 /**
  * Lists by name what this agent misses to work, for /readyz and /status; empty when ready.
- * Checked on each call, so that a secret mounted after startup is picked up.
+ * The home folder is checked on each call, so that a volume mounted after startup is picked up.
  */
 function listMissingRequirements(): string[] {
 ```
