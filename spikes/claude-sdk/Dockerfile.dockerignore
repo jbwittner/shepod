@@ -6,3 +6,4 @@
 !spikes/claude-sdk/package.json
 !spikes/claude-sdk/record.ts
 !spikes/claude-sdk/redact.ts
+!spikes/claude-sdk/secrets.ts

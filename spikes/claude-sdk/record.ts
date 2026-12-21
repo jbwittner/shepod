@@ -6,6 +6,8 @@ import {
   existsSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +22,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { redact } from "./redact.ts";
+import { holdsSecret } from "./secrets.ts";
 
 /** The mounted folder that receives the recordings. */
 const RECORDINGS_DIR = "/recordings";
@@ -79,10 +82,13 @@ type Outcome = {
   /** The error the SDK threw while it was read, if any. */
   threw: string | null;
   didTimeOut: boolean;
+  /** Whether a tool gave a result that is not an error. */
+  didToolRun: boolean;
   /** Null when the turn was not stopped. */
   stop: {
     wasToolRunning: boolean;
     interruptResponse: unknown;
+    interruptError: string | null;
     needed5sAbort: boolean;
     messagesAfter: string[];
   } | null;
@@ -190,6 +196,7 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
   let result: Outcome["result"] = null;
   let threw: string | null = null;
   let didTimeOut = false;
+  let didToolRun = false;
   let isStopScheduled = false;
   let stop: Outcome["stop"] = null;
   let namesBeforeStop = 0;
@@ -200,6 +207,7 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
     const stopped: NonNullable<Outcome["stop"]> = {
       wasToolRunning: pendingToolUses.size > 0,
       interruptResponse: null,
+      interruptError: null,
       needed5sAbort: false,
       messagesAfter: [],
     };
@@ -215,7 +223,7 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
       try {
         stopped.interruptResponse = (await exchangeQuery.interrupt()) ?? null;
       } catch (error) {
-        stopped.interruptResponse = `interrupt() threw ${String(error)}`;
+        stopped.interruptError = String(error);
       }
     }
   }
@@ -250,6 +258,9 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
           for (const block of content) {
             if (block.type === "tool_result") {
               pendingToolUses.delete(block.tool_use_id);
+              if (block.is_error !== true) {
+                didToolRun = true;
+              }
             }
           }
         }
@@ -284,12 +295,18 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
     result,
     threw,
     didTimeOut,
+    didToolRun,
     stop: stopped,
     sessionInfoBefore,
     sessionInfoAfter: await hasSessionInfo(id, exchange.folder),
     sessionFileAfter: hasSessionFile(id, exchange.configDir),
   };
   print(outcome);
+  // redact() sees one line at a time: a secret cut over several deltas is only visible now.
+  if (exchange.isRecorded && holdsSecret(readFileSync(recording, "utf8"), secretToken)) {
+    rmSync(recording);
+    expect(false, `${exchange.name}: its recording held a secret and was deleted`);
+  }
   return outcome;
 }
 
@@ -348,7 +365,12 @@ async function recordStop(
     stopWith,
   };
   const outcome = await runExchange(exchange, token);
-  expect(outcome.stop?.wasToolRunning === true, name);
+  const wasStoppedCleanly =
+    outcome.stop?.wasToolRunning === true &&
+    !outcome.stop.needed5sAbort &&
+    outcome.stop.interruptError === null &&
+    !outcome.didTimeOut;
+  expect(wasStoppedCleanly, name);
 
   const probe: Exchange = {
     name: `${name}-reuse-id`,
@@ -402,7 +424,8 @@ async function recordOwnerScenarios(configDir: string, token: string): Promise<v
     session: { sessionId: randomUUID() },
   };
   const toolOutcome = await runExchange(tool, token);
-  expect(toolOutcome.result?.isError === false, tool.name);
+  const didToolSucceed = toolOutcome.result?.isError === false && toolOutcome.didToolRun;
+  expect(didToolSucceed, tool.name);
 
   await recordStop("stopped", "interrupt", configDir, token);
   await recordStop("aborted", "abort", configDir, token);
@@ -413,7 +436,7 @@ async function main(): Promise<void> {
   const mode = process.argv[2];
   const ownerToken = process.env[TOKEN_VARIABLE];
   // Commands that Claude runs must not inherit it under this name.
-  delete process.env.SHEPOD_CLAUDE_OAUTH_TOKEN;
+  Reflect.deleteProperty(process.env, TOKEN_VARIABLE);
 
   if (!existsSync(CONTAINER_MARKER)) {
     throw new Error("Run this in its container only: Claude acts without asking (see README.md).");

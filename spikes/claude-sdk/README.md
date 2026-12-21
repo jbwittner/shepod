@@ -21,6 +21,7 @@ With the owner's token (`text`, `resumed`, `tool` and `stopped`, and an `aborted
 ```bash
 read -rs SHEPOD_CLAUDE_OAUTH_TOKEN && export SHEPOD_CLAUDE_OAUTH_TOKEN
 docker run --rm -e SHEPOD_CLAUDE_OAUTH_TOKEN -v "$PWD/packages/agent/test/recordings:/recordings" shepod-claude-recorder owner > /tmp/claude-recorder-summary.jsonl; echo "exit $?"
+unset SHEPOD_CLAUDE_OAUTH_TOKEN
 ```
 
 `-e SHEPOD_CLAUDE_OAUTH_TOKEN` takes no value: **never write the token on the command line**.
@@ -29,11 +30,15 @@ The script prints one summary line per exchange, including those that are not re
 
 ## Before committing a recording
 
-Every line goes through `redact()`, which replaces the token, e-mail addresses, home folders and account or organization fields. Still read the files: they list what the account makes available to Claude, such as MCP servers. This must find nothing:
+Every line goes through `redact()`, which replaces the token, e-mail addresses, home folders and account or organization fields. It sees one line at a time, so it misses what Claude streams in pieces, over several deltas. After each exchange, the script joins the deltas of each content block and checks them: a recording that holds a secret this way is deleted, and the run exits with 1.
+
+Check the folder again before committing. This needs `pnpm install`, but neither a token nor a container; it does not know your token, and finds Anthropic keys by their shape. It names the offending files, never what they hold:
 
 ```bash
-grep -rE "sk-ant|@[a-z]+\.[a-z]+" packages/agent/test/recordings
+node spikes/claude-sdk/check.ts packages/agent/test/recordings
 ```
+
+Still read the files: they list what the account makes available to Claude, such as MCP servers.
 
 `pnpm check` lints this spike but runs neither its typecheck nor its tests:
 
