@@ -1,12 +1,22 @@
 import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@jbwittner/shepod-common";
-import { afterEach, describe, expect, it } from "vitest";
-import { exchange, helloOf, type RunningAgentServer, startAgentServer } from "../../helpers.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
+import {
+  connectAgent,
+  exchange,
+  helloOf,
+  nextPingOrClose,
+  type RunningAgentServer,
+  roundTrip,
+  startAgentServer,
+} from "../../helpers.ts";
 
 let running: RunningAgentServer | undefined;
 
 afterEach(async () => {
   await running?.agents.close();
   running = undefined;
+  vi.useRealTimers();
 });
 
 describe("createAgentServer", () => {
@@ -44,5 +54,37 @@ describe("createAgentServer", () => {
     const secondInstance = helloOf({ instanceId: "9b2f1c3e-1111-4a2b-8c3d-123456789abc" });
     const result = await exchange(running.url, "token-demo", secondInstance);
     expect(result).toEqual({ code: CloseCode.alreadyConnected });
+  });
+
+  it("keeps an agent that answers the pings connected", async () => {
+    // Only the heartbeat is faked: the sockets and the hello's timeout stay real.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    running = await startAgentServer();
+    const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
+
+    const firstPing = nextPingOrClose(agent);
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    expect(await firstPing).toBe("ping");
+    await roundTrip(agent);
+
+    const secondPing = nextPingOrClose(agent);
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    expect(await secondPing).toBe("ping");
+    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
+  });
+
+  it("cuts an agent that did not answer the previous ping", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    running = await startAgentServer();
+    const agent = await connectAgent(running.url, "token-demo", helloOf(), false);
+
+    const firstPing = nextPingOrClose(agent);
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    expect(await firstPing).toBe("ping");
+    await roundTrip(agent);
+
+    const cut = nextPingOrClose(agent);
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    expect(await cut).toBe(1006);
   });
 });

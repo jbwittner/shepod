@@ -19,7 +19,7 @@ import type { AgentConnection, AgentRegistry } from "./registry.ts";
 const HELLO_TIMEOUT_MS = 5_000;
 
 /** Interval between two pings; a connection that did not answer the previous one is cut. */
-const HEARTBEAT_INTERVAL_MS = 30_000;
+export const HEARTBEAT_INTERVAL_MS = 30_000;
 
 /** Largest message an agent may send, on top of the bounds of the contract's schemas. */
 const MAX_PAYLOAD_BYTES = 1024 * 1024;
@@ -47,6 +47,9 @@ export function createAgentServer(registry: AgentRegistry): AgentServer {
     response.end("WebSocket only\n");
   });
 
+  // Heartbeat: a connection that did not answer the previous ping is cut.
+  const answeredLastPing = new WeakMap<WebSocket, boolean>();
+
   server.on("upgrade", (request, socket, head) => {
     const token = readBearerToken(request.headers[AUTHORIZATION_HEADER]);
     const agent = registry.authenticate(token);
@@ -55,19 +58,16 @@ export function createAgentServer(registry: AgentRegistry): AgentServer {
       socket.end(UNAUTHORIZED_RESPONSE);
     } else {
       wss.handleUpgrade(request, socket, head, (ws) => {
+        // With noServer, ws never emits "connection": the heartbeat is set up here.
+        answeredLastPing.set(ws, true);
+        ws.on("pong", () => {
+          answeredLastPing.set(ws, true);
+        });
         handleAgentConnection(ws, agent, registry);
       });
     }
   });
 
-  // Heartbeat: a connection that did not answer the previous ping is cut.
-  const answeredLastPing = new WeakMap<WebSocket, boolean>();
-  wss.on("connection", (ws) => {
-    answeredLastPing.set(ws, true);
-    ws.on("pong", () => {
-      answeredLastPing.set(ws, true);
-    });
-  });
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
       if (answeredLastPing.get(ws) === true) {

@@ -143,6 +143,52 @@ export function exchange(url: string, token: string, message: Hello): Promise<Ex
   });
 }
 
+/** Opens a connection with this token and resolves with the socket once the core welcomed it. */
+export function connectAgent(
+  url: string,
+  token: string,
+  message: Hello,
+  isAnsweringPings: boolean,
+): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, {
+      headers: { authorization: `Bearer ${token}` },
+      autoPong: isAnsweringPings,
+    });
+    ws.on("open", () => {
+      ws.send(JSON.stringify(message));
+    });
+    ws.once("message", () => {
+      resolve(ws);
+    });
+    ws.on("close", (code) => {
+      reject(new Error(`connection closed with ${code} before the welcome`));
+    });
+  });
+}
+
+/** Resolves with "ping" when the core pings this socket, or with the close code if it closes first. */
+export function nextPingOrClose(ws: WebSocket): Promise<"ping" | number> {
+  return new Promise((resolve) => {
+    ws.once("ping", () => {
+      resolve("ping");
+    });
+    ws.once("close", (code) => {
+      resolve(code);
+    });
+  });
+}
+
+/** Resolves once the core answered a ping of this socket, so it has read every frame sent before. */
+export function roundTrip(ws: WebSocket): Promise<void> {
+  return new Promise((resolve) => {
+    ws.once("pong", () => {
+      resolve();
+    });
+    ws.ping();
+  });
+}
+
 /** A free local port that nothing listens on: connecting to it is refused. */
 export async function closedPort(): Promise<number> {
   const server = createServer();
