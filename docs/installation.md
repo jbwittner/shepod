@@ -58,7 +58,7 @@ Without a clone, Docker Compose pulls the images that the CI publishes on ghcr.i
 
 To update, choose a newer tag, download both files again from its commit, replace `SHEPOD_VERSION` in `.env`, then run `./init-secrets.sh demo` (it keeps the existing secrets and adds the missing ones) and `docker compose up -d`. To add an agent, follow the next section without `--build`.
 
-Only the images published after the secrets moved to environment variables work this way: older ones read the secrets from files.
+Only the tags published since this guide reached `main` work this way: the `compose.yaml` of an older commit names other images, and its images read the secrets from files.
 
 ## Add an agent
 

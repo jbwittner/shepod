@@ -45,7 +45,7 @@
 - **Rebuild after a change in the sources**: `docker compose up -d --build`.
 - **Start over**: `docker compose down -v` also deletes the database and the agents' disks (worktrees and sessions).
 - **Open a SQL shell**: `docker compose exec postgres psql --username=shepod shepod`.
-- **Build one image only**: `docker build --target core -t shepod/core:dev .` (or `--target agent`), from the repository's root.
+- **Build one image only**: `docker build --target core -t ghcr.io/jbwittner/shepod-core:dev .` (or `--target agent`), from the repository's root.
 
 ## Secrets
 

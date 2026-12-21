@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The Shepod images, built from the same commit:
-#   docker build --target core  -t shepod/core:dev .
-#   docker build --target agent -t shepod/agent:dev .
+#   docker build --target core  -t ghcr.io/jbwittner/shepod-core:dev .
+#   docker build --target agent -t ghcr.io/jbwittner/shepod-agent:dev .
 ARG NODE_IMAGE=node:24-trixie-slim
 
 # ---------- Build: the whole workspace, then one self-contained folder per image ----------
