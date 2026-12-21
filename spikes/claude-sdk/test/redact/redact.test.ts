@@ -129,7 +129,7 @@ describe("redact", () => {
         rateLimitType: "five_hour",
         utilization: 0.5,
         overageStatus: "rejected",
-        overageDisabledReason: "out_of_credits",
+        overageDisabledReason: "unknown",
         isUsingOverage: false,
         unifiedWindows: {
           five_hour: { utilization: 0.5, resetsAt: 1700000000, status: "allowed" },

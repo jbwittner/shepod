@@ -24,7 +24,7 @@ const MADE_UP_TEXTS: Partial<Record<string, string>> = {
   status: "allowed",
   rateLimitType: "five_hour",
   overageStatus: "rejected",
-  overageDisabledReason: "out_of_credits",
+  overageDisabledReason: "unknown",
   limitScope: "group_pool",
   errorCode: "credits_required",
 };
