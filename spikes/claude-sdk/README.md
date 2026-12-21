@@ -30,13 +30,17 @@ The script prints one summary line per exchange, including those that are not re
 
 ## Before committing a recording
 
-Every line goes through `redact()`, which replaces the token, e-mail addresses, home folders and account or organization fields. It sees one line at a time, so it misses what Claude streams in pieces, over several deltas. After each exchange, the script joins the deltas of each content block and checks them: a recording that holds a secret this way is deleted, and the run exits with 1.
+Every line goes through `redact()`, which replaces the token, anything shaped like an Anthropic key, e-mail addresses, home folders and, in a message's fields, account and organization values. It sees one line at a time, so it cannot remove what Claude streams in pieces.
 
-Check the folder again before committing. This needs `pnpm install`, but neither a token nor a container; it does not know your token, and finds Anthropic keys by their shape. It names the offending files, never what they hold:
+**What the script guarantees:** it keeps an exchange in memory until it ends. For each content block, it compares the redacted deltas, joined, with the redaction of the raw deltas, joined, its token included. If they differ, the recording is never written, and the run exits with 1. This covers only what `redact()` recognizes, in the text, thinking and tool input deltas of one block: not a secret cut over two blocks or messages, nor an encoded one (base64, for example).
+
+Check the folder again before committing, and always for recordings made by an image built before this guarantee. This needs `pnpm install`, but neither a token nor a container:
 
 ```bash
 node spikes/claude-sdk/check.ts packages/agent/test/recordings
 ```
+
+It names files, never what they hold. It does not know your token, and sees only redacted files, so it reports a file that has, in a line or in a block's joined deltas, something `redact()` would still replace, or `<token>`, `<email>` or `<home>` in the joined deltas: what follows a placeholder there may be the rest of the secret. A harmless one is reported too (Claude writing a whole home path in one delta): record again, or read that block.
 
 Still read the files: they list what the account makes available to Claude, such as MCP servers.
 

@@ -1,15 +1,6 @@
 // Records real exchanges with the Claude SDK. Runs only inside its container: see README.md.
 import { randomUUID } from "node:crypto";
-import {
-  appendFileSync,
-  cpSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -22,7 +13,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { redact } from "./redact.ts";
-import { holdsSecret } from "./secrets.ts";
+import { splitsSecret } from "./secrets.ts";
 
 /** The mounted folder that receives the recordings. */
 const RECORDINGS_DIR = "/recordings";
@@ -163,8 +154,9 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
 
   const sessionInfoBefore = await hasSessionInfo(id, exchange.folder);
   const recording = join(RECORDINGS_DIR, `${exchange.name}.jsonl`);
+  // A recording left by an earlier run must not pass for this one's.
   if (exchange.isRecorded) {
-    writeFileSync(recording, "");
+    rmSync(recording, { force: true });
   }
 
   const { promise: inputClosed, resolve: closeInput } = Promise.withResolvers<undefined>();
@@ -191,6 +183,8 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
   const exchangeQuery = query({ prompt: prompt(), options });
 
   const names: string[] = [];
+  // Kept in memory until the whole exchange is checked for secrets cut over deltas.
+  const rawLines: string[] = [];
   const pendingToolUses = new Set<string>();
   const timers: NodeJS.Timeout[] = [];
   let result: Outcome["result"] = null;
@@ -237,9 +231,7 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
   try {
     for await (const message of exchangeQuery) {
       names.push(describeMessage(message));
-      if (exchange.isRecorded) {
-        appendFileSync(recording, `${redact(JSON.stringify(message), secretToken)}\n`);
-      }
+      rawLines.push(JSON.stringify(message));
       if (message.type === "assistant") {
         for (const block of message.message.content) {
           if (block.type === "tool_use") {
@@ -302,10 +294,15 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
     sessionFileAfter: hasSessionFile(id, exchange.configDir),
   };
   print(outcome);
-  // redact() sees one line at a time: a secret cut over several deltas is only visible now.
-  if (exchange.isRecorded && holdsSecret(readFileSync(recording, "utf8"), secretToken)) {
-    rmSync(recording);
-    expect(false, `${exchange.name}: its recording held a secret and was deleted`);
+  if (exchange.isRecorded) {
+    // redact() sees one line at a time, so it cannot remove a secret cut over several deltas.
+    const isLeaking = splitsSecret(rawLines.join("\n"), secretToken);
+    if (isLeaking) {
+      expect(false, `${exchange.name}: a secret is cut over its deltas, nothing is written`);
+    } else {
+      const written = rawLines.map((line) => `${redact(line, secretToken)}\n`);
+      writeFileSync(recording, written.join(""));
+    }
   }
   return outcome;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { holdsSecret } from "../../secrets.ts";
-import { line, streamEvent, textBlock } from "../helpers.ts";
+import { line, listSplits, redactLines, SHAPED_TOKEN, streamEvent, textBlock } from "../helpers.ts";
 
 /** A made-up token, not shaped like an Anthropic key. */
 const TOKEN = "made-up-token-value";
@@ -72,11 +72,41 @@ describe("holdsSecret", () => {
     expect(holdsSecret('{"result":"cut', undefined)).toBe(true);
   });
 
+  it("finds the tail of a key whose start was redacted in its own line", () => {
+    const written = redactLines(textBlock(0, ["sk-ant-oat01-MADE", "UPAAAABBBBCCCC"]), undefined);
+
+    expect(written).toContain("UPAAAABBBBCCCC");
+    expect(holdsSecret(written, undefined)).toBe(true);
+  });
+
+  it("finds the end of an e-mail address whose start was redacted in its own line", () => {
+    const written = redactLines(textBlock(0, ["jane.doe@mail.example", ".org"]), undefined);
+
+    expect(holdsSecret(written, undefined)).toBe(true);
+  });
+
+  it("finds a home path redacted in a delta, since what followed it cannot be told", () => {
+    const written = redactLines(textBlock(0, ["/home/ja", "ne"]), undefined);
+
+    expect(holdsSecret(written, undefined)).toBe(true);
+  });
+
+  it.each(listSplits(SHAPED_TOKEN))(
+    "finds a key cut in %s and %s, raw or redacted",
+    (...chunks) => {
+      const raw = textBlock(0, chunks);
+
+      expect(holdsSecret(raw, undefined)).toBe(true);
+      expect(holdsSecret(redactLines(raw, undefined), undefined)).toBe(true);
+      expect(holdsSecret(redactLines(raw, SHAPED_TOKEN), undefined)).toBe(true);
+    },
+  );
+
   it("passes a clean recording", () => {
     const recording =
       line({ type: "system", session_id: "0b0c8a1e", cwd: "<home>/work" }) +
       textBlock(0, ["- one\n", "- two"]) +
-      line({ type: "result", result: "<token> <email>" });
+      line({ type: "result", result: "<token> <email> <home>" });
 
     expect(holdsSecret(recording, TOKEN)).toBe(false);
   });

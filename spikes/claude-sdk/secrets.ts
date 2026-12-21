@@ -8,6 +8,9 @@ import { redact } from "./redact.ts";
 /** The extension of a recording: one JSON message per line. */
 const RECORDING_EXTENSION = ".jsonl";
 
+/** What redact() writes in place of a secret; what followed it in the stream may be its end. */
+const PLACEHOLDER = /<(?:token|email|home)>/;
+
 /** A stream event that starts a content block or adds to it; other lines do not match. */
 const ContentBlockLine = z.object({
   type: z.literal("stream_event"),
@@ -47,17 +50,25 @@ function joinDeltas(lines: string[]): string[] {
   return [...finished, ...open.values()];
 }
 
+/** Lists a recording's messages, one per line. */
+function listLines(recording: string): string[] {
+  return recording.split("\n").filter((line) => line !== "");
+}
+
 /**
- * Tells whether a recording still holds something that redact() removes, in a line or cut over the
- * deltas of a content block; true too when a line cannot be read, since it cannot be checked.
+ * Tells whether a written recording may hold a secret: something redact() removes, in a line or over
+ * the deltas of a block, a placeholder in those deltas, or a line that cannot be read.
  */
 export function holdsSecret(recording: string, token: string | undefined): boolean {
-  const lines = recording.split("\n").filter((line) => line !== "");
   let isHolding: boolean;
   try {
-    const texts = joinDeltas(lines).map((text) => JSON.stringify(text));
+    const lines = listLines(recording);
+    const blocks = joinDeltas(lines);
     const messages = lines.map((line) => JSON.stringify(JSON.parse(line)));
-    isHolding = [...messages, ...texts].some((json) => redact(json, token) !== json);
+    const texts = blocks.map((text) => JSON.stringify(text));
+    const isUnredacted = [...messages, ...texts].some((json) => redact(json, token) !== json);
+    const isCut = blocks.some((text) => PLACEHOLDER.test(text));
+    isHolding = isUnredacted || isCut;
   } catch {
     // The parser's error quotes the line: it is not passed on.
     isHolding = true;
@@ -69,4 +80,17 @@ export function holdsSecret(recording: string, token: string | undefined): boole
 export function listFilesWithSecrets(folder: string, token: string | undefined): string[] {
   const recordings = readdirSync(folder).filter((file) => file.endsWith(RECORDING_EXTENSION));
   return recordings.filter((file) => holdsSecret(readFileSync(join(folder, file), "utf8"), token));
+}
+
+/**
+ * Tells whether redacting a raw recording line by line would leave a secret cut over deltas: each
+ * block's redacted deltas must join into what redacting the joined block gives.
+ */
+export function splitsSecret(recording: string, token: string | undefined): boolean {
+  const lines = listLines(recording);
+  const written = joinDeltas(lines.map((line) => redact(line, token)));
+  return joinDeltas(lines).some((text, block) => {
+    const expected = redact(JSON.stringify(text), token);
+    return expected !== JSON.stringify(written[block]);
+  });
 }

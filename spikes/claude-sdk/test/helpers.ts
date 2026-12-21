@@ -1,3 +1,22 @@
+import { redact } from "../redact.ts";
+
+/** A made-up token shaped like a real one. */
+export const SHAPED_TOKEN = "sk-ant-oat01-MADEUPAAAABBBBCCCC";
+
+/** A recording as the script writes it: each line redacted on its own. */
+export function redactLines(recording: string, token: string | undefined): string {
+  const lines = recording.split("\n").filter((text) => text !== "");
+  return lines.map((text) => `${redact(text, token)}\n`).join("");
+}
+
+/** Every way to cut a text in two pieces. */
+export function listSplits(text: string): string[][] {
+  return Array.from({ length: text.length - 1 }, (_, index) => [
+    text.slice(0, index + 1),
+    text.slice(index + 1),
+  ]);
+}
+
 /** One line of a recording: the given message as the SDK wrote it. */
 export function line(message: unknown): string {
   return `${JSON.stringify(message)}\n`;
