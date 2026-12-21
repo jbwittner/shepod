@@ -24,13 +24,25 @@ pnpm check
 
 ## 3. Run Shepod from sources
 
-The core, an agent and the front end run with Node, from this clone; only Postgres runs in Docker, from `compose.dev.yaml`. Nothing to install and no secret to create: the development values (Postgres password, the token of the agent `demo`) are fixed in `compose.dev.yaml` and the root `package.json`, and protect nothing.
+The core, an agent and the front end run with Node, from this clone; only Postgres runs in Docker, from `compose.dev.yaml`. Nothing to install and no secret to create.
+
+### The .env files
+
+The core and the agent each load their environment from a `.env` file in their folder, `packages/core/.env` and `packages/agent/.env` (`node --env-file-if-exists` in their `dev` script). Both are ignored by git:
+
+- the first `pnpm dev`, `pnpm dev:core` or `pnpm dev:agent` creates a missing one from the `.env.example` next to it (`scripts/dev-env.ts`), and never touches an existing one;
+- edit your `.env` to change a port or add an agent; a variable set in the shell wins over the file, for a single run (`SHEPOD_HTTP_PORT=9080 pnpm dev:core`);
+- the `.env.example` files are committed and **kept up to date**: a change that adds or renames a variable of the core or the agent updates them in the same commit.
+
+The examples hold fixed development values, which protect nothing: the Postgres password of `compose.dev.yaml` and the token `dev-token-demo` of the agent `demo`. After an update that changes an example, compare it with your `.env`, or delete your `.env` to start again from the example.
+
+### Start everything
 
 ```bash
 pnpm dev
 ```
 
-It starts Postgres and waits until it answers, then runs the core, the agent `demo` and the front end together, each line of output prefixed by its command. `Ctrl+C` stops the three; Postgres keeps running in the background.
+It creates the missing `.env` files, starts Postgres and waits until it answers, then runs the core, the agent `demo` and the front end together, each line of output prefixed by its command. `Ctrl+C` stops the three; Postgres keeps running in the background.
 
 | Module | Ports                                | Reload                                                         |
 | ------ | ------------------------------------ | -------------------------------------------------------------- |
@@ -40,15 +52,17 @@ It starts Postgres and waits until it answers, then runs the core, the agent `de
 
 Open the front end at the address Vite prints (by default <http://localhost:5173>). No build is needed between modules: each one reads the others' TypeScript sources directly. The core and the agent use NestJS decorators, which Node cannot run on its own: their `dev` script compiles them on the fly with SWC (`scripts/register-swc.ts`).
 
-To run one piece at a time, for example each in its own terminal:
+### One piece at a time
 
-| Command            | What it does                                                             |
-| ------------------ | ------------------------------------------------------------------------ |
-| `pnpm dev:db`      | starts Postgres on `127.0.0.1:5432` and waits until it answers           |
-| `pnpm dev:core`    | runs the core, with the development database URL and the token of `demo` |
-| `pnpm dev:agent`   | runs the agent `demo`, connected to the core on `localhost:8081`         |
-| `pnpm dev:front`   | runs the front end's dev server                                          |
-| `pnpm dev:db:stop` | stops Postgres; its data stays in the `shepod-dev_postgres-data` volume  |
+For example each in its own terminal:
+
+| Command            | What it does                                                            |
+| ------------------ | ----------------------------------------------------------------------- |
+| `pnpm dev:db`      | starts Postgres on `127.0.0.1:5432` and waits until it answers          |
+| `pnpm dev:core`    | runs the core with `packages/core/.env`                                 |
+| `pnpm dev:agent`   | runs the agent with `packages/agent/.env`: `demo`, on `localhost:8081`  |
+| `pnpm dev:front`   | runs the front end's dev server                                         |
+| `pnpm dev:db:stop` | stops Postgres; its data stays in the `shepod-dev_postgres-data` volume |
 
 Check that the agent is connected:
 
@@ -60,10 +74,10 @@ curl http://localhost:8080/api/agents
 curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
 ```
 
-For the second, set `SHEPOD_CORE_TOKEN` to the agent's token first, `dev-token-demo` in development. The first lists `demo` as `online`; the second shows `"state":"connected"`. Without Postgres, the core still starts: its `/readyz` answers 503 `database_unavailable`, and the rest works.
+For the second, set `SHEPOD_CORE_TOKEN` in your shell to the agent's token first, the one of `packages/agent/.env`. The first lists `demo` as `online`; the second shows `"state":"connected"`. Without Postgres, the core still starts: its `/readyz` answers 503 `database_unavailable`, and the rest works.
 
 - **Ports:** they must be free. Stop a Docker Compose installation of Shepod first (`docker compose down` in `deploy/compose/`), since it publishes the core on 8080, and any Postgres already listening on 5432.
-- **Another agent:** add its entry to `SHEPOD_CORE_TOKENS` in the `dev:core` script (`demo=dev-token-demo,other=dev-token-other`), restart the core, and start the agent with its own name, token and port: `SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other SHEPOD_HTTP_PORT=8083 pnpm --filter @jbwittner/shepod-agent dev`.
+- **Another agent:** add its entry to `SHEPOD_CORE_TOKENS` in `packages/core/.env` (`demo=dev-token-demo,other=dev-token-other`) and restart the core, then start the agent with its own name, token and port: `SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other SHEPOD_HTTP_PORT=8083 pnpm dev:agent`.
 - **Start over with an empty database:** `docker compose --file compose.dev.yaml down -v`.
 
 All variables are listed in the [configuration guide](configuration.md).

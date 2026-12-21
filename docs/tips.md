@@ -23,7 +23,7 @@
 ## Running locally
 
 - **Check that an agent is connected**: `curl http://localhost:8080/api/agents` lists the agents and their state.
-- **Read an agent's status**, with its token in `SHEPOD_CORE_TOKEN` (`dev-token-demo` with `pnpm dev`):
+- **Read an agent's status**, with its token in `SHEPOD_CORE_TOKEN` (from `packages/agent/.env` with `pnpm dev`):
 
   ```bash
   curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
