@@ -1,1 +1,67 @@
 @import "tailwindcss";
+/* Self-hosted fonts: the page loads nothing from another origin, so a strict CSP holds. */
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Colors of the "Shepod — agents hub" design, each as light-dark(light, dark): color-scheme picks one.
+ * Dark by default; data-theme on <html> (src/lib/theme.ts) switches to light, or to the system's choice.
+ */
+:root {
+  color-scheme: dark;
+  --shepod-canvas: light-dark(#f6f8fa, #0d1117);
+  --shepod-surface: light-dark(#ffffff, #11161d);
+  --shepod-line: light-dark(#d0d7de, #262d36);
+  --shepod-line-strong: light-dark(#c4ccd4, #30363d);
+  --shepod-selected: light-dark(#e3e9ef, #1c2430);
+  --shepod-ink: light-dark(#1f2328, #e6edf3);
+  --shepod-muted: light-dark(#59636e, #8b949e);
+  --shepod-faint: light-dark(#6e7781, #6e7681);
+  --shepod-brand: #5ec4a0;
+  --shepod-on-brand: #08261c;
+  --shepod-mark: light-dark(#1a8f66, #5ec4a0);
+  --shepod-link: light-dark(#127a57, #5ec4a0);
+  --shepod-link-hover: light-dark(#0b5c40, #8fe0c2);
+  --shepod-online: light-dark(#1a7f37, #56d364);
+  --shepod-warning: light-dark(#9a6700, #e3b341);
+  --shepod-danger: light-dark(#cf222e, #f07178);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="system"] {
+  color-scheme: light dark;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --color-canvas: var(--shepod-canvas);
+  --color-surface: var(--shepod-surface);
+  --color-line: var(--shepod-line);
+  --color-line-strong: var(--shepod-line-strong);
+  --color-selected: var(--shepod-selected);
+  --color-ink: var(--shepod-ink);
+  --color-muted: var(--shepod-muted);
+  --color-faint: var(--shepod-faint);
+  --color-brand: var(--shepod-brand);
+  --color-on-brand: var(--shepod-on-brand);
+  --color-mark: var(--shepod-mark);
+  --color-link: var(--shepod-link);
+  --color-link-hover: var(--shepod-link-hover);
+  --color-online: var(--shepod-online);
+  --color-warning: var(--shepod-warning);
+  --color-danger: var(--shepod-danger);
+}
+
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-sm text-ink antialiased;
+  }
+
+  a {
+    @apply text-link hover:text-link-hover;
+  }
+}
