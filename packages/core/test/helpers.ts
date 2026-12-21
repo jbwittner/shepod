@@ -3,14 +3,13 @@ import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
-import type { AgentSummary } from "@jbwittner/shepod-front-api";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { vi } from "vitest";
 import WebSocket from "ws";
 import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
-import { readConfig } from "../src/config.ts";
+import { type CoreConfig, readConfig } from "../src/config.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
 import { type AgentConnection, AgentRegistry } from "../src/registry.ts";
 
@@ -61,14 +60,19 @@ export async function waitForStatus(url: string, status: number, timeoutMs: numb
   }
 }
 
+/** The core's default configuration with the agents' port on 0, since test files run in parallel. */
+export function testConfig(overrides: Partial<CoreConfig> = {}): CoreConfig {
+  return { ...readConfig({}), agentPort: 0, ...overrides };
+}
+
 /** A core listening on a free local port; close() stops it as a SIGTERM would. */
 export type RunningCore = { url: string; app: NestExpressApplication; close(): Promise<void> };
 
 /** Starts the core's HTTP application with no agent and a ready database, with the given options replaced. */
 export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Promise<RunningCore> {
   const options: CoreModuleOptions = {
-    config: readConfig({}),
-    registry: { list: (): AgentSummary[] => [] },
+    config: testConfig(),
+    registry: new AgentRegistry(tokensDir({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     databaseUrl: UNUSED_DATABASE_URL,
     ...overrides,

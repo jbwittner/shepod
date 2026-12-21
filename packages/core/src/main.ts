@@ -1,7 +1,6 @@
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { createAgentServer } from "./agent-socket.ts";
 import { coreTokensDir, databaseUrlFile, readConfig, readDatabaseUrl } from "./config.ts";
 import { CoreModule, prepareApp } from "./core.module.ts";
 import { JsonLogger } from "./json-logger.ts";
@@ -17,9 +16,19 @@ const EXIT_CODE_CLEAN = 0;
 /** Exit code when the shutdown took too long or failed. */
 const EXIT_CODE_FORCED = 1;
 
+/** Exit code when the configuration prevents the core from starting. */
+const EXIT_CODE_INVALID_CONFIGURATION = 1;
+
 const config = readConfig(process.env);
 // Read once: a missing or malformed URL stops the core here, before anything listens.
-const databaseUrl = readDatabaseUrl(databaseUrlFile(config));
+let databaseUrl = "";
+try {
+  databaseUrl = readDatabaseUrl(databaseUrlFile(config));
+} catch (error: unknown) {
+  // The message names the file, never the URL it holds.
+  log("error", "core cannot start", { error: String(error) });
+  process.exit(EXIT_CODE_INVALID_CONFIGURATION);
+}
 const registry = new AgentRegistry(coreTokensDir(config));
 let isShuttingDown = false;
 
@@ -35,12 +44,7 @@ log("info", "core started", {
   agents: registry.knownAgents(),
 });
 
-const agentServer = createAgentServer(registry);
-agentServer.server.listen(config.agentPort, () => {
-  log("info", "agent port open", { port: config.agentPort });
-});
-
-/** Stops answering ready, closes the agents' connections then the HTTP server, and exits. */
+/** Stops answering ready, closes the agents' connections, Postgres and the HTTP server, and exits. */
 async function shutdown(signal: string): Promise<void> {
   if (!isShuttingDown) {
     isShuttingDown = true;
@@ -48,8 +52,7 @@ async function shutdown(signal: string): Promise<void> {
     setTimeout(() => {
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();
-    await agentServer.close();
-    // Nest marks the core as shutting down first (ShutdownState), then closes the HTTP server.
+    // Nest runs the shutdown hooks first (ShutdownState, agents, Postgres), then closes the HTTP server.
     await app.close();
     process.exit(EXIT_CODE_CLEAN);
   }

@@ -1,13 +1,16 @@
 import { type DynamicModule, Module, type Provider } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
-import { AGENT_REGISTRY, type AgentListing, AgentsController } from "./agents.controller.ts";
+import { AgentSocketService } from "./agent-socket.service.ts";
+import { AGENT_REGISTRY, AgentsController } from "./agents.controller.ts";
 import { ApiNotFoundController } from "./api-not-found.controller.ts";
 import type { CoreConfig } from "./config.ts";
+import { CORE_CONFIG } from "./core-config.ts";
 import { DatabaseModule } from "./database.module.ts";
 import { DATABASE_RETRY_DELAY_MS } from "./database-connector.ts";
 import { DatabaseHealth } from "./database-health.ts";
 import { HealthController } from "./health.controller.ts";
+import type { AgentRegistry } from "./registry.ts";
 import { ShutdownState } from "./shutdown-state.ts";
 
 /** Express' header naming the framework, which tells an attacker nothing useful to the user. */
@@ -21,7 +24,7 @@ export type CoreModuleOptions = {
   /** The configuration read from the environment. */
   config: CoreConfig;
   /** The agents the core knows, and those online. */
-  registry: AgentListing;
+  registry: AgentRegistry;
   /** The Postgres URL, read from the database_url secret. */
   databaseUrl: string;
   /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
@@ -30,7 +33,7 @@ export type CoreModuleOptions = {
   databaseHealth?: DatabaseHealth | undefined;
 };
 
-/** The core's root module: health probes, the agents' API and, when built, the front end. */
+/** The core's root module: health probes, the agents' API and WebSocket, Postgres and, when built, the front end. */
 @Module({})
 // biome-ignore lint/complexity/noStaticOnlyClass: Nest builds a dynamic module from a static method of its class.
 export class CoreModule {
@@ -45,6 +48,8 @@ export class CoreModule {
     }
     const providers: Provider[] = [
       ShutdownState,
+      AgentSocketService,
+      { provide: CORE_CONFIG, useValue: options.config },
       { provide: AGENT_REGISTRY, useValue: options.registry },
     ];
     if (options.databaseHealth === undefined) {
