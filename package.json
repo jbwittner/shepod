@@ -13,11 +13,17 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "pnpm lint && pnpm check:modules && pnpm dedupe --check && pnpm typecheck && pnpm test && pnpm build",
-    "check:modules": "node scripts/check-modules.ts"
+    "check:modules": "node scripts/check-modules.ts",
+    "dev": "pnpm dev:db && pnpm run \"/^dev:(core|agent|front)$/\"",
+    "dev:db": "docker compose --file compose.dev.yaml up --detach --wait",
+    "dev:db:stop": "docker compose --file compose.dev.yaml stop",
+    "dev:core": "SHEPOD_DATABASE_URL=postgres://shepod:shepod-dev@127.0.0.1:5432/shepod SHEPOD_CORE_TOKENS=demo=dev-token-demo pnpm --filter @jbwittner/shepod-core dev",
+    "dev:agent": "SHEPOD_AGENT_NAME=demo SHEPOD_CORE_TOKEN=dev-token-demo pnpm --filter @jbwittner/shepod-agent dev",
+    "dev:front": "pnpm --filter @jbwittner/shepod-front dev"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@swc/core": "catalog:"
   },
-  "description": "Contract between the core and the agents: WebSocket messages, contract version."
+  "description": "Shepod, a self-hosted harness for coding agents: the workspace of its modules."
 }

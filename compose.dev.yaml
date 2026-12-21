@@ -1,0 +1,27 @@
+# Postgres for development from sources: the core and the agents run with Node, outside Docker.
+# Started by `pnpm dev` or `pnpm dev:db`. Its password is a fixed development value, also written in the
+# root package.json scripts: never use this file for a real installation.
+name: shepod-dev
+
+services:
+  postgres:
+    # The same image as deploy/compose/compose.yaml, pinned by digest; the tag says which version it is.
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_USER: shepod
+      POSTGRES_DB: shepod
+      POSTGRES_PASSWORD: shepod-dev
+    volumes:
+      # Since Postgres 18, PGDATA is /var/lib/postgresql/18/docker: the volume is mounted one level up.
+      - postgres-data:/var/lib/postgresql
+    # Published on the loopback only: the core, run with Node, reaches it on 127.0.0.1:5432.
+    ports:
+      - 127.0.0.1:5432:5432
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=shepod", "--dbname=shepod"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres-data:
