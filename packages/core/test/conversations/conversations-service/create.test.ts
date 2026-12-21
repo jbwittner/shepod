@@ -1,0 +1,271 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
+import { TurnRefusedError } from "../../../src/conversations/conversations.service.ts";
+import { followed, type ServiceUnderTest, serviceUnderTest, settle } from "../../helpers.ts";
+
+let tested: ServiceUnderTest;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  tested = serviceUnderTest();
+});
+
+afterEach(() => {
+  tested.service.close();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("ConversationsService.create", () => {
+  it("stores the first message, then gives the turn to the agent", async () => {
+    const conversation = await tested.service.create("demo", "Hello\nyou");
+    await settle();
+    expect(conversation).toMatchObject({ agent: "demo", title: "Hello", state: "idle" });
+    const events = tested.store.storedEvents(conversation.id);
+    expect(events.map((event) => event.kind)).toEqual(["user_message", "turn_started"]);
+    expect(tested.gateway.given).toMatchObject([
+      {
+        agent: "demo",
+        turn: {
+          type: "turn_start",
+          conversationId: conversation.id,
+          turnId: events[0]?.turnId,
+          text: "Hello\nyou",
+          hasHistory: false,
+        },
+      },
+    ]);
+  });
+
+  it("titles the conversation with the first line that is not blank, cut at 80 characters", async () => {
+    const titleOf = async (text: string): Promise<string> =>
+      (await tested.service.create("demo", text)).title;
+    expect(await titleOf("\n  \r\n  Fix the build  \r\nplease")).toBe("Fix the build");
+    expect(await titleOf("a".repeat(100))).toBe("a".repeat(80));
+    expect(await titleOf(`${"a".repeat(79)}😀`)).toBe("a".repeat(79));
+    expect(await titleOf("a\u0000b")).toBe("a\ufffdb");
+  });
+
+  it("stores nothing when the agent cannot take a turn", async () => {
+    tested.gateway.refused = { code: "agent_offline", message: "demo is offline" };
+    const failure: unknown = await tested.service
+      .create("demo", "Hello")
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TurnRefusedError);
+    expect(failure).toMatchObject({ reason: tested.gateway.refused });
+    expect(await tested.service.list()).toEqual([]);
+    expect(tested.gateway.given).toEqual([]);
+  });
+
+  it("runs two conversations in parallel", async () => {
+    const first = await tested.service.create("demo", "One");
+    const second = await tested.service.create("demo", "Two");
+    await settle();
+    expect(tested.gateway.given.map((given) => given.turn.conversationId)).toEqual([
+      first.id,
+      second.id,
+    ]);
+  });
+
+  it("stores the text in one event per 100 ms, and before the tool that follows it", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    listener.onEvent({ kind: "text_delta", text: "I " });
+    listener.onEvent({ kind: "text_delta", text: "read" });
+    await vi.advanceTimersByTimeAsync(99);
+    expect(tested.store.storedEvents(id)).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    listener.onEvent({ kind: "text_delta", text: " it." });
+    listener.onEvent({ kind: "tool_started", toolUseId: "t1", name: "Read", summary: "a.ts" });
+    listener.onEvent({ kind: "text_delta", text: "Done" });
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { number: 3, kind: "text", text: "I read" },
+      { number: 4, kind: "text", text: " it." },
+      { number: 5, kind: "tool_started", name: "Read" },
+      { number: 6, kind: "text", text: "Done" },
+      { number: 7, kind: "turn_completed" },
+    ]);
+  });
+
+  it("publishes each event once it is stored, in order", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    const isStored: boolean[] = [];
+    tested.events.subscribe(id, {
+      onEvent: (event) => {
+        isStored.push(tested.store.storedEvents(id).at(-1)?.number === event.number);
+      },
+      onClose: () => {},
+    });
+    const received = followed(tested.events, id);
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    const append = vi.spyOn(tested.store, "append");
+    let store = (): void => {};
+    append.mockImplementationOnce(async (...call) => {
+      await new Promise<void>((resolve) => {
+        store = resolve;
+      });
+      return tested.store.append(...call);
+    });
+    listener.onEvent({ kind: "context_lost" });
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(received.map((event) => event.kind)).toEqual(["turn_started"]);
+    store();
+    await settle();
+    expect(received).toEqual(tested.store.storedEvents(id).slice(1));
+    expect(isStored).toEqual([true, true, true]);
+  });
+
+  it("ignores what an agent reports after the end of its turn", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    listener.onEvent({ kind: "completed" });
+    listener.onEvent({ kind: "text_delta", text: "late" });
+    listener.onEvent({ kind: "stopped" });
+    listener.onLost();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(tested.store.storedEvents(id).map((event) => event.kind)).toEqual([
+      "user_message",
+      "turn_started",
+      "turn_completed",
+    ]);
+  });
+
+  it("fails the running and the waiting turns when the agent's connection is lost", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    await tested.service.addTurn(id, "And then?");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    listener.onEvent({ kind: "text_delta", text: "Half" });
+    listener.onLost();
+    listener.onLost();
+    await settle();
+    const message = "The agent disconnected, turn lost.";
+    expect(tested.store.storedEvents(id).slice(3)).toMatchObject([
+      { kind: "text", text: "Half" },
+      { kind: "turn_failed", message },
+      { kind: "turn_failed", message },
+    ]);
+    expect(tested.gateway.given).toHaveLength(1);
+    expect(tested.gateway.stops).toEqual([]);
+  });
+
+  it("fails the turn when the agent does not take it", async () => {
+    tested.gateway.isTakingTurns = false;
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    expect(tested.store.storedEvents(id).slice(1)).toMatchObject([
+      { kind: "turn_started" },
+      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+    ]);
+  });
+
+  it("fails the turn once when the connection is lost while it is given", async () => {
+    tested.gateway.isTakingTurns = false;
+    tested.gateway.onStart = (given) => {
+      given.listener.onEvent({ kind: "context_lost" });
+      given.listener.onLost();
+    };
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    expect(tested.store.storedEvents(id).map((event) => event.kind)).toEqual([
+      "user_message",
+      "turn_started",
+      "context_lost",
+      "turn_failed",
+    ]);
+  });
+
+  it("fails the turn when the gateway throws", async () => {
+    tested.gateway.onStart = () => {
+      throw new Error("socket");
+    };
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    expect(tested.store.storedEvents(id).at(-1)).toMatchObject({ kind: "turn_failed" });
+  });
+
+  it("stops the agent when an event cannot be stored, and records the failure 5 s later", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    const received = followed(tested.events, id);
+    await settle();
+    const { listener, turn } = tested.gateway.turnAt(0);
+    tested.store.failure = "before";
+    listener.onEvent({ kind: "context_lost" });
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.stops).toEqual([{ agent: "demo", turnId: turn.turnId }]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    tested.store.failure = "none";
+    expect(tested.store.storedEvents(id)).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { kind: "turn_failed", message: "The database was unavailable, turn lost." },
+    ]);
+    expect(received).toEqual(tested.store.storedEvents(id).slice(1));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps retrying while the database is down, and keeps the reason of a lost connection", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    tested.store.failure = "before";
+    tested.gateway.turnAt(0).listener.onLost();
+    await vi.advanceTimersByTimeAsync(60_000);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+    ]);
+  });
+
+  it("publishes what was stored although the database reported a failure", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    const received = followed(tested.events, id);
+    await settle();
+    tested.store.failure = "after_commit";
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(received.map((event) => event.kind)).toEqual(["turn_started", "turn_completed"]);
+  });
+
+  it("fails the turn that could not be marked running", async () => {
+    const start = vi.spyOn(tested.store, "startNextTurn");
+    start.mockImplementationOnce(async (conversationId) => {
+      tested.store.failure = "after_commit";
+      return tested.store.startNextTurn(conversationId);
+    });
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    expect(await tested.service.find(id).catch((error: unknown) => error)).toBeInstanceOf(
+      StoreUnavailableError,
+    );
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(tested.gateway.given).toEqual([]);
+    expect(await tested.service.find(id)).toMatchObject({ state: "idle" });
+    expect(tested.store.storedEvents(id).at(-1)).toMatchObject({ kind: "turn_failed" });
+  });
+
+  it("never runs a message it reported as not stored", async () => {
+    tested.store.failure = "after_commit";
+    await expect(tested.service.create("demo", "Hello")).rejects.toThrow(StoreUnavailableError);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(tested.gateway.given).toEqual([]);
+    const [id = ""] = tested.store.storedIds();
+    expect(tested.store.storedEvents(id).map((event) => event.kind)).toEqual([
+      "user_message",
+      "turn_failed",
+    ]);
+  });
+});

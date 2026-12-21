@@ -2,9 +2,12 @@ import { type DynamicModule, Module } from "@nestjs/common";
 import { TerminusModule } from "@nestjs/terminus";
 import { TypeOrmModule } from "@nestjs/typeorm";
 
+import { ConversationStore } from "../conversations/conversation-store.ts";
 import { DATABASE_RETRY_DELAY, DatabaseConnector } from "./database-connector.ts";
 import { DatabaseHealth } from "./database-health.ts";
-import { DATABASE_CHECK_TIMEOUT_MS, TerminusDatabaseHealth } from "./terminus-database-health.ts";
+import { databaseOptions } from "./database-options.ts";
+import { TerminusDatabaseHealth } from "./terminus-database-health.ts";
+import { TypeormConversationStore } from "./typeorm-conversation-store.ts";
 
 /** What the database module is built from. */
 export type DatabaseModuleOptions = {
@@ -14,33 +17,26 @@ export type DatabaseModuleOptions = {
   retryDelayMs: number;
 };
 
-/** Postgres through TypeORM, connected in the background, and its health for /readyz. */
+/** Postgres through TypeORM, connected in the background: the conversations, and its health for /readyz. */
 @Module({})
 export class DatabaseModule {
-  /** The module for this URL; it exports DatabaseHealth. */
+  /** The module for this URL; it exports DatabaseHealth and ConversationStore. */
   static register(options: DatabaseModuleOptions): DynamicModule {
     return {
       module: DatabaseModule,
       imports: [
-        TypeOrmModule.forRoot({
-          type: "postgres",
-          url: options.url,
-          // No tables yet; schema changes will come from migrations, never from synchronize.
-          synchronize: false,
-          entities: [],
-          // DatabaseConnector connects in the background, so that startup never waits for Postgres.
-          manualInitialization: true,
-          // A connection attempt that hangs fails in time, so that retries and shutdown go on.
-          extra: { connectionTimeoutMillis: DATABASE_CHECK_TIMEOUT_MS },
-        }),
+        // DatabaseConnector connects in the background, so that startup never waits for Postgres.
+        TypeOrmModule.forRoot({ ...databaseOptions(options.url), manualInitialization: true }),
         TerminusModule,
       ],
       providers: [
         { provide: DATABASE_RETRY_DELAY, useValue: options.retryDelayMs },
         DatabaseConnector,
+        TypeormConversationStore,
+        { provide: ConversationStore, useExisting: TypeormConversationStore },
         { provide: DatabaseHealth, useClass: TerminusDatabaseHealth },
       ],
-      exports: [DatabaseHealth],
+      exports: [DatabaseHealth, ConversationStore],
     };
   }
 }

@@ -2,6 +2,7 @@ import { DataSource } from "typeorm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DatabaseConnector } from "../../../src/database/database-connector.ts";
+import { TypeormConversationStore } from "../../../src/database/typeorm-conversation-store.ts";
 import { closedPort } from "../../helpers.ts";
 
 /** Short retry delay, so that the test sees several attempts quickly. */
@@ -20,7 +21,11 @@ describe("DatabaseConnector.beforeApplicationShutdown", () => {
       url: `postgres://u:p@127.0.0.1:${port}/db`,
     });
     const attempts = vi.spyOn(dataSource, "initialize");
-    const connector = new DatabaseConnector(dataSource, TEST_RETRY_DELAY_MS);
+    const connector = new DatabaseConnector(
+      dataSource,
+      new TypeormConversationStore(dataSource),
+      TEST_RETRY_DELAY_MS,
+    );
     connector.onApplicationBootstrap();
     await new Promise((resolve) => {
       setTimeout(resolve, TEST_RETRY_DELAY_MS * 4);
@@ -32,5 +37,15 @@ describe("DatabaseConnector.beforeApplicationShutdown", () => {
       setTimeout(resolve, TEST_RETRY_DELAY_MS * 4);
     });
     expect(attempts.mock.calls.length).toBe(attemptsAtShutdown);
+  });
+
+  it("closes the store with the connection", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const dataSource = new DataSource({ type: "postgres", url: "postgres://u:p@127.0.0.1:1/db" });
+    const store = new TypeormConversationStore(dataSource);
+    const close = vi.spyOn(store, "close");
+    const connector = new DatabaseConnector(dataSource, store, TEST_RETRY_DELAY_MS);
+    await connector.beforeApplicationShutdown();
+    expect(close).toHaveBeenCalledOnce();
   });
 });

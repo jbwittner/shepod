@@ -14,6 +14,8 @@ import { SessionCookies } from "./api/session-cookies.ts";
 import { ShutdownState } from "./api/shutdown-state.ts";
 import type { CoreConfig } from "./config/config.ts";
 import { CORE_CONFIG } from "./config/core-config.ts";
+import { ConversationStore } from "./conversations/conversation-store.ts";
+import { EventStream } from "./conversations/event-stream.ts";
 import { DatabaseModule } from "./database/database.module.ts";
 import { DATABASE_RETRY_DELAY_MS } from "./database/database-connector.ts";
 import { DatabaseHealth } from "./database/database-health.ts";
@@ -39,8 +41,10 @@ export type CoreModuleOptions = {
   databaseUrl: string;
   /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
   databaseRetryDelayMs?: number | undefined;
-  /** Tests only: a fake health, which replaces Postgres entirely. */
+  /** Tests only: a fake health, which replaces Postgres entirely; it needs a conversationStore too. */
   databaseHealth?: DatabaseHealth | undefined;
+  /** Tests only: a store to use instead of Postgres. */
+  conversationStore?: ConversationStore | undefined;
 };
 
 /** The core's root module: health probes, the session gate, the agents' API and WebSocket, Postgres and, when built, the front end. */
@@ -58,6 +62,7 @@ export class CoreModule {
     const providers: Provider[] = [
       ShutdownState,
       AgentSocketService,
+      EventStream,
       { provide: CORE_CONFIG, useValue: options.config },
       { provide: AGENT_REGISTRY, useValue: options.registry },
       { provide: FRONT_TOKEN, useValue: options.frontToken },
@@ -70,6 +75,9 @@ export class CoreModule {
       imports.push(DatabaseModule.register({ url: options.databaseUrl, retryDelayMs }));
     } else {
       providers.push({ provide: DatabaseHealth, useValue: options.databaseHealth });
+    }
+    if (options.conversationStore !== undefined) {
+      providers.push({ provide: ConversationStore, useValue: options.conversationStore });
     }
     return {
       module: CoreModule,
