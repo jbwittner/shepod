@@ -69,7 +69,7 @@ The core logs `"database connected"` once it reaches Postgres, or `"database con
 pnpm format      # fix formatting and import order, Markdown, YAML and Svelte included
 pnpm check       # everything the CI checks; must pass before a commit
 pnpm --filter @jbwittner/shepod-core test                 # one module's tests
-pnpm --filter @jbwittner/shepod-core exec vitest run test/registry/accept.test.ts -t "second instance"   # one test
+pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept.test.ts -t "second instance"   # one test
 ```
 
 ## 5. Make a change

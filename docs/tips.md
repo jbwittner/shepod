@@ -10,7 +10,7 @@
 
 - **Run one test file, or one test**: `pnpm --filter <package> exec vitest run <file> -t "<test name>"`.
 - **Watch mode**: `pnpm --filter <package> exec vitest` reruns the tests on each change.
-- **Where a test goes**: `src/registry.ts` → `test/registry/<method>.test.ts`; an HTTP route counts as a method (`test/app/get-livez.test.ts`). Shared test code goes in the module's `test/helpers.ts`.
+- **Where a test goes**: `src/agents/registry.ts` → `test/agents/registry/<method>.test.ts`; an HTTP route counts as a method (`test/app/get-livez.test.ts`). Shared test code goes in the module's `test/helpers.ts`.
 
 - **`pnpm check` fails on the Postgres tests**: they start a real Postgres with Docker (Testcontainers). Start Docker and run the check again.
 

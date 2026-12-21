@@ -17,7 +17,7 @@ pnpm install
 pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit (needs Docker)
 pnpm format    # biome check --write: formatting and import order
 pnpm --filter @jbwittner/shepod-core test                                          # one module's tests
-pnpm --filter @jbwittner/shepod-core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
+pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
 
 - **Biome formats more than TypeScript:** it also formats Markdown, YAML (the compose files) and Svelte, and `pnpm lint` fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
@@ -57,6 +57,12 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
   - the core finds the agent from the token: it compares the token in constant time against `core_tokens/<agent>`, rereading those files on each connection;
   - the core rejects the agent with the close codes of `CloseCode`: wrong agent name, contract version other than the current or the previous one (`isSupportedProtocolVersion`), or a second live instance of the same agent (`instanceId`);
   - the agent's `/status` is authenticated with the same token, and reports the last rejection reason.
+- **Folders in `core` and `agent`:** `main.ts`, `index.ts` and the root module (`core.module.ts`, `agent.module.ts`) stay at the root of `src/`; the rest goes in a folder by role:
+  - `api/`: HTTP controllers, guards and filters, and what only they use (`shutdown-state.ts`);
+  - `config/`: environment variables, secrets and what is read from them;
+  - `database/` (core): the TypeORM module, the connector and the Postgres health check;
+  - `agents/` (core): the agents' registry and WebSocket server; `core-connection/` (agent): the WebSocket to the core and the `hello`;
+  - `common/`: what every folder uses (`log.ts`, `json-logger.ts`, `http-status.ts`).
 - **Configuration and secrets:**
   - configuration comes from environment variables, which carry names, paths and ports only (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md));
   - secrets are **always files** under `SHEPOD_SECRETS_DIR` (default `/run/secrets`), reread on each use, never environment variables. The one exception is `database_url`, read once at startup by the core, as TypeORM keeps a connection pool;
@@ -104,9 +110,9 @@ These rules were set by the project owner and apply to every change.
 - Code shared by tests goes in the module's `test/helpers.ts`.
 
 ```
-src/registry.ts                  ← class AgentRegistry
-test/registry/authenticate.test.ts
-test/registry/accept.test.ts
+src/agents/registry.ts                  ← class AgentRegistry
+test/agents/registry/authenticate.test.ts
+test/agents/registry/accept.test.ts
 test/helpers.ts
 ```
 
@@ -179,7 +185,7 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
 
 ## Conventions
 
-- Logs are one JSON object per line on stdout (`log.ts` in each server module). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
+- Logs are one JSON object per line on stdout (`common/log.ts` in each server module). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
 - Code is written so it can be tested without a network:
   - `CoreModule.register(options)` and `AgentModule.register(options)` build the root module from values; tests start the real application on port 0 with `startCore` and `startAgent` (`test/helpers.ts`);
   - the exception: the core's Postgres tests start a real Postgres with Testcontainers, so `pnpm check` needs Docker;
