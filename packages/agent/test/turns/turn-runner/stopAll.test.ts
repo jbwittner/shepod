@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createRunner, settle, turnStart } from "../../helpers.ts";
-
-const FIRST = turnStart();
-const SECOND = turnStart({ turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0b", text: "Next" });
-const OTHER = turnStart({
-  conversationId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c02",
-  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0c",
-});
+import { createRunner, FIRST, OTHER, SECOND, settle } from "../../helpers.ts";
 
 beforeEach(() => {
   vi.useFakeTimers();

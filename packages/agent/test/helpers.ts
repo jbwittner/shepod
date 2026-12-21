@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ import {
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
@@ -160,7 +160,7 @@ export function connectionTo(
 ): CoreConnection {
   return new CoreConnection({
     url,
-    hello: DEMO_HELLO,
+    hello: () => DEMO_HELLO,
     readToken: () => "t",
     onMessage: () => {},
     onLost: () => {},
@@ -180,12 +180,35 @@ export function turnStart(overrides: Partial<TurnStart> = {}): TurnStart {
   };
 }
 
+/** The first turn of the demo conversation. */
+export const FIRST: TurnStart = turnStart();
+
+/** The turn after FIRST, in the same conversation. */
+export const SECOND: TurnStart = turnStart({
+  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0b",
+  text: "Next",
+});
+
+/** The turn after SECOND, in the same conversation. */
+export const THIRD: TurnStart = turnStart({
+  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0d",
+  text: "Last",
+});
+
+/** A turn of another conversation. */
+export const OTHER: TurnStart = turnStart({
+  conversationId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c02",
+  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0c",
+});
+
 /** One turn a fake driver was asked to run, and what the test makes it do. */
 export type FakeRun = {
   turn: DriverTurn;
   signal: AbortSignal;
   /** Whether the conversation's folder existed when the driver was started. */
   hadFolder: boolean;
+  /** Whether nobody reads the events any more, or all were read. */
+  isClosed(): boolean;
   /** Gives this event. */
   give(event: AgentEvent): void;
   /** Ends the turn, without any event of its own. */
@@ -205,6 +228,7 @@ export class FakeDriver implements AgentDriver {
       turn,
       signal,
       hadFolder: existsSync(turn.folder),
+      isClosed: () => events.destroyed,
       give: (event) => {
         events.write(event);
       },
@@ -240,10 +264,13 @@ export type TestRunner = {
   eventsOf(turn: TurnStart): AgentEvent[];
 };
 
-/** Creates a runner that misses nothing, with the given options replaced. */
+/** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
   const home = mkdtempSync(join(tmpdir(), "shepod-home-"));
+  onTestFinished(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,

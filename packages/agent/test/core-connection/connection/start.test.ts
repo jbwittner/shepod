@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CoreConnection } from "../../../src/core-connection/connection.ts";
 import {
   connectionTo,
+  DEMO_HELLO,
   type FakeCore,
   startFakeCore,
   turnStart,
@@ -147,5 +148,27 @@ describe("CoreConnection.start", () => {
       expect(connection?.state.lastError).toBe("no");
     });
     expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("builds its hello again for each connection: what was missing may no longer be", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    let missing = ["writable home /data"];
+    connection = connectionTo(core.url, { hello: () => ({ ...DEMO_HELLO, missing }) });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    missing = [];
+    core.disconnect();
+    await vi.waitFor(
+      () => {
+        expect(core?.received).toHaveLength(2);
+      },
+      { timeout: 3_000 },
+    );
+    expect(core.received).toEqual([
+      { ...DEMO_HELLO, missing: ["writable home /data"] },
+      { ...DEMO_HELLO, missing: [] },
+    ]);
   });
 });

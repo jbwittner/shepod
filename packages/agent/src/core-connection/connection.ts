@@ -30,7 +30,8 @@ const RETRY_DELAY_FACTOR = 2;
 /** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
   url: string;
-  hello: Hello;
+  /** Called for each connection, since what the agent lacks may change between two of them. */
+  hello: () => Hello;
   /** Called before each attempt; undefined when the agent has no token, which retries later. */
   readToken: () => string | undefined;
   /** Receives the turns to start and to stop, once the core has welcomed the agent. */
@@ -103,7 +104,7 @@ export class CoreConnection {
       let errorBeforeClose: string | undefined;
 
       ws.on("open", () => {
-        ws.send(JSON.stringify(this.#options.hello));
+        ws.send(JSON.stringify(this.#options.hello()));
       });
 
       ws.on("message", (data) => {

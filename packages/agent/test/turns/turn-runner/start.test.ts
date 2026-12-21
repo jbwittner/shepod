@@ -1,18 +1,18 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AgentEvent } from "@jbwittner/shepod-common";
+import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
-import { createRunner, settle, turnStart } from "../../helpers.ts";
+import { createRunner, FIRST, OTHER, SECOND, settle, THIRD, turnStart } from "../../helpers.ts";
 
-const FIRST = turnStart();
-const SECOND = turnStart({ turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0b", text: "Next" });
-const THIRD = turnStart({ turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0d", text: "Last" });
-const OTHER = turnStart({
-  conversationId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c02",
-  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0c",
-});
+/** An error that throws again when its message is read. */
+class UnreadableError extends Error {
+  /** Throws, as a faulty library could. */
+  override get message(): string {
+    throw new Error("unreadable");
+  }
+}
 
 let output: MockInstance<typeof console.log>;
 
@@ -110,19 +110,70 @@ describe("TurnRunner.start", () => {
     expect(logged()).not.toContain("secret");
   });
 
-  it.each([new Error(""), undefined, "a text", Object.create(null)])(
-    "fails the turn with a clear message when the driver throws %o",
-    async (thrown: unknown) => {
+  it.each<[string, unknown]>([
+    ["an error without a message", new Error("")],
+    ["an error whose message is an object", Object.assign(new Error("x"), { message: { a: 1 } })],
+    ["an error whose name cannot be logged", Object.assign(new Error(""), { name: 1n })],
+    ["an error whose message cannot be read", new UnreadableError()],
+    ["nothing", undefined],
+    ["a text", "a text"],
+    ["an object without a prototype", Object.create(null)],
+  ])(
+    "fails the turn and goes on with the next one when the driver throws %s",
+    async (_, thrown) => {
       const { runner, driver, eventsOf } = createRunner();
       runner.start(FIRST);
+      runner.start(SECOND);
       await settle();
       driver.runs[0]?.fail(thrown);
       await settle();
       expect(eventsOf(FIRST)).toEqual([
         { kind: "failed", message: "The agent failed without saying why." },
       ]);
+      expect(driver.runs).toHaveLength(2);
+      driver.runs[1]?.give({ kind: "completed" });
+      driver.runs[1]?.end();
+      await expect(runner.stopAll()).resolves.toBeUndefined();
     },
   );
+
+  it("goes on with the next turn even when an event cannot be sent", async () => {
+    const send = vi.fn<(event: TurnEvent) => void>().mockImplementation(() => {
+      throw new Error("not sent");
+    });
+    const { runner, driver } = createRunner({ send });
+    runner.start(FIRST);
+    runner.start(SECOND);
+    await settle();
+    driver.runs[0]?.end();
+    await settle();
+    expect(driver.runs).toHaveLength(2);
+  });
+
+  it("fails the turn at a malformed event and stops its driver, even one that hangs", async () => {
+    const signals: AbortSignal[] = [];
+    const { runner, eventsOf } = createRunner({
+      driver: {
+        async *runTurn(_turn, signal): AsyncGenerator<AgentEvent> {
+          signals.push(signal);
+          try {
+            yield { kind: "text_delta" } as AgentEvent;
+          } finally {
+            await new Promise<void>(() => {});
+          }
+        },
+      },
+    });
+    runner.start(FIRST);
+    runner.start(SECOND);
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([
+      { kind: "failed", message: "The agent gave an event that cannot be read." },
+    ]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(signals).toHaveLength(2);
+  });
 
   it("still ends the turn when the driver's final event is malformed", async () => {
     const { runner, driver, eventsOf } = createRunner();

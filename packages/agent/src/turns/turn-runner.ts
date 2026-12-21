@@ -26,6 +26,9 @@ const DRIVER_END_TIMEOUT_MS = 10_000;
 /** What the user reads when a driver ends without saying how the turn ended. */
 const NO_FINAL_EVENT_MESSAGE = "The agent ended the turn without finishing its answer.";
 
+/** What the user reads when a driver gives something that is not an event of the contract. */
+const MALFORMED_EVENT_MESSAGE = "The agent gave an event that cannot be read.";
+
 /** What the runner needs: who runs the turns, where, what the agent lacks, and where events go. */
 export type TurnRunnerOptions = {
   driver: AgentDriver;
@@ -47,7 +50,9 @@ type Turn = {
   /** True once its final event is sent, or its connection lost: nothing more is sent. */
   hasEnded: boolean;
   timer: NodeJS.Timeout | undefined;
-  /** Resolved when the driver takes too long to end: the conversation then goes on without it. */
+  /** True once the driver took too long to end: the conversation goes on without it. */
+  isGivenUp: boolean;
+  /** Resolved when the driver is given up. */
   givenUp: PromiseWithResolvers<undefined>;
 };
 
@@ -78,6 +83,7 @@ export class TurnRunner {
         isDriverStarted: false,
         hasEnded: false,
         timer: undefined,
+        isGivenUp: false,
         givenUp: Promise.withResolvers<undefined>(),
       };
       this.#turns.set(turnId, turn);
@@ -120,16 +126,22 @@ export class TurnRunner {
 
   /** Runs the turn after this previous run, unless it ended while waiting; never rejects. */
   async #run(turn: Turn, previousRun: Promise<void> | undefined): Promise<void> {
+    const { turnId } = turn.start;
     await previousRun;
     if (!turn.hasEnded) {
       turn.isDriverStarted = true;
-      await Promise.race([this.#drive(turn), turn.givenUp.promise]);
+      try {
+        await Promise.race([this.#drive(turn), turn.givenUp.promise]);
+      } catch (error: unknown) {
+        // The next turns of the conversation wait for this run: it must end well whatever happens.
+        log("error", "a turn could not be ended", { turnId, error: describeError(error).name });
+      }
       clearTimeout(turn.timer);
     }
-    this.#turns.delete(turn.start.turnId);
+    this.#turns.delete(turnId);
   }
 
-  /** Follows the driver until it ends, then ends the turn if the driver did not; never rejects. */
+  /** Follows the driver until it ends, then ends the turn if the driver did not. */
   async #drive(turn: Turn): Promise<void> {
     const { conversationId, turnId, text, hasHistory } = turn.start;
     const { signal } = turn.controller;
@@ -143,22 +155,42 @@ export class TurnRunner {
         mkdirSync(folder, { recursive: true });
         const driverTurn = { conversationId, text, hasHistory, folder };
         for await (const event of this.#options.driver.runTurn(driverTurn, signal)) {
-          this.#report(turn, event);
+          if (turn.isGivenUp) {
+            // Leaving the loop closes the driver's iterator.
+            break;
+          }
+          this.#receive(turn, event);
         }
       }
     } catch (error: unknown) {
-      failure = "";
-      let errorName: string = typeof error;
-      if (error instanceof Error) {
-        failure = error.message;
-        errorName = error.name;
-      }
-      // Its message goes to the user only: it may quote the conversation.
-      if (!signal.aborted) {
-        log("error", "a driver failed", { turnId, error: errorName });
+      const { name, message } = describeError(error);
+      failure = message;
+      // The message goes to the user only: it may quote the conversation.
+      if (signal.aborted) {
+        log("info", "a driver ended with an error once asked to stop", { turnId, error: name });
+      } else {
+        log("error", "a driver failed", { turnId, error: name });
       }
     }
-    if (signal.aborted) {
+    this.#end(turn, failure);
+  }
+
+  /** Reports what the driver gave; something malformed ends the turn and stops the driver. */
+  #receive(turn: Turn, event: AgentEvent): void {
+    try {
+      this.#report(turn, event);
+    } catch (error: unknown) {
+      // Handled here: an error thrown in the loop would wait for the driver to close, without limit.
+      const { name } = describeError(error);
+      log("error", "a driver's event was refused", { turnId: turn.start.turnId, error: name });
+      this.#end(turn, MALFORMED_EVENT_MESSAGE);
+      this.#abort(turn);
+    }
+  }
+
+  /** Ends the turn, if it has not ended: as stopped when that was asked, otherwise failed with this message. */
+  #end(turn: Turn, failure: string): void {
+    if (turn.controller.signal.aborted) {
       this.#report(turn, { kind: AgentEventKind.stopped });
     } else {
       this.#report(turn, { kind: AgentEventKind.failed, message: failure });
@@ -204,10 +236,33 @@ export class TurnRunner {
         const { conversationId, turnId } = turn.start;
         log("error", "a driver did not end in time, given up", { conversationId, turnId });
         this.#report(turn, { kind: AgentEventKind.stopped });
+        turn.isGivenUp = true;
         turn.givenUp.resolve(undefined);
       } else {
         this.#abort(turn);
       }
     }, DRIVER_END_TIMEOUT_MS);
   }
+}
+
+/** The name and message of what a driver threw; an empty message when it gives none that can be read. */
+function describeError(error: unknown): { name: string; message: string } {
+  const description = { name: typeof error as string, message: "" };
+  try {
+    if (error instanceof Error) {
+      // Read as unknown: nothing makes an error's fields texts once running.
+      const fields: { name: unknown; message: unknown } = error;
+      const name = fields.name;
+      if (typeof name === "string") {
+        description.name = name;
+      }
+      const message = fields.message;
+      if (typeof message === "string") {
+        description.message = message;
+      }
+    }
+  } catch {
+    // Reading the error failed too: what was read so far describes it.
+  }
+  return description;
 }

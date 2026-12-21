@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
-import { createRunner, settle, turnStart } from "../../helpers.ts";
-
-const FIRST = turnStart();
-const SECOND = turnStart({ turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0b", text: "Next" });
-const THIRD = turnStart({ turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0d", text: "Last" });
+import { createRunner, FIRST, SECOND, settle, THIRD } from "../../helpers.ts";
 
 let output: MockInstance<typeof console.log>;
 
@@ -39,15 +35,19 @@ describe("TurnRunner.stop", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("gives stopped when the driver throws after the stop", async () => {
+  it("gives stopped when the driver throws after the stop, and logs only the name of the error", async () => {
     const { runner, driver, eventsOf } = createRunner();
     runner.start(FIRST);
     await settle();
     runner.stop(FIRST.turnId);
-    driver.runs[0]?.fail(new Error("aborted by user"));
+    driver.runs[0]?.fail(new RangeError("secret reason"));
     await settle();
     expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
     expect(loggedErrors()).toEqual([]);
+    expect(output).toHaveBeenCalledTimes(1);
+    expect(output.mock.calls[0]?.[0]).toContain('"level":"info"');
+    expect(output.mock.calls[0]?.[0]).toContain("RangeError");
+    expect(output.mock.calls[0]?.[0]).not.toContain("secret");
   });
 
   it("keeps the driver's own final event when it completes although it was asked to stop", async () => {
@@ -150,6 +150,18 @@ describe("TurnRunner.stop", () => {
     expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
     expect(eventsOf(SECOND)).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("closes a driver given up at its next event", async () => {
+    const { runner, driver } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(driver.runs[0]?.isClosed()).toBe(false);
+    driver.runs[0]?.give({ kind: "text_delta", text: "late" });
+    await settle();
+    expect(driver.runs[0]?.isClosed()).toBe(true);
   });
 
   it("does not give the driver more time when asked again", async () => {

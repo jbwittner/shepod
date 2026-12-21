@@ -1,6 +1,7 @@
 import {
   type AgentEvent,
   AgentEventKind,
+  AgentEventSchema,
   cutText,
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
@@ -17,7 +18,7 @@ const UNEXPLAINED_FAILURE_MESSAGE = "The agent failed without saying why.";
 
 /**
  * The same event as the core accepts it: a long text split, the other fields cut; none for an
- * empty text. Each is rebuilt, since the core refuses an event with a field it does not know.
+ * empty text. Rebuilt without the fields the contract does not know; throws on a malformed event.
  */
 export function fitEvent(event: AgentEvent): AgentEvent[] {
   let fitted: AgentEvent[];
@@ -40,11 +41,16 @@ export function fitEvent(event: AgentEvent): AgentEvent[] {
   } else {
     fitted = [{ kind: event.kind }];
   }
-  return fitted;
+  // A driver translates what an SDK gives, whose types may be wrong once running.
+  return fitted.map((each) => AgentEventSchema.parse(each));
 }
 
-/** The text in as many events as it needs, never cut in the middle of a character. */
-function splitText(text: string): AgentEvent[] {
+/** The text in as many events as it needs, never cut in the middle of a character; throws if not a text. */
+function splitText(text: unknown): AgentEvent[] {
+  // Checked before the loop, which would never end on a list.
+  if (typeof text !== "string") {
+    throw new TypeError("the text of an event is not a text");
+  }
   const events: AgentEvent[] = [];
   let rest = text;
   while (rest !== "") {

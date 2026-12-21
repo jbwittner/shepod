@@ -46,7 +46,7 @@ function currentMissing(): string[] {
 
 const connection = new CoreConnection({
   url: config.coreUrl,
-  hello: helloMessage(config.agent, version, instanceId, currentMissing()),
+  hello: () => helloMessage(config.agent, version, instanceId, currentMissing()),
   readToken: currentCoreToken,
   // No driver runs the turns yet: the Claude driver brings the runner that these two will call.
   onMessage: () => {},

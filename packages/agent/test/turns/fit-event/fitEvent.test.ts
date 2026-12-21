@@ -80,4 +80,16 @@ describe("fitEvent", () => {
       expect(fitted.every((each) => AgentEventSchema.safeParse(each).success)).toBe(true);
     }
   });
+
+  it.each([
+    { kind: "text_delta" },
+    { kind: "text_delta", text: ["a"] },
+    { kind: "text_delta", text: 5 },
+    { kind: "tool_finished", toolUseId: "1", isError: "yes" },
+    { kind: "failed" },
+    { kind: "other" },
+    undefined,
+  ])("throws on %o, which is not an event", (event: unknown) => {
+    expect(() => fitEvent(event as AgentEvent)).toThrow();
+  });
 });
