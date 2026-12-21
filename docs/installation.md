@@ -1,6 +1,6 @@
 # Installation
 
-Shepod runs as one **core** (the API, the front end and the agents' WebSocket), its **Postgres** database, and one container per **agent**. This guide installs it with Docker Compose. The [configuration guide](configuration.md) lists every variable and endpoint.
+Shepod runs as one **core** (the API, the front end and the agents' WebSocket), its **Postgres** database, and one container per **agent**. This guide installs it with Docker Compose; to run the core and an agent from sources with Node, without Docker, see [Getting started to develop](development.md#3-run-shepod-from-sources-without-docker). The [configuration guide](configuration.md) lists every variable and endpoint.
 
 ## Requirements
 
