@@ -16,7 +16,6 @@ export type DatabaseModuleOptions = {
 
 /** Postgres through TypeORM, connected in the background, and its health for /readyz. */
 @Module({})
-// biome-ignore lint/complexity/noStaticOnlyClass: Nest builds a dynamic module from a static method of its class.
 export class DatabaseModule {
   /** The module for this URL; it exports DatabaseHealth. */
   static register(options: DatabaseModuleOptions): DynamicModule {

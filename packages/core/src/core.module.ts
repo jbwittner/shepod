@@ -39,7 +39,6 @@ export type CoreModuleOptions = {
 
 /** The core's root module: health probes, the agents' API and WebSocket, Postgres and, when built, the front end. */
 @Module({})
-// biome-ignore lint/complexity/noStaticOnlyClass: Nest builds a dynamic module from a static method of its class.
 export class CoreModule {
   /** The module for these options; it serves the front end only when SHEPOD_STATIC_DIR is set. */
   static register(options: CoreModuleOptions): DynamicModule {

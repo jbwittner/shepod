@@ -16,7 +16,6 @@ const ETAG_SETTING = "etag";
 
 /** The agent's root module: its read-only HTTP API on port 8082, and its connection to the core. */
 @Module({})
-// biome-ignore lint/complexity/noStaticOnlyClass: Nest builds a dynamic module from a static method of its class.
 export class AgentModule {
   /** The module for these options. */
   static register(options: AgentModuleOptions): DynamicModule {
