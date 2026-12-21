@@ -1,4 +1,6 @@
-import { ReadySchema, ReadyStatus } from "@jbwittner/shepod-common";
+import { CorePath, ReadySchema, ReadyStatus } from "@jbwittner/shepod-common";
+
+import type { Fetcher } from "./session.ts";
 
 /** What the front end shows about the core. */
 export const CoreState = {
@@ -24,6 +26,18 @@ export function coreStateFromReadyz(body: unknown): CoreStateValue {
     state = CoreState.databaseUnavailable;
   } else {
     state = CoreState.shuttingDown;
+  }
+  return state;
+}
+
+/** Asks the core whether it is ready; unreachable when it does not answer. */
+export async function readCoreState(fetcher: Fetcher): Promise<CoreStateValue> {
+  let state: CoreStateValue = CoreState.unreachable;
+  try {
+    const response = await fetcher(CorePath.readyz);
+    state = coreStateFromReadyz(await response.json());
+  } catch {
+    // The core could not be reached, or a proxy answered for it: it stays unreachable.
   }
   return state;
 }

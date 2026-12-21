@@ -21,4 +21,12 @@ describe("describeAgent", () => {
     };
     expect(describeAgent(agent)).toBe("online · v1.1.0 · needs updating");
   });
+
+  it("says when an online agent is not ready, but not when it misses nothing", () => {
+    const agent = { name: "demo", state: "online" as const, agentVersion: "1.2.0" };
+    expect(describeAgent({ ...agent, missing: ["SHEPOD_CLAUDE_OAUTH_TOKEN"] })).toBe(
+      "online · v1.2.0 · not ready",
+    );
+    expect(describeAgent({ ...agent, missing: [] })).toBe("online · v1.2.0");
+  });
 });

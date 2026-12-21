@@ -1,6 +1,6 @@
-import type { AgentSummary } from "@jbwittner/shepod-common";
+import { AgentState, type AgentSummary } from "@jbwittner/shepod-common";
 
-/** The line shown next to an agent: its state, its version when known, and if it needs updating. */
+/** The line shown next to an agent: its state, its version when known, and what keeps it from working. */
 export function describeAgent(agent: AgentSummary): string {
   let label: string = agent.state;
   if (agent.agentVersion !== undefined) {
@@ -9,5 +9,25 @@ export function describeAgent(agent: AgentSummary): string {
   if (agent.needsUpdate === true) {
     label = `${label} · needs updating`;
   }
+  if (agent.missing !== undefined && agent.missing.length > 0) {
+    label = `${label} · not ready`;
+  }
   return label;
+}
+
+/**
+ * Why this agent cannot take a message, as the core would refuse it; undefined when it can.
+ * Its missing items are named, so that its owner knows what to add.
+ */
+export function agentProblem(agent: AgentSummary): string | undefined {
+  let problem: string | undefined;
+  const missing = agent.missing ?? [];
+  if (agent.state === AgentState.offline) {
+    problem = "This agent is offline.";
+  } else if (agent.needsUpdate === true) {
+    problem = "This agent needs updating before it can answer.";
+  } else if (missing.length > 0) {
+    problem = `This agent is not ready, it misses: ${missing.join(", ")}.`;
+  }
+  return problem;
 }

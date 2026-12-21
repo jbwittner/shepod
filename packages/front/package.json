@@ -28,6 +28,7 @@
     "@tailwindcss/vite": "catalog:",
     "svelte": "catalog:",
     "svelte-check": "catalog:",
+    "svelte-streamdown": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:front",
     "vite": "catalog:",
