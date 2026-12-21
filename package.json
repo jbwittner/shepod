@@ -10,8 +10,8 @@
     "build": "pnpm --recursive --filter \"./packages/*\" run build",
     "typecheck": "pnpm --recursive --filter \"./packages/*\" run typecheck",
     "test": "pnpm --recursive --filter \"./packages/*\" run test",
-    "lint": "biome check .",
-    "format": "biome check --write .",
+    "lint": "prettier --check . && eslint --flag unstable_native_nodejs_ts_config .",
+    "format": "prettier --write . && eslint --flag unstable_native_nodejs_ts_config --fix .",
     "check": "pnpm lint && pnpm check:modules && pnpm dedupe --check && pnpm typecheck && pnpm test && pnpm build",
     "check:modules": "node scripts/check-modules.ts",
     "dev": "pnpm dev:env && pnpm dev:db && pnpm run \"/^dev:(core|agent|front)$/\"",
@@ -23,8 +23,18 @@
     "dev:front": "pnpm --filter @jbwittner/shepod-front dev"
   },
   "devDependencies": {
-    "@biomejs/biome": "catalog:",
-    "@swc/core": "catalog:"
+    "@eslint/js": "catalog:",
+    "@swc/core": "catalog:",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "eslint-config-prettier": "catalog:",
+    "eslint-plugin-simple-import-sort": "catalog:",
+    "eslint-plugin-svelte": "catalog:",
+    "globals": "catalog:",
+    "prettier": "catalog:",
+    "prettier-plugin-svelte": "catalog:",
+    "typescript": "catalog:front",
+    "typescript-eslint": "catalog:"
   },
   "description": "Shepod, a self-hosted harness for coding agents: the workspace of its modules."
 }
