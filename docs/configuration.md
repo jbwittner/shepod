@@ -2,7 +2,7 @@
 
 ## Environment variables
 
-Everything is an environment variable, secrets included: Shepod reads no secret file. In development, the core and the agent load them from `packages/core/.env` and `packages/agent/.env`, created from the `.env.example` next to them (see [Getting started to develop](development.md#the-env-files)).
+Everything is an environment variable, secrets included: Shepod reads no secret file. In development, the core and the agent load them from `packages/core/dev.env` and `packages/agent/dev.env`, created from the `dev.env.example` next to them (see [Getting started to develop](development.md#the-devenv-files)).
 
 | Variable            | Module | Default                          | Meaning                                                  |
 | ------------------- | ------ | -------------------------------- | -------------------------------------------------------- |

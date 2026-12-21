@@ -33,7 +33,7 @@ There is only one long-lived branch, `main`, and every change goes through a pul
 To run the project, see [docs/installation.md](docs/installation.md) and [docs/development.md](docs/development.md):
 
 - Docker Compose in `deploy/compose/`: run `./init-secrets.sh demo` first;
-- or from sources: `pnpm dev` starts Postgres in Docker (`compose.dev.yaml`), then the core, an agent named `demo` and the front end with Node; `pnpm dev:db`, `dev:core`, `dev:agent` and `dev:front` start one piece each. The core and the agent load `packages/<module>/.env`, created from `.env.example` when missing.
+- or from sources: `pnpm dev` starts Postgres in Docker (`compose.dev.yaml`), then the core, an agent named `demo` and the front end with Node; `pnpm dev:db`, `dev:core`, `dev:agent` and `dev:front` start one piece each. The core and the agent load `packages/<module>/dev.env`, created from `dev.env.example` when missing.
 
 ## Architecture
 
@@ -76,10 +76,10 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 
 ## Secrets, and what an agent never does alone
 
-- **Secrets are never displayed nor committed:** no `auth.json`, token, or value from a `.env` file (`deploy/compose/.env`). The fixed development values of `compose.dev.yaml` and the `.env.example` files are the only exception: they protect nothing.
+- **Secrets are never displayed nor committed:** no `auth.json`, token, or value from a `.env` file (`deploy/compose/.env`). The fixed development values of `compose.dev.yaml` and the `dev.env.example` files are the only exception: they protect nothing.
   - Copy one only when a plan asks for it, and only into a folder git ignores, such as `.codex-home*`.
   - Every transcript or result that gets committed goes through the plan's redaction function.
-  - Before a commit, `git status --short` must list no `.env` file (only `.env.example`) and nothing under `.codex-home*`, `work/`, `.dev/` or `deploy/compose/secrets/` (the last two hold older file secrets).
+  - Before a commit, `git status --short` must list no `.env` or `dev.env` file (only `dev.env.example`) and nothing under `.codex-home*`, `work/`, `.dev/` or `deploy/compose/secrets/` (the last two hold older file secrets).
 - **An agent stops and asks the owner** before:
   - logging in to ChatGPT or Claude (`codex login`, `claude setup-token`): the owner does it;
   - rewriting git history (force push, rebase of a pushed branch);
@@ -186,7 +186,7 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
 
 ## Conventions
 
-- **Keep the `.env.example` files up to date:** a change that adds, renames or removes an environment variable of the core or the agent updates `packages/core/.env.example` or `packages/agent/.env.example` in the same commit, as well as `docs/configuration.md`.
+- **Keep the `dev.env.example` files up to date:** a change that adds, renames or removes an environment variable of the core or the agent updates `packages/core/dev.env.example` or `packages/agent/dev.env.example` in the same commit, as well as `docs/configuration.md`.
 - Logs are one JSON object per line on stdout (`log` and `JsonLogger` from `common`). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
 - Code is written so it can be tested without a network:
   - `CoreModule.register(options)` and `AgentModule.register(options)` build the root module from values; tests start the real application on port 0 with `startCore` and `startAgent` (`test/helpers.ts`);

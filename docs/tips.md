@@ -23,7 +23,7 @@
 ## Running locally
 
 - **Check that an agent is connected**: `curl http://localhost:8080/api/agents` lists the agents and their state.
-- **Read an agent's status**, with its token in `SHEPOD_CORE_TOKEN` (from `packages/agent/.env` with `pnpm dev`):
+- **Read an agent's status**, with its token in `SHEPOD_CORE_TOKEN` (from `packages/agent/dev.env` with `pnpm dev`):
 
   ```bash
   curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
@@ -47,5 +47,5 @@
 
 ## Secrets
 
-- Never commit a token, an `auth.json` or a `.env` file; `.env` files are ignored by git. Before a commit, `git status --short` must list none. The `.dev/` and `deploy/compose/secrets/` folders of older versions held secret files: they are no longer read, and can be deleted.
+- Never commit a token, an `auth.json`, a `.env` or a `dev.env` file; git ignores them (only `dev.env.example` is committed). Before a commit, `git status --short` must list none. The `.dev/` and `deploy/compose/secrets/` folders of older versions held secret files: they are no longer read, and can be deleted.
 - The CI runs gitleaks on every pull request.

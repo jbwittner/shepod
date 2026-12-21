@@ -1,17 +1,17 @@
-// Creates the development .env of the core and of the agent from their .env.example, when it is missing,
-// so that `pnpm dev` works on a fresh clone. An existing .env is never touched.
+// Creates the dev.env of the core and of the agent from their dev.env.example, when it is missing,
+// so that `pnpm dev` works on a fresh clone. An existing dev.env is never touched.
 // Run by `pnpm dev` (both modules), `pnpm dev:core` and `pnpm dev:agent`: node scripts/dev-env.ts [core|agent].
 import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
-/** The modules that load a .env in development, by the folder name under packages/. */
+/** The modules that load a dev.env in development, by the folder name under packages/. */
 const MODULES = ["core", "agent"];
 
 /** Name of the file each module's dev script loads (node --env-file-if-exists). */
-const ENV_FILE = ".env";
+const ENV_FILE = "dev.env";
 
 /** Name of the committed example it is created from. */
-const EXAMPLE_FILE = ".env.example";
+const EXAMPLE_FILE = "dev.env.example";
 
 /** Exit code when the argument names no module. */
 const EXIT_CODE_INVALID = 1;
