@@ -6,13 +6,13 @@ import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AgentModule, prepareApp } from "./agent.module.ts";
-import { readConfig } from "./config.ts";
-import { CoreConnection } from "./connection.ts";
-import { helloMessage } from "./hello.ts";
-import { JsonLogger } from "./json-logger.ts";
-import { log } from "./log.ts";
-import { listMissingRequirements } from "./requirements.ts";
-import { CORE_TOKEN_FILE, readSecret } from "./secrets.ts";
+import { JsonLogger } from "./common/json-logger.ts";
+import { log } from "./common/log.ts";
+import { readConfig } from "./config/config.ts";
+import { listMissingRequirements } from "./config/requirements.ts";
+import { CORE_TOKEN_FILE, readSecret } from "./config/secrets.ts";
+import { CoreConnection } from "./core-connection/connection.ts";
+import { helloMessage } from "./core-connection/hello.ts";
 
 /** The agent's package.json, one folder above both src/ and dist/: it holds the version. */
 const PACKAGE_FILE = new URL("../package.json", import.meta.url);

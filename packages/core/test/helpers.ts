@@ -8,10 +8,10 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { vi } from "vitest";
 import WebSocket from "ws";
-import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
-import { type CoreConfig, readConfig } from "../src/config.ts";
+import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
+import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
+import { type CoreConfig, readConfig } from "../src/config/config.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
-import { type AgentConnection, AgentRegistry } from "../src/registry.ts";
 
 /** Creates a temporary core_tokens/ folder holding one token file per agent. */
 export function tokensDir(tokens: Record<string, string>): string {

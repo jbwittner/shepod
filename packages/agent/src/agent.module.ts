@@ -1,11 +1,11 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { AGENT_OPTIONS, type AgentModuleOptions } from "./agent-options.ts";
-import { CoreConnectionService } from "./core-connection.service.ts";
-import { HealthController } from "./health.controller.ts";
-import { StatusController } from "./status.controller.ts";
+import { HealthController } from "./api/health.controller.ts";
+import { StatusController } from "./api/status.controller.ts";
+import { AGENT_OPTIONS, type AgentModuleOptions } from "./config/agent-options.ts";
+import { CoreConnectionService } from "./core-connection/core-connection.service.ts";
 
-export type { AgentModuleOptions } from "./agent-options.ts";
+export type { AgentModuleOptions } from "./config/agent-options.ts";
 
 /** Express' header naming the framework, which tells an attacker nothing useful to the user. */
 const POWERED_BY_SETTING = "x-powered-by";

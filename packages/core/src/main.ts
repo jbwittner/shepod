@@ -1,11 +1,11 @@
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { coreTokensDir, databaseUrlFile, readConfig, readDatabaseUrl } from "./config.ts";
+import { AgentRegistry } from "./agents/registry.ts";
+import { JsonLogger } from "./common/json-logger.ts";
+import { log } from "./common/log.ts";
+import { coreTokensDir, databaseUrlFile, readConfig, readDatabaseUrl } from "./config/config.ts";
 import { CoreModule, prepareApp } from "./core.module.ts";
-import { JsonLogger } from "./json-logger.ts";
-import { log } from "./log.ts";
-import { AgentRegistry } from "./registry.ts";
 
 /** Longest wait for a graceful shutdown before the process is forced to exit. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
