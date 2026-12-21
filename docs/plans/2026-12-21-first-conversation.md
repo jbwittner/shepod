@@ -80,7 +80,7 @@ AgentSummary: { …, missing?: string[] }
 ConversationState = { idle, running }
 Conversation: { id: uuid; agent; title; state; createdAt; updatedAt }
 ConversationList: { conversations: Conversation[] }
-NewConversationRequest: { agent; text }     NewTurnRequest: { text }
+NewConversationRequest: { agent; text }     NewTurnRequest: { text }     StopTurnRequest: { turnId: uuid }
 ConversationEvent: { number: positive int; at: ISO date; turnId: uuid } & (discriminated by `kind`)
   user_message { text } | text { text } | tool_started { … } | tool_finished { … }
   | context_lost | turn_started | turn_completed | turn_stopped | turn_failed { message }
@@ -131,7 +131,7 @@ interface TurnGateway {
 class ConversationsService {
   create(agent: string, text: string): Promise<Conversation>;
   addTurn(id: string, text: string): Promise<void>;
-  stop(id: string): Promise<void>;
+  stop(id: string, turnId: string): Promise<void>;   // ignored when that turn is not the running one
   list(): Promise<Conversation[]>;  find(id: string): Promise<Conversation | undefined>;
 }
 class EventStream { publish(conversationId, event): void; subscribe(conversationId, listener): () => void; close(): void }
@@ -250,7 +250,7 @@ class TurnRunner {
 startConversation(agent: string, text: string, fetcher: Fetcher): Promise<SendResult<Conversation>>;
 sendMessage(id: string, text: string, fetcher: Fetcher): Promise<SendResult<undefined>>;
 type SendResult<T> = { ok: true; value: T } | { ok: false; message: string };
-stopTurn(id, fetcher): Promise<boolean>;  readConversations(fetcher): Promise<Conversation[] | undefined>;
+stopTurn(id, turnId, fetcher): Promise<boolean>;  readConversations(fetcher): Promise<Conversation[] | undefined>;
 type TurnBlock = { kind: "text"; text } | { kind: "tool"; toolUseId; name; summary; state: "running" | "done" | "failed" } | { kind: "context_lost" };
 type TurnView = { turnId; message: string; state: "waiting" | "running" | "completed" | "stopped" | "failed"; error?: string; blocks: TurnBlock[] };
 type ConversationView = { lastNumber: number; turns: TurnView[] };

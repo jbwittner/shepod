@@ -64,7 +64,7 @@ Follows the "V6-E2" (conversation) and "Nouvelle" (new conversation) screens of 
 | `POST /api/conversations`            | 201 with the conversation; body: agent and first message                   |
 | `GET /api/conversations/<id>`        | the conversation                                                           |
 | `POST /api/conversations/<id>/turns` | 202; body: the message                                                     |
-| `POST /api/conversations/<id>/stop`  | 202, also when nothing runs                                                |
+| `POST /api/conversations/<id>/stop`  | 202; body: the turn to stop, ignored when it no longer runs                |
 | `GET /api/conversations/<id>/events` | the SSE stream: past events, then new ones, each with a number as its `id` |
 
 Errors: 400 invalid body or id, 404 unknown conversation or agent, 409 with a code (`agent_offline`, `agent_not_ready`, `agent_needs_update`), 503 while Postgres is unavailable. A refused message is not stored: the text stays in the input.
@@ -81,7 +81,7 @@ Errors: 400 invalid body or id, 404 unknown conversation or agent, 409 with a co
 - **When things go away:**
   - the agent's connection closes: the turns given to that connection fail, and so do the waiting ones of the same conversations;
   - the core starts: the turns left running or waiting by the previous run fail with "The core restarted, turn lost.";
-  - Postgres fails during a turn: the core stops the turn at the agent, and records the failure as soon as Postgres answers.
+  - Postgres fails or stops answering during a turn (every query is bounded in time): the core stops the turn at the agent, and records the failure as soon as Postgres answers.
 - An event about a turn that has ended, or that was given to another connection, is dropped.
 
 ### Agent
