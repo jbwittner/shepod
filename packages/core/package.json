@@ -18,21 +18,35 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "dev": "node --conditions=source --watch src/main.ts",
+    "dev": "node --import ../../scripts/register-swc.ts --conditions=source --watch src/main.ts",
     "start": "node dist/main.js"
   },
   "dependencies": {
     "@hono/node-server": "catalog:",
     "@jbwittner/shepod-agent-protocol": "workspace:*",
     "@jbwittner/shepod-front-api": "workspace:*",
+    "@nestjs/common": "catalog:",
+    "@nestjs/core": "catalog:",
+    "@nestjs/platform-express": "catalog:",
+    "@nestjs/serve-static": "catalog:",
+    "@nestjs/terminus": "catalog:",
+    "@nestjs/typeorm": "catalog:",
     "hono": "catalog:",
+    "pg": "catalog:",
     "postgres": "catalog:",
+    "reflect-metadata": "catalog:",
+    "rxjs": "catalog:",
+    "typeorm": "catalog:",
     "ws": "catalog:"
   },
   "devDependencies": {
+    "@nestjs/testing": "catalog:",
+    "@swc/core": "catalog:",
+    "@testcontainers/postgresql": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "typescript": "catalog:",
+    "unplugin-swc": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

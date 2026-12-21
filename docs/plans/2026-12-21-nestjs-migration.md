@@ -34,6 +34,7 @@
 ### Task 1: Tooling for decorators in the core
 
 **Files:**
+
 - Modify: `pnpm-workspace.yaml`, `packages/core/package.json`, `packages/core/tsconfig.json`, `packages/core/vitest.config.ts`, `biome.json`
 
 - [ ] **Step 1:** Add to the catalog and to the core's dependencies the Nest, TypeORM, `pg`, `reflect-metadata`, `rxjs` packages of the Tech Stack; dev dependencies `unplugin-swc`, `@swc/core`, `@swc-node/register`, `@testcontainers/postgresql`. Run `pnpm install`.
@@ -47,12 +48,14 @@
 ### Task 2: The core's HTTP application on Nest
 
 **Files:**
+
 - Create: `packages/core/src/core.module.ts`, `src/health.controller.ts`, `src/agents.controller.ts`, `src/api-not-found.controller.ts`, `src/shutdown-state.ts`, `src/json-logger.ts`
 - Delete: `packages/core/src/app.ts`
 - Modify: `packages/core/test/helpers.ts`, every file of `packages/core/test/app/`
 - Test: `test/app/get-livez.test.ts`, `get-readyz.test.ts`, `get-api-agents.test.ts`, `any-api-unknown.test.ts`, `get-front-end.test.ts`, `test/json-logger/log.test.ts`, `test/shutdown-state/beforeApplicationShutdown.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `CoreModule.register(options: CoreModuleOptions): DynamicModule`, with `CoreModuleOptions = { config: CoreConfig; registry: Pick<AgentRegistry, "list">; databaseHealth?: DatabaseHealth }`. Without `databaseHealth`, Task 3's real one is used.
   - `DatabaseHealth` (abstract class, injection token): `isReady(): Promise<boolean>`.
@@ -73,12 +76,14 @@
 ### Task 3: Postgres through TypeORM, Terminus and a background connection
 
 **Files:**
+
 - Create: `packages/core/src/database.module.ts`, `src/database-connector.ts`, `src/terminus-database-health.ts`
 - Modify: `packages/core/src/config.ts`, `src/core.module.ts`
 - Delete: `packages/core/src/database.ts`, `test/database/`, the `postgres` dependency
 - Test: `test/config/readDatabaseUrl.test.ts`, `test/database-connector/onApplicationBootstrap.test.ts`, `test/database-connector/beforeApplicationShutdown.test.ts`, `test/app/get-readyz.test.ts` (real Postgres cases)
 
 **Interfaces:**
+
 - Consumes: `CoreModule.register`, `DatabaseHealth` from Task 2.
 - Produces:
   - `readDatabaseUrl(file: string): string` in `config.ts`: throws `Error("database_url: …")` without the URL in the message.
@@ -101,11 +106,13 @@
 ### Task 4: The agents' WebSocket as a provider, and the core's bootstrap
 
 **Files:**
+
 - Create: `packages/core/src/agent-socket.service.ts`
 - Modify: `packages/core/src/core.module.ts`, `src/main.ts`
 - Test: `test/agent-socket-service/onApplicationBootstrap.test.ts`, `test/agent-socket-service/beforeApplicationShutdown.test.ts`
 
 **Interfaces:**
+
 - Consumes: `createAgentServer(registry)`, `AgentRegistry`, `CoreModule.register`.
 - Produces: `AgentSocketService`: listens on `config.agentPort` at bootstrap, closes the agents' connections at `beforeApplicationShutdown`. `CoreModuleOptions.registry` becomes an `AgentRegistry`.
 
@@ -118,12 +125,14 @@
 ### Task 5: The agent on Nest
 
 **Files:**
+
 - Create: `packages/agent/src/agent.module.ts`, `src/health.controller.ts`, `src/status.controller.ts`, `src/core-token.guard.ts`, `src/requirements.ts`, `src/core-connection.service.ts`, `src/json-logger.ts`
 - Delete: `packages/agent/src/http.ts`
 - Modify: `packages/agent/package.json`, `tsconfig.json`, `vitest.config.ts`, `src/main.ts`, `test/helpers.ts`, `test/http/*` (moved to `test/app/`)
 - Test: `test/app/get-livez.test.ts`, `get-readyz.test.ts`, `get-status.test.ts`, `test/requirements/listMissingRequirements.test.ts`, `test/core-token-guard/canActivate.test.ts`
 
 **Interfaces:**
+
 - Produces: `AgentModule.register(options: AgentModuleOptions): DynamicModule`, `AgentModuleOptions = { readToken(): string | undefined; missing(): string[]; status(): AgentStatus; connection?: CoreConnection }`, the same three functions `createHttpApp` takes today; `listMissingRequirements(readToken: () => string | undefined, home: string): string[]`; test helper `startAgent(overrides?)` like `startCore`.
 
 - [ ] **Step 1:** Same tooling as Task 1 for the agent (`reflect-metadata` as a runtime dependency of the published package).
@@ -136,6 +145,7 @@
 ### Task 6: Documents and pull request
 
 **Files:**
+
 - Modify: `docs/specs/2026-12-18-v1-scope-design.md`, `AGENTS.md`, `docs/development.md`, `docs/architecture.md`, `docs/configuration.md`, `docs/tips.md`, `README.md` if needed
 
 - [ ] **Step 1:** Update the documents listed in the spec's "Documents to update".

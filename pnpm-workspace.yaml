@@ -11,18 +11,32 @@ catalogMode: strict
 catalog:
   "@biomejs/biome": 2.6.11
   "@hono/node-server": ^2.1.13
+  "@nestjs/common": ^12.7.3
+  "@nestjs/core": ^12.7.3
+  "@nestjs/platform-express": ^12.7.3
+  "@nestjs/serve-static": ^12.1.1
+  "@nestjs/terminus": ^12.2.1
+  "@nestjs/testing": ^12.7.3
+  "@nestjs/typeorm": ^12.0.3
   "@sveltejs/adapter-static": ^4.0.1
   "@sveltejs/kit": ^3.5.3
   "@sveltejs/vite-plugin-svelte": ^7.3.3
+  "@swc/core": ^1.16.32
   "@tailwindcss/vite": ^4.3.5
+  "@testcontainers/postgresql": ^12.2.3
   "@types/node": ^24.19.5
   "@types/ws": ^8.18.1
   hono: ^5.0.3
+  pg: ^8.23.1
   postgres: ^4.3.0
+  reflect-metadata: ^0.2.2
+  rxjs: ^7.8.2
   svelte: ^5.61.1
   svelte-check: ^4.8.1
   tailwindcss: ^4.3.5
+  typeorm: ^1.1.4
   typescript: ^7.1.2
+  unplugin-swc: ^2.0.0
   vite: ^8.4.4
   vitest: ^5.1.2
   ws: ^8.23.3
@@ -39,6 +53,12 @@ engineStrict: true
 # Packages allowed to run an install script.
 allowBuilds:
   esbuild: true
+  # Not needed: @swc/core ships its binary in a platform package, the others are optional native
+  # add-ons of the Docker client that Testcontainers uses (ssh2, cpu-features) or a notice (protobufjs).
+  "@swc/core": false
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
 
 # Added by pnpm: versions too recent for the minimum release age policy, explicitly accepted.
 minimumReleaseAgeExclude:
@@ -64,3 +84,16 @@ minimumReleaseAgeExclude:
   - "@typescript/typescript-win32-arm64@7.1.2"
   - "@typescript/typescript-win32-x64@7.1.2"
   - typescript@7.1.2
+  - "@swc/core-darwin-arm64@1.16.32"
+  - "@swc/core-darwin-x64@1.16.32"
+  - "@swc/core-linux-arm-gnueabihf@1.16.32"
+  - "@swc/core-linux-arm64-gnu@1.16.32"
+  - "@swc/core-linux-arm64-musl@1.16.32"
+  - "@swc/core-linux-ppc64-gnu@1.16.32"
+  - "@swc/core-linux-s390x-gnu@1.16.32"
+  - "@swc/core-linux-x64-gnu@1.16.32"
+  - "@swc/core-linux-x64-musl@1.16.32"
+  - "@swc/core-win32-arm64-msvc@1.16.32"
+  - "@swc/core-win32-ia32-msvc@1.16.32"
+  - "@swc/core-win32-x64-msvc@1.16.32"
+  - "@swc/core@1.16.32"
