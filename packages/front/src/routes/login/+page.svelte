@@ -1,5 +1,6 @@
 <script lang="ts">
   import ShepodMark from "#lib/components/ShepodMark.svelte";
+  import ThemePicker from "#lib/components/ThemePicker.svelte";
   import { FrontPath, SessionStatus, signIn, signInMessage, SignInResult } from "#lib/session.ts";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -99,6 +100,8 @@
       {isSigningIn ? "Signing in…" : "Sign in"}
     </button>
   </form>
+
+  <ThemePicker />
 
   <div class="font-mono text-xs text-faint">shepod · {page.url.host}</div>
 </main>
