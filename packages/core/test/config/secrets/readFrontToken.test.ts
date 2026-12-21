@@ -15,8 +15,8 @@ function errorOf(value: string | undefined): string {
 
 describe("readFrontToken", () => {
   it("returns the token of SHEPOD_FRONT_TOKEN without its surrounding spaces", () => {
-    expect(readFrontToken({ SHEPOD_FRONT_TOKEN: " 0123456789abcdef0123\n" })).toBe(
-      "0123456789abcdef0123",
+    expect(readFrontToken({ SHEPOD_FRONT_TOKEN: " the-front-token-of-a-test\n" })).toBe(
+      "the-front-token-of-a-test",
     );
   });
 
