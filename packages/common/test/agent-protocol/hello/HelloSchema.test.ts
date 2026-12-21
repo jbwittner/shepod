@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { type Hello, HelloSchema, PROTOCOL_VERSION } from "../../../src/index.ts";
 
 const hello: Hello = {

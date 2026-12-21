@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { CoreConnection } from "../../../src/core-connection/connection.ts";
 import { DEMO_HELLO, type FakeCore, startFakeCore } from "../../helpers.ts";
 

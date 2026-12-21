@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
+
 import { AgentSocketService } from "../../../src/agents/agent-socket.service.ts";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
 import { agentTokens, helloOf, startCore } from "../../helpers.ts";

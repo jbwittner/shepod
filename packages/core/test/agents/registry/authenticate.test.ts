@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { AgentRegistry } from "../../../src/agents/registry.ts";
 import { agentTokens } from "../../helpers.ts";
 

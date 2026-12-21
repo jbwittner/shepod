@@ -1,7 +1,9 @@
 import { chmodSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { listMissingRequirements } from "../../../src/config/requirements.ts";
 
 /** A new empty folder, writable unless told otherwise. */

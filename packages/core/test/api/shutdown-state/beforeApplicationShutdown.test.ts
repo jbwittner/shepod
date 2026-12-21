@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { ShutdownState } from "../../../src/api/shutdown-state.ts";
 
 describe("ShutdownState.beforeApplicationShutdown", () => {

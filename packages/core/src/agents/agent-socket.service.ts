@@ -1,4 +1,3 @@
-import type { AddressInfo } from "node:net";
 import { log } from "@jbwittner/shepod-common";
 import {
   type BeforeApplicationShutdown,
@@ -6,6 +5,7 @@ import {
   Injectable,
   type OnApplicationBootstrap,
 } from "@nestjs/common";
+
 import type { CoreConfig } from "../config/config.ts";
 import { CORE_CONFIG } from "../config/core-config.ts";
 import { type AgentServer, createAgentServer } from "./agent-socket.ts";
@@ -32,7 +32,7 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
     const address = this.#agents.server.address();
     const isListening = address !== null && typeof address === "object";
     if (isListening) {
-      port = (address as AddressInfo).port;
+      port = address.port;
     }
     return port;
   }

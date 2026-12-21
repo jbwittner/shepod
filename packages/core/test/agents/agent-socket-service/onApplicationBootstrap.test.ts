@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+
 import { AgentSocketService } from "../../../src/agents/agent-socket.service.ts";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
 import { agentTokens, exchange, helloOf, type RunningCore, startCore } from "../../helpers.ts";

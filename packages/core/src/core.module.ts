@@ -1,6 +1,7 @@
 import { type DynamicModule, Module, type Provider } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
+
 import { AgentSocketService } from "./agents/agent-socket.service.ts";
 import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
 import { AgentsController } from "./api/agents.controller.ts";

@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 import { AgentNameSchema, VERSION_MAX_LENGTH } from "./hello.ts";
 
 /** Paths of the agent's HTTP API. */

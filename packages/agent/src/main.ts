@@ -2,9 +2,11 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+
 import { JsonLogger, log, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+
 import { AgentModule, prepareApp } from "./agent.module.ts";
 import { readConfig } from "./config/config.ts";
 import { listMissingRequirements } from "./config/requirements.ts";

@@ -4,6 +4,7 @@ import {
   Injectable,
   type OnApplicationBootstrap,
 } from "@nestjs/common";
+
 import { AGENT_OPTIONS, type AgentModuleOptions } from "../config/agent-options.ts";
 
 /** The connection to the core, opened and closed with the application. */

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+
 import { AUTHORIZATION_HEADER, readBearerToken } from "@jbwittner/shepod-common";
 import {
   type CanActivate,
@@ -7,6 +8,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
+
 import { AGENT_OPTIONS, type AgentModuleOptions } from "../config/agent-options.ts";
 
 /** The part of an HTTP request the guard reads. */

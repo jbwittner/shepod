@@ -5,8 +5,9 @@
     type AgentSummary,
     CorePath,
   } from "@jbwittner/shepod-common";
+
   import { describeAgent } from "#lib/agent-label.ts";
-  import { CoreState, type CoreStateValue, coreStateFromReadyz } from "#lib/core-state.ts";
+  import { CoreState, coreStateFromReadyz, type CoreStateValue } from "#lib/core-state.ts";
 
   let core = $state<CoreStateValue>(CoreState.checking);
   let agents = $state<AgentSummary[]>([]);
@@ -30,7 +31,8 @@
   }
 
   $effect(() => {
-    refresh();
+    // refresh() catches its own failures: nothing is left to await here.
+    void refresh();
   });
 </script>
 

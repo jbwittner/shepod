@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { isSupportedProtocolVersion, PROTOCOL_VERSION } from "../../../src/index.ts";
 
 describe("isSupportedProtocolVersion", () => {

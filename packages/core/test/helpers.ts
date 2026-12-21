@@ -2,12 +2,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { vi } from "vitest";
 import WebSocket from "ws";
+
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
@@ -132,6 +134,8 @@ export function exchange(url: string, token: string, message: Hello): Promise<Ex
       ws.send(JSON.stringify(message));
     });
     ws.on("message", (data) => {
+      // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
       resolve({ welcome: JSON.parse(data.toString()) });
     });
     ws.on("close", (code) => {

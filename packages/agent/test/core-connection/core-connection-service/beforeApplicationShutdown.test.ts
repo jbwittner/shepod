@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+
 import { CoreConnectionService } from "../../../src/core-connection/core-connection.service.ts";
 
 describe("CoreConnectionService.beforeApplicationShutdown", () => {

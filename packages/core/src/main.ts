@@ -1,6 +1,7 @@
 import { JsonLogger, log, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+
 import { AgentRegistry } from "./agents/registry.ts";
 import { readConfig } from "./config/config.ts";
 import { CoreSecretEnv, readCoreTokens, readDatabaseUrl } from "./config/secrets.ts";

@@ -1,5 +1,6 @@
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
+
 import { helloMessage } from "../../../src/index.ts";
 
 const instanceId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";

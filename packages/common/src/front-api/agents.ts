@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 import { AgentNameSchema, VERSION_MAX_LENGTH } from "../agent-protocol/hello.ts";
 
 /** Most agents the list may hold. */

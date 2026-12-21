@@ -7,6 +7,7 @@ import {
   ReadyStatus,
 } from "@jbwittner/shepod-common";
 import { Controller, Get, Res } from "@nestjs/common";
+
 import { DatabaseHealth } from "../database/database-health.ts";
 import { ShutdownState } from "./shutdown-state.ts";
 

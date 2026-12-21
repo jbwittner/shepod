@@ -1,4 +1,5 @@
 import { accessSync, constants } from "node:fs";
+
 import { AgentSecretEnv } from "./secrets.ts";
 
 /**

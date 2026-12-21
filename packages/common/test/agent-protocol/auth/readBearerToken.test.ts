@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { readBearerToken } from "../../../src/index.ts";
 
 describe("readBearerToken", () => {

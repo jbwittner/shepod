@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 import { MessageType } from "./message-type.ts";
 
 /** Longest agent name: a DNS label, since it also names a Kubernetes namespace and a service. */

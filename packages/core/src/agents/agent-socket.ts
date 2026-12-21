@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+
 import {
   AUTHORIZATION_HEADER,
   CloseCode,
@@ -13,6 +14,7 @@ import {
   type Welcome,
 } from "@jbwittner/shepod-common";
 import { type WebSocket, WebSocketServer } from "ws";
+
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */
@@ -105,6 +107,8 @@ function handleAgentConnection(ws: WebSocket, agent: string, registry: AgentRegi
   ws.on("message", (data) => {
     if (connection === undefined) {
       clearTimeout(helloTimer);
+      // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
       connection = answerHello(ws, agent, registry, data.toString());
     } else {
       // Turns come with the next milestones: nothing else is expected yet.

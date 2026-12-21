@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 import { MessageType } from "./message-type.ts";
 
 /** The core's answer to an accepted hello. */

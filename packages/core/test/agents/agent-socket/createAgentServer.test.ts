@@ -1,13 +1,14 @@
 import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
 import {
   connectAgent,
   exchange,
   helloOf,
   nextPingOrClose,
-  type RunningAgentServer,
   roundTrip,
+  type RunningAgentServer,
   startAgentServer,
 } from "../../helpers.ts";
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { LiveSchema } from "../../../src/index.ts";
 
 describe("LiveSchema", () => {

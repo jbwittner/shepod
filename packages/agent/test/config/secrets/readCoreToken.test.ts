@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { readCoreToken } from "../../../src/config/secrets.ts";
 
 describe("readCoreToken", () => {

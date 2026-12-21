@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { readCoreTokens } from "../../../src/config/secrets.ts";
 
 /** The message of the error readCoreTokens throws for this value of SHEPOD_CORE_TOKENS. */

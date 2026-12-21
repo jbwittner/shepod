@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { readDatabaseUrl } from "../../../src/config/secrets.ts";
 
 /** The message of the error readDatabaseUrl throws for this value of SHEPOD_DATABASE_URL. */

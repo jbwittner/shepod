@@ -1,5 +1,6 @@
 import { CloseCode } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { CoreConnection } from "../../../src/core-connection/connection.ts";
 import { DEMO_HELLO, type FakeCore, startFakeCore } from "../../helpers.ts";
 
@@ -46,7 +47,7 @@ describe("CoreConnection.start", () => {
     });
   });
 
-  it("reports a missing token without trying to connect", async () => {
+  it("reports a missing token without trying to connect", () => {
     const url = "ws://127.0.0.1:9";
     connection = new CoreConnection({ url, hello: DEMO_HELLO, readToken: () => undefined });
     connection.start();

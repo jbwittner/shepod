@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+
 import { HealthController } from "./api/health.controller.ts";
 import { StatusController } from "./api/status.controller.ts";
 import { AGENT_OPTIONS, type AgentModuleOptions } from "./config/agent-options.ts";

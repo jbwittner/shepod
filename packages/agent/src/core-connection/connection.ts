@@ -11,6 +11,7 @@ import {
   WelcomeSchema,
 } from "@jbwittner/shepod-common";
 import WebSocket from "ws";
+
 import { AgentSecretEnv } from "../config/secrets.ts";
 
 /** First delay before reconnecting, doubled after each failed attempt. */
@@ -88,6 +89,8 @@ export class CoreConnection {
       ws.on("message", (data) => {
         // Turns come with the next milestones: only the welcome matters for now.
         const isWaitingForWelcome = this.#state.state !== ConnectionStatus.connected;
+        // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+        // eslint-disable-next-line @typescript-eslint/no-base-to-string
         const isWelcome = WelcomeSchema.safeParse(parseJson(data.toString())).success;
         if (isWaitingForWelcome && isWelcome) {
           this.#retryDelay = MIN_RETRY_DELAY_MS;
