@@ -31,7 +31,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=build /out/core ./
 COPY --from=build /src/packages/front/build ./front
-USER node
+# Numeric (node, uid 1000): Kubernetes' runAsNonRoot can only check a numeric user.
+USER 1000:1000
 # 8080: front end and API. 8081: agents' WebSocket.
 EXPOSE 8080 8081
 CMD ["node", "dist/main.js"]
@@ -39,7 +40,8 @@ CMD ["node", "dist/main.js"]
 # ---------- Agent base image ----------
 # Contract, stable across minor versions: user node (uid 1000), HOME=/home/node as the agent's disk,
 # secrets in environment variables, port 8082, entry point shepod-agent, git and sudo installed.
-# To extend it: FROM this image, USER root, install your tools, then USER node.
+# To extend it: FROM this image, USER root, install your tools, then USER 1000:1000 (numeric, so that
+# Kubernetes' runAsNonRoot can check it).
 FROM ${NODE_IMAGE} AS agent
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git sudo \
@@ -51,7 +53,7 @@ RUN chmod +x /opt/shepod-agent/dist/main.js \
  && ln -s /opt/shepod-agent/dist/main.js /usr/local/bin/shepod-agent
 ENV NODE_ENV=production \
     HOME=/home/node
-USER node
+USER 1000:1000
 WORKDIR /home/node
 EXPOSE 8082
 ENTRYPOINT ["shepod-agent"]
