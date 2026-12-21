@@ -1,8 +1,9 @@
-import { serve } from "@hono/node-server";
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
-import { createAgentServer } from "./agent-socket.ts";
-import { createApp } from "./app.ts";
-import { coreTokensDir, readConfig } from "./config.ts";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { coreTokensDir, databaseUrlFile, readConfig, readDatabaseUrl } from "./config.ts";
+import { CoreModule, prepareApp } from "./core.module.ts";
+import { JsonLogger } from "./json-logger.ts";
 import { log } from "./log.ts";
 import { AgentRegistry } from "./registry.ts";
 
@@ -15,26 +16,35 @@ const EXIT_CODE_CLEAN = 0;
 /** Exit code when the shutdown took too long or failed. */
 const EXIT_CODE_FORCED = 1;
 
+/** Exit code when the configuration prevents the core from starting. */
+const EXIT_CODE_INVALID_CONFIGURATION = 1;
+
 const config = readConfig(process.env);
+// Read once: a missing or malformed URL stops the core here, before anything listens.
+let databaseUrl = "";
+try {
+  databaseUrl = readDatabaseUrl(databaseUrlFile(config));
+} catch (error: unknown) {
+  // The message names the file, never the URL it holds.
+  log("error", "core cannot start", { error: String(error) });
+  process.exit(EXIT_CODE_INVALID_CONFIGURATION);
+}
 const registry = new AgentRegistry(coreTokensDir(config));
 let isShuttingDown = false;
 
-const app = createApp({
-  registry,
-  isShuttingDown: () => isShuttingDown,
-  staticDir: config.staticDir,
-});
-const http = serve({ fetch: app.fetch, port: config.httpPort }, (info) => {
-  const agents = registry.knownAgents();
-  log("info", "core started", { port: info.port, protocolVersion: PROTOCOL_VERSION, agents });
-});
-
-const agentServer = createAgentServer(registry);
-agentServer.server.listen(config.agentPort, () => {
-  log("info", "agent port open", { port: config.agentPort });
+const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
+  CoreModule.register({ config, registry, databaseUrl }),
+  { logger: new JsonLogger() },
+);
+prepareApp(app);
+await app.listen(config.httpPort);
+log("info", "core started", {
+  port: config.httpPort,
+  protocolVersion: PROTOCOL_VERSION,
+  agents: registry.knownAgents(),
 });
 
-/** Stops answering ready, closes the agents' connections then the HTTP server, and exits. */
+/** Stops answering ready, closes the agents' connections, Postgres and the HTTP server, and exits. */
 async function shutdown(signal: string): Promise<void> {
   if (!isShuttingDown) {
     isShuttingDown = true;
@@ -42,10 +52,9 @@ async function shutdown(signal: string): Promise<void> {
     setTimeout(() => {
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();
-    await agentServer.close();
-    http.close(() => {
-      process.exit(EXIT_CODE_CLEAN);
-    });
+    // Nest runs the shutdown hooks first (ShutdownState, agents, Postgres), then closes the HTTP server.
+    await app.close();
+    process.exit(EXIT_CODE_CLEAN);
   }
 }
 

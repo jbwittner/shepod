@@ -14,7 +14,7 @@ Requirements: Node 24 or later, and pnpm through corepack (`corepack enable pnpm
 
 ```bash
 pnpm install
-pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit
+pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit (needs Docker)
 pnpm format    # biome check --write: formatting and import order
 pnpm --filter @jbwittner/shepod-core test                                          # one module's tests
 pnpm --filter @jbwittner/shepod-core exec vitest run test/registry/accept.test.ts -t "second instance"   # one file, one test
@@ -39,13 +39,13 @@ To run the project, see [docs/installation.md](docs/installation.md) and [docs/d
 
 Five modules live in `packages/`. Each one may someday move to its own repository, so the dependencies between them are restricted:
 
-| Module           | May depend on                 | Role                                                                                |
-| ---------------- | ----------------------------- | ----------------------------------------------------------------------------------- |
-| `agent-protocol` | nothing (zod only)            | core ↔ agent contract: WebSocket messages, agent HTTP API, contract version         |
-| `front-api`      | nothing (zod only)            | core ↔ front contract: JSON bodies, SSE events; must stay browser-safe (no `node:`) |
-| `core`           | `agent-protocol`, `front-api` | Hono server: API on 8080, agents' WebSocket on 8081; serves the built front end     |
-| `agent`          | `agent-protocol`              | worker: opens the WebSocket to the core, HTTP API on 8082                           |
-| `front`          | `front-api`                   | static SvelteKit SPA (Svelte 5 runes, Tailwind 4), served by the core               |
+| Module           | May depend on                 | Role                                                                                  |
+| ---------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
+| `agent-protocol` | nothing (zod only)            | core ↔ agent contract: WebSocket messages, agent HTTP API, contract version           |
+| `front-api`      | nothing (zod only)            | core ↔ front contract: JSON bodies, SSE events; must stay browser-safe (no `node:`)   |
+| `core`           | `agent-protocol`, `front-api` | NestJS server: API on 8080, agents' WebSocket on 8081, Postgres; serves the front end |
+| `agent`          | `agent-protocol`              | NestJS worker: opens the WebSocket to the core, HTTP API on 8082                      |
+| `front`          | `front-api`                   | static SvelteKit SPA (Svelte 5 runes, Tailwind 4), served by the core                 |
 
 - **Boundaries are checked:** `scripts/check-modules.ts` holds the allowed-dependency table, and every new module must be declared there. A module imports another only by its package name (`workspace:*`). A deep or relative import into another module fails the TypeScript _build_ (`rootDir`), not the typecheck.
 - **No build needed between modules:** each package exports a `source` condition pointing to `src/*.ts`. Vitest, Vite, `node --conditions=source` (the `dev` scripts) and the front's `tsconfig` (`customConditions`) all resolve it. `tsconfig.build.json` clears it, so the build compiles against `dist/`.
@@ -59,7 +59,7 @@ Five modules live in `packages/`. Each one may someday move to its own repositor
   - the agent's `/status` is authenticated with the same token, and reports the last rejection reason.
 - **Configuration and secrets:**
   - configuration comes from environment variables, which carry names, paths and ports only (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md));
-  - secrets are **always files** under `SHEPOD_SECRETS_DIR` (default `/run/secrets`), reread on each use, never environment variables;
+  - secrets are **always files** under `SHEPOD_SECRETS_DIR` (default `/run/secrets`), reread on each use, never environment variables. The one exception is `database_url`, read once at startup by the core, as TypeORM keeps a connection pool;
   - the core knows its agents from the files in `core_tokens/`.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**
@@ -117,7 +117,6 @@ test/helpers.ts
 - **Names say what things are:**
   - no abbreviations: `response`, not `res`;
   - booleans read as a question: `isShuttingDown`, `hasToken`;
-  - exception: the `c` context of Hono routes, the framework's convention.
 - **A non-trivial condition gets a name:** store it in a variable before the `if`, so that the `if` reads as a sentence.
 - **A single `return`, at the end of the method:** no early return, no guard clause.
   - Store the result in a variable and choose it with `if` / `else if` / `else`.
@@ -182,12 +181,14 @@ const unit = agentCount === 1 ? "agent" : "agents"; // allowed
 
 - Logs are one JSON object per line on stdout (`log.ts` in each server module). Both servers shut down gracefully on SIGTERM; the core's `/readyz` turns 503 during shutdown.
 - Code is written so it can be tested without a network:
-  - `createApp(deps)` and `createHttpApp(deps)` return a Hono app, tested with `app.request()`;
+  - `CoreModule.register(options)` and `AgentModule.register(options)` build the root module from values; tests start the real application on port 0 with `startCore` and `startAgent` (`test/helpers.ts`);
+  - the exception: the core's Postgres tests start a real Postgres with Testcontainers, so `pnpm check` needs Docker;
   - `main.ts` only wires the pieces together;
   - WebSocket tests start a real server on port 0 (the agent's tests use a fake core);
   - the front end's logic lives in `src/lib/` as plain TypeScript, tested with Vitest; the Svelte components only display it.
 - Lint rules worth knowing (`biome.json`):
   - `.ts` extensions are required in imports. Biome does not enforce it in `front`, but the front needs them too for its `#lib/*` imports (`#lib/core-state.ts`), which do not resolve extensions;
   - `noExplicitAny`, `useExplicitType` (a nursery rule, stable while Biome stays pinned), `noNonNullAssertion`, `useImportType`;
-  - TypeScript runs with `erasableSyntaxOnly`, so there are no parameter properties and no enums.
+  - TypeScript runs with `erasableSyntaxOnly`, except in `core` and `agent`, which use NestJS decorators (`experimentalDecorators`, `emitDecoratorMetadata`). Everywhere, there are no parameter properties (fields are declared and assigned in the constructor) and no enums;
+  - `useImportType` is off in `core/src` and `agent/src` (their own `biome.json`): a class Nest injects must be a value import, or its metadata is erased and injection fails.
 - Library versions are declared only in the `pnpm-workspace.yaml` catalog (`catalogMode: strict`); a module writes `catalog:`. The front uses TypeScript 6 (`catalog:front`) because svelte-check needs it.

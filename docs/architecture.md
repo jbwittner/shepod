@@ -6,13 +6,13 @@ The design and its reasons are in the [V1 design](specs/2026-12-18-v1-scope-desi
 
 A pnpm monorepo, organized like the modules of a Maven project: each module has its own `package.json`, dependencies, build and tests, and could move to its own repository.
 
-| Module                    | Package                            | Role                                                                                      | Depends on                    |
-| ------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------- |
-| `packages/agent-protocol` | `@jbwittner/shepod-agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API, contract version        | —                             |
-| `packages/front-api`      | `@jbwittner/shepod-front-api`      | Core ↔ front end contract: JSON API and SSE events; browser-safe                          | —                             |
-| `packages/core`           | `@jbwittner/shepod-core`           | Hono server: API, agents' WebSocket; serves the built front end; reads the agents' status | `agent-protocol`, `front-api` |
-| `packages/agent`          | `@jbwittner/shepod-agent`          | Worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP   | `agent-protocol`              |
-| `packages/front`          | `@jbwittner/shepod-front`          | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                 | `front-api`                   |
+| Module                    | Package                            | Role                                                                                           | Depends on                    |
+| ------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------- |
+| `packages/agent-protocol` | `@jbwittner/shepod-agent-protocol` | Core ↔ agent contract: WebSocket messages, agent status HTTP API, contract version             | —                             |
+| `packages/front-api`      | `@jbwittner/shepod-front-api`      | Core ↔ front end contract: JSON API and SSE events; browser-safe                               | —                             |
+| `packages/core`           | `@jbwittner/shepod-core`           | NestJS server: API, agents' WebSocket, Postgres (TypeORM); serves the built front end          | `agent-protocol`, `front-api` |
+| `packages/agent`          | `@jbwittner/shepod-agent`          | NestJS worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP | `agent-protocol`              |
+| `packages/front`          | `@jbwittner/shepod-front`          | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                      | `front-api`                   |
 
 ```
 agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── front
@@ -25,6 +25,14 @@ agent ──▶ agent-protocol ◀── core ──▶ front-api ◀── fron
 - Each package exposes its sources under the `source` condition (development and tests, no build needed) and its build in `dist/` (production, publishing).
 - Values shared by both sides of a contract (paths, header names, close codes, enum values) are exported by the contract and never retyped.
 - Contracts are zod schemas: each schema is the single source of truth, bounded and strict, and the types are inferred from it.
+
+## NestJS in the core and the agent
+
+- Each server module has one root module built by a static method from values: `CoreModule.register(options)`, `AgentModule.register(options)`. `main.ts` reads the configuration and passes it; tests pass their own and start the real application on port 0.
+- The protocol code is plain TypeScript wrapped in providers: the agents' WebSocket server (`AgentSocketService`), the agent's connection to the core (`CoreConnectionService`).
+- Postgres is a TypeORM data source with `manualInitialization`: `DatabaseConnector` connects it in the background and retries every 5 seconds, so that the core starts while Postgres is down. `/readyz` uses Terminus' TypeORM ping check.
+- Nest's own logs go through `JsonLogger`, as one JSON object per line like the rest.
+- **Decorators need a compile step.** Node strips types but cannot run decorators, so `core` and `agent` turn `erasableSyntaxOnly` off and decorator metadata on. SWC compiles them on the fly: in Vitest through `unplugin-swc`, in development through `scripts/register-swc.ts`, a Node loader hook. The build uses `tsc`, which emits the metadata too. The contracts stay erasable and run from their sources.
 
 ## Library versions
 

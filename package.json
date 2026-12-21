@@ -16,7 +16,8 @@
     "check:modules": "node scripts/check-modules.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "catalog:"
+    "@biomejs/biome": "catalog:",
+    "@swc/core": "catalog:"
   },
   "description": "Contract between the core and the agents: WebSocket messages, contract version."
 }

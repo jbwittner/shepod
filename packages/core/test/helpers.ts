@@ -1,11 +1,16 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { vi } from "vitest";
 import WebSocket from "ws";
 import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
+import { type CoreConfig, readConfig } from "../src/config.ts";
+import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
 import { type AgentConnection, AgentRegistry } from "../src/registry.ts";
 
 /** Creates a temporary core_tokens/ folder holding one token file per agent. */
@@ -15,6 +20,71 @@ export function tokensDir(tokens: Record<string, string>): string {
     writeFileSync(join(dir, agent), `${token}\n`);
   }
   return dir;
+}
+
+/** URL of a core whose database health is faked: never connected to. */
+const UNUSED_DATABASE_URL = "postgres://unused:unused@127.0.0.1:1/unused";
+
+/** The Postgres image of the Compose file, so that tests meet the same version. */
+const POSTGRES_IMAGE = "postgres:18-alpine";
+
+/** Port of Postgres inside its container. */
+const POSTGRES_PORT = 5432;
+
+/** Interval between two polls of waitForStatus. */
+const POLL_INTERVAL_MS = 100;
+
+/** Starts a real Postgres with Docker, on this host port when given; the caller stops it. */
+export async function startPostgres(hostPort?: number): Promise<StartedPostgreSqlContainer> {
+  let container = new PostgreSqlContainer(POSTGRES_IMAGE);
+  if (hostPort !== undefined) {
+    container = container.withExposedPorts({ container: POSTGRES_PORT, host: hostPort });
+  }
+  return container.start();
+}
+
+/** Polls this URL until it answers with this status; throws after the delay, with the last status. */
+export async function waitForStatus(url: string, status: number, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastStatus = 0;
+  while (lastStatus !== status && Date.now() < deadline) {
+    lastStatus = (await fetch(url)).status;
+    if (lastStatus !== status) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, POLL_INTERVAL_MS);
+      });
+    }
+  }
+  if (lastStatus !== status) {
+    throw new Error(`${url} still answers ${lastStatus}, not ${status}`);
+  }
+}
+
+/** The core's default configuration with the agents' port on 0, since test files run in parallel. */
+export function testConfig(overrides: Partial<CoreConfig> = {}): CoreConfig {
+  return { ...readConfig({}), agentPort: 0, ...overrides };
+}
+
+/** A core listening on a free local port; close() stops it as a SIGTERM would. */
+export type RunningCore = { url: string; app: NestExpressApplication; close(): Promise<void> };
+
+/** Starts the core's HTTP application with no agent and a ready database, with the given options replaced. */
+export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Promise<RunningCore> {
+  const options: CoreModuleOptions = {
+    config: testConfig(),
+    registry: new AgentRegistry(tokensDir({})),
+    databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
+    databaseUrl: UNUSED_DATABASE_URL,
+    ...overrides,
+  };
+  const app = await NestFactory.create<NestExpressApplication>(CoreModule.register(options), {
+    logger: false,
+    abortOnError: false,
+  });
+  prepareApp(app);
+  await app.listen(0, "127.0.0.1");
+  const url = await app.getUrl();
+  return { url, app, close: (): Promise<void> => app.close() };
 }
 
 /** Creates a temporary built front end holding only an index.html with this content. */
@@ -75,4 +145,41 @@ export function exchange(url: string, token: string, message: Hello): Promise<Ex
       resolve({ status: response.statusCode });
     });
   });
+}
+
+/** A free local port that nothing listens on: connecting to it is refused. */
+export async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+  return port;
+}
+
+/** A local TCP server that accepts connections and never answers, like a hung database. */
+export type SilentServer = { port: number; close(): void };
+
+/** Starts a silent server on a free port; close() also drops the connections it accepted. */
+export async function startSilentServer(): Promise<SilentServer> {
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => {
+    sockets.push(socket);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  const close = (): void => {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    server.close();
+  };
+  return { port, close };
 }

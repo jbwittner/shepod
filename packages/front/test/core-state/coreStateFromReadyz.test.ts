@@ -10,6 +10,10 @@ describe("coreStateFromReadyz", () => {
     expect(coreStateFromReadyz({ status: "shutting_down" })).toBe("shutting down");
   });
 
+  it("shows the database unavailable when /readyz says so", () => {
+    expect(coreStateFromReadyz({ status: "database_unavailable" })).toBe("database unavailable");
+  });
+
   it("shows the core unreachable when the answer breaks the contract", () => {
     expect(coreStateFromReadyz({ status: "ok" })).toBe("unreachable");
     expect(coreStateFromReadyz(undefined)).toBe("unreachable");

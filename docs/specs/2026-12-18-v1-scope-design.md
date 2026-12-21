@@ -1,6 +1,6 @@
 # Shepod V1, in a new repository
 
-December 18, 2026 · design · validated in the conversation. Rewritten after the decision to **start over from a new repository, all in TypeScript**. Completed on December 20, 2026: **code-first OpenAPI documents** for the front end and for the agents, and an **HTTP status API for agents** with their health probes; **public project**, worker installable in three ways, **a single agent per environment**, and a V1 that prepares the **V2 multi-user support**; everything in English.
+December 18, 2026 · design · validated in the conversation. Rewritten after the decision to **start over from a new repository, all in TypeScript**. Completed on December 20, 2026: **code-first OpenAPI documents** for the front end and for the agents, and an **HTTP status API for agents** with their health probes; **public project**, worker installable in three ways, **a single agent per environment**, and a V1 that prepares the **V2 multi-user support**; everything in English. Amended on December 21, 2026 by the [NestJS migration design](2026-12-21-nestjs-migration-design.md): **NestJS** for the core and the agent, **TypeORM** for Postgres.
 
 > Architecture diagram: [`docs/images/v1-architecture.png`](../images/v1-architecture.png) (editable source: `v1-architecture.svg`).
 >
@@ -32,25 +32,26 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 | Repository | **pnpm monorepo** `shepod`: `packages/agent-protocol`, `packages/front-api`, `packages/core`, `packages/agent`, `packages/front` (`@jbwittner/…` packages), each separable like a Maven module; versions centralized in a pnpm catalog, plus `deploy/k8s/` (Kustomize base) and `deploy/compose/` (Docker Compose)                         |
 | Runtime    | Current **Node LTS**, which runs TypeScript without any extra tool                                                                                                                                                                                                                                                                         |
 | Contract   | **zod**, in two contracts: `agent-protocol` (core ↔ agent) and `front-api` (core ↔ front). The HTTP APIs are described in **OpenAPI 3.1**, generated from the zod schemas by **zod-openapi** (code-first)                                                                                                                                  |
-| Core       | **Hono** (HTTP, SSE, cookies, security headers, zod validation, body size limit). Agent WebSocket on **`ws`**                                                                                                                                                                                                                              |
-| Database   | **Postgres**, with **Drizzle** for the schema and migrations                                                                                                                                                                                                                                                                               |
+| Core       | **NestJS** on Express (HTTP, SSE, cookies, security headers, body size limit, validation with the contracts' zod schemas). Agent WebSocket on **`ws`**, in a Nest provider                                                                                                                                                                 |
+| Database   | **Postgres**, with **TypeORM** (`@nestjs/typeorm`) for the schema and migrations, and **`@nestjs/terminus`** for its readiness check                                                                                                                                                                                                       |
 | Front end  | **SvelteKit (Svelte 5) in static mode** (`adapter-static`, no server rendering), built by Vite and served by the core. **shadcn-svelte** (Bits UI) + **Tailwind**. **Svelte AI Elements** for the chat components, copied and adapted. **svelte-streamdown** for streaming Markdown. **highlight.js** for code, **xterm** for the terminal |
-| Agent      | **Claude Agent** SDK; for Codex, `codex app-server` or the **Codex SDK** depending on the prototype (milestone 1). HTTP status API on **Hono**                                                                                                                                                                                             |
+| Agent      | **Claude Agent** SDK; for Codex, `codex app-server` or the **Codex SDK** depending on the prototype (milestone 1). HTTP status API on **NestJS**                                                                                                                                                                                           |
 | Tooling    | **Vitest** for tests, **Biome** for lint and formatting                                                                                                                                                                                                                                                                                    |
 | Deployment | **Kubernetes** (Kustomize, one Deployment per agent) **or Docker Compose** (one service per agent). Same images, same secret paths. A worker can also run in another image or on a VM, installed from the **npm package** `@jbwittner/shepod-agent`                                                                                        |
 
 **Rejected:**
 
-| Rejected                            | Why                                                                                                                                                                                                                                |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Elixir/Phoenix (LiveView)           | The best fit for real time, but a second language, a contract copied by hand, and LiveView duplicates the Svelte front end                                                                                                         |
-| Go, Python, JVM for the core        | A second language for zero gain in solo use. Python has no official Codex SDK                                                                                                                                                      |
-| React                               | The chat components (AI Elements, Streamdown) also exist in Svelte, as community ports copied into the repository. The only remaining advantage: agents know React better than Svelte 5                                            |
-| htmx                                | The flow of a conversation (deltas, cards that update, Markdown) ends up as a patchwork of fragment swaps and client-side rendering. A Svelte application that receives typed events is simpler, and the strict CSP comes for free |
-| Bun                                 | The agent SDKs target Node: needless risk                                                                                                                                                                                          |
-| Redis, NATS, gRPC                   | A single core, a single channel per agent. Postgres (`LISTEN/NOTIFY`) will be enough if several cores ever come                                                                                                                    |
-| Workflow engine (Temporal, Restate) | A turn runs in the agent. Surviving a core restart is a matter for the protocol (event numbers and resending), not for an engine                                                                                                   |
-| ACP                                 | Loses sub-agents, workflows, quotas and tool control                                                                                                                                                                               |
+| Rejected                            | Why                                                                                                                                                                                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Elixir/Phoenix (LiveView)           | The best fit for real time, but a second language, a contract copied by hand, and LiveView duplicates the Svelte front end                                                                                                                                              |
+| Go, Python, JVM for the core        | A second language for zero gain in solo use. Python has no official Codex SDK                                                                                                                                                                                           |
+| React                               | The chat components (AI Elements, Streamdown) also exist in Svelte, as community ports copied into the repository. The only remaining advantage: agents know React better than Svelte 5                                                                                 |
+| htmx                                | The flow of a conversation (deltas, cards that update, Markdown) ends up as a patchwork of fragment swaps and client-side rendering. A Svelte application that receives typed events is simpler, and the strict CSP comes for free                                      |
+| Hono, Drizzle                       | Chosen first, replaced on December 21, 2026 by NestJS and TypeORM ([migration design](2026-12-21-nestjs-migration-design.md)): dependency injection, modules and ready-made integrations such as Terminus' database check, at the cost of a compile step in development |
+| Bun                                 | The agent SDKs target Node: needless risk                                                                                                                                                                                                                               |
+| Redis, NATS, gRPC                   | A single core, a single channel per agent. Postgres (`LISTEN/NOTIFY`) will be enough if several cores ever come                                                                                                                                                         |
+| Workflow engine (Temporal, Restate) | A turn runs in the agent. Surviving a core restart is a matter for the protocol (event numbers and resending), not for an engine                                                                                                                                        |
+| ACP                                 | Loses sub-agents, workflows, quotas and tool control                                                                                                                                                                                                                    |
 
 ## Goals, non-goals, anti-goals
 
@@ -162,19 +163,19 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 **Organization.**
 
 - A "conversations and turns" domain module, pure and testable without a network.
-- Separate transports: HTTP and SSE (Hono), agent WebSocket, terminal.
+- Separate transports: HTTP and SSE (NestJS), agent WebSocket, terminal.
 - Two ports: **8080** for the front end (API, SSE streams, built front end, `/livez`, `/readyz`, `/openapi.yaml`), **8081** for the agents. The agent port only accepts the WebSocket.
 
 **Health.**
 
 - `GET /livez` responds 200 as long as the process responds. It does not depend on Postgres: an unavailable database must not make the core restart in a loop.
-- `GET /readyz` responds 200 if Postgres answers a simple query within a short delay, and 503 otherwise. It also responds 503 as soon as shutdown starts (SIGTERM).
+- `GET /readyz` responds 200 if Postgres answers a simple query within 2 seconds (Terminus' TypeORM ping check), and 503 otherwise. It also responds 503 as soon as shutdown starts (SIGTERM).
 - Neither one requires a login: they reveal nothing sensitive, and Kubernetes probes do not send a token.
 
 **Postgres.**
 
-- The connection URL is read from the secret `/run/secrets/database_url`. Where Postgres runs (CloudNativePG, an existing Postgres…) is not the harness's concern.
-- Tables, at a minimum: `conversations`, `events`, `files`, `turns` (in progress and pending), `pending_deletions`. Schema and migrations by Drizzle.
+- The connection URL is read from the secret `/run/secrets/database_url`, **once at startup**: a missing or malformed URL stops the core, but an unreachable Postgres does not; the connection is retried in the background while `/readyz` answers 503. Where Postgres runs (CloudNativePG, an existing Postgres…) is not the harness's concern.
+- Tables, at a minimum: `conversations`, `events`, `files`, `turns` (in progress and pending), `pending_deletions`. Schema and migrations by TypeORM.
 - The text deltas of a turn are batched before writing.
 
 **Surviving a restart.**
@@ -272,7 +273,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **The agent's HTTP API.**
 
-- A Hono server on port **8082**, described by `packages/agent-protocol/openapi.yaml` (point 1). It only reads: only `GET`s, no body accepted, nothing that modifies the agent.
+- A NestJS server on port **8082**, described by `packages/agent-protocol/openapi.yaml` (point 1). It only reads: only `GET`s, no body accepted, nothing that modifies the agent.
 - `GET /livez`: 200 as long as the process responds. It depends **neither on the WebSocket nor on the core**: a stopped or redeployed core must not make the agents restart, which would make them lose their turns in progress.
 - `GET /readyz`: 200 when the agent can work, 503 otherwise, with the **names** of the missing items. It checks:
   - that `core_token` is present;
@@ -579,7 +580,7 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
 
 V2 will handle several users (user's decision). V1 implements none of it, but it places from now on the points where they will plug in.
 
-- **A single authentication gate.** A core middleware turns the request (the front end cookie) into an **actor**, placed in the Hono context. In V1, there is only one actor: the person who installed Shepod. In V2, only this middleware changes (accounts, OIDC…), not the routes.
+- **A single authentication gate.** A core middleware turns the request (the front end cookie) into an **actor**, placed in the request context by a Nest guard. In V1, there is only one actor: the person who installed Shepod. In V2, only this middleware changes (accounts, OIDC…), not the routes.
 - **The domain always receives the actor.** Each operation takes it as a parameter and goes through a single authorization function, `can(actor, action, resource)`, which always answers yes in V1. This covers:
   - creating, reading and deleting a conversation;
   - sending a message, answering a question;
@@ -587,7 +588,7 @@ V2 will handle several users (user's decision). V1 implements none of it, but it
   - reading an agent's state.
 - **The SSE streams filter their events by actor, in the same place.** In V1, nothing is filtered.
 - **The front end does not assume a single user.** `GET /api/session` returns the logged-in actor, and the front end shows their name.
-- **What V1 does not do:** no users table, no `user_id` column, no roles. V2 will add them through a Drizzle migration, and the existing data will be assigned to the first user.
+- **What V1 does not do:** no users table, no `user_id` column, no roles. V2 will add them through a TypeORM migration, and the existing data will be assigned to the first user.
 - **What already lends itself to it:** each agent has its own secrets and its own environment. In V2, an agent will belong to a user, and isolation between agents will become isolation between users.
 - **To remember for V2:**
   - the terminal gives a shell in the agent, root in the base image: it is the first permission to control;
@@ -615,7 +616,7 @@ Each milestone delivers a harness that works end to end.
 2. **End-to-end foundation with Claude,** in two steps:
    - **2a. The shortest path:**
      - monorepo, `agent-protocol` and `front-api` with their generated and checked OpenAPI documents;
-     - core: Hono, Postgres, a plain WebSocket, `/livez` and `/readyz`, authentication gate and actor;
+     - core: NestJS, Postgres, a plain WebSocket, `/livez` and `/readyz`, authentication gate and actor;
      - agent: `AgentDriver` and the Claude driver with the mounted token, profiles, worktree, configuration through environment variables, HTTP API `/livez`, `/readyz` and `/status`;
      - front end: login, list with agent states, streamed conversation;
      - the Docker Compose file in `deploy/compose/` to run everything locally.
