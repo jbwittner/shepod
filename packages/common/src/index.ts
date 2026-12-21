@@ -42,6 +42,16 @@ export {
 } from "./front-api/agents.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
 export { CorePath } from "./front-api/paths.ts";
+export {
+  type Actor,
+  ACTOR_NAME_MAX_LENGTH,
+  ActorSchema,
+  LOGIN_TOKEN_MAX_LENGTH,
+  type LoginRequest,
+  LoginRequestSchema,
+  type Session,
+  SessionSchema,
+} from "./front-api/session.ts";
 export { HttpStatus } from "./http-status.ts";
 export { JsonLogger } from "./log/json-logger.ts";
 export { log } from "./log/log.ts";
