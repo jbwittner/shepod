@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Environment variables the core reads: names, paths and ports only, never a secret. */
@@ -22,6 +23,9 @@ export const CORE_TOKENS_DIR_NAME = "core_tokens";
 
 /** Secret file that holds the Postgres connection URL, with its password. */
 export const DATABASE_URL_FILE_NAME = "database_url";
+
+/** URL schemes of a Postgres connection, as URL.protocol gives them. */
+const POSTGRES_SCHEMES = ["postgres:", "postgresql:"];
 
 /** Lowest valid TCP port number. */
 const MIN_PORT = 1;
@@ -55,6 +59,32 @@ export function readConfig(env: NodeJS.ProcessEnv): CoreConfig {
 /** The secret file that holds the Postgres connection URL. */
 export function databaseUrlFile(config: CoreConfig): string {
   return join(config.secretsDir, DATABASE_URL_FILE_NAME);
+}
+
+/**
+ * The Postgres URL of this secret file, read once at startup. Throws when the file is missing or
+ * empty, or holds no postgres URL: a configuration error. The message never quotes the URL.
+ */
+export function readDatabaseUrl(file: string): string {
+  let text = "";
+  try {
+    text = readFileSync(file, "utf8").trim();
+  } catch {
+    throw new Error(`${DATABASE_URL_FILE_NAME}: no readable file at ${file}`);
+  }
+  if (text === "") {
+    throw new Error(`${DATABASE_URL_FILE_NAME}: the file ${file} is empty`);
+  }
+  if (!URL.canParse(text)) {
+    throw new Error(`${DATABASE_URL_FILE_NAME}: the file ${file} holds no URL`);
+  }
+  const isPostgres = POSTGRES_SCHEMES.includes(new URL(text).protocol);
+  if (!isPostgres) {
+    throw new Error(
+      `${DATABASE_URL_FILE_NAME}: the URL must start with postgres:// or postgresql://`,
+    );
+  }
+  return text;
 }
 
 /** The folder that holds one token file per agent. */

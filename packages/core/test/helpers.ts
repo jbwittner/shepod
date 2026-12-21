@@ -6,6 +6,7 @@ import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import type { AgentSummary } from "@jbwittner/shepod-front-api";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { vi } from "vitest";
 import WebSocket from "ws";
 import { type AgentServer, createAgentServer } from "../src/agent-socket.ts";
@@ -22,6 +23,44 @@ export function tokensDir(tokens: Record<string, string>): string {
   return dir;
 }
 
+/** URL of a core whose database health is faked: never connected to. */
+const UNUSED_DATABASE_URL = "postgres://unused:unused@127.0.0.1:1/unused";
+
+/** The Postgres image of the Compose file, so that tests meet the same version. */
+const POSTGRES_IMAGE = "postgres:18-alpine";
+
+/** Port of Postgres inside its container. */
+const POSTGRES_PORT = 5432;
+
+/** Interval between two polls of waitForStatus. */
+const POLL_INTERVAL_MS = 100;
+
+/** Starts a real Postgres with Docker, on this host port when given; the caller stops it. */
+export async function startPostgres(hostPort?: number): Promise<StartedPostgreSqlContainer> {
+  let container = new PostgreSqlContainer(POSTGRES_IMAGE);
+  if (hostPort !== undefined) {
+    container = container.withExposedPorts({ container: POSTGRES_PORT, host: hostPort });
+  }
+  return container.start();
+}
+
+/** Polls this URL until it answers with this status; throws after the delay, with the last status. */
+export async function waitForStatus(url: string, status: number, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastStatus = 0;
+  while (lastStatus !== status && Date.now() < deadline) {
+    lastStatus = (await fetch(url)).status;
+    if (lastStatus !== status) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, POLL_INTERVAL_MS);
+      });
+    }
+  }
+  if (lastStatus !== status) {
+    throw new Error(`${url} still answers ${lastStatus}, not ${status}`);
+  }
+}
+
 /** A core listening on a free local port; close() stops it as a SIGTERM would. */
 export type RunningCore = { url: string; app: NestExpressApplication; close(): Promise<void> };
 
@@ -31,6 +70,7 @@ export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Pro
     config: readConfig({}),
     registry: { list: (): AgentSummary[] => [] },
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
+    databaseUrl: UNUSED_DATABASE_URL,
     ...overrides,
   };
   const app = await NestFactory.create<NestExpressApplication>(CoreModule.register(options), {

@@ -31,7 +31,6 @@
     "@nestjs/terminus": "catalog:",
     "@nestjs/typeorm": "catalog:",
     "pg": "catalog:",
-    "postgres": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
     "typeorm": "catalog:",

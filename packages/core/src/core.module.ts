@@ -4,6 +4,8 @@ import { ServeStaticModule } from "@nestjs/serve-static";
 import { AGENT_REGISTRY, type AgentListing, AgentsController } from "./agents.controller.ts";
 import { ApiNotFoundController } from "./api-not-found.controller.ts";
 import type { CoreConfig } from "./config.ts";
+import { DatabaseModule } from "./database.module.ts";
+import { DATABASE_RETRY_DELAY_MS } from "./database-connector.ts";
 import { DatabaseHealth } from "./database-health.ts";
 import { HealthController } from "./health.controller.ts";
 import { ShutdownState } from "./shutdown-state.ts";
@@ -20,8 +22,12 @@ export type CoreModuleOptions = {
   config: CoreConfig;
   /** The agents the core knows, and those online. */
   registry: AgentListing;
-  /** Whether Postgres answers. */
-  databaseHealth: DatabaseHealth;
+  /** The Postgres URL, read from the database_url secret. */
+  databaseUrl: string;
+  /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
+  databaseRetryDelayMs?: number | undefined;
+  /** Tests only: a fake health, which replaces Postgres entirely. */
+  databaseHealth?: DatabaseHealth | undefined;
 };
 
 /** The core's root module: health probes, the agents' API and, when built, the front end. */
@@ -40,8 +46,13 @@ export class CoreModule {
     const providers: Provider[] = [
       ShutdownState,
       { provide: AGENT_REGISTRY, useValue: options.registry },
-      { provide: DatabaseHealth, useValue: options.databaseHealth },
     ];
+    if (options.databaseHealth === undefined) {
+      const retryDelayMs = options.databaseRetryDelayMs ?? DATABASE_RETRY_DELAY_MS;
+      imports.push(DatabaseModule.register({ url: options.databaseUrl, retryDelayMs }));
+    } else {
+      providers.push({ provide: DatabaseHealth, useValue: options.databaseHealth });
+    }
     return {
       module: CoreModule,
       imports,

@@ -2,9 +2,8 @@ import { PROTOCOL_VERSION } from "@jbwittner/shepod-agent-protocol";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { createAgentServer } from "./agent-socket.ts";
-import { coreTokensDir, databaseUrlFile, readConfig } from "./config.ts";
+import { coreTokensDir, databaseUrlFile, readConfig, readDatabaseUrl } from "./config.ts";
 import { CoreModule, prepareApp } from "./core.module.ts";
-import { DATABASE_CHECK_TIMEOUT_SECONDS, isDatabaseReady } from "./database.ts";
 import { JsonLogger } from "./json-logger.ts";
 import { log } from "./log.ts";
 import { AgentRegistry } from "./registry.ts";
@@ -19,16 +18,13 @@ const EXIT_CODE_CLEAN = 0;
 const EXIT_CODE_FORCED = 1;
 
 const config = readConfig(process.env);
+// Read once: a missing or malformed URL stops the core here, before anything listens.
+const databaseUrl = readDatabaseUrl(databaseUrlFile(config));
 const registry = new AgentRegistry(coreTokensDir(config));
 let isShuttingDown = false;
 
-/** Whether Postgres answers now, read from the database_url secret on each call. */
-function checkDatabase(): Promise<boolean> {
-  return isDatabaseReady(databaseUrlFile(config), DATABASE_CHECK_TIMEOUT_SECONDS);
-}
-
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
-  CoreModule.register({ config, registry, databaseHealth: { isReady: checkDatabase } }),
+  CoreModule.register({ config, registry, databaseUrl }),
   { logger: new JsonLogger() },
 );
 prepareApp(app);
@@ -38,14 +34,6 @@ log("info", "core started", {
   protocolVersion: PROTOCOL_VERSION,
   agents: registry.knownAgents(),
 });
-// Only a yes or no: the URL holds the password and is never logged.
-checkDatabase()
-  .then((isReachable) => {
-    log("info", "database checked", { isReachable });
-  })
-  .catch((error: unknown) => {
-    log("error", "database check failed", { error: String(error) });
-  });
 
 const agentServer = createAgentServer(registry);
 agentServer.server.listen(config.agentPort, () => {

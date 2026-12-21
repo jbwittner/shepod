@@ -28,7 +28,6 @@ catalog:
   "@types/ws": ^8.18.1
   hono: ^5.0.3
   pg: ^8.23.1
-  postgres: ^4.3.0
   reflect-metadata: ^0.2.2
   rxjs: ^7.8.2
   svelte: ^5.61.1

@@ -240,9 +240,6 @@ catalogs:
     pg:
       specifier: ^8.23.1
       version: 8.23.1
-    postgres:
-      specifier: ^4.3.0
-      version: 4.3.0
     reflect-metadata:
       specifier: ^0.2.2
       version: 0.2.2
@@ -374,9 +371,6 @@ importers:
       pg:
         specifier: 'catalog:'
         version: 8.23.1
-      postgres:
-        specifier: 'catalog:'
-        version: 4.3.0
       reflect-metadata:
         specifier: 'catalog:'
         version: 0.2.2
@@ -1974,10 +1968,6 @@ packages:
   postgres-interval@1.2.0:
     resolution: {integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==}
     engines: {node: '>=0.10.0'}
-
-  postgres@4.3.0:
-    resolution: {integrity: sha512-szNqTXEd4J7oYteLv420B2uDz1dVciUuS15aLjiJUdLma3vRpgxXJgX6cbYiAK8BfLmSwhhdnqe8xgC5Dsuy2w==}
-    engines: {node: '>=18'}
 
   proper-lockfile@4.1.2:
     resolution: {integrity: sha512-TjNPblN4BwAWMXU8s9AEz4JmQxnD1NNL7bNOY/AKUzyamc379FWASUhc/K1pL2noVb+XmZKLL68cjzLsiOAMaA==}
@@ -3665,8 +3655,6 @@ snapshots:
   postgres-interval@1.2.0:
     dependencies:
       xtend: 4.0.2
-
-  postgres@4.3.0: {}
 
   proper-lockfile@4.1.2:
     dependencies:
