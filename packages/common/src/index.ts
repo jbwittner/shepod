@@ -56,6 +56,7 @@ export {
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "./agent-protocol/version.ts";
+export { cutText } from "./cut-text.ts";
 export {
   AGENT_LIST_MAX,
   type AgentList,

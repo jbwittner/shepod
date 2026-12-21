@@ -6,6 +6,7 @@ import {
   type ApiError,
   type Conversation,
   type ConversationEvent,
+  cutText,
   isFinalEvent,
   log,
   MessageType,
@@ -18,7 +19,6 @@ import {
   type StartedTurn,
   StoreUnavailableError,
 } from "./conversation-store.ts";
-import { cutText } from "./cut-text.ts";
 import { EventStream } from "./event-stream.ts";
 import { TextBatcher } from "./text-batcher.ts";
 

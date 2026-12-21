@@ -2,6 +2,7 @@ import {
   API_ERROR_MESSAGE_MAX_LENGTH,
   type ApiError,
   ApiErrorCode,
+  cutText,
   isFinalEvent,
   log,
   MessageType,
@@ -11,7 +12,6 @@ import {
 } from "@jbwittner/shepod-common";
 
 import type { TurnGateway, TurnListener } from "../conversations/conversations.service.ts";
-import { cutText } from "../conversations/cut-text.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
 /** A turn that runs: the connection it was given to, and who follows it. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cutText } from "../../../src/conversations/cut-text.ts";
+import { cutText } from "../../src/index.ts";
 
 describe("cutText", () => {
   it("keeps a text within the length", () => {

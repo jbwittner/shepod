@@ -1,6 +1,4 @@
-import { EVENT_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
-
-import { cutText } from "./cut-text.ts";
+import { cutText, EVENT_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
 
 /** Delay during which the pieces of an answer are joined, counted from the first one. */
 const TEXT_BATCH_DELAY_MS = 100;

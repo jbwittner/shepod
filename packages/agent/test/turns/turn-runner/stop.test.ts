@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+
+import { createRunner, settle, turnStart } from "../../helpers.ts";
+
+const FIRST = turnStart();
+const SECOND = turnStart({ turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0b", text: "Next" });
+const THIRD = turnStart({ turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0d", text: "Last" });
+
+let output: MockInstance<typeof console.log>;
+
+/** The lines logged as errors since the test started. */
+function loggedErrors(): string[] {
+  const lines = output.mock.calls.map((call) => String(call[0]));
+  return lines.filter((line) => line.includes('"level":"error"'));
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  output = vi.spyOn(console, "log").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("TurnRunner.stop", () => {
+  it("asks the driver to stop, and gives stopped once it ends without a final event", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    await settle();
+    expect(driver.runs[0]?.signal.aborted).toBe(true);
+    expect(eventsOf(FIRST)).toEqual([]);
+    driver.runs[0]?.end();
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives stopped when the driver throws after the stop", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    driver.runs[0]?.fail(new Error("aborted by user"));
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+    expect(loggedErrors()).toEqual([]);
+  });
+
+  it("keeps the driver's own final event when it completes although it was asked to stop", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    driver.runs[0]?.give({ kind: "text_delta", text: "end" });
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.end();
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "text_delta", text: "end" }, { kind: "completed" }]);
+  });
+
+  it("does nothing for an unknown turn or a finished one, even while its driver ends", async () => {
+    const { runner, driver, sent } = createRunner();
+    runner.stop(FIRST.turnId);
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    await settle();
+    runner.stop(FIRST.turnId);
+    expect(driver.runs[0]?.signal.aborted).toBe(false);
+    driver.runs[0]?.end();
+    await settle();
+    runner.stop(FIRST.turnId);
+    await settle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does not touch the next turn when the one it names has just ended", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.end();
+    runner.start(SECOND);
+    await settle();
+    runner.stop(FIRST.turnId);
+    await settle();
+    expect(driver.runs[1]?.signal.aborted).toBe(false);
+    expect(eventsOf(SECOND)).toEqual([]);
+  });
+
+  it("stops a waiting turn at once, whose driver never starts, and keeps the order", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    runner.start(SECOND);
+    runner.start(THIRD);
+    await settle();
+    runner.stop(SECOND.turnId);
+    expect(eventsOf(SECOND)).toEqual([{ kind: "stopped" }]);
+    await settle();
+    expect(driver.runs).toHaveLength(1);
+    driver.runs[0]?.end();
+    await settle();
+    expect(driver.runs.map((run) => run.turn.text)).toEqual(["Hello", "Last"]);
+    expect(eventsOf(SECOND)).toEqual([{ kind: "stopped" }]);
+  });
+
+  it("stops a turn asked just before, whose driver never starts", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    runner.stop(FIRST.turnId);
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+    expect(driver.runs).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives stopped after 10 s when the driver does not end, and lets the next turn go on", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    runner.start(SECOND);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(eventsOf(FIRST)).toEqual([]);
+    expect(driver.runs).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+    expect(loggedErrors()).toHaveLength(1);
+    expect(loggedErrors()[0]).toContain(FIRST.turnId);
+    expect(driver.runs).toHaveLength(2);
+  });
+
+  it("ignores what a driver gives after those 10 s, its error included", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    await vi.advanceTimersByTimeAsync(10_000);
+    runner.start(SECOND);
+    driver.runs[0]?.give({ kind: "text_delta", text: "late" });
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.fail(new Error("late"));
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+    expect(eventsOf(SECOND)).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not give the driver more time when asked again", async () => {
+    const { runner, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    runner.stop(FIRST.turnId);
+    await vi.advanceTimersByTimeAsync(6_000);
+    runner.stop(FIRST.turnId);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+  });
+});

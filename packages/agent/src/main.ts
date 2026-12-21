@@ -39,16 +39,24 @@ function currentCoreToken(): string | undefined {
   return coreToken;
 }
 
+/** Names of what this agent misses to work, checked on each call. */
+function currentMissing(): string[] {
+  return listMissingRequirements(currentCoreToken, homedir());
+}
+
 const connection = new CoreConnection({
   url: config.coreUrl,
-  hello: helloMessage(config.agent, version, instanceId),
+  hello: helloMessage(config.agent, version, instanceId, currentMissing()),
   readToken: currentCoreToken,
+  // No driver runs the turns yet: the Claude driver brings the runner that these two will call.
+  onMessage: () => {},
+  onLost: () => {},
 });
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
   AgentModule.register({
     readToken: currentCoreToken,
-    missing: () => listMissingRequirements(currentCoreToken, homedir()),
+    missing: currentMissing,
     status: () => ({
       agent: config.agent,
       agentVersion: version,
