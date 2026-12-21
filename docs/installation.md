@@ -23,6 +23,7 @@ docker compose up -d --build
    Docker Compose reads `.env` and passes these values to the containers as environment variables. The file is ignored by git and readable by you only. Running the script again keeps the existing values and only adds the missing ones: rerun it after an update that adds a secret.
 
    **Upgrading from secret files:** an older version kept the secrets in `secrets/`. `./init-secrets.sh demo` takes their values from there, so that Postgres keeps the password its volume was created with. Check `.env`, then delete `secrets/`.
+
 2. `docker compose up -d --build` builds the `core` and `agent` images from the repository's sources (`compose.override.yaml`, read automatically next to `compose.yaml`) and starts them.
 3. The containers turn `healthy` once they answer: `pg_isready` for Postgres, `/readyz` for the core and the agent. The core waits for Postgres to be healthy before it starts, and its `/readyz` answers 503 whenever Postgres does not answer:
 

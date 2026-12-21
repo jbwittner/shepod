@@ -154,6 +154,7 @@ test/helpers.ts
   - what it returns in edge cases.
 
   It never restates the name. There are no `@param` or `@returns` tags; any detail goes in the sentence. If two lines are not enough, either the method does too much, or the explanation belongs in the spec or the README.
+
 - **Comments inside a body explain why, not what,** in at most two lines.
 - **Exported classes, types and constants** are commented too.
 - **Test names are the documentation of the tests;** the functions of `test/helpers.ts` are commented.

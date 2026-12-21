@@ -40,13 +40,7 @@ export {
   type AgentSummary,
   AgentSummarySchema,
 } from "./front-api/agents.ts";
-export {
-  type Live,
-  LiveSchema,
-  type Ready,
-  ReadySchema,
-  ReadyStatus,
-} from "./front-api/health.ts";
+export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
 export { CorePath } from "./front-api/paths.ts";
 export { HttpStatus } from "./http-status.ts";
 export { JsonLogger } from "./log/json-logger.ts";

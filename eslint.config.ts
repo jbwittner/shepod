@@ -85,10 +85,7 @@ export default defineConfig(
         "error",
         { allowExpressions: true, allowTypedFunctionExpressions: true },
       ],
-      "@typescript-eslint/consistent-type-imports": [
-        "error",
-        { fixStyle: "inline-type-imports" },
-      ],
+      "@typescript-eslint/consistent-type-imports": ["error", { fixStyle: "inline-type-imports" }],
       "@typescript-eslint/consistent-type-exports": "error",
       // A Nest module is a class with only static methods, made meaningful by its decorator.
       "@typescript-eslint/no-extraneous-class": ["error", { allowWithDecorator: true }],

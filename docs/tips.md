@@ -30,6 +30,7 @@
   ```
 
   It reports the last reason the core refused the agent, if any.
+
 - **An agent is refused**: its `SHEPOD_CORE_TOKEN` must be the token of its own entry in the core's `SHEPOD_CORE_TOKENS`, and its `SHEPOD_AGENT_NAME` the name of that entry. Only one instance of an agent may be connected at a time.
 - **A new token or a new agent is not taken into account**: secrets are read once at startup. Restart the core, and the agent whose token changed (`docker compose up -d` recreates the containers whose variables changed).
 - **The core stops at once with `core cannot start`**: `SHEPOD_DATABASE_URL` is missing or not a `postgres://` URL, or an entry of `SHEPOD_CORE_TOKENS` is malformed. The log line names the variable, and the entry by its position.

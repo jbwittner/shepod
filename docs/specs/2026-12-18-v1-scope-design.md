@@ -202,6 +202,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - or **flow control** on the terminal's channel: a window of unacknowledged bytes, and the PTY paused while it is full.
 
   Either way, the events of the turns keep priority.
+
 - `wss://` as soon as an agent runs outside the core's private network.
 
 **Agent state, without the WebSocket.**
@@ -282,6 +283,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - that the required tools are there: Node version, git, gh, and the Codex binary for an `sdk: codex` profile.
 
   It does not depend on the WebSocket either.
+
 - `GET /status`, authenticated. It gives:
   - the agent's name, its version, the contract version, the commit SHA, the instance identifier, how it is installed (project image, npm package), the startup time;
   - the WebSocket state: connected or not, since when, and the last error (token rejected, incompatible version, core unreachable);
@@ -293,6 +295,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - the optional ones, such as `node-pty`, present or missing with the reason. They never make `/readyz` answer 503: an agent without a terminal can still work.
 
   It never gives the content of a secret, nor the text of a conversation.
+
 - **Authentication of `/status`:** the `Authorization: Bearer` header is compared in constant time with `SHEPOD_CORE_TOKEN`, read at startup. It is the token the core already holds for this agent: no new secret. Without the right token, the response is 401, without details.
 - `GET /livez`, `GET /readyz` and `GET /openapi.yaml` require no token: probes do not send one, and they reveal nothing sensitive.
 
@@ -310,12 +313,14 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - git, gh, the SDKs and `node-pty` installed, and `sudo` available (point 7).
 
   To extend it: switch to `USER root`, install your tools, then switch back to `USER node`. End with `RUN shepod-agent doctor --no-secrets`, so that a missing tool fails the image build rather than the deployment.
+
 - **Configuration through environment variables** _(names are my call)_; the secrets are variables too (point 5):
   - `SHEPOD_AGENT_NAME`: the agent's name;
   - `SHEPOD_CORE_URL`: the address of the core's WebSocket;
   - `SHEPOD_HTTP_PORT`: the HTTP API port, 8082 by default.
 
   The agent's disk is always its `HOME`.
+
 - **Prerequisites outside the project's image:** Linux, Node 24 or later, git and gh. The worker checks these prerequisites at startup and names what is missing in `/readyz` and `/status`. It still starts its HTTP API, so that the core can say what is missing.
 - **`shepod-agent doctor`** (user's decision) runs, without starting the agent, the checks the worker makes at startup: Node, git and gh versions, the secrets, and the optional `node-pty`.
   - It prints each check and exits with an error if something required is missing. An optional item missing is only reported.
@@ -396,6 +401,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - a wrapper around `gh`, which sets `GH_TOKEN` for the launched command only.
 
   They work for the agent's commands as well as for the terminal. The token is never written to the git config or the gh config (no `gh auth login`).
+
 - **Commit identity:**
   - in `app`, the App's bot: `<slug>[bot]` and its noreply address;
   - in `pat`, the PAT owner, read by the agent via `GET /user`, with their noreply address.
@@ -410,6 +416,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - commits that are on no remote branch (`--not --remotes`).
 
   The check covers all git repositories in the conversation's folder, including the ones the agent cloned itself, and all branches created in its worktree. The confirmation dialog lists these items, or says there are none.
+
 - **Core.**
   - It stops the turn in progress if there is one.
   - It deletes the conversation, its events, its files and its turns.
@@ -421,6 +428,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - the SDK session, through the driver.
 
   The shared clone stays.
+
 - **Agent offline or not responding:** you can still delete, and the confirmation says "Cannot check what would be lost: the agent is not responding". The deletion is sent when the agent reconnects.
 - **"Clear all"** follows the same rule.
 
