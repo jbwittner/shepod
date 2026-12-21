@@ -1,4 +1,5 @@
 import { redact } from "../redact.ts";
+import type { Outcome } from "../rules.ts";
 
 /** A made-up token shaped like a real one. */
 export const SHAPED_TOKEN = "sk-ant-oat01-MADEUPAAAABBBBCCCC";
@@ -34,4 +35,34 @@ export function textBlock(index: number, chunks: string[]): string {
     streamEvent({ type: "content_block_delta", index, delta: { type: "text_delta", text } }),
   );
   return [start, ...deltas].join("");
+}
+
+/** The outcome of a turn that ended well, without a tool; the given fields replace its own. */
+export function outcome(changes: Partial<Outcome> = {}): Outcome {
+  return {
+    scenario: "text",
+    messages: [],
+    result: { subtype: "success", isError: false, details: [] },
+    threw: null,
+    didTimeOut: false,
+    didToolRun: false,
+    isTokenRefused: false,
+    stop: null,
+    sessionInfoBefore: false,
+    sessionInfoAfter: true,
+    sessionFileAfter: true,
+    ...changes,
+  };
+}
+
+/** How a turn stopped during its tool went; the given fields replace its own. */
+export function stop(changes: Partial<NonNullable<Outcome["stop"]>> = {}): Outcome["stop"] {
+  return {
+    wasToolRunning: true,
+    interruptResponse: null,
+    interruptError: null,
+    needed5sAbort: false,
+    messagesAfter: [],
+    ...changes,
+  };
 }

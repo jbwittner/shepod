@@ -10,7 +10,7 @@ WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY spikes/claude-sdk/package.json spikes/claude-sdk/
 RUN pnpm install --frozen-lockfile --filter @jbwittner/shepod-spike-claude-sdk
-COPY spikes/claude-sdk/record.ts spikes/claude-sdk/redact.ts spikes/claude-sdk/secrets.ts spikes/claude-sdk/
+COPY spikes/claude-sdk/record.ts spikes/claude-sdk/redact.ts spikes/claude-sdk/secrets.ts spikes/claude-sdk/rules.ts spikes/claude-sdk/
 RUN mkdir /recordings && chown node:node /recordings
 USER node
 ENTRYPOINT ["node", "/src/spikes/claude-sdk/record.ts"]

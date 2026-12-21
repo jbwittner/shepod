@@ -1,6 +1,6 @@
 // Records real exchanges with the Claude SDK. Runs only inside its container: see README.md.
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -13,7 +13,13 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { redact } from "./redact.ts";
-import { splitsSecret } from "./secrets.ts";
+import {
+  checkTokenShape,
+  type Expectation,
+  findRefusalToRecord,
+  isTokenRefusal,
+  type Outcome,
+} from "./rules.ts";
 
 /** The mounted folder that receives the recordings. */
 const RECORDINGS_DIR = "/recordings";
@@ -61,31 +67,10 @@ type Exchange = {
   session: { sessionId: string } | { resume: string };
   /** Without it, only the summary is printed. */
   isRecorded: boolean;
+  /** What the run must show to count; a probe expects nothing. */
+  expectation?: Expectation;
   /** How to stop the turn once its tool runs. */
   stopWith?: "interrupt" | "abort";
-};
-
-/** What one exchange showed, printed as its summary. */
-type Outcome = {
-  scenario: string;
-  messages: string[];
-  result: { subtype: string; isError: boolean; details: string[] } | null;
-  /** The error the SDK threw while it was read, if any. */
-  threw: string | null;
-  didTimeOut: boolean;
-  /** Whether a tool gave a result that is not an error. */
-  didToolRun: boolean;
-  /** Null when the turn was not stopped. */
-  stop: {
-    wasToolRunning: boolean;
-    interruptResponse: unknown;
-    interruptError: string | null;
-    needed5sAbort: boolean;
-    messagesAfter: string[];
-  } | null;
-  sessionInfoBefore: boolean;
-  sessionInfoAfter: boolean;
-  sessionFileAfter: boolean;
 };
 
 /** The token to redact from everything printed or written; undefined until the owner's is read. */
@@ -154,10 +139,6 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
 
   const sessionInfoBefore = await hasSessionInfo(id, exchange.folder);
   const recording = join(RECORDINGS_DIR, `${exchange.name}.jsonl`);
-  // A recording left by an earlier run must not pass for this one's.
-  if (exchange.isRecorded) {
-    rmSync(recording, { force: true });
-  }
 
   const { promise: inputClosed, resolve: closeInput } = Promise.withResolvers<undefined>();
   /** Gives the prompt, then keeps the input open until the result: interrupt() needs it. */
@@ -183,7 +164,7 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
   const exchangeQuery = query({ prompt: prompt(), options });
 
   const names: string[] = [];
-  // Kept in memory until the whole exchange is checked for secrets cut over deltas.
+  // Kept in memory until the whole exchange is judged: a failed run leaves the old recording.
   const rawLines: string[] = [];
   const pendingToolUses = new Set<string>();
   const timers: NodeJS.Timeout[] = [];
@@ -191,6 +172,9 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
   let threw: string | null = null;
   let didTimeOut = false;
   let didToolRun = false;
+  let isTokenRefused = false;
+  // In the invalid-token mode the refusal is what is recorded; the owner's run must end on it.
+  const isOwnerRun = secretToken !== undefined;
   let isStopScheduled = false;
   let stop: Outcome["stop"] = null;
   let namesBeforeStop = 0;
@@ -232,6 +216,13 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
     for await (const message of exchangeQuery) {
       names.push(describeMessage(message));
       rawLines.push(JSON.stringify(message));
+      if (isTokenRefusal(message)) {
+        isTokenRefused = true;
+        if (isOwnerRun) {
+          abortController.abort();
+          break;
+        }
+      }
       if (message.type === "assistant") {
         for (const block of message.message.content) {
           if (block.type === "tool_use") {
@@ -276,6 +267,13 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
     }
   }
 
+  const mustStopTheRun = isTokenRefused && isOwnerRun;
+  if (mustStopTheRun) {
+    throw new Error(
+      "The token was refused (401): nothing is written for this exchange, and none follows.",
+    );
+  }
+
   // TypeScript does not see that stopTurn() sets it.
   const stopped = stop as Outcome["stop"];
   if (stopped !== null) {
@@ -288,31 +286,28 @@ async function runExchange(exchange: Exchange, token: string): Promise<Outcome> 
     threw,
     didTimeOut,
     didToolRun,
+    isTokenRefused,
     stop: stopped,
     sessionInfoBefore,
     sessionInfoAfter: await hasSessionInfo(id, exchange.folder),
     sessionFileAfter: hasSessionFile(id, exchange.configDir),
   };
   print(outcome);
-  if (exchange.isRecorded) {
-    // redact() sees one line at a time, so it cannot remove a secret cut over several deltas.
-    const isLeaking = splitsSecret(rawLines.join("\n"), secretToken);
-    if (isLeaking) {
-      expect(false, `${exchange.name}: a secret is cut over its deltas, nothing is written`);
-    } else {
+  if (exchange.expectation !== undefined) {
+    let rawRecording = "";
+    if (exchange.isRecorded) {
+      rawRecording = rawLines.join("\n");
+    }
+    const refusal = findRefusalToRecord(exchange.expectation, outcome, rawRecording, secretToken);
+    if (refusal !== undefined) {
+      print({ unexpected: exchange.name, reason: refusal });
+      process.exitCode = EXIT_CODE_UNEXPECTED;
+    } else if (exchange.isRecorded) {
       const written = rawLines.map((line) => `${redact(line, secretToken)}\n`);
       writeFileSync(recording, written.join(""));
     }
   }
   return outcome;
-}
-
-/** Fails the run, after it ends, when a scenario did not show what it should. */
-function expect(isExpected: boolean, scenario: string): void {
-  if (!isExpected) {
-    print({ unexpected: scenario });
-    process.exitCode = EXIT_CODE_UNEXPECTED;
-  }
 }
 
 /** Creates an empty temporary folder. */
@@ -323,20 +318,19 @@ function createFolder(prefix: string): string {
 /** Records the turn that a wrong token gets, then tries to take its session id again. */
 async function recordInvalidToken(configDir: string): Promise<void> {
   const id = randomUUID();
-  const exchange: Exchange = {
-    name: INVALID_TOKEN_MODE,
+  const probe: Exchange = {
+    name: "invalid-token-reuse-id",
     prompt: TEXT_PROMPT,
     folder: createFolder("invalid-token-"),
     configDir,
     session: { sessionId: id },
-    isRecorded: true,
+    isRecorded: false,
   };
-  const outcome = await runExchange(exchange, INVALID_TOKEN);
-  expect(outcome.result?.isError === true, exchange.name);
   await runExchange(
-    { ...exchange, name: "invalid-token-reuse-id", isRecorded: false },
+    { ...probe, name: INVALID_TOKEN_MODE, isRecorded: true, expectation: "refused-token" },
     INVALID_TOKEN,
   );
+  await runExchange(probe, INVALID_TOKEN);
 }
 
 /**
@@ -359,15 +353,10 @@ async function recordStop(
     configDir,
     session: { sessionId: id },
     isRecorded,
+    expectation: "stop",
     stopWith,
   };
-  const outcome = await runExchange(exchange, token);
-  const wasStoppedCleanly =
-    outcome.stop?.wasToolRunning === true &&
-    !outcome.stop.needed5sAbort &&
-    outcome.stop.interruptError === null &&
-    !outcome.didTimeOut;
-  expect(wasStoppedCleanly, name);
+  await runExchange(exchange, token);
 
   const probe: Exchange = {
     name: `${name}-reuse-id`,
@@ -388,7 +377,8 @@ async function recordStop(
 /** Records every scenario that needs the owner's token. */
 async function recordOwnerScenarios(configDir: string, token: string): Promise<void> {
   const textId = randomUUID();
-  const text: Exchange = {
+  // What every exchange of this folder starts from; it has no expectation, as the probes need.
+  const base: Exchange = {
     name: "text",
     prompt: TEXT_PROMPT,
     folder: createFolder("text-"),
@@ -396,33 +386,31 @@ async function recordOwnerScenarios(configDir: string, token: string): Promise<v
     session: { sessionId: textId },
     isRecorded: true,
   };
-  const textOutcome = await runExchange(text, token);
-  expect(textOutcome.result?.isError === false, text.name);
+  await runExchange({ ...base, expectation: "success" }, token);
 
   const resumed: Exchange = {
-    ...text,
+    ...base,
     name: "resumed",
     prompt: RESUMED_PROMPT,
     session: { resume: textId },
+    expectation: "success",
   };
-  const resumedOutcome = await runExchange(resumed, token);
-  expect(resumedOutcome.result?.isError === false, resumed.name);
+  await runExchange(resumed, token);
 
   await runExchange(
-    { ...text, name: "text-reuse-id", prompt: PROBE_PROMPT, isRecorded: false },
+    { ...base, name: "text-reuse-id", prompt: PROBE_PROMPT, isRecorded: false },
     token,
   );
 
   const tool: Exchange = {
-    ...text,
+    ...base,
     name: "tool",
     prompt: TOOL_PROMPT,
     folder: createFolder("tool-"),
     session: { sessionId: randomUUID() },
+    expectation: "tool",
   };
-  const toolOutcome = await runExchange(tool, token);
-  const didToolSucceed = toolOutcome.result?.isError === false && toolOutcome.didToolRun;
-  expect(didToolSucceed, tool.name);
+  await runExchange(tool, token);
 
   await recordStop("stopped", "interrupt", configDir, token);
   await recordStop("aborted", "abort", configDir, token);
@@ -444,6 +432,7 @@ async function main(): Promise<void> {
   if (mode === INVALID_TOKEN_MODE) {
     await recordInvalidToken(configDir);
   } else if (canRunOwnerScenarios) {
+    checkTokenShape(ownerToken);
     secretToken = ownerToken;
     await recordOwnerScenarios(configDir, ownerToken);
   } else {
@@ -456,6 +445,7 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  print({ error: String(error) });
+  // On stderr: the owner's command sends stdout, the summary, to a file.
+  process.stderr.write(`${redact(JSON.stringify({ error: String(error) }), secretToken)}\n`);
   process.exitCode = EXIT_CODE_UNEXPECTED;
 }

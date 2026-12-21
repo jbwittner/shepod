@@ -3,13 +3,13 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { redact } from "./redact.ts";
+import { EMAIL_PLACEHOLDER, HOME_PLACEHOLDER, redact, TOKEN_PLACEHOLDER } from "./redact.ts";
 
 /** The extension of a recording: one JSON message per line. */
 const RECORDING_EXTENSION = ".jsonl";
 
 /** What redact() writes in place of a secret; what followed it in the stream may be its end. */
-const PLACEHOLDER = /<(?:token|email|home)>/;
+const PLACEHOLDERS = [TOKEN_PLACEHOLDER, EMAIL_PLACEHOLDER, HOME_PLACEHOLDER];
 
 /** A stream event that starts a content block or adds to it; other lines do not match. */
 const ContentBlockLine = z.object({
@@ -67,7 +67,7 @@ export function holdsSecret(recording: string, token: string | undefined): boole
     const messages = lines.map((line) => JSON.stringify(JSON.parse(line)));
     const texts = blocks.map((text) => JSON.stringify(text));
     const isUnredacted = [...messages, ...texts].some((json) => redact(json, token) !== json);
-    const isCut = blocks.some((text) => PLACEHOLDER.test(text));
+    const isCut = blocks.some((text) => PLACEHOLDERS.some((mark) => text.includes(mark)));
     isHolding = isUnredacted || isCut;
   } catch {
     // The parser's error quotes the line: it is not passed on.

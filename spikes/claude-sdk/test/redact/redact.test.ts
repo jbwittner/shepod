@@ -96,4 +96,93 @@ describe("redact", () => {
   it("ignores an empty token", () => {
     expect(redactMessage({ result: "invalid" }, "")).toEqual({ result: "invalid" });
   });
+
+  it("replaces the values of rate limits, keeping their shape and types", () => {
+    const redacted = redactMessage({
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "allowed_warning",
+        resetsAt: 1812345678,
+        rateLimitType: "seven_day",
+        utilization: 0.93,
+        overageStatus: "allowed",
+        overageDisabledReason: "org_level_disabled",
+        isUsingOverage: true,
+        unifiedWindows: {
+          five_hour: { utilization: 0.12, resetsAt: 1812345678, status: "rejected" },
+        },
+        usageScopes: {
+          others: {
+            fedcba987654: { utilization: 0.7, resets_at: 1812345678, at_limit: true },
+            abcdefabcdef: { utilization: 0.8, resets_at: 1812345679, at_limit: true },
+          },
+        },
+      },
+    });
+
+    const scope = { utilization: 0.5, resets_at: 1700000000, at_limit: false };
+    expect(redacted).toEqual({
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "allowed",
+        resetsAt: 1700000000,
+        rateLimitType: "five_hour",
+        utilization: 0.5,
+        overageStatus: "rejected",
+        overageDisabledReason: "out_of_credits",
+        isUsingOverage: false,
+        unifiedWindows: {
+          five_hour: { utilization: 0.5, resetsAt: 1700000000, status: "allowed" },
+        },
+        usageScopes: { others: { "made-up-id-1": scope, "made-up-id-2": scope } },
+      },
+    });
+  });
+
+  it("replaces the fields of rate limits that it does not know, and keys that look like ids", () => {
+    const info = { plan: "max", seats: 12, pooled: true, gone: null, ids: ["a1"], "0123ab": "x" };
+
+    expect(redactMessage({ rate_limit_info: info })).toEqual({
+      rate_limit_info: {
+        plan: "made-up",
+        seats: 0,
+        pooled: false,
+        gone: null,
+        ids: ["made-up"],
+        "made-up-id-6": "made-up",
+      },
+    });
+  });
+
+  it("neutralizes the rate limits of an already redacted recording, and keeps the rest", () => {
+    const written = {
+      type: "rate_limit_event",
+      cwd: "<home>/work",
+      account: "<redacted>",
+      text: "<email> <token>",
+      rate_limit_info: { utilization: 0.93, usageScopes: { others: { "9f": { at_limit: true } } } },
+    };
+
+    expect(redactMessage(written, undefined)).toEqual({
+      ...written,
+      rate_limit_info: {
+        utilization: 0.5,
+        usageScopes: { others: { "made-up-id-1": { at_limit: false } } },
+      },
+    });
+  });
+
+  it("changes nothing more in a line it already redacted", () => {
+    const line = JSON.stringify({
+      result: "jane@example.org in /home/jane",
+      rate_limit_info: {
+        status: "rejected",
+        usageScopes: { others: { "9f": { at_limit: true } } },
+      },
+    });
+    const once = redact(line, undefined);
+
+    expect(once).not.toBe(line);
+    expect(redact(once, undefined)).toBe(once);
+  });
 });
