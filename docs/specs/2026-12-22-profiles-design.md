@@ -205,7 +205,34 @@ Git ───fetch───▶ core ──profile + skills──▶ agent
 
 **Without a provider,** the proposal is still pushed. Its title, reason and affected agents are in the commit message, and the "Configuration" page shows the branch as "to open on your Git host" _(my call)_. The proposal is over when its commit is in the followed branch or when its branch is deleted.
 
-The protocol, the tables and the front API say **"proposal"**, never "pull request", and carry no field of one host. Adding a host is then one provider and its tests, without touching the agents. The interface is checked on paper against the APIs of GitLab and Forgejo before it is frozen, since GitHub alone would not show what is specific to it _(my call)_.
+**The interface is general from the first version** (user's decision), even though only GitHub implements it:
+
+```ts
+interface GitHostProvider {
+  /** What the host calls a request: "pull request", "merge request". */
+  readonly requestName: string;
+  /** What Git needs to fetch and push: a token, or one the provider creates and renews. */
+  gitCredentials(): Promise<GitCredentials>;
+  openRequest(request: {
+    branch: string;
+    target: string;
+    title: string;
+    description: string;
+  }): Promise<HostRequest>;
+  updateRequest(id: string, change: { title: string; description: string }): Promise<HostRequest>;
+  readRequest(id: string): Promise<HostRequest>;
+}
+
+/** The state is "open", "merged" or "closed", whatever the host calls it. */
+type HostRequest = { id: string; url: string; state: RequestState };
+```
+
+- **A provider receives the repository's full address,** never an `owner/name` pair: GitLab nests its groups, and a host of one's own has its own API address, deduced from it.
+- **The `id` is an opaque text** that only the provider understands.
+- **The rest of the core knows only this interface.** The protocol, the tables and the front API say "proposal" and carry no field of one host.
+- **Adding a host** takes one file for the provider, one entry in the list of providers (a new value of `SHEPOD_CONFIG_REPOSITORY_PROVIDER`), its own variables if it needs any, and the conformance suite run against it. No change in the agents, the protocol, the tables or the front end.
+- **Before it is frozen,** the interface is compared with the APIs of GitLab and Forgejo, since GitHub alone would not show what is specific to it _(my call)_. The names above may change then, not the principle.
+- **The agents' own access to code repositories** (milestone 4a) is planned for github.com only. Its design should start from the same idea of a provider.
 
 ### What the user sees
 
