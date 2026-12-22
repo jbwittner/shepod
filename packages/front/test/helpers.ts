@@ -1,4 +1,5 @@
 import {
+  type Configuration,
   type Conversation,
   type ConversationEvent,
   ConversationEventSchema,
@@ -156,4 +157,18 @@ export function readerOf(answers: Record<string, FakeAnswer>): FakeWorkspace {
     },
   });
   return { reader, shown, signedOut };
+}
+
+/** A commit, of which the page shows the first seven characters. */
+export const COMMIT = "3f2a91c0000000000000000000000000000000ab";
+
+/** A configuration read in a repository, with one agent, and these fields instead. */
+export function configurationOf(fields: Partial<Configuration> = {}): Configuration {
+  return {
+    repository: { url: "https://github.com/me/my-shepod-config.git", branch: "main" },
+    version: { commit: COMMIT, readAt: "2026-12-22T10:00:00.000Z" },
+    lastCheck: { at: "2026-12-22T10:00:00.000Z" },
+    agents: [{ name: "demo", isKnown: true, skillFolders: [] }],
+    ...fields,
+  };
 }

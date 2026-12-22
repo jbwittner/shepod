@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+
+import { readAgentProfile } from "../../src/lib/configuration.ts";
+import { answering, unreachable } from "../helpers.ts";
+
+const PROFILE = { name: "demo", settings: { permissions: "all" }, skills: [], subagents: [] };
+
+describe("readAgentProfile", () => {
+  it("gives the profile of this agent, whose name is one part of the path", async () => {
+    const core = answering(200, PROFILE);
+    expect(await readAgentProfile("demo", core.fetcher)).toEqual(PROFILE);
+    await readAgentProfile("../check?x", core.fetcher);
+    expect(core.sent.map((request) => request.path)).toEqual([
+      "/api/configuration/agents/demo",
+      "/api/configuration/agents/..%2Fcheck%3Fx",
+    ]);
+  });
+
+  it("gives nothing when there is none, or when the core does not answer", async () => {
+    expect(await readAgentProfile("demo", answering(404).fetcher)).toBeUndefined();
+    expect(await readAgentProfile("demo", answering(200, {}).fetcher)).toBeUndefined();
+    expect(await readAgentProfile("demo", unreachable())).toBeUndefined();
+  });
+});

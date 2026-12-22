@@ -28,6 +28,8 @@ export function agentProblem(agent: AgentSummary): string | undefined {
     problem = "This agent needs updating before it can answer.";
   } else if (missing.length > 0) {
     problem = `This agent is not ready, it misses: ${missing.join(", ")}.`;
+  } else if (agent.configurationError !== undefined) {
+    problem = `This agent cannot be used: ${agent.configurationError}`;
   }
   return problem;
 }
