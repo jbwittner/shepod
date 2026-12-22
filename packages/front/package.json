@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Shepod front end: static SvelteKit application, served by the core.",
+  "license": "Apache-2.0",
   "type": "module",
   "imports": {
     "#lib": "./src/lib/index.js",

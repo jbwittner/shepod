@@ -586,7 +586,8 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
 - **Before making the repository public:**
   - scan the whole history for secrets;
   - review the transcripts and results of milestone 1;
-  - decide what to do about the personal email address that signs the existing commits (see "Open questions").
+  - the personal email address that signs the existing commits stays in the public history; new commits use a GitHub noreply address (user's decision of 2026-12-22).
+- **The license** is Apache-2.0 (user's decision of 2026-12-22).
 - The components copied into the repository (Svelte AI Elements, svelte-streamdown or its fallback) keep their license and attribution. It must be compatible with the project's.
 
 ### 9. Prepare the V2 multi-user support
@@ -653,8 +654,6 @@ Each milestone delivers a harness that works end to end.
 
 Decisions that belong to the user, to settle before the milestone shown.
 
-- **The license** (before milestone 8).
-- **The personal email address of the existing commits** (before milestone 8): keep it in the public history, or rewrite the history with a GitHub noreply address before publishing.
 - **The owner of the images on ghcr.io** (before milestone 8): today `ghcr.io/jbwittner/…`, like the npm scope `@jbwittner`, which the GitHub npm registry ties to the repository owner.
 
 ## Left to the builder
