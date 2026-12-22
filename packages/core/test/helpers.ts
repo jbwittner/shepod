@@ -74,6 +74,17 @@ export function agentTokens(tokens: Record<string, string>): Map<string, string>
   return new Map(Object.entries(tokens));
 }
 
+/** A file of core tokens with this content, in a folder of its own; deleted when the test ends. */
+export function tokensFile(content: string): string {
+  const folder = mkdtempSync(join(tmpdir(), "shepod-tokens-"));
+  onTestFinished(() => {
+    rmSync(folder, { recursive: true });
+  });
+  const file = join(folder, "tokens");
+  writeFileSync(file, content);
+  return file;
+}
+
 /** URL of a core whose database health is faked: never connected to. */
 const UNUSED_DATABASE_URL = "postgres://unused:unused@127.0.0.1:1/unused";
 
@@ -370,8 +381,8 @@ export type RunningAgentServer = {
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
 export async function startAgentServer(
   configuration = defaultConfiguration(),
+  registry = new AgentRegistry(agentTokens({ demo: "token-demo" })),
 ): Promise<RunningAgentServer> {
-  const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
   const turns = new AgentTurns(registry, configuration);
   const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
