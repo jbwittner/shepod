@@ -24,8 +24,12 @@ RUN pnpm build \
  && pnpm --filter @jbwittner/shepod-core deploy --prod /out/core \
  && pnpm --filter @jbwittner/shepod-agent deploy --prod /out/agent
 
-# ---------- Core: API, agents' WebSocket, built front end. No SDK, no git. ----------
+# ---------- Core: API, agents' WebSocket, built front end. No SDK. ----------
 FROM ${NODE_IMAGE} AS core
+# git reads the configuration repository, over HTTPS only.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git \
+ && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     SHEPOD_STATIC_DIR=/app/front
 WORKDIR /app

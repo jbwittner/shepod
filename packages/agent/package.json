@@ -29,7 +29,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "dev": "node --env-file-if-exists=dev.env --import ../../scripts/register-swc.ts --conditions=source --watch src/main.ts",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "check:read-only": "node --import ../../scripts/register-swc.ts --conditions=source scripts/check-read-only.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "catalog:",
