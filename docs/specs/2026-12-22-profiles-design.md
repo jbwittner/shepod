@@ -13,7 +13,7 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 3. The core downloads the repository and pushes to each agent its own profile and skills, and nothing about the others.
 4. A pushed change applies to the next turn, in existing conversations too.
 5. The application shows the configuration in use, read-only: the matrix, the profiles, the skills, the commit and the errors to fix. A "Fetch" button gets the latest version at once.
-6. An agent can propose a change of its `SOUL.md` or skills, or a new skill, through a pull request that the core opens. Nothing applies before the user merges it.
+6. An agent can propose a change of its `SOUL.md`, skills or sub-agents, or new ones, through a pull request that the core opens. Nothing applies before the user merges it.
 
 ## Non-goals
 
@@ -181,14 +181,15 @@ Git ───fetch───▶ core ──profile + skills──▶ agent
 3. The core pushes a branch `shepod/<agent>/<id>` and opens the pull request. It names the agent, the conversation's id, the reason and **the other agents that use the changed files**. It never copies the conversation.
 4. The conversation shows the link. The agent goes on with its current configuration.
 
-| An agent may propose                         | It may never propose                                    |
-| -------------------------------------------- | ------------------------------------------------------- |
-| its profile's `SOUL.md`                      | `profile.yaml`, hence its model and its permissions     |
-| its profile's `skills/`, new skills included | its sub-agents (`agents/`)                              |
-| a change in a shared skill it uses           | `shepod.yaml`, another profile, a skill it does not use |
+| An agent may propose                                     | It may never propose                                |
+| -------------------------------------------------------- | --------------------------------------------------- |
+| its profile's `SOUL.md`                                  | `profile.yaml`, hence its model and its permissions |
+| its profile's `skills/` and `agents/`, new ones included | `shepod.yaml`                                       |
+| a change in a shared skill it uses                       | another profile, a skill it does not use            |
 
 - **The core enforces this scope** from the agent's connection, never from a name given in the request. A path with `..` or a symbolic link is refused.
-- **Two agents that share a profile** share its `SOUL.md` and its skills: the pull request names both.
+- **A sub-agent never has more rights than its agent:** `permissions` applies to both, so proposing one widens nothing. The pull request points out any change of a sub-agent's `tools` or `disallowedTools`.
+- **Two agents that share a profile** share its `SOUL.md`, its skills and its sub-agents: the pull request names both.
 - **A second proposal from the same conversation** updates its pull request while it is open.
 - **Bounds** _(my call)_: text files only, 256 KiB per proposal, 5 open proposals per agent.
 - **If the followed branch changed meanwhile,** the pull request may show a conflict. The core does not resolve it: the user closes it or asks the agent again.
