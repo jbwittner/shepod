@@ -31,12 +31,12 @@ agent ──▶ common ◀── core
 
 A turn is one message from the user and the agent's answer to it.
 
-1. The front end posts the message. The core refuses it when the agent is offline, not ready or too old; otherwise it stores the turn in Postgres and gives it to the agent over the WebSocket (`turn_start`).
-2. The agent's `TurnRunner` (`packages/agent/src/turns/`) runs the turns of one conversation one at a time, in the folder `~/sessions/<conversation id>`. It calls an `AgentDriver` and guarantees exactly one final event, whatever the driver does.
+1. The front end posts the message. The core refuses it when the agent is offline, not ready or too old; otherwise it stores the turn in Postgres. A message sent during a turn waits there, in the core; when no other turn of the conversation runs, the core gives the turn to the agent over the WebSocket (`turn_start`).
+2. The agent's `TurnRunner` (`packages/agent/src/turns/`) runs the turn in the folder `~/sessions/<conversation id>`, once the driver of the previous one has ended or was given up. It calls an `AgentDriver` and guarantees exactly one final event, whatever the driver does.
 3. `ClaudeDriver` (`packages/agent/src/drivers/`) calls the Claude SDK, which starts Claude Code's own binary in a child process, and translates its messages into the contract's events. The Claude session has the conversation's id.
 4. The core's `ConversationsService` (`packages/core/src/conversations/`) numbers and stores each event, and only then sends it to the browsers as server-sent events. A browser that reconnects asks for what follows the last event it received.
 
-When the agent's connection closes, or when the core restarts, the turns in progress end as failed: they do not resume.
+When the agent's connection closes, or when the core restarts, the turns in progress and those waiting behind them end as failed: they do not resume.
 
 ## NestJS in the core and the agent
 
