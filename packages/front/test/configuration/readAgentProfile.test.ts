@@ -16,6 +16,11 @@ describe("readAgentProfile", () => {
     ]);
   });
 
+  it("gives the profile of an agent that the core does not know, whatever its name", async () => {
+    const profile = { ...PROFILE, name: "Not An Agent" };
+    expect(await readAgentProfile(profile.name, answering(200, profile).fetcher)).toEqual(profile);
+  });
+
   it("gives nothing when there is none, or when the core does not answer", async () => {
     expect(await readAgentProfile("demo", answering(404).fetcher)).toBeUndefined();
     expect(await readAgentProfile("demo", answering(200, {}).fetcher)).toBeUndefined();

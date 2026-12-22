@@ -15,6 +15,7 @@ import { AgentSecretEnv, readClaudeToken, readCoreToken } from "./config/secrets
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
 import { ClaudeDriver } from "./drivers/claude.ts";
+import { clearProfileFolders } from "./turns/profile-folder.ts";
 import { TurnRunner } from "./turns/turn-runner.ts";
 
 /** The agent's package.json, one folder above both src/ and dist/: it holds the version. */
@@ -51,6 +52,8 @@ function currentCoreToken(): string | undefined {
 function currentMissing(): string[] {
   return listMissingRequirements({ coreToken, claudeToken }, homedir());
 }
+
+clearProfileFolders(homedir());
 
 const driver = new ClaudeDriver({
   // Never used when empty: the runner refuses the turns while the token is missing.

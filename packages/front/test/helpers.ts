@@ -1,10 +1,16 @@
 import {
+  type AgentProfile,
   type Configuration,
   type Conversation,
   type ConversationEvent,
   ConversationEventSchema,
 } from "@jbwittner/shepod-common";
 
+import {
+  ConfigurationReader,
+  type ConfigurationView,
+  UNREAD_CONFIGURATION,
+} from "../src/lib/configuration-reader.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
 import type { Fetcher } from "../src/lib/session.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../src/lib/workspace-reader.ts";
@@ -171,4 +177,55 @@ export function configurationOf(fields: Partial<Configuration> = {}): Configurat
     agents: [{ name: "demo", isKnown: true, skillFolders: [] }],
     ...fields,
   };
+}
+
+/** A core whose answers wait until the test gives them, in any order. */
+export class SlowCore {
+  private readonly waiting: { path: string; answer: (response: Response) => void }[] = [];
+
+  /** The fetch of the page. */
+  readonly fetcher: Fetcher = (path) =>
+    new Promise((resolve) => {
+      this.waiting.push({ path, answer: resolve });
+    });
+
+  /** Answers the oldest request on this path that waits, or the newest one, and lets the page read it. */
+  async answer(path: string, body: unknown, order: "oldest" | "newest" = "oldest"): Promise<void> {
+    const requests = this.waiting.filter((request) => request.path === path);
+    const request = order === "oldest" ? requests[0] : requests.at(-1);
+    if (request === undefined) {
+      throw new Error(`nothing waits on ${path}`);
+    }
+    this.waiting.splice(this.waiting.indexOf(request), 1);
+    request.answer(new Response(JSON.stringify(body), { status: 200 }));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+}
+
+/** A reader of the configuration, and what the page shows of it now. */
+export function configurationReaderOf(fetcher: Fetcher): {
+  reader: ConfigurationReader;
+  page: { view: ConfigurationView };
+} {
+  const page = { view: UNREAD_CONFIGURATION };
+  const reader = new ConfigurationReader({
+    fetcher,
+    onChange: (view) => {
+      page.view = view;
+    },
+  });
+  return { reader, page };
+}
+
+/** The configuration of a later version than configurationOf()'s, with these fields instead. */
+export function laterConfigurationOf(fields: Partial<Configuration> = {}): Configuration {
+  const version = { commit: "b".repeat(40), readAt: "2026-12-22T11:00:00.000Z" };
+  return configurationOf({ version, ...fields });
+}
+
+/** What an agent of this name receives, with this SOUL.md. */
+export function profileOf(name: string, soul: string): AgentProfile {
+  return { name, settings: { permissions: "all" }, soul, skills: [], subagents: [] };
 }

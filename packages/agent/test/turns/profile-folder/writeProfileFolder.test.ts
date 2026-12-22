@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { ProfileFile } from "@jbwittner/shepod-common";
@@ -43,6 +43,21 @@ describe("writeProfileFolder", () => {
     writeProfileFolder(home, "one", []);
 
     expect(existsSync(old)).toBe(false);
+  });
+
+  it("writes the profile even when what an earlier turn left cannot be deleted", () => {
+    const home = temporaryHome();
+    const locked = join(home, "profiles", "one", "profile", "cache");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "module"), "old");
+    chmodSync(locked, 0o555);
+
+    const folder = writeProfileFolder(home, "one", [
+      file("skills/java/SKILL.md", Buffer.from("new")),
+    ]);
+
+    expect(readFileSync(join(folder, "skills/java/SKILL.md"), "utf8")).toBe("new");
+    expect(existsSync(locked)).toBe(false);
   });
 
   it("refuses a path that leaves the folder, and writes nothing", () => {

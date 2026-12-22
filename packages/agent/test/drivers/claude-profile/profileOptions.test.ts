@@ -65,7 +65,7 @@ describe("profileOptions", () => {
       settings: {
         disableAllHooks: true,
         disableSkillShellExecution: true,
-        permissions: { deny: ["Agent(isolation:worktree)"] },
+        permissions: { deny: ["Agent(isolation:worktree)", "Agent(isolation:remote)"] },
       },
     });
   });

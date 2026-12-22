@@ -10,13 +10,13 @@ import type { DriverProfile } from "../turns/agent-driver.ts";
 const READ_ONLY_TOOLS = ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "Agent", "Skill"];
 
 /**
- * What closes the other routes: the hooks, the commands embedded in a skill, and a sub-agent's own
- * worktree, which writes files. Checked by scripts/check-read-only.ts with the real Claude Code.
+ * What closes the other routes: the hooks, the commands embedded in a skill, and a sub-agent isolated
+ * in a worktree, which writes files. Checked by scripts/check-read-only.ts with the real Claude Code.
  */
 const READ_ONLY_SETTINGS: Options["settings"] = {
   disableAllHooks: true,
   disableSkillShellExecution: true,
-  permissions: { deny: ["Agent(isolation:worktree)"] },
+  permissions: { deny: ["Agent(isolation:worktree)", "Agent(isolation:remote)"] },
 };
 
 /** The instructions that a repository gives to Claude. */

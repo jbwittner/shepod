@@ -95,9 +95,11 @@ SHEPOD_CONFIG_REPOSITORY_TOKEN=<the token>
 
 - **The token** is needed only for a private repository. On GitHub, create a fine-grained personal access token limited to this repository, with "Contents: Read-only". It stays in the core, and never reaches an agent.
 - **Another branch** than `main` goes in `SHEPOD_CONFIG_REPOSITORY_BRANCH`.
-- Any Git host works, over HTTPS only. For a host with its own certificate authority, mount its certificate in the core and give its path in `GIT_SSL_CAINFO`.
+- Any Git host works, over HTTPS only. For a host with its own certificate authority, change the `core` service of `compose.yaml`: mount the certificate, and set `GIT_SSL_CAINFO` to its path in `environment`.
 
-Then run `docker compose up -d`. If your `compose.yaml` is older than this guide, first [update it](installation.md#run-the-published-images). Update the agents too: once a repository is set, an agent too old to apply a profile takes no message and shows "needs updating".
+Then run `docker compose up -d`, which recreates the core with these values.
+
+**If you installed Shepod before this guide,** update it first, the core before the agents: from [a clone](installation.md#stop-update-remove), which needs `--build`, or with the [published images](installation.md#run-the-published-images). Once a repository is set, an agent too old to apply a profile takes no message and shows "needs updating".
 
 ## Check it in the application
 

@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { AgentNameSchema } from "../agent-protocol/hello.ts";
 import {
   AgentSettingsSchema,
   CommitSchema,
@@ -99,7 +98,8 @@ export const ConfigurationCheckSchema = z.strictObject({
 
 /** Response of GET /api/configuration/agents/<name>: what this agent receives with each turn. */
 export const AgentProfileSchema = z.strictObject({
-  name: AgentNameSchema,
+  /** Any text, as in ConfiguredAgentSchema. */
+  name: z.string().max(CONFIGURED_NAME_MAX_LENGTH),
   settings: AgentSettingsSchema,
   soul: z.string().max(SOUL_MAX_LENGTH).optional(),
   skills: z

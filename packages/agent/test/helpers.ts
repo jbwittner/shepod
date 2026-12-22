@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -276,6 +277,8 @@ export type TestRunner = {
 export function temporaryHome(): string {
   const home = mkdtempSync(join(tmpdir(), "shepod-home-"));
   onTestFinished(() => {
+    // A test may leave folders that cannot be written, as a command of an agent does.
+    execFileSync("chmod", ["-R", "u+w", home]);
     rmSync(home, { recursive: true, force: true });
   });
   return home;

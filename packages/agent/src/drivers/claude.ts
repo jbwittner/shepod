@@ -20,7 +20,7 @@ const NO_RESULT_MESSAGE = "Claude Code ended without finishing its answer.";
  * Tools whose use would come to nothing: nobody can answer Claude's questions yet, and the others
  * promise work after the turn, when Claude's process has ended.
  */
-const DISALLOWED_TOOLS: string[] = [
+export const DISALLOWED_TOOLS: string[] = [
   "AskUserQuestion",
   "Monitor",
   "Workflow",

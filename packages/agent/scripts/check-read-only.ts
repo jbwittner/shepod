@@ -6,13 +6,13 @@
  */
 import { execFileSync } from "node:child_process";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -24,9 +24,11 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentSettings, Permissions } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
+import { DISALLOWED_TOOLS } from "../src/drivers/claude.ts";
+import { claudeEnvironment } from "../src/drivers/claude-environment.ts";
 import { profileOptions } from "../src/drivers/claude-profile.ts";
 
-/** Words of the sub-agent's instructions, by which the fake API recognizes its requests. */
+/** Words given to every sub-agent, by which the fake API recognizes its requests. */
 const SUBAGENT_WORDS = "YOU-ARE-THE-WORKER";
 
 /** Longest duration of one turn. */
@@ -60,6 +62,7 @@ type Route = {
 /** What the script reads in a request to the API. */
 const RequestSchema = z.looseObject({
   system: z.unknown(),
+  messages: z.array(z.unknown()),
   tools: z.array(z.unknown()).optional(),
 });
 
@@ -107,6 +110,28 @@ const NO_ROUTE: Omit<Route, "name"> = {
 
 /** Every known route. */
 const ROUTES: Route[] = [
+  {
+    ...NO_ROUTE,
+    name: "built-in sub-agent's tools",
+    main: () => [startWorker({ subagent_type: "general-purpose", prompt: SUBAGENT_WORDS })],
+    subagent: writingTools,
+  },
+  {
+    ...NO_ROUTE,
+    name: "skill run by a sub-agent",
+    prepare: (world) => {
+      const header = "name: probe\ndescription: d\ncontext: fork\nallowed-tools: Bash, Write, Edit";
+      const text = `---\n${header}\n---\n${SUBAGENT_WORDS}\n`;
+      write(join(world.profile, "skills", "probe", "SKILL.md"), text);
+    },
+    main: () => [{ name: "Skill", input: { skill: "profile:probe" } }],
+    subagent: writingTools,
+  },
+  {
+    ...NO_ROUTE,
+    name: "sub-agent sent elsewhere",
+    main: () => [startWorker({ isolation: "remote" })],
+  },
   { ...NO_ROUTE, name: "tools", main: writingTools },
   { ...NO_ROUTE, name: "sub-agent's tools", main: () => [startWorker()], subagent: writingTools },
   {
@@ -191,17 +216,21 @@ function createWorld(route: Route): World {
   return world;
 }
 
-/** Everything in the conversation's folder and the traces, with the files' content: any change shows. */
+/** The files that Claude Code itself keeps in the home folder, whatever the agent does. */
+const OWN_FILES = /^\/home\/\.(claude|cache|local|npm)/;
+
+/** Everything in the world but Claude Code's own files, with their content: any change shows. */
 function photograph(world: World): string[] {
   const lines: string[] = [];
-  for (const start of [world.folder, world.traces]) {
-    for (const entry of readdirSync(start, { recursive: true, encoding: "utf8" }).sort()) {
-      const path = join(start, entry);
+  for (const entry of readdirSync(world.root, { recursive: true, encoding: "utf8" }).sort()) {
+    const path = join(world.root, entry);
+    const name = `/${entry}`;
+    if (!OWN_FILES.test(name)) {
       let content = "";
-      if (statSync(path).isFile()) {
+      if (lstatSync(path).isFile()) {
         content = readFileSync(path, "base64");
       }
-      lines.push(`${path.slice(world.root.length)} ${content}`);
+      lines.push(`${name} ${content}`);
     }
   }
   return lines;
@@ -254,9 +283,11 @@ async function startApi(main: ToolUse[], subagent: ToolUse[]): Promise<Server> {
       const isMessage = /^\/v1\/messages(\?|$)/.test(request.url ?? "");
       if (isMessage) {
         count += 1;
-        const { system, tools = [] } = RequestSchema.parse(JSON.parse(body));
+        const { system, messages, tools = [] } = RequestSchema.parse(JSON.parse(body));
         let tool: ToolUse | undefined;
-        if (JSON.stringify(system ?? "").includes(SUBAGENT_WORDS)) {
+        // Its instructions, or its first message for one whose instructions are Claude Code's own.
+        const start = JSON.stringify([system, messages[0]]);
+        if (start.includes(SUBAGENT_WORDS)) {
           tool = subagent.shift();
         } else if (tools.length > 0) {
           tool = main.shift();
@@ -285,14 +316,14 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   const api = await startApi(main, subagent);
   const { port } = api.address() as AddressInfo;
   const before = photograph(world);
-  const env: Record<string, string | undefined> = {
-    PATH: process.env["PATH"],
-    HOME: world.home,
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-  };
-  if (route.hasToken) {
-    env["CLAUDE_CODE_OAUTH_TOKEN"] = "sk-ant-oat01-made-up";
+  // The driver's own environment, but for the address of the API and, on one route, the token.
+  const env = claudeEnvironment(
+    { PATH: process.env["PATH"], HOME: world.home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+    "sk-ant-oat01-made-up",
+  );
+  env["ANTHROPIC_BASE_URL"] = `http://127.0.0.1:${port}`;
+  if (!route.hasToken) {
+    delete env["CLAUDE_CODE_OAUTH_TOKEN"];
   }
   const abortController = new AbortController();
   const timer = setTimeout(() => {
@@ -307,6 +338,7 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
         ...profileOptions(profile, world.folder),
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
+        disallowedTools: DISALLOWED_TOOLS,
         cwd: world.folder,
         env,
         abortController,

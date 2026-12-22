@@ -1,17 +1,14 @@
 <script lang="ts">
-  import type { AgentProfile, Configuration } from "@jbwittner/shepod-common";
   import { onMount } from "svelte";
 
   import AgentProfileView from "#lib/components/AgentProfileView.svelte";
   import {
-    checkRepository,
     configurationWarning,
     describeLastCheck,
     describeVersion,
-    readAgentProfile,
-    readConfiguration,
     skillFoldersOf,
   } from "#lib/configuration.ts";
+  import { ConfigurationReader, UNREAD_CONFIGURATION } from "#lib/configuration-reader.ts";
   import { getWorkspace } from "#lib/workspace.ts";
 
   /** Delay between two reads of what the core knows, while the page is visible. */
@@ -22,15 +19,17 @@
 
   const workspace = getWorkspace();
 
-  /** Undefined until the core gave it once. */
-  let configuration = $state.raw<Configuration | undefined>(undefined);
-  let isUnread = $state(false);
+  let view = $state.raw(UNREAD_CONFIGURATION);
   let now = $state(Date.now());
-  let isChecking = $state(false);
-  let checkMessage = $state("");
-  let chosenName = $state<string | undefined>(undefined);
-  let profile = $state.raw<AgentProfile | undefined>(undefined);
 
+  const reader = new ConfigurationReader({
+    fetcher: fetch,
+    onChange: (next) => {
+      view = next;
+    },
+  });
+
+  const configuration = $derived(view.configuration);
   const folders = $derived(skillFoldersOf(configuration?.agents ?? []));
   const warning = $derived.by(() => {
     let text: string | undefined;
@@ -40,56 +39,22 @@
     return text;
   });
 
-  /** Shows this configuration, and reads again the profile shown if the version changed. */
-  async function show(next: Configuration): Promise<void> {
-    const isNewVersion = next.version?.readAt !== configuration?.version?.readAt;
-    configuration = next;
-    if (isNewVersion && chosenName !== undefined) {
-      await choose(chosenName);
-    }
-  }
-
-  /** Reads what the core knows; keeps what is shown when the core does not answer. */
-  async function refresh(): Promise<void> {
-    const next = await readConfiguration(fetch);
-    isUnread = next === undefined;
-    if (next !== undefined && !isChecking) {
-      await show(next);
-    }
-  }
-
-  /** Has the core check the repository now, then says what it found. */
+  /** Has the core check the repository now; the agents' cards depend on what it finds. */
   async function check(): Promise<void> {
-    if (!isChecking) {
-      isChecking = true;
-      checkMessage = "Checking…";
-      const result = await checkRepository(fetch);
-      isChecking = false;
-      checkMessage = result.message;
-      if (result.configuration !== undefined) {
-        // The agents' cards depend on it too.
-        await Promise.all([show(result.configuration), workspace.refresh()]);
-      }
-    }
-  }
-
-  /** Shows the profile of this agent, unless another one is chosen meanwhile. */
-  async function choose(name: string): Promise<void> {
-    chosenName = name;
-    const next = await readAgentProfile(name, fetch);
-    if (chosenName === name) {
-      profile = next;
+    const isAnswered = await reader.check();
+    if (isAnswered) {
+      await workspace.refresh();
     }
   }
 
   onMount(() => {
-    void refresh();
+    void reader.refresh();
     const clock = setInterval(() => {
       now = Date.now();
     }, CLOCK_INTERVAL_MS);
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") {
-        void refresh();
+        void reader.refresh();
       }
     }, REFRESH_INTERVAL_MS);
     return () => {
@@ -119,10 +84,10 @@
       </div>
       {#if configuration?.repository !== undefined}
         <div class="ml-auto flex flex-wrap items-center gap-3">
-          <span role="status" class="text-[13px] text-muted">{checkMessage}</span>
+          <span role="status" class="text-[13px] text-muted">{view.checkMessage}</span>
           <button
             type="button"
-            aria-disabled={isChecking}
+            aria-disabled={view.isChecking}
             onclick={check}
             class="min-h-11 cursor-pointer rounded-lg border-0 bg-brand px-4 font-semibold text-on-brand aria-disabled:cursor-progress aria-disabled:opacity-70"
           >
@@ -134,7 +99,7 @@
 
     {#if configuration === undefined}
       <p class="m-0 text-muted">
-        {#if isUnread}
+        {#if view.isUnread}
           The core cannot be reached. This page tries again by itself.
         {:else}
           Loading the configuration…
@@ -147,6 +112,11 @@
         core, then restart it.
       </p>
     {:else}
+      {#if view.isUnread}
+        <p role="alert" class="m-0 rounded-xl border border-warning px-[18px] py-3">
+          The core cannot be reached: what follows may be old. This page tries again by itself.
+        </p>
+      {/if}
       {#if warning !== undefined}
         <!-- Not an alert: the time in it changes, and a screen reader would read it again and again. -->
         <p
@@ -183,15 +153,15 @@
                   <tr
                     class={[
                       "border-b border-line last:border-b-0",
-                      { "bg-selected": agent.name === chosenName },
+                      { "bg-selected": agent.name === view.chosenName },
                     ]}
                   >
                     <th scope="row" class="px-4 py-3 font-normal">
                       {#if agent.error === undefined}
                         <button
                           type="button"
-                          aria-pressed={agent.name === chosenName}
-                          onclick={() => choose(agent.name)}
+                          aria-pressed={agent.name === view.chosenName}
+                          onclick={() => reader.choose(agent.name)}
                           class="min-h-7 cursor-pointer border-0 bg-transparent p-0 text-left font-semibold wrap-anywhere text-link hover:text-link-hover"
                         >
                           {agent.name}
@@ -229,8 +199,16 @@
         {/if}
       </section>
 
-      {#if profile !== undefined && profile.name === chosenName}
-        <AgentProfileView {profile} />
+      <!-- The profile appears below the table: a screen reader is told so. -->
+      <p role="status" class={["m-0 text-muted", { "sr-only": !view.isProfileUnread }]}>
+        {#if view.isProfileUnread}
+          The profile of {view.chosenName} could not be read. Choose the agent again in a moment.
+        {:else if view.profile !== undefined}
+          The profile of {view.profile.name} is shown below.
+        {/if}
+      </p>
+      {#if view.profile !== undefined}
+        <AgentProfileView profile={view.profile} />
       {/if}
     {/if}
   </div>
