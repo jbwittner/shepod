@@ -10,7 +10,10 @@ One access token opens the interface: the one set on the core, in `SHEPOD_FRONT_
 
 ## Start a conversation
 
-Choose an agent, describe the task, then press "Start". The agents and their conversations stay in the sidebar.
+Choose an agent, describe the task, then press "Start". The agents and their conversations stay in the sidebar:
+
+- click an agent there to write to it at once: it is already chosen, and the cursor is in the message;
+- the arrow next to an agent hides or shows its conversations, and "Collapse all" leaves only the agents. The browser remembers it.
 
 ![New conversation screen with four agents, web-shop selected and a task written](images/interface/new-conversation.png)
 

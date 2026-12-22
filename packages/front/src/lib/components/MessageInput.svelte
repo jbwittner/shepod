@@ -23,9 +23,20 @@
     sendingLabel: string;
     /** Sends the text; gives why it was refused, and the text then stays, or undefined once sent. Never throws. */
     onsend: (text: string) => Promise<string | undefined>;
+    /** The text area, given to a page that puts the cursor in it. */
+    field?: HTMLTextAreaElement | undefined;
   };
 
-  let { label, placeholder, rows, agent, sendLabel, sendingLabel, onsend }: Props = $props();
+  let {
+    label,
+    placeholder,
+    rows,
+    agent,
+    sendLabel,
+    sendingLabel,
+    onsend,
+    field = $bindable(),
+  }: Props = $props();
 
   const id = $props.id();
 
@@ -53,6 +64,7 @@
 >
   <!-- Read-only while it is sent, so that nothing typed meanwhile is cleared with it. -->
   <textarea
+    bind:this={field}
     bind:value={
       () => draft.text,
       (text) => {

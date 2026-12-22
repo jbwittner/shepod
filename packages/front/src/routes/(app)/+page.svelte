@@ -2,16 +2,19 @@
   import { onDestroy } from "svelte";
 
   import { agentProblem } from "#lib/agent-label.ts";
+  import { requestedAgent } from "#lib/agent-link.ts";
   import AgentCard from "#lib/components/AgentCard.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
   import { startConversation } from "#lib/conversations.ts";
   import { getWorkspace } from "#lib/workspace.ts";
-  import { goto } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
 
   const workspace = getWorkspace();
 
-  let chosenName = $state<string | undefined>(undefined);
+  let chosenName = $state<string | undefined>(requestedAgent(page.url));
+  let messageField = $state<HTMLTextAreaElement | undefined>(undefined);
   let hasLeft = false;
 
   const agents = $derived(workspace.agents ?? []);
@@ -30,6 +33,15 @@
     const available = agents.find((agent) => agentProblem(agent) === undefined);
     if (chosenName === undefined && available !== undefined) {
       chosenName = available.name;
+    }
+  });
+
+  // Read after each navigation: the sidebar's links lead here from this same page too, which then stays.
+  afterNavigate(() => {
+    const requestedName = requestedAgent(page.url);
+    if (requestedName !== undefined) {
+      chosenName = requestedName;
+      messageField?.focus();
     }
   });
 
@@ -86,6 +98,7 @@
             isChosen={agent.name === chosenName && chosenProblem === undefined}
             onchoose={() => {
               chosenName = agent.name;
+              messageField?.focus();
             }}
           />
         {/each}
@@ -99,6 +112,7 @@
     {/if}
 
     <MessageInput
+      bind:field={messageField}
       label="First message"
       placeholder="Describe the task…"
       rows={4}
