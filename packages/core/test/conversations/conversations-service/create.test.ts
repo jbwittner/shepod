@@ -7,6 +7,7 @@ import {
   followed,
   type ServiceUnderTest,
   serviceUnderTest,
+  SETTINGS,
   settle,
 } from "../../helpers.ts";
 
@@ -46,7 +47,7 @@ describe("ConversationsService.create", () => {
   });
 
   it("gives the turn the configuration of that moment, and records its commit", async () => {
-    const configuration = { commit: COMMIT, settings: { permissions: "all" as const }, files: [] };
+    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
     tested.gateway.configuration = { kind: "ready", configuration };
     const { id } = await tested.service.create("demo", "Hello");
     await settle();

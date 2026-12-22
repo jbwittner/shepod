@@ -66,7 +66,12 @@ describe("TurnRunner.start", () => {
     await settle();
 
     expect(driver.runs[0]?.turn.profile).toEqual({
-      settings: { permissions: "all" },
+      settings: {
+        provider: "claude",
+        model: "claude-opus-5-6",
+        effort: "high",
+        permissions: "all",
+      },
       soul: "Be kind.",
       folder: join(home, "profile"),
     });

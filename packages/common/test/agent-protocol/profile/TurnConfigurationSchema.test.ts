@@ -11,7 +11,7 @@ import {
 const FILE = { path: "skills/java/SKILL.md", content: "SGVsbG8=", isExecutable: false };
 const CONFIGURATION: TurnConfiguration = {
   commit: "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3",
-  settings: { permissions: "all" },
+  settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
   files: [FILE],
 };
 

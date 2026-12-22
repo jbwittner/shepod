@@ -13,7 +13,12 @@ describe("ProfileStore.prepare", () => {
     store.install({ ...configurationMessage({}), soul: "Be kind." });
 
     expect(store.prepare()).toEqual({
-      settings: { permissions: "all" },
+      settings: {
+        provider: "claude",
+        model: "claude-opus-5-6",
+        effort: "high",
+        permissions: "all",
+      },
       soul: "Be kind.",
       folder: join(home, "profile"),
     });

@@ -7,7 +7,12 @@ const FILE = { path: "skills/a/SKILL.md", isExecutable: false, digest: "a".repea
 const MESSAGE: ConfigurationMessage = {
   type: "configuration",
   id: "b".repeat(64),
-  settings: { permissions: "read-only" },
+  settings: {
+    provider: "claude",
+    model: "claude-opus-5-6",
+    effort: "high",
+    permissions: "read-only",
+  },
   soul: "Be kind.",
   files: [FILE],
 };

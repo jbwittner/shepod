@@ -5,6 +5,8 @@ import {
   COMMIT,
   configurationUnderTest,
   InMemoryConfigurationStore,
+  PROFILE_TEXT,
+  SETTINGS,
   skillDocument,
 } from "../../helpers.ts";
 
@@ -16,7 +18,7 @@ describe("ConfigurationService.resolve", () => {
   });
 
   it("refuses every agent until the repository is read", () => {
-    expect(configurationUnderTest("{ demo: {} }").service.resolve("demo")).toEqual({
+    expect(configurationUnderTest("{ demo: { profile: base } }").service.resolve("demo")).toEqual({
       kind: "refused",
       message: "The configuration repository has not been read yet.",
     });
@@ -24,7 +26,7 @@ describe("ConfigurationService.resolve", () => {
 
   it("gives an agent what it receives with a turn", async () => {
     const { service } = configurationUnderTest("{ demo: { profile: p, skills: [s] } }", {
-      "p/profile.yaml": "permissions: read-only",
+      "p/profile.yaml": `${PROFILE_TEXT}permissions: read-only`,
       "p/SOUL.md": "Be kind.",
       "s/SKILL.md": skillDocument("java"),
     });
@@ -34,7 +36,7 @@ describe("ConfigurationService.resolve", () => {
       kind: "ready",
       configuration: {
         commit: COMMIT,
-        settings: { permissions: "read-only" },
+        settings: { ...SETTINGS, permissions: "read-only" },
         soul: "Be kind.",
         files: [
           {
@@ -47,18 +49,18 @@ describe("ConfigurationService.resolve", () => {
     });
   });
 
-  it("gives the default settings with the commit to an agent that asks for them", async () => {
-    const { service } = configurationUnderTest("{ demo: {} }");
+  it("gives an agent without SOUL.md nor skill its settings", async () => {
+    const { service } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
 
     expect(service.resolve("demo")).toEqual({
       kind: "ready",
-      configuration: { commit: COMMIT, settings: { permissions: "all" }, files: [] },
+      configuration: { commit: COMMIT, settings: SETTINGS, files: [] },
     });
   });
 
   it("refuses an agent that is wrong or not listed, and only it", async () => {
-    const { service } = configurationUnderTest("{ demo: {}, sre: { profile: p } }");
+    const { service } = configurationUnderTest("{ demo: { profile: base }, sre: { profile: p } }");
     await service.check();
 
     expect(service.resolve("demo").kind).toBe("ready");

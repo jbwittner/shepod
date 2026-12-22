@@ -10,7 +10,7 @@ describe("AgentTurns.configurationOf", () => {
   });
 
   it("gives what the repository holds for this agent now, or why nothing is usable", async () => {
-    const { service } = configurationUnderTest("{ demo: {} }");
+    const { service } = configurationUnderTest("{ demo: { profile: base } }");
     const { turns } = turnsUnderTest({}, service);
     expect(turns.configurationOf("demo")).toEqual({
       kind: "refused",

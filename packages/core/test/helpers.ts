@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import {
   type AgentEvent,
+  type AgentSettings,
   type ApiError,
   type ConfigurationMessage,
   type Conversation,
@@ -938,6 +939,20 @@ export function treeOf(contents: Record<string, TestFile>): RepositoryTree {
   };
 }
 
+/** The settings of a profile that says only what it must. */
+export const SETTINGS: AgentSettings = {
+  provider: "claude",
+  model: "claude-opus-5-6",
+  effort: "high",
+  permissions: "all",
+};
+
+/** The profile.yaml of these settings. */
+export const PROFILE_TEXT = "provider: claude\nmodel: claude-opus-5-6\neffort: high\n";
+
+/** The profile named "base" that every repository of the tests holds. */
+export const BASE_PROFILE: Record<string, TestFile> = { "base/profile.yaml": PROFILE_TEXT };
+
 /** The commit that the tests read. */
 export const COMMIT = "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3";
 
@@ -1183,7 +1198,7 @@ export function configurationUnderTest(
   store = new InMemoryConfigurationStore(),
 ): ConfigurationUnderTest {
   const source = new FakeSource();
-  source.files = { "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files };
+  source.files = { ...BASE_PROFILE, "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files };
   const service = new ConfigurationService({ ...REPOSITORY, source }, store);
   onTestFinished(() => {
     service.onModuleDestroy();
@@ -1212,7 +1227,8 @@ export async function startConfiguredCore(
   files: Record<string, TestFile> = {},
 ): Promise<ConfiguredCore> {
   const host = await startGitHost();
-  host.commit({ "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files }, "main");
+  const rootFile = `version: 1\nagents: ${agents}\n`;
+  host.commit({ ...BASE_PROFILE, "shepod.yaml": rootFile, ...files }, "main");
   const configurationRepository = { url: host.url, branch: "main" };
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
   const config = testConfig({ configurationRepository });
@@ -1226,7 +1242,7 @@ export async function startConfiguredCore(
 export function sharingConfiguration(): RepositoryConfiguration {
   const shared = { path: "skills/a/SKILL.md", content: "c2hhcmVk", isExecutable: false };
   const own = { path: "skills/b/run.sh", content: "b3du", isExecutable: true };
-  const content = { settings: { permissions: "all" as const }, skills: [], subagents: [] };
+  const content = { settings: SETTINGS, skills: [], subagents: [] };
   return {
     commit: COMMIT,
     agents: [
@@ -1252,7 +1268,7 @@ export function configurationWithFiles(...texts: string[]): TurnConfiguration {
     content: Buffer.from(text).toString("base64"),
     isExecutable: false,
   }));
-  return { commit: COMMIT, settings: { permissions: "all" }, files };
+  return { commit: COMMIT, settings: SETTINGS, files };
 }
 
 /** The texts that a message to an agent carries, undefined for a file known by its digest only. */

@@ -64,7 +64,7 @@ describe("AgentTurns.refusal", () => {
 
   it("refuses an agent that would ignore its profile, only when there is a repository", async () => {
     const connection = { protocolVersion: PROFILES_PROTOCOL_VERSION - 1 };
-    const { service } = configurationUnderTest("{ demo: {} }");
+    const { service } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
     expect(turnsUnderTest(connection).turns.refusal("demo")).toBeUndefined();
     expect(turnsUnderTest(connection, service).turns.refusal("demo")?.code).toBe(

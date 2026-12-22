@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { type AgentSettings, Permissions } from "@jbwittner/shepod-common";
+import { type AgentSettings, Effort, Permissions, Provider } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
 import { DISALLOWED_TOOLS } from "../src/drivers/claude.ts";
@@ -30,6 +30,9 @@ import { profileOptions } from "../src/drivers/claude-profile.ts";
 
 /** Words given to every sub-agent, by which the fake API recognizes its requests. */
 const SUBAGENT_WORDS = "YOU-ARE-THE-WORKER";
+
+/** The model asked for, which the fake API does not look at. */
+const MODEL = "claude-sonnet-5-6";
 
 /** Longest duration of one turn. */
 const TURN_TIMEOUT_MS = 40_000;
@@ -252,7 +255,7 @@ function answerWith(tool: ToolUse | undefined, id: number): string {
     id: `msg_${id}`,
     type: "message",
     role: "assistant",
-    model: "claude-sonnet-5-6",
+    model: MODEL,
     content: [],
     stop_reason: null,
     stop_sequence: null,
@@ -333,7 +336,13 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   }, TURN_TIMEOUT_MS);
   let hasEnded = false;
   try {
-    const profile = { settings: { permissions }, soul: "Be kind.", folder: world.profile };
+    const settings: AgentSettings = {
+      provider: Provider.claude,
+      model: MODEL,
+      effort: Effort.low,
+      permissions,
+    };
+    const profile = { settings, soul: "Be kind.", folder: world.profile };
     const messages = query({
       prompt: "go",
       options: {

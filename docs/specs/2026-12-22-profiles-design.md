@@ -89,11 +89,12 @@ agents:
   po:
     profile: profiles/po
     skills: [skills/user-stories]
-  demo: {} # default settings, no skill
+  demo:
+    profile: profiles/dev-java # no other skill
 ```
 
 - **Agent names** are those of `SHEPOD_CORE_TOKENS`. The file does not create agents: a name the core does not know is shown as a warning and blocks nothing.
-- **`profile`** and **`skills`** are both optional. Paths are relative to the root of the repository and cannot leave it.
+- **`profile`** is required, **`skills`** is optional. Paths are relative to the root of the repository and cannot leave it.
 - **A skill folder** is either one skill (it holds a `SKILL.md`) or a group, whose direct subfolders holding a `SKILL.md` are the skills. A skill added to a group later is given without touching `shepod.yaml`.
 - **A profile's own `skills/` folder** is given without being listed in `shepod.yaml`. This is where an agent's new skills go, so creating one touches neither `shepod.yaml` nor the other profiles.
 - **Two skills with the same name** for one agent are an error, never a silent choice. The same folder reached twice counts once.
@@ -107,15 +108,16 @@ agents:
 | `agents/*.md`  | sub-agents in Claude Code's format; optional                               |
 | `skills/`      | skills of this profile only; optional                                      |
 
-| Setting       | Values                                        | When absent   |
-| ------------- | --------------------------------------------- | ------------- |
-| `description` | what the agent is for, 200 characters         | none shown    |
-| `provider`    | `claude`; `codex` comes with its driver       | `claude`      |
-| `model`       | a model name or alias of the SDK              | SDK's default |
-| `effort`      | `low`, `medium`, `high`, `xhigh`, `max`       | SDK's default |
-| `maxTurns`    | 1 to 1,000: steps of the model in one message | no limit      |
-| `permissions` | `all` or `read-only`                          | `all`         |
+| Setting       | Values                                              | When absent |
+| ------------- | --------------------------------------------------- | ----------- |
+| `description` | what the agent is for, 200 characters               | none shown  |
+| `provider`    | `claude`; `codex` comes with its driver             | error       |
+| `model`       | the full name of a model, such as `claude-opus-5-6` | error       |
+| `effort`      | `low`, `medium`, `high`, `xhigh` or `max`           | error       |
+| `maxTurns`    | 1 to 1,000: steps of the model in one message       | no limit    |
+| `permissions` | `all` or `read-only`                                | `all`       |
 
+- **Nothing that runs a turn is implicit** (user's decision): without `provider`, `model` or `effort`, the agent takes no message. `model` is a full name, never an alias such as `opus`, which would change of model by itself.
 - **An unknown setting is an error,** so that a typo does not disable a limit. `github` comes with GitHub access. `provider` is the V1 design's `sdk`, renamed by the user's decision.
 - **Skills are checked leniently,** so that existing ones work as they are: a readable `SKILL.md` with a usable name and description; its other fields are left to Claude Code _(my call)_.
 - **Sub-agents are checked strictly,** since a misspelled limit would give them every tool: only `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns` and `skills` are accepted. Hooks, MCP servers, a permission mode or any other field are errors _(my call)_.
@@ -154,7 +156,7 @@ The rule: what Git says applies, and an agent whose configuration is wrong **sto
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `shepod.yaml` missing or invalid as a whole                               | no agent can be chosen                                                          |
 | An agent's entry, profile or skill is wrong or missing                    | this agent only cannot be chosen; its card gives the error                      |
-| A deployed agent is not in `shepod.yaml`                                  | this agent cannot be chosen; `demo: {}` accepts defaults                        |
+| A deployed agent is not in `shepod.yaml`                                  | this agent cannot be chosen                                                     |
 | The check fails: no answer, token refused, repository or branch not found | the last version stays in use, with a warning that gives the reason _(my call)_ |
 
 Only a commit that was actually read can block an agent: an expired token does not stop them all. An error names the file and the setting, for example "`profiles/sre/profile.yaml`: `effort` must be low, medium, high, xhigh or max". It never quotes the content of a file.
@@ -250,7 +252,7 @@ Agent      Profile             skills/java   skills/user-stories
 dev-java   profiles/dev-java        ✓
 po         profiles/po                                ✓
 sre        profiles/sre        ⚠ profiles/sre/profile.yaml: `effort` must be low, medium…
-demo       default settings
+demo       profiles/dev-java
 ```
 
 - **"Fetch"** runs a check at once, then says whether a new version was found, nothing changed, or why it failed.

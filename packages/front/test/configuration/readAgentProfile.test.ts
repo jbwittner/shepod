@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { readAgentProfile } from "../../src/lib/configuration.ts";
 import { answering, unreachable } from "../helpers.ts";
 
-const PROFILE = { name: "demo", settings: { permissions: "all" }, skills: [], subagents: [] };
+const PROFILE = {
+  name: "demo",
+  settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
+  skills: [],
+  subagents: [],
+};
 
 describe("readAgentProfile", () => {
   it("gives the profile of this agent, whose name is one part of the path", async () => {

@@ -4,7 +4,7 @@ import { type AgentProfile, AgentProfileSchema } from "../../../src/index.ts";
 
 const PROFILE: AgentProfile = {
   name: "dev-java",
-  settings: { permissions: "all", model: "opus" },
+  settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
   soul: "You are a developer.",
   skills: [
     {

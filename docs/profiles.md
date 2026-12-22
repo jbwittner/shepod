@@ -44,11 +44,12 @@ agents:
   auditor:
     profile: profiles/auditor
     skills: [skills/java, skills/user-stories]
-  demo: {} # default settings, no skill
+  demo:
+    profile: profiles/dev-java # no other skill
 ```
 
 - **The names** are those of `SHEPOD_CORE_TOKENS`. The file creates no agent: [add it](installation.md#add-an-agent) first.
-- **Every agent must be listed.** One that is not takes no message; `demo: {}` gives the default settings.
+- **Every agent must be listed.** One that is not takes no message. Its `profile` is required, `skills` is optional.
 - **A skill folder** is one skill, when it holds a `SKILL.md`, or a group: each direct subfolder that holds a `SKILL.md` is then a skill.
 - **Skills in the profile's own `skills/` folder** are given without being listed.
 - Two different skills with the same name for one agent are an error.
@@ -57,7 +58,7 @@ agents:
 
 | File           | Content                                                                  |
 | -------------- | ------------------------------------------------------------------------ |
-| `profile.yaml` | the settings below; required, even empty                                 |
+| `profile.yaml` | the settings below; required                                             |
 | `SOUL.md`      | who the agent is, added to Claude Code's instructions; 20,000 characters |
 | `agents/*.md`  | sub-agents, in Claude Code's format                                      |
 | `skills/`      | skills of this profile only                                              |
@@ -66,21 +67,22 @@ agents:
 # profiles/auditor/profile.yaml
 description: Reviews the Java code
 provider: claude
-model: opus
+model: claude-opus-5-6
 effort: high
 maxTurns: 40
 permissions: read-only
 ```
 
-| Setting       | Values                                             | When absent           |
-| ------------- | -------------------------------------------------- | --------------------- |
-| `description` | shown on the agent's card, 200 characters          | none                  |
-| `provider`    | `claude`, the only one for now                     | `claude`              |
-| `model`       | a model name or alias of Claude Code               | Claude Code's default |
-| `effort`      | `low`, `medium`, `high`, `xhigh` or `max`          | Claude Code's default |
-| `maxTurns`    | 1 to 1,000: the model's steps for one message      | no limit              |
-| `permissions` | `all`, or `read-only`: no command, no written file | `all`                 |
+| Setting       | Values                                              | When absent |
+| ------------- | --------------------------------------------------- | ----------- |
+| `description` | shown on the agent's card, 200 characters           | none        |
+| `provider`    | `claude`, the only one for now                      | error       |
+| `model`       | the full name of a model, such as `claude-opus-5-6` | error       |
+| `effort`      | `low`, `medium`, `high`, `xhigh` or `max`           | error       |
+| `maxTurns`    | 1 to 1,000: the model's steps for one message       | no limit    |
+| `permissions` | `all`, or `read-only`: no command, no written file  | `all`       |
 
+- **Nothing that runs a turn is implicit:** without `provider`, `model` or `effort`, the agent takes no message. `model` is a full name, never an alias such as `opus`, which would change of model by itself.
 - **An unknown setting is an error,** so that a typo never disables a limit.
 - **A `read-only` agent** reads files and the web, and nothing else: no command, no written file, no hook, neither by itself nor through a sub-agent or a skill. A skill that runs a script does not work with it.
 - **A sub-agent** cannot have `---` in its header, where Claude Code would stop reading its limits. It accepts only `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns` and `skills`.

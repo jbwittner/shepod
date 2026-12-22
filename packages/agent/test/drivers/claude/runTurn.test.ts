@@ -14,6 +14,7 @@ import {
   profileFile,
   readRecording,
   resultMessage,
+  SETTINGS,
   settle,
   temporaryHome,
   textDelta,
@@ -100,14 +101,14 @@ describe("ClaudeDriver.runTurn", () => {
 
   it("applies the profile of the turn", async () => {
     const profile = {
-      settings: { permissions: "read-only" as const, model: "opus" },
+      settings: { ...SETTINGS, permissions: "read-only" as const },
       soul: "Be kind.",
       folder: "/home/node/profile",
     };
     const { claude } = run({ messages: readRecording("text") }, { turn: { ...TURN, profile } });
     await settle();
     expect(claude.calls[0]?.options).toMatchObject({
-      model: "opus",
+      model: "claude-opus-5-6",
       settingSources: [],
       systemPrompt: { append: "Be kind." },
       plugins: [{ type: "local", path: profile.folder }],
@@ -121,7 +122,11 @@ describe("ClaudeDriver.runTurn", () => {
       profileFile("skills/sql/SKILL.md", "---\nname: sql\n---\n"),
       profileFile("agents/reviewer.md", "---\nname: reviewer\n---\n"),
     ]);
-    const profile = { settings: { permissions: "all" as const }, soul: undefined, folder };
+    const profile = {
+      settings: { ...SETTINGS, permissions: "all" as const },
+      soul: undefined,
+      folder,
+    };
     const messages = [
       claudeMessage({ type: "system", subtype: "init", skills: ["profile:java"], agents: [] }),
       ...readRecording("text").slice(1),
@@ -143,7 +148,11 @@ describe("ClaudeDriver.runTurn", () => {
     const folder = updateProfileFolder(temporaryHome(), undefined, [
       profileFile("skills/java/SKILL.md", "---\nname: java\n---\n"),
     ]);
-    const profile = { settings: { permissions: "all" as const }, soul: undefined, folder };
+    const profile = {
+      settings: { ...SETTINGS, permissions: "all" as const },
+      soul: undefined,
+      folder,
+    };
     const messages = [
       claudeMessage({ type: "system", subtype: "init", skills: ["profile:java", "debug"] }),
       ...readRecording("text").slice(1),

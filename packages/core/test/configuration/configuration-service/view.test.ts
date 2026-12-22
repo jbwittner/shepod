@@ -6,6 +6,7 @@ import {
   COMMIT,
   configurationUnderTest,
   InMemoryConfigurationStore,
+  PROFILE_TEXT,
   REPOSITORY,
   skillDocument,
 } from "../../helpers.ts";
@@ -18,7 +19,7 @@ describe("ConfigurationService.view", () => {
   });
 
   it("shows the known agents before anything is read", () => {
-    expect(configurationUnderTest("{ demo: {} }").service.view(["demo"])).toEqual({
+    expect(configurationUnderTest("{ demo: { profile: base } }").service.view(["demo"])).toEqual({
       repository: REPOSITORY,
       agents: [
         {
@@ -33,8 +34,8 @@ describe("ConfigurationService.view", () => {
 
   it("shows the matrix, then the known agents that shepod.yaml does not list", async () => {
     const { service } = configurationUnderTest(
-      "{ dev: { profile: p, skills: [s] }, stranger: {} }",
-      { "p/profile.yaml": "", "s/SKILL.md": skillDocument("java") },
+      "{ dev: { profile: p, skills: [s] }, stranger: { profile: base } }",
+      { "p/profile.yaml": PROFILE_TEXT, "s/SKILL.md": skillDocument("java") },
     );
     await service.check();
     const view = service.view(["dev", "po"]);
@@ -46,7 +47,7 @@ describe("ConfigurationService.view", () => {
       lastCheck: { at: expect.any(String) as string },
       agents: [
         { name: "dev", isKnown: true, profile: "p", skillFolders: ["s"] },
-        { name: "stranger", isKnown: false, skillFolders: [] },
+        { name: "stranger", isKnown: false, profile: "base", skillFolders: [] },
         {
           name: "po",
           isKnown: true,

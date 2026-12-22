@@ -425,7 +425,7 @@ describe("createAgentServer", () => {
 
   it("sends the configuration at the connection and when it changes, never with a turn", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const { service, source } = configurationUnderTest("{ demo: { skills: [s] } }", {
+    const { service, source } = configurationUnderTest("{ demo: { profile: base, skills: [s] } }", {
       "s/SKILL.md": skillDocument("s"),
     });
     await service.check();
@@ -461,7 +461,7 @@ describe("createAgentServer", () => {
 
   it("sends no content that the agent kept on its disk", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const { service } = configurationUnderTest("{ demo: { skills: [s] } }", {
+    const { service } = configurationUnderTest("{ demo: { profile: base, skills: [s] } }", {
       "s/SKILL.md": skillDocument("s"),
     });
     await service.check();

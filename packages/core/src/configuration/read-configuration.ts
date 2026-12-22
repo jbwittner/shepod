@@ -7,7 +7,6 @@ import {
   CONFIGURED_NAME_MAX_LENGTH,
   cutText,
   isProfileFilePath,
-  Permissions,
   PROFILE_BYTES_MAX,
   PROFILE_FILES_MAX,
   PROFILE_PATH_MAX_LENGTH,
@@ -61,7 +60,7 @@ const RootFileSchema = z.strictObject({
 
 /** The entry of an agent in shepod.yaml. */
 const AgentEntrySchema = z.strictObject({
-  profile: z.string().min(1).max(PROFILE_PATH_MAX_LENGTH).optional(),
+  profile: z.string().min(1).max(PROFILE_PATH_MAX_LENGTH),
   skills: z
     .array(z.string().min(1).max(PROFILE_PATH_MAX_LENGTH))
     .max(SKILL_FOLDERS_MAX)
@@ -69,14 +68,14 @@ const AgentEntrySchema = z.strictObject({
 });
 
 /** The folders that shepod.yaml gives an agent, relative to the root. */
-type AgentFolders = { profile: string | undefined; skillFolders: string[] };
+type AgentFolders = { profile: string; skillFolders: string[] };
 
 /** The files of one skill, with its folder. */
 type SkillFiles = { folder: string; files: TreeFile[] };
 
 /** The files of an agent, found but not read yet. */
 type AgentFiles = {
-  profile: TreeFile | undefined;
+  profile: TreeFile;
   soul: TreeFile | undefined;
   subagents: TreeFile[];
   skills: SkillFiles[];
@@ -172,9 +171,7 @@ async function readAgent(
   };
   try {
     const folders = readFolders(name, entry);
-    if (folders.profile !== undefined) {
-      agent.profile = folders.profile;
-    }
+    agent.profile = folders.profile;
     agent.skillFolders = folders.skillFolders;
     const files = findAgentFiles(tree, folders);
     checkBounds(files);
@@ -190,10 +187,10 @@ async function readAgent(
 function readFolders(name: string, entry: unknown): AgentFolders {
   const parent = `agents.${name}`;
   const { profile, skills } = checkSettings(ROOT_FILE_NAME, AgentEntrySchema, entry, parent);
-  const folders: AgentFolders = { profile: undefined, skillFolders: [] };
-  if (profile !== undefined) {
-    folders.profile = normalizeFolder(`${parent}.profile`, profile);
-  }
+  const folders: AgentFolders = {
+    profile: normalizeFolder(`${parent}.profile`, profile),
+    skillFolders: [],
+  };
   for (const skill of skills) {
     const folder = normalizeFolder(`${parent}.skills`, skill);
     if (!folders.skillFolders.includes(folder)) {
@@ -217,25 +214,22 @@ function normalizeFolder(setting: string, folder: string): string {
 
 /** Every file that an agent uses, without reading any; throws when one is missing or unsupported. */
 function findAgentFiles(tree: RepositoryTree, folders: AgentFolders): AgentFiles {
-  const files: AgentFiles = { profile: undefined, soul: undefined, subagents: [], skills: [] };
+  checkFolder(tree, folders.profile);
+  const profilePath = posix.join(folders.profile, PROFILE_FILE_NAME);
+  const profile = findFile(tree, profilePath);
+  if (profile === undefined) {
+    throw new ConfigurationError(`\`${profilePath}\` is missing`);
+  }
+  const soul = findFile(tree, posix.join(folders.profile, SOUL_FILE_NAME));
+  const subagentsFolder = posix.join(folders.profile, ProfileFolder.subagents);
+  checkFolder(tree, subagentsFolder);
+  const subagents = filesOf(tree, subagentsFolder).filter(
+    (file) => isDirectChild(subagentsFolder, file.path) && file.path.endsWith(SUBAGENT_EXTENSION),
+  );
+  subagents.forEach(checkIsFile);
   const skills = new Map<string, SkillFiles>();
-  if (folders.profile !== undefined) {
-    checkFolder(tree, folders.profile);
-    files.profile = findFile(tree, posix.join(folders.profile, PROFILE_FILE_NAME));
-    if (files.profile === undefined) {
-      const path = posix.join(folders.profile, PROFILE_FILE_NAME);
-      throw new ConfigurationError(`\`${path}\` is missing`);
-    }
-    files.soul = findFile(tree, posix.join(folders.profile, SOUL_FILE_NAME));
-    const subagentsFolder = posix.join(folders.profile, ProfileFolder.subagents);
-    checkFolder(tree, subagentsFolder);
-    files.subagents = filesOf(tree, subagentsFolder).filter(
-      (file) => isDirectChild(subagentsFolder, file.path) && file.path.endsWith(SUBAGENT_EXTENSION),
-    );
-    files.subagents.forEach(checkIsFile);
-    for (const skill of findSkills(tree, posix.join(folders.profile, ProfileFolder.skills))) {
-      skills.set(skill.folder, skill);
-    }
+  for (const skill of findSkills(tree, posix.join(folders.profile, ProfileFolder.skills))) {
+    skills.set(skill.folder, skill);
   }
   for (const folder of folders.skillFolders) {
     const found = findSkills(tree, folder);
@@ -248,8 +242,7 @@ function findAgentFiles(tree: RepositoryTree, folders: AgentFolders): AgentFiles
       skills.set(skill.folder, skill);
     }
   }
-  files.skills = [...skills.values()];
-  return files;
+  return { profile, soul, subagents, skills: [...skills.values()] };
 }
 
 /** The skill of this folder, or those of its direct subfolders when it is a group; maybe none. */
@@ -285,8 +278,8 @@ function findSkills(tree: RepositoryTree, folder: string): SkillFiles[] {
 
 /** The files that an agent uses, all together. */
 function allFiles({ profile, soul, subagents, skills }: AgentFiles): TreeFile[] {
-  const optional = [profile, soul].filter((file) => file !== undefined);
-  return [...optional, ...subagents, ...skills.flatMap((skill) => skill.files)];
+  const main = [profile, soul].filter((file) => file !== undefined);
+  return [...main, ...subagents, ...skills.flatMap((skill) => skill.files)];
 }
 
 /** Throws ConfigurationError when an agent uses too many files, or files that are too large. */
@@ -298,7 +291,7 @@ function checkBounds(files: AgentFiles): void {
       `its profile and its skills hold more than ${PROFILE_FILES_MAX} files`,
     );
   }
-  if (files.profile !== undefined && files.profile.size > PROFILE_BYTES_MAX) {
+  if (files.profile.size > PROFILE_BYTES_MAX) {
     throw new ConfigurationError(`\`${files.profile.path}\` is larger than 1 MiB`);
   }
   if (size > PROFILE_BYTES_MAX) {
@@ -345,17 +338,11 @@ async function readContent(tree: KnownTree, files: AgentFiles): Promise<AgentCon
   return content;
 }
 
-/** The settings of a profile.yaml, which may be empty; the default ones without a profile. */
-async function readSettings(
-  tree: RepositoryTree,
-  file: TreeFile | undefined,
-): Promise<AgentSettings> {
-  let settings: AgentSettings = { permissions: Permissions.all };
-  if (file !== undefined) {
-    const value = readYaml(file.path, await readFileText(tree, file)) ?? {};
-    settings = checkSettings(file.path, ProfileSettingsSchema, value);
-  }
-  return settings;
+/** The settings of a profile.yaml; throws ConfigurationError when one is missing or wrong. */
+async function readSettings(tree: RepositoryTree, file: TreeFile): Promise<AgentSettings> {
+  // An empty file has no value: the first missing setting is then named.
+  const value = readYaml(file.path, await readFileText(tree, file)) ?? {};
+  return checkSettings(file.path, ProfileSettingsSchema, value);
 }
 
 /** The text of a SOUL.md; undefined when there is none or when it is blank. */

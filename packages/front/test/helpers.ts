@@ -227,5 +227,11 @@ export function laterConfigurationOf(fields: Partial<Configuration> = {}): Confi
 
 /** What an agent of this name receives, with this SOUL.md. */
 export function profileOf(name: string, soul: string): AgentProfile {
-  return { name, settings: { permissions: "all" }, soul, skills: [], subagents: [] };
+  return {
+    name,
+    settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
+    soul,
+    skills: [],
+    subagents: [],
+  };
 }

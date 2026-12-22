@@ -9,7 +9,6 @@ import {
   type ConfiguredAgent,
   CorePath,
   HttpStatus,
-  Provider,
 } from "@jbwittner/shepod-common";
 
 import type { Fetcher } from "./session.ts";
@@ -29,9 +28,6 @@ const GIT_SUFFIX = /\.git$/;
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
-
-/** Shown for a setting that the profile leaves to the SDK. */
-const DEFAULT_VALUE = "default";
 
 /** Writes a number the way the page's language does: 1,000. */
 const COUNT_FORMAT = new Intl.NumberFormat("en");
@@ -150,10 +146,9 @@ export function configurationWarning(
   return warning;
 }
 
-/** The settings of an agent in words, those left to the SDK included. */
+/** The settings of an agent in words, a limit that is not set included. */
 export function describeSettings(settings: AgentProfile["settings"]): SettingLine[] {
-  const { provider = Provider.claude, model = DEFAULT_VALUE, effort = DEFAULT_VALUE } = settings;
-  const { maxTurns, permissions } = settings;
+  const { provider, model, effort, maxTurns, permissions } = settings;
   let steps = "no limit";
   if (maxTurns !== undefined) {
     steps = `${COUNT_FORMAT.format(maxTurns)} at most`;

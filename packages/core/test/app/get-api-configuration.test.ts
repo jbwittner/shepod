@@ -5,7 +5,7 @@ import { signIn, startConfiguredCore, startCore, stopAfterTest } from "../helper
 
 describe("GET /api/configuration", () => {
   it("answers the version in use according to the front-end contract", async () => {
-    const { core, headers, url } = await startConfiguredCore("{ demo: {} }");
+    const { core, headers, url } = await startConfiguredCore("{ demo: { profile: base } }");
     const response = await fetch(`${core.url}/api/configuration`, { headers });
 
     expect(response.status).toBe(200);

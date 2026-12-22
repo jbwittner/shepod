@@ -12,7 +12,7 @@ afterEach(() => {
 
 describe("ConfigurationService.onModuleDestroy", () => {
   it("checks no more", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     service.onApplicationBootstrap();
     await vi.advanceTimersByTimeAsync(0);
 
@@ -24,7 +24,7 @@ describe("ConfigurationService.onModuleDestroy", () => {
   });
 
   it("ends the check in progress", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     let signal: AbortSignal | undefined;
     source.latestCommit = (given?: AbortSignal): Promise<string> => {
       signal = given;

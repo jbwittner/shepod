@@ -58,12 +58,8 @@ export function profileOptions(profile: DriverProfile | undefined, folder: strin
     // Otherwise a conversation keeps the instructions of its first turn for ever.
     systemPrompt.snapshot = false;
     options.plugins = [{ type: "local", path: profile.folder }];
-    if (model !== undefined) {
-      options.model = model;
-    }
-    if (effort !== undefined) {
-      options.effort = effort;
-    }
+    options.model = model;
+    options.effort = effort;
     if (maxTurns !== undefined) {
       options.maxTurns = maxTurns;
     }

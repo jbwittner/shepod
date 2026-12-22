@@ -11,7 +11,7 @@ beforeEach(() => {
 
 describe("ConfigurationService.check", () => {
   it("reads a new version, then finds nothing new", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
 
     expect(await service.check()).toBe("new_version");
     expect(await service.check()).toBe("unchanged");
@@ -22,7 +22,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("does not start while another runs: both give the same outcome", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     const gate = Promise.withResolvers<undefined>();
     source.gate = gate.promise;
 
@@ -35,7 +35,7 @@ describe("ConfigurationService.check", () => {
 
   it("keeps the last version when the host fails, and says since when until it works", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-22T10:00:00Z") });
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
     source.failure = "The Git host cannot be reached.";
 
@@ -57,7 +57,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("logs a failure once, not at each check", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     source.failure = "The Git host cannot be reached.";
 
     await service.check();
@@ -70,7 +70,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("starts again from the stored version while the host is down, with the same date", async () => {
-    const first = configurationUnderTest("{ demo: {} }");
+    const first = configurationUnderTest("{ demo: { profile: base } }");
     await first.service.check();
     first.source.failure = "The Git host cannot be reached.";
     await first.service.check();
@@ -85,7 +85,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("does not use the version of another repository or another branch", async () => {
-    const { service, source, store } = configurationUnderTest("{ demo: {} }");
+    const { service, source, store } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
     if (store.stored !== undefined) {
       store.stored = { ...store.stored, branch: "another" };
@@ -99,7 +99,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("reads the same commit again once after a start: this core may check it otherwise", async () => {
-    const first = configurationUnderTest("{ demo: {} }");
+    const first = configurationUnderTest("{ demo: { profile: base } }");
     await first.service.check();
     const second = configurationUnderTest("{ demo: { unknown: 1 } }", {}, first.store);
 
@@ -110,7 +110,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("does not use a version that could not be stored, which a restart would lose", async () => {
-    const { service, source, store } = configurationUnderTest("{ demo: {} }");
+    const { service, source, store } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
     source.commit = NEXT_COMMIT;
     store.isFailing = true;
@@ -123,7 +123,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("does not quote an unexpected error", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     source.latestCommit = (): Promise<string> => Promise.reject(new Error("SECRET"));
 
     expect(await service.check()).toBe("failed");
@@ -132,7 +132,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("logs the name of an unexpected error, which the user is not shown", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     const failure = Object.assign(new TypeError("secret"), { code: "ENOSPC" });
     vi.spyOn(source, "readTree").mockRejectedValue(failure);
 
@@ -146,7 +146,7 @@ describe("ConfigurationService.check", () => {
   });
 
   it("logs a failure again when its reason changes", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     source.failure = "One.";
     await service.check();
     source.failure = "Two.";

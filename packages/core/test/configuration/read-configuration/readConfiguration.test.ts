@@ -5,11 +5,19 @@ import type {
   AgentConfiguration,
   AgentContent,
 } from "../../../src/configuration/repository-configuration.ts";
-import { COMMIT, skillDocument, type TestFile, treeOf } from "../../helpers.ts";
+import {
+  BASE_PROFILE,
+  COMMIT,
+  PROFILE_TEXT,
+  SETTINGS,
+  skillDocument,
+  type TestFile,
+  treeOf,
+} from "../../helpers.ts";
 
 /** The agents of a repository that holds these files. */
 async function agentsOf(files: Record<string, TestFile>): Promise<AgentConfiguration[]> {
-  const configuration = await readConfiguration(treeOf(files), COMMIT);
+  const configuration = await readConfiguration(treeOf({ ...BASE_PROFILE, ...files }), COMMIT);
   expect(configuration.error).toBeUndefined();
   return configuration.agents;
 }
@@ -38,10 +46,10 @@ describe("readConfiguration", () => {
         "version: 1",
         "agents:",
         "  dev: { profile: profiles/dev, skills: [skills/java] }",
-        "  po: { skills: [skills/stories] }",
-        "  demo: {}",
+        "  po: { profile: base, skills: [skills/stories] }",
+        "  demo: { profile: base }",
       ].join("\n"),
-      "profiles/dev/profile.yaml": "description: Java developer\nmodel: opus\n",
+      "profiles/dev/profile.yaml": `${PROFILE_TEXT}description: Java developer\n`,
       "profiles/dev/SOUL.md": "You are a developer.",
       "profiles/dev/agents/reviewer.md": "---\nname: reviewer\ndescription: Reviews\n---\nReview.",
       "profiles/dev/skills/notes/SKILL.md": skillDocument("notes"),
@@ -54,13 +62,13 @@ describe("readConfiguration", () => {
 
     expect(agents.map(({ name, profile, skillFolders }) => [name, profile, skillFolders])).toEqual([
       ["dev", "profiles/dev", ["skills/java"]],
-      ["po", undefined, ["skills/stories"]],
-      ["demo", undefined, []],
+      ["po", "base", ["skills/stories"]],
+      ["demo", "base", []],
     ]);
     expect(agents[0]?.result).toEqual({
       kind: "ready",
       content: {
-        settings: { description: "Java developer", model: "opus", permissions: "all" },
+        settings: { ...SETTINGS, description: "Java developer" },
         soul: "You are a developer.",
         skills: [
           { name: "notes", description: "How to notes", folder: "profiles/dev/skills/notes" },
@@ -109,12 +117,12 @@ describe("readConfiguration", () => {
     });
     expect(agents[2]?.result).toEqual({
       kind: "ready",
-      content: { settings: { permissions: "all" }, skills: [], subagents: [], files: [] },
+      content: { settings: SETTINGS, skills: [], subagents: [], files: [] },
     });
   });
 
   it("writes a skill in a folder that has its name, which Claude Code uses", async () => {
-    const content = await contentOf("{ skills: [tools/a-folder] }", {
+    const content = await contentOf("{ profile: base, skills: [tools/a-folder] }", {
       "tools/a-folder/SKILL.md": skillDocument("java"),
       "tools/a-folder/images/logo.png": Buffer.from([0xff, 0x00]),
     });
@@ -124,30 +132,33 @@ describe("readConfiguration", () => {
   });
 
   it("counts a skill reached twice once, however its folder is written", async () => {
-    const content = await contentOf("{ skills: [skills, ./skills/java/, skills/java] }", {
-      "skills/java/SKILL.md": skillDocument("java"),
-    });
+    const content = await contentOf(
+      "{ profile: base, skills: [skills, ./skills/java/, skills/java] }",
+      {
+        "skills/java/SKILL.md": skillDocument("java"),
+      },
+    );
 
     expect(pathsOf(content)).toEqual(["skills/java/SKILL.md"]);
   });
 
   it("accepts the root of the repository as a group of skills", async () => {
-    const content = await contentOf("{ skills: [.] }", {
+    const content = await contentOf("{ profile: base, skills: [.] }", {
       "java/SKILL.md": skillDocument("java"),
     });
 
     expect(content.skills).toMatchObject([{ name: "java", folder: "java" }]);
   });
 
-  it("accepts an empty profile.yaml and a blank SOUL.md", async () => {
+  it("accepts a blank SOUL.md and an empty folder of skills", async () => {
     const content = await contentOf("{ profile: p }", {
-      "p/profile.yaml": "# nothing yet\n",
+      "p/profile.yaml": PROFILE_TEXT,
       "p/SOUL.md": "\n",
       "p/skills/.gitkeep": "",
     });
 
     expect(content).toEqual({
-      settings: { permissions: "all" },
+      settings: SETTINGS,
       skills: [],
       subagents: [],
       files: [],
@@ -176,50 +187,80 @@ describe("readConfiguration", () => {
   it.each([
     ["{ profil: x }", {}, "`shepod.yaml`: unknown setting `agents.demo.profil`"],
     ["", {}, "`shepod.yaml`: `agents.demo` holds no settings"],
+    ["{}", {}, "`shepod.yaml`: `agents.demo.profile` is missing"],
+    ["{ skills: [s] }", {}, "`shepod.yaml`: `agents.demo.profile` is missing"],
+    ["{ profile: p }", { "p/profile.yaml": "" }, "`p/profile.yaml`: `provider` is missing"],
     ["{ profile: ../x }", {}, "`shepod.yaml`: `agents.demo.profile` leaves the repository"],
     ["{ profile: /x }", {}, "`shepod.yaml`: `agents.demo.profile` leaves the repository"],
-    ["{ skills: [a/../../x] }", {}, "`shepod.yaml`: `agents.demo.skills` leaves the repository"],
+    [
+      "{ profile: base, skills: [a/../../x] }",
+      {},
+      "`shepod.yaml`: `agents.demo.skills` leaves the repository",
+    ],
     ["{ profile: p }", {}, "`p/profile.yaml` is missing"],
     ["{ profile: p }", { "p/SOUL.md": "x" }, "`p/profile.yaml` is missing"],
-    ["{ skills: [s] }", {}, "`s` holds no skill: `SKILL.md` is missing"],
-    ["{ skills: [s] }", { "s/a.md": "x" }, "`s` holds no skill: `SKILL.md` is missing"],
-    ["{ skills: [s] }", { s: "x" }, "`s` holds no skill: `SKILL.md` is missing"],
-    ["{ skills: [s] }", { "s/SKILL.md": "x" }, "`s/SKILL.md`: `description` is missing"],
-    ["{ skills: [s] }", { s: { link: "x" } }, "`s` is a symbolic link, which is not supported"],
-    ["{ skills: [a/s] }", { a: { link: "x" } }, "`a` is a symbolic link, which is not supported"],
-    ["{ skills: [s] }", { s: { submodule: true } }, "`s` is a submodule, which is not supported"],
+    ["{ profile: base, skills: [s] }", {}, "`s` holds no skill: `SKILL.md` is missing"],
     [
-      "{ skills: [s] }",
+      "{ profile: base, skills: [s] }",
+      { "s/a.md": "x" },
+      "`s` holds no skill: `SKILL.md` is missing",
+    ],
+    ["{ profile: base, skills: [s] }", { s: "x" }, "`s` holds no skill: `SKILL.md` is missing"],
+    [
+      "{ profile: base, skills: [s] }",
+      { "s/SKILL.md": "x" },
+      "`s/SKILL.md`: `description` is missing",
+    ],
+    [
+      "{ profile: base, skills: [s] }",
+      { s: { link: "x" } },
+      "`s` is a symbolic link, which is not supported",
+    ],
+    [
+      "{ profile: base, skills: [a/s] }",
+      { a: { link: "x" } },
+      "`a` is a symbolic link, which is not supported",
+    ],
+    [
+      "{ profile: base, skills: [s] }",
+      { s: { submodule: true } },
+      "`s` is a submodule, which is not supported",
+    ],
+    [
+      "{ profile: base, skills: [s] }",
       { "s/a/SKILL.md": skillDocument("a"), "s/b": { submodule: true } },
       "`s/b` is a submodule, which is not supported",
     ],
     [
-      "{ skills: [s] }",
+      "{ profile: base, skills: [s] }",
       { "s/SKILL.md": skillDocument("s"), "s/deep/link": { link: "/etc/passwd" } },
       "`s/deep/link` is a symbolic link, which is not supported",
     ],
     [
       "{ profile: p }",
-      { "p/profile.yaml": "effort: SECRET" },
+      { "p/profile.yaml": PROFILE_TEXT.replace("high", "SECRET") },
       "`p/profile.yaml`: `effort` must be low, medium, high, xhigh or max",
     ],
     [
       "{ profile: p }",
-      { "p/profile.yaml": "", "p/SOUL.md": { link: "x" } },
+      { "p/profile.yaml": PROFILE_TEXT, "p/SOUL.md": { link: "x" } },
       "`p/SOUL.md` is a symbolic link, which is not supported",
     ],
     [
       "{ profile: p }",
-      { "p/profile.yaml": "", "p/SOUL.md": "é".repeat(20_001) },
+      { "p/profile.yaml": PROFILE_TEXT, "p/SOUL.md": "é".repeat(20_001) },
       "`p/SOUL.md` must hold at most 20000 characters",
     ],
     [
       "{ profile: p }",
-      { "p/profile.yaml": "", "p/agents/a.md": "---\nname: a\ndescription: d\nhooks: {}\n---\n" },
+      {
+        "p/profile.yaml": PROFILE_TEXT,
+        "p/agents/a.md": "---\nname: a\ndescription: d\nhooks: {}\n---\n",
+      },
       "`p/agents/a.md`: unknown setting `hooks`",
     ],
     [
-      "{ skills: [s] }",
+      "{ profile: base, skills: [s] }",
       { "s/SKILL.md": skillDocument("s"), "s/a\\b": "x" },
       "`s` holds a file whose name is not supported",
     ],
@@ -227,7 +268,7 @@ describe("readConfiguration", () => {
     "refuses only the agent whose entry is %s, with %j",
     async (entry, files, message) => {
       const agents = await agentsOf({
-        "shepod.yaml": `version: 1\nagents:\n  demo: ${entry}\n  other: {}\n`,
+        "shepod.yaml": `version: 1\nagents:\n  demo: ${entry}\n  other: { profile: base }\n`,
         ...files,
       });
 
@@ -240,7 +281,7 @@ describe("readConfiguration", () => {
 
   it("refuses two skills of the same name, even when only the case differs", async () => {
     await expect(
-      contentOf("{ skills: [a, b] }", {
+      contentOf("{ profile: base, skills: [a, b] }", {
         "a/SKILL.md": skillDocument("java"),
         "b/SKILL.md": skillDocument("Java"),
       }),
@@ -252,7 +293,7 @@ describe("readConfiguration", () => {
 
     await expect(
       contentOf("{ profile: p }", {
-        "p/profile.yaml": "",
+        "p/profile.yaml": PROFILE_TEXT,
         "p/agents/x.md": document,
         "p/agents/y.md": document,
       }),
@@ -270,17 +311,17 @@ describe("readConfiguration", () => {
       "s/b": Buffer.alloc(600_000),
     };
 
-    await expect(contentOf("{ skills: [s] }", many)).rejects.toThrow(
+    await expect(contentOf("{ profile: base, skills: [s] }", many)).rejects.toThrow(
       "its profile and its skills hold more than 200 files",
     );
-    await expect(contentOf("{ skills: [s] }", large)).rejects.toThrow(
+    await expect(contentOf("{ profile: base, skills: [s] }", large)).rejects.toThrow(
       "its profile and its skills hold more than 1 MiB",
     );
   });
 
   it("ignores what no agent uses, even a link", async () => {
     const agents = await agentsOf({
-      "shepod.yaml": "version: 1\nagents: { demo: { skills: [s] } }",
+      "shepod.yaml": "version: 1\nagents: { demo: { profile: base, skills: [s] } }",
       "s/SKILL.md": skillDocument("s"),
       "other/link": { link: "x" },
       vendor: { submodule: true },
@@ -304,7 +345,7 @@ describe("readConfiguration", () => {
         "  one: { profile: p, skills: [skills] }",
         "  two: { profile: p, skills: [skills] }",
       ].join("\n"),
-      "p/profile.yaml": "",
+      "p/profile.yaml": PROFILE_TEXT,
       "p/SOUL.md": "Kind",
       "skills/a/SKILL.md": skillDocument("a"),
       "skills/b/SKILL.md": skillDocument("b"),
@@ -320,7 +361,9 @@ describe("readConfiguration", () => {
   it("refuses a skill whose folder is too deep to be shown", async () => {
     const deep = `${"d".repeat(255)}/${"d".repeat(255)}`;
     await expect(
-      contentOf(`{ skills: [${deep}] }`, { [`${deep}/one/SKILL.md`]: skillDocument("one") }),
+      contentOf(`{ profile: base, skills: [${deep}] }`, {
+        [`${deep}/one/SKILL.md`]: skillDocument("one"),
+      }),
     ).rejects.toThrow("is too long a path");
   });
 });

@@ -16,6 +16,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
+  type AgentSettings,
   type AgentStatus,
   type ConfigurationMessage,
   type Hello,
@@ -66,7 +67,8 @@ export async function startAgent(
     abortOnError: false,
   });
   prepareApp(app);
-  await app.listen(0, "127.0.0.1");
+  // On every address, like the servers of the other modules: on one alone, it could take their port.
+  await app.listen(0);
   const url = await app.getUrl();
   return { url, app, close: (): Promise<void> => app.close() };
 }
@@ -124,7 +126,7 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    server.listen(0, resolve);
   });
   const { port } = server.address() as AddressInfo;
 
@@ -551,7 +553,15 @@ export function configurationMessage(
   return {
     type: MessageType.configuration,
     id: digestOf(JSON.stringify(skills)),
-    settings: { permissions: "all" },
+    settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
     files,
   };
 }
+
+/** The settings of a profile that says only what it must. */
+export const SETTINGS: AgentSettings = {
+  provider: "claude",
+  model: "claude-opus-5-6",
+  effort: "high",
+  permissions: "all",
+};

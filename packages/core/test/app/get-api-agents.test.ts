@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AgentRegistry } from "../../src/agents/registry.ts";
 import {
   agentTokens,
+  PROFILE_TEXT,
   type RunningCore,
   signIn,
   startConfiguredCore,
@@ -28,7 +29,7 @@ describe("GET /api/agents", () => {
 
   it("gives what the repository says of each agent, or why it cannot be used", async () => {
     const { core: configured, headers } = await startConfiguredCore("{ demo: { profile: p } }", {
-      "p/profile.yaml": "description: Writes Java\nmodel: opus",
+      "p/profile.yaml": `${PROFILE_TEXT}description: Writes Java`,
     });
     const response = await fetch(`${configured.url}/api/agents`, { headers });
     expect(AgentListSchema.parse(await response.json())).toEqual({
@@ -38,7 +39,7 @@ describe("GET /api/agents", () => {
           state: "offline",
           configurationError: "`shepod.yaml` does not list this agent.",
         },
-        { name: "demo", state: "offline", description: "Writes Java", model: "opus" },
+        { name: "demo", state: "offline", description: "Writes Java", model: "claude-opus-5-6" },
       ],
     });
   });

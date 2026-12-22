@@ -13,7 +13,7 @@ afterEach(() => {
 
 describe("ConfigurationService.onApplicationBootstrap", () => {
   it("checks at once, then every minute", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
 
     service.onApplicationBootstrap();
     await vi.advanceTimersByTimeAsync(0);
@@ -25,7 +25,7 @@ describe("ConfigurationService.onApplicationBootstrap", () => {
   });
 
   it("goes on after a failure", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     source.failure = "The Git host cannot be reached.";
 
     service.onApplicationBootstrap();
@@ -37,7 +37,7 @@ describe("ConfigurationService.onApplicationBootstrap", () => {
   });
 
   it("tries again after two seconds while the database is not connected yet", async () => {
-    const { service, store } = configurationUnderTest("{ demo: {} }");
+    const { service, store } = configurationUnderTest("{ demo: { profile: base } }");
     store.isFailing = true;
 
     service.onApplicationBootstrap();

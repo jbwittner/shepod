@@ -1,12 +1,12 @@
 import { AgentProfileSchema } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
-import { configurationUnderTest, skillDocument } from "../../helpers.ts";
+import { configurationUnderTest, PROFILE_TEXT, SETTINGS, skillDocument } from "../../helpers.ts";
 
 describe("ConfigurationService.profileOf", () => {
   it("shows the settings, SOUL.md, the skills with their document, and the sub-agents", async () => {
     const { service } = configurationUnderTest("{ demo: { profile: p, skills: [s] } }", {
-      "p/profile.yaml": "model: opus",
+      "p/profile.yaml": PROFILE_TEXT,
       "p/SOUL.md": "Be kind.",
       "p/agents/a.md": "---\nname: reviewer\ndescription: Reviews\n---\n",
       "s/SKILL.md": skillDocument("java"),
@@ -18,7 +18,7 @@ describe("ConfigurationService.profileOf", () => {
     expect(AgentProfileSchema.parse(profile)).toEqual(profile);
     expect(profile).toEqual({
       name: "demo",
-      settings: { model: "opus", permissions: "all" },
+      settings: SETTINGS,
       soul: "Be kind.",
       skills: [
         {

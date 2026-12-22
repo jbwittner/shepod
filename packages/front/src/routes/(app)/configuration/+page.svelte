@@ -179,8 +179,6 @@
                     <td class="px-4 py-3 font-mono text-[13px] wrap-break-word">
                       {#if agent.profile !== undefined}
                         {agent.profile}
-                      {:else if agent.error === undefined}
-                        <span class="text-muted">default settings</span>
                       {/if}
                     </td>
                     {#each folders as folder (folder)}

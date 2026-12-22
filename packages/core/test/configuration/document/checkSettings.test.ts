@@ -4,6 +4,9 @@ import { z } from "zod";
 
 import { checkSettings } from "../../../src/configuration/document.ts";
 
+/** The settings that a profile must hold. */
+const REQUIRED = { provider: "claude", model: "claude-opus-5-6", effort: "high" };
+
 /** Checks these settings of a profile. */
 function check(value: unknown): unknown {
   return checkSettings("profiles/sre/profile.yaml", ProfileSettingsSchema, value);
@@ -11,18 +14,26 @@ function check(value: unknown): unknown {
 
 describe("checkSettings", () => {
   it("gives the settings, with their defaults", () => {
-    expect(check({ model: "opus" })).toEqual({ model: "opus", permissions: "all" });
+    expect(check(REQUIRED)).toEqual({ ...REQUIRED, permissions: "all" });
   });
 
   it.each([
-    [{ provider: "SECRET" }, "`provider` must be claude"],
-    [{ effort: "SECRET" }, "`effort` must be low, medium, high, xhigh or max"],
-    [{ permission: "read-only" }, "unknown setting `permission`"],
-    [{ maxTurns: 5000 }, "`maxTurns` must be at most 1000"],
-    [{ maxTurns: 0 }, "`maxTurns` must be at least 1"],
-    [{ maxTurns: "SECRET" }, "`maxTurns` must be a number"],
-    [{ description: "SECRET".repeat(100) }, "`description` must hold at most 200 characters"],
-    [{ model: "--SECRET" }, "`model` has an unsupported format"],
+    [{ provider: "claude", modle: "claude-opus-5-6" }, "unknown setting `modle`"],
+    [{}, "`provider` is missing"],
+    [{ provider: "claude" }, "`model` is missing"],
+    [{ ...REQUIRED, effort: undefined }, "`effort` is missing"],
+    [{ ...REQUIRED, model: "opus" }, "`model` must be a full name, such as claude-opus-5-6"],
+    [{ ...REQUIRED, provider: "SECRET" }, "`provider` must be claude"],
+    [{ ...REQUIRED, effort: "SECRET" }, "`effort` must be low, medium, high, xhigh or max"],
+    [{ ...REQUIRED, permission: "read-only" }, "unknown setting `permission`"],
+    [{ ...REQUIRED, maxTurns: 5000 }, "`maxTurns` must be at most 1000"],
+    [{ ...REQUIRED, maxTurns: 0 }, "`maxTurns` must be at least 1"],
+    [{ ...REQUIRED, maxTurns: "SECRET" }, "`maxTurns` must be a number"],
+    [
+      { ...REQUIRED, description: "SECRET".repeat(100) },
+      "`description` must hold at most 200 characters",
+    ],
+    [{ ...REQUIRED, model: "--SECRET" }, "`model` must be a full name, such as claude-opus-5-6"],
     ["SECRET", "settings are expected"],
   ])("explains %j without quoting the value", (value, message) => {
     expect(() => check(value)).toThrow(`\`profiles/sre/profile.yaml\`: ${message}`);

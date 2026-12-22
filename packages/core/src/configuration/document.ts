@@ -81,7 +81,9 @@ export function checkSettings<Schema extends z.ZodType>(
 ): z.output<Schema> {
   const result = schema.safeParse(value, { reportInput: true });
   if (!result.success) {
-    const issue = result.error.issues[0];
+    const { issues } = result.error;
+    // A misspelled setting also makes the right one missing: its own name helps more.
+    const issue = issues.find(({ code }) => code === "unrecognized_keys") ?? issues[0];
     let explanation = "settings are expected";
     if (issue !== undefined) {
       explanation = describeIssue(issue, parent);
@@ -119,6 +121,9 @@ function describeIssue(issue: z.core.$ZodIssue, parent: string): string {
     explanation = `\`${name}\` must be ${joinChoices(issue.values.map(String))}`;
   } else if (issue.code === "invalid_type") {
     explanation = `\`${name}\` must be ${TYPE_NAMES.get(issue.expected) ?? "something else"}`;
+  } else if (issue.code === "custom") {
+    // The words of our own schemas, which quote no value.
+    explanation = `\`${name}\` ${issue.message}`;
   } else if (issue.code === "invalid_format") {
     explanation = `\`${name}\` has an unsupported format`;
   } else if (issue.code === "too_big") {

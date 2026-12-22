@@ -9,7 +9,7 @@ afterEach(() => {
 
 describe("AgentTurns.configure", () => {
   it("gives an online agent its configuration, and again when a new version is read", async () => {
-    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     const { turns, connection } = turnsUnderTest({}, service);
     turns.configure("demo");
     expect(connection.configure).not.toHaveBeenCalled();
@@ -29,7 +29,7 @@ describe("AgentTurns.configure", () => {
     const { service } = configurationUnderTest("{ demo: { profile: missing } }");
     const wrong = turnsUnderTest({}, service);
     await service.check();
-    const good = configurationUnderTest("{ demo: {} }");
+    const good = configurationUnderTest("{ demo: { profile: base } }");
     const old = turnsUnderTest({ protocolVersion: PROFILES_PROTOCOL_VERSION - 1 }, good.service);
     await good.service.check();
     old.turns.configure("other");
@@ -40,7 +40,7 @@ describe("AgentTurns.configure", () => {
 
   it("does not fail on a connection that is closing: the next one gets the configuration", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const { service } = configurationUnderTest("{ demo: {} }");
+    const { service } = configurationUnderTest("{ demo: { profile: base } }");
     const configure = vi.fn(() => {
       throw new Error("socket not open");
     });

@@ -1,12 +1,12 @@
 import { AgentProfileSchema } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
-import { startConfiguredCore, startCore, stopAfterTest } from "../helpers.ts";
+import { PROFILE_TEXT, startConfiguredCore, startCore, stopAfterTest } from "../helpers.ts";
 
 describe("GET /api/configuration/agents/<name>", () => {
   it("answers the agent's profile according to the front-end contract", async () => {
     const { core, headers } = await startConfiguredCore("{ demo: { profile: p } }", {
-      "p/profile.yaml": "model: opus",
+      "p/profile.yaml": PROFILE_TEXT,
       "p/SOUL.md": "Be kind.",
     });
     const response = await fetch(`${core.url}/api/configuration/agents/demo`, { headers });
@@ -14,7 +14,7 @@ describe("GET /api/configuration/agents/<name>", () => {
     expect(response.status).toBe(200);
     expect(AgentProfileSchema.parse(await response.json())).toMatchObject({
       name: "demo",
-      settings: { model: "opus" },
+      settings: { model: "claude-opus-5-6" },
       soul: "Be kind.",
     });
   });

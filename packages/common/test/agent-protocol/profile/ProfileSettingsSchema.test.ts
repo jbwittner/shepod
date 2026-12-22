@@ -2,19 +2,41 @@ import { describe, expect, it } from "vitest";
 
 import { ProfileSettingsSchema } from "../../../src/index.ts";
 
-/** Tells whether the schema accepts this value. */
-function isAccepted(value: unknown): boolean {
-  return ProfileSettingsSchema.safeParse(value).success;
+/** The settings that a profile must hold. */
+const REQUIRED = { provider: "claude", model: "claude-opus-5-6", effort: "high" };
+
+/** Tells whether the schema accepts these settings, beside the required ones. */
+function isAccepted(settings: Record<string, unknown>): boolean {
+  return ProfileSettingsSchema.safeParse({ ...REQUIRED, ...settings }).success;
 }
 
 describe("ProfileSettingsSchema", () => {
-  it("gives every right to a profile that says nothing", () => {
-    expect(ProfileSettingsSchema.parse({})).toEqual({ permissions: "all" });
+  it("gives every right to a profile that sets no permissions", () => {
+    expect(ProfileSettingsSchema.parse(REQUIRED)).toEqual({ ...REQUIRED, permissions: "all" });
   });
+
+  it.each(["provider", "model", "effort"])("refuses a profile without %s", (name) => {
+    expect(ProfileSettingsSchema.safeParse({ ...REQUIRED, [name]: undefined }).success).toBe(false);
+  });
+
+  it.each(["claude-opus-5-6", "claude-opus-5-6[1m]", "claude-haiku-4-5-20251001"])(
+    "accepts the full name of a model %s",
+    (model) => {
+      expect(isAccepted({ model })).toBe(true);
+    },
+  );
+
+  it.each(["opus", "sonnet", "opus[1m]", "default", "claude-opus", "gpt-5", "claude-opus-5 --x"])(
+    "refuses %s, which is not the full name of a model",
+    (model) => {
+      expect(isAccepted({ model })).toBe(false);
+    },
+  );
 
   it("keeps every setting", () => {
     const settings = {
       description: "Java developer",
+      provider: "claude",
       model: "claude-opus-5-6[1m]",
       effort: "xhigh",
       maxTurns: 40,
@@ -57,14 +79,10 @@ describe("ProfileSettingsSchema", () => {
     },
   );
 
-  it.each(["opus", "claude-sonnet-5-6", "us.anthropic.claude:0", "vendor/model@2"])(
-    "accepts the model %s",
+  it.each(["", "--help", "two words", `claude-5${"a".repeat(129)}`])(
+    "refuses the model %j",
     (model) => {
-      expect(isAccepted({ model })).toBe(true);
+      expect(isAccepted({ model })).toBe(false);
     },
   );
-
-  it.each(["", "--help", "two words", "a".repeat(129)])("refuses the model %j", (model) => {
-    expect(isAccepted({ model })).toBe(false);
-  });
 });

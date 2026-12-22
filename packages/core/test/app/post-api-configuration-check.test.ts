@@ -5,7 +5,7 @@ import { startConfiguredCore, startCore, stopAfterTest } from "../helpers.ts";
 
 describe("POST /api/configuration/check", () => {
   it("answers how the check ended, with the version now in use", async () => {
-    const { core, headers, host } = await startConfiguredCore("{ demo: {} }");
+    const { core, headers, host } = await startConfiguredCore("{ demo: { profile: base } }");
     const check = async (): Promise<unknown> => {
       const response = await fetch(`${core.url}/api/configuration/check`, {
         method: "POST",

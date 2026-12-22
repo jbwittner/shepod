@@ -2,7 +2,7 @@ import { ConfigurationMessageSchema } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { ConfigurationSender } from "../../../src/agents/configuration-sender.ts";
-import { configurationWithFiles, contentsOf, NEXT_COMMIT } from "../../helpers.ts";
+import { configurationWithFiles, contentsOf, NEXT_COMMIT, SETTINGS } from "../../helpers.ts";
 
 describe("ConfigurationSender.prepare", () => {
   it("gives a message the first time, then only the same identifier", () => {
@@ -39,12 +39,15 @@ describe("ConfigurationSender.prepare", () => {
     const { id } = sender.prepare(configuration);
 
     const withSoul = sender.prepare({ ...configuration, soul: "Be kind." });
-    const readOnly = sender.prepare({ ...configuration, settings: { permissions: "read-only" } });
+    const readOnly = sender.prepare({
+      ...configuration,
+      settings: { ...SETTINGS, permissions: "read-only" },
+    });
 
     expect(new Set([id, withSoul.id, readOnly.id]).size).toBe(3);
     expect(withSoul.message?.soul).toBe("Be kind.");
     expect(contentsOf(withSoul.message)).toEqual([undefined]);
-    expect(readOnly.message?.settings).toEqual({ permissions: "read-only" });
+    expect(readOnly.message?.settings).toEqual({ ...SETTINGS, permissions: "read-only" });
   });
 
   it("sends once a content that two files share", () => {

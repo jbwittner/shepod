@@ -47,7 +47,7 @@ export const ConfiguredAgentSchema = z.strictObject({
   name: z.string().max(CONFIGURED_NAME_MAX_LENGTH),
   /** Whether the core knows an agent of this name. */
   isKnown: z.boolean(),
-  /** Absent when the agent has the default settings. */
+  /** Absent when shepod.yaml names none that can be used: the error says so. */
   profile: RepositoryPathSchema.optional(),
   skillFolders: z.array(RepositoryPathSchema).max(SKILL_FOLDERS_MAX),
   /** Why the agent takes no message. */

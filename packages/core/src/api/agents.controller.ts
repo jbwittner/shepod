@@ -32,9 +32,7 @@ export class AgentsController {
         if (description !== undefined) {
           agent.description = description;
         }
-        if (model !== undefined) {
-          agent.model = model;
-        }
+        agent.model = model;
       }
     }
     return { agents };
