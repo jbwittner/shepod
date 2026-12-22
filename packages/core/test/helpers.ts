@@ -1258,6 +1258,7 @@ export function sharingConfiguration(): RepositoryConfiguration {
       },
       { name: "c", skillFolders: [], result: { kind: "refused", message: "wrong" } },
     ],
+    skills: [],
   };
 }
 

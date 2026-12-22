@@ -36,14 +36,30 @@ const AgentConfigurationSchema = z.strictObject({
   ]),
 });
 
+/** A skill of the repository, whether an agent uses it or not: its document, or what is wrong with it. */
+const ListedSkillSchema = z.strictObject({
+  folder: z.string(),
+  name: z.string(),
+  description: z.string().optional(),
+  document: z.string().optional(),
+  error: MessageSchema.optional(),
+  /** The agents that use it. */
+  users: z.array(z.string()),
+});
+
 /** What one commit says, errors included. Kept in the database, hence a schema to read it again. */
 export const RepositoryConfigurationSchema = z.strictObject({
   commit: CommitSchema,
   /** Why no agent can use this version. */
   error: MessageSchema.optional(),
   agents: z.array(AgentConfigurationSchema),
+  /** By folder; empty in a version stored before the skills were listed. */
+  skills: z.array(ListedSkillSchema).default([]),
+  /** Whether some skills were left out, because there are too many. */
+  isSkillListCut: z.boolean().optional(),
 });
 
+export type ListedSkill = z.infer<typeof ListedSkillSchema>;
 export type AgentContent = z.infer<typeof AgentContentSchema>;
 export type AgentConfiguration = z.infer<typeof AgentConfigurationSchema>;
 export type RepositoryConfiguration = z.infer<typeof RepositoryConfigurationSchema>;

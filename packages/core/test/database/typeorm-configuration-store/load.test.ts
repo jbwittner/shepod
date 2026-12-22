@@ -17,6 +17,7 @@ const STORED: StoredConfiguration = {
     agents: [
       { name: "a\0b", skillFolders: [], result: { kind: "refused", message: "wrong \ud800" } },
     ],
+    skills: [],
   },
 };
 

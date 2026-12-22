@@ -13,6 +13,8 @@ export const CorePath = {
   configuration: "/api/configuration",
   /** Checks the repository at once (POST). */
   configurationCheck: "/api/configuration/check",
+  /** Reads the document of one skill, whose folder is in the query (GET). */
+  configurationSkill: "/api/configuration/skill",
 } as const;
 
 /** Paths of one conversation; given ":id", they are the core's route patterns. */
@@ -35,10 +37,17 @@ export const ConversationPath = {
   },
 } as const;
 
-/** Paths of one agent's configuration; given ":name", they are the core's route patterns. */
+/** Name of the folder of a skill in the query of its path. */
+export const SKILL_FOLDER_PARAMETER = "folder";
+
+/** Paths of one part of the configuration. */
 export const ConfigurationPath = {
-  /** Path that reads what the agent receives (GET). */
+  /** Path that reads what the agent receives (GET); given ":name", it is the core's route pattern. */
   agentProfile(name: string): string {
     return `${CorePath.configuration}/agents/${name}`;
+  },
+  /** Path that reads the document of the skill of this folder (GET). */
+  skill(folder: string): string {
+    return `${CorePath.configurationSkill}?${SKILL_FOLDER_PARAMETER}=${encodeURIComponent(folder)}`;
   },
 } as const;

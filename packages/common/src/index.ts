@@ -109,9 +109,14 @@ export {
   type ConfiguredAgent,
   ConfiguredAgentSchema,
   REPOSITORY_URL_MAX_LENGTH,
+  type RepositorySkill,
+  RepositorySkillSchema,
   SKILL_DESCRIPTION_MAX_LENGTH,
   SKILL_FOLDERS_MAX,
+  SKILL_LIST_MAX,
   SKILL_NAME_MAX_LENGTH,
+  type SkillDocument,
+  SkillDocumentSchema,
 } from "./front-api/configuration.ts";
 export {
   API_ERROR_MESSAGE_MAX_LENGTH,
@@ -136,7 +141,7 @@ export {
   TITLE_MAX_LENGTH,
 } from "./front-api/conversations.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
-export { ConfigurationPath, ConversationPath, CorePath } from "./front-api/paths.ts";
+export { ConfigurationPath, ConversationPath, CorePath, SKILL_FOLDER_PARAMETER } from "./front-api/paths.ts";
 export {
   type Actor,
   ACTOR_NAME_MAX_LENGTH,

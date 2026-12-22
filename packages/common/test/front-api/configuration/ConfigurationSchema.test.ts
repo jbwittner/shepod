@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Configuration, ConfigurationSchema } from "../../../src/index.ts";
+import { type Configuration, ConfigurationSchema, SKILL_LIST_MAX } from "../../../src/index.ts";
 
 const AT = "2026-12-22T10:00:00.000Z";
 const CONFIGURATION: Configuration = {
@@ -14,6 +14,10 @@ const CONFIGURATION: Configuration = {
       profile: "profiles/dev-java",
       skillFolders: ["skills/java"],
     },
+  ],
+  skills: [
+    { folder: "skills/java", name: "java", description: "How to java", users: ["dev-java"] },
+    { folder: "skills/old", name: "old", error: "`description` is missing", users: [] },
   ],
 };
 
@@ -46,6 +50,19 @@ describe("ConfigurationSchema", () => {
     const agent = { name: "Not a DNS label", isKnown: false, skillFolders: [] };
 
     expect(isAccepted({ agents: [agent] })).toBe(true);
+  });
+
+  it("gives no skill for a core that does not list them", () => {
+    expect(ConfigurationSchema.parse({ agents: [] }).skills).toEqual([]);
+  });
+
+  it("refuses more skills than the list may hold", () => {
+    const skill = { folder: "s", name: "s", users: [] };
+
+    expect(isAccepted({ skills: Array(SKILL_LIST_MAX).fill(skill), isSkillListCut: true })).toBe(
+      true,
+    );
+    expect(isAccepted({ skills: Array(SKILL_LIST_MAX + 1).fill(skill) })).toBe(false);
   });
 
   it("refuses an unknown field", () => {

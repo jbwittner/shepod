@@ -9,6 +9,8 @@ import {
   log,
   ProfileFolder,
   PROFILES_PROTOCOL_VERSION,
+  type RepositorySkill,
+  type SkillDocument,
   type TurnConfiguration,
   TURNS_PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
@@ -17,7 +19,7 @@ import { StoreUnavailableError } from "../conversations/conversation-store.ts";
 import type { ConfigurationStore, StoredConfiguration } from "./configuration-store.ts";
 import { type GitRepository, RepositoryError } from "./git-repository.ts";
 import { readConfiguration, ROOT_FILE_NAME } from "./read-configuration.ts";
-import { type AgentConfiguration, AgentResultKind } from "./repository-configuration.ts";
+import { type AgentConfiguration, AgentResultKind, type ListedSkill } from "./repository-configuration.ts";
 import { SKILL_FILE_NAME } from "./skill.ts";
 
 /** Time between the end of a check and the start of the next one. */
@@ -160,24 +162,20 @@ export class ConfigurationService {
     return resolved;
   }
 
-  /** What the front end shows: the version in use, the last check, and a line for each agent. */
+  /** What the front end shows: the version in use, the last check, and what shepod.yaml and the skills hold. */
   view(knownAgents: string[]): Configuration {
-    const view: Configuration = { agents: [] };
+    const view: Configuration = { agents: [], skills: [] };
     if (this.#repository !== undefined) {
       const { url, branch } = this.#repository;
       view.repository = { url, branch };
       const listed = this.#current?.configuration.agents ?? [];
       view.agents = listed.map((agent) => toLine(agent, knownAgents.includes(agent.name)));
-      for (const name of knownAgents) {
-        const resolved = this.resolve(name);
-        const isUnlisted = !listed.some((agent) => agent.name === name);
-        if (isUnlisted && resolved.kind === ResolutionKind.refused) {
-          const { message: error } = resolved;
-          view.agents.push({ name, isKnown: true, skillFolders: [], error });
-        }
-      }
       if (this.#current !== undefined) {
         const { configuration, readAt } = this.#current;
+        view.skills = configuration.skills.map(toSkillLine);
+        if (configuration.isSkillListCut === true) {
+          view.isSkillListCut = true;
+        }
         view.version = { commit: configuration.commit, readAt: readAt.toISOString() };
         if (configuration.error !== undefined) {
           view.version.error = configuration.error;
@@ -220,6 +218,16 @@ export class ConfigurationService {
       }
     }
     return profile;
+  }
+
+  /** The document of the skill of this folder; undefined when there is none that can be shown. */
+  skillOf(folder: string): SkillDocument | undefined {
+    let skill: SkillDocument | undefined;
+    const listed = this.#current?.configuration.skills.find((one) => one.folder === folder);
+    if (listed?.document !== undefined) {
+      skill = { folder, document: listed.document };
+    }
+    return skill;
   }
 
   /** The entry of this agent in the version in use. */
@@ -349,7 +357,12 @@ export class ConfigurationService {
   }
 }
 
-/** The line of the matrix for an agent of shepod.yaml. */
+/** A skill as the front end lists it, without its document. */
+function toSkillLine({ document: _document, ...line }: ListedSkill): RepositorySkill {
+  return line;
+}
+
+/** The line of the list for an agent of shepod.yaml. */
 function toLine(agent: AgentConfiguration, isKnown: boolean): ConfiguredAgent {
   const { name, profile, skillFolders, result } = agent;
   const line: ConfiguredAgent = { name, isKnown, skillFolders };

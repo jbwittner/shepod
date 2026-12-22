@@ -9,7 +9,6 @@ import {
   SOUL_MAX_LENGTH,
 } from "../agent-protocol/profile.ts";
 import { FailureMessageSchema } from "../agent-protocol/turns.ts";
-import { AGENT_LIST_MAX } from "./agents.ts";
 
 /** Longest address of the configuration repository. */
 export const REPOSITORY_URL_MAX_LENGTH = 2_048;
@@ -22,6 +21,9 @@ export const CONFIGURED_AGENTS_MAX = 256;
 
 /** Most skill folders that one agent may list. */
 export const SKILL_FOLDERS_MAX = 50;
+
+/** Most skills that the list of the repository holds. */
+export const SKILL_LIST_MAX = 200;
 
 /** Longest name of an agent in shepod.yaml, where it may be anything. */
 export const CONFIGURED_NAME_MAX_LENGTH = 200;
@@ -41,7 +43,7 @@ const DESCRIBED_FIELDS: { name: z.ZodString; description: z.ZodString } = {
   description: z.string().max(SKILL_DESCRIPTION_MAX_LENGTH),
 };
 
-/** One line of the matrix: an agent, its folders, and what is wrong with them. */
+/** An agent of shepod.yaml: its folders, and what is wrong with them. */
 export const ConfiguredAgentSchema = z.strictObject({
   /** Any text: shepod.yaml may name an agent that the core does not know. */
   name: z.string().max(CONFIGURED_NAME_MAX_LENGTH),
@@ -52,6 +54,24 @@ export const ConfiguredAgentSchema = z.strictObject({
   skillFolders: z.array(RepositoryPathSchema).max(SKILL_FOLDERS_MAX),
   /** Why the agent takes no message. */
   error: FailureMessageSchema.optional(),
+});
+
+/** A skill of the repository, whether an agent uses it or not. */
+export const RepositorySkillSchema = z.strictObject({
+  /** Its folder in the repository, which tells it from another skill of the same name. */
+  folder: RepositoryPathSchema,
+  name: DESCRIBED_FIELDS.name,
+  /** Absent when the skill is wrong: the error says why. */
+  description: DESCRIBED_FIELDS.description.optional(),
+  error: FailureMessageSchema.optional(),
+  /** The agents of shepod.yaml that use it. */
+  users: z.array(z.string().max(CONFIGURED_NAME_MAX_LENGTH)).max(CONFIGURED_AGENTS_MAX),
+});
+
+/** Response of GET /api/configuration/skill: the SKILL.md of one skill. */
+export const SkillDocumentSchema = z.strictObject({
+  folder: RepositoryPathSchema,
+  document: z.string().max(PROFILE_BYTES_MAX),
 });
 
 /** Response of GET /api/configuration: what the core read in the repository, and when. */
@@ -80,7 +100,12 @@ export const ConfigurationSchema = z.strictObject({
       failingSince: z.iso.datetime().optional(),
     })
     .optional(),
-  agents: z.array(ConfiguredAgentSchema).max(AGENT_LIST_MAX + CONFIGURED_AGENTS_MAX),
+  /** The agents of shepod.yaml only: an agent of the core that it ignores is in GET /api/agents. */
+  agents: z.array(ConfiguredAgentSchema).max(CONFIGURED_AGENTS_MAX),
+  /** The skills of the repository, by folder. */
+  skills: z.array(RepositorySkillSchema).max(SKILL_LIST_MAX).default([]),
+  /** Whether some skills were left out, because there are too many. */
+  isSkillListCut: z.boolean().optional(),
 });
 
 /** What a check of the repository found. */
@@ -117,6 +142,8 @@ export const AgentProfileSchema = z.strictObject({
 });
 
 export type ConfiguredAgent = z.infer<typeof ConfiguredAgentSchema>;
+export type RepositorySkill = z.infer<typeof RepositorySkillSchema>;
+export type SkillDocument = z.infer<typeof SkillDocumentSchema>;
 export type Configuration = z.infer<typeof ConfigurationSchema>;
 export type ConfigurationCheck = z.infer<typeof ConfigurationCheckSchema>;
 export type AgentProfile = z.infer<typeof AgentProfileSchema>;

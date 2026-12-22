@@ -13,6 +13,15 @@ describe("unpackConfiguration", () => {
     expect(unpackConfiguration(stored)).toEqual(sharingConfiguration());
   });
 
+  it("reads a version stored before the skills were listed", () => {
+    const packed = packConfiguration(sharingConfiguration());
+    const { commit, agents } = packed.configuration;
+
+    expect(unpackConfiguration({ ...packed, configuration: { commit, agents } })?.skills).toEqual(
+      [],
+    );
+  });
+
   it("gives nothing for what this core does not understand", () => {
     const packed = packConfiguration(sharingConfiguration());
 
