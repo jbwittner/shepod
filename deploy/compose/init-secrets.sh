@@ -5,11 +5,14 @@
 # Docker Compose reads .env next to compose.yaml and passes these values to the containers as environment variables.
 # Existing values are kept, so running the script again changes nothing. A secret still in the secrets/ folder of an
 # older version is taken from there, so that Postgres keeps the password its volume was created with.
+# The Claude token cannot be generated: while .env does not hold it, the script says how to get it.
 set -eu
 cd "$(dirname "$0")"
 [ "$#" -gt 0 ] || { echo "usage: $0 <agent>..." >&2; exit 1; }
 touch .env
 chmod 600 .env
+# A file edited by hand may lack its last line break: the first secret added would join the last value.
+[ -z "$(tail -c 1 .env)" ] || echo >> .env
 
 # Appends NAME=value to .env, unless NAME is already there: the value of this older secret file when it exists,
 # otherwise a new hex value, so that the database URL needs no encoding.
@@ -36,3 +39,9 @@ for agent in "$@"; do
   variable="SHEPOD_CORE_TOKEN_$(printf '%s' "$agent" | tr 'a-z-' 'A-Z_')"
   add "$variable" "secrets/core_token_${agent}"
 done
+
+# Only its presence is checked, so that its value is never printed; an empty one, or empty quotes, counts as missing.
+if ! grep -Eq "^SHEPOD_CLAUDE_OAUTH_TOKEN=[\"']?[^\"'[:space:]]" .env; then
+  echo "missing SHEPOD_CLAUDE_OAUTH_TOKEN: the agents need it to answer, and only you can create it."
+  echo "        Run 'claude setup-token' on your machine, then add to .env: SHEPOD_CLAUDE_OAUTH_TOKEN=<the token>"
+fi

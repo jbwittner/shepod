@@ -46,7 +46,7 @@ Follows the "V6-E2" (conversation) and "Nouvelle" (new conversation) screens of 
 - **New conversation (`/`):** a card per agent. An agent that is offline, not ready or needs updating cannot be chosen, and its card says why. A text area and "Start".
 - **Conversation (`/conversations/<id>`):** title, "Stop the turn" while one runs, the messages, and the input. The title is the first line of the first message, cut at 80 characters _(my call)_.
 - **Waiting message:** shown with "waiting for the current turn". Stopping ends only the turn in progress; the next message then starts _(my call)_.
-- **Code** is highlighted, with a copy button. The Markdown library does not color Java, Rust or C#: they show as plain text for now.
+- **Code** is highlighted, with a copy button. The Markdown library colors the usual languages, Java, Rust and C# included; an unknown one shows as plain text.
 
 ### Contracts (`common`)
 
@@ -69,7 +69,7 @@ Follows the "V6-E2" (conversation) and "Nouvelle" (new conversation) screens of 
 
 Errors: 400 invalid body or id, 404 unknown conversation or agent, 409 with a code (`agent_offline`, `agent_not_ready`, `agent_needs_update`), 503 while Postgres is unavailable. A refused message is not stored: the text stays in the input.
 
-**Bounds** _(my call)_: message 20,000 characters (below Express' 100 kB body limit), text of one event 16,000, tool summary 200, failure message 2,000.
+**Bounds** _(my call)_: message 20,000 characters, text of one event 16,000, tool summary 200, failure message 2,000. JSON may write one character as six bytes, so the body limit of `/api/conversations*` is about 121 kB; the other routes keep Express' 100 kB.
 
 ### Core
 
