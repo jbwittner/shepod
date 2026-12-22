@@ -103,6 +103,8 @@ agents:
 | `permissions` | `all` or `read-only`                          | `all`         |
 
 - **An unknown setting is an error,** so that a typo does not disable a limit. `sdk` and `github` come with Codex and GitHub access.
+- **Skills are checked leniently,** so that existing ones work as they are: a readable `SKILL.md` with a usable name and description; its other fields are left to Claude Code _(my call)_.
+- **Sub-agents are checked strictly,** since a misspelled limit would give them every tool: only `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns` and `skills` are accepted. Hooks, MCP servers, a permission mode or any other field are errors _(my call)_.
 - **A model name** is only checked for its format: a wrong name fails the turn, with the SDK's message.
 - **When `maxTurns` is reached,** the turn fails with a message that says so; the conversation can go on.
 
@@ -128,14 +130,14 @@ agents:
 
 The rule: what Git says applies, and an agent whose configuration is wrong **stops taking messages** rather than running with other settings.
 
-| Case                                                   | Effect                                                     |
-| ------------------------------------------------------ | ---------------------------------------------------------- |
-| `shepod.yaml` missing or invalid as a whole            | no agent can be chosen                                     |
-| An agent's entry, profile or skill is wrong or missing | this agent only cannot be chosen; its card gives the error |
-| A deployed agent is not in `shepod.yaml`               | this agent cannot be chosen; `demo: {}` accepts defaults   |
-| The Git host does not answer                           | the last version stays in use, with a warning              |
+| Case                                                                      | Effect                                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `shepod.yaml` missing or invalid as a whole                               | no agent can be chosen                                                          |
+| An agent's entry, profile or skill is wrong or missing                    | this agent only cannot be chosen; its card gives the error                      |
+| A deployed agent is not in `shepod.yaml`                                  | this agent cannot be chosen; `demo: {}` accepts defaults                        |
+| The check fails: no answer, token refused, repository or branch not found | the last version stays in use, with a warning that gives the reason _(my call)_ |
 
-An error names the file and the setting, for example "`profiles/sre/profile.yaml`: `effort` must be low, medium, high, xhigh or max". It never quotes the content of a file.
+Only a commit that was actually read can block an agent: an expired token does not stop them all. An error names the file and the setting, for example "`profiles/sre/profile.yaml`: `effort` must be low, medium, high, xhigh or max". It never quotes the content of a file.
 
 A turn already running continues with the version it started with. A waiting turn takes the version in force when it starts, and fails with the error if there is none.
 
@@ -144,6 +146,7 @@ A turn already running continues with the version it started with. A waiting tur
 - **The core pushes the profile, its skills and the commit with each turn;** the agent never contacts the repository. They travel in the message that starts the turn, on the WebSocket the agent already keeps open: no download link, no stream, since the 1 MiB bound keeps that message small _(my call)_. The protocol therefore gets a new version. Once a repository is configured, an agent of an older version gets no turn and shows as "needs updating": it would ignore the restrictions.
 - **The agent writes them in a folder made for this turn,** outside the conversation's folder, and deletes it afterwards. Two turns in parallel never share it, and a change made by an agent does not survive the turn.
 - **Order of the instructions:** Claude Code's own, then `SOUL.md`, then the repository's `CLAUDE.md`.
+- **A changed `SOUL.md` reaches existing conversations only with `snapshot: false`** in the SDK's `systemPrompt`: by default, the SDK records the instructions at the first message and ignores later ones. Accepted cost: after such a change, the conversation's prompt cache is rebuilt and the model's earlier reasoning is dropped. A test resumes a conversation with a changed `SOUL.md`.
 - **Files keep their content and their executable bit,** since a skill can hold scripts or images.
 - **Each turn records its commit,** and the API gives it, so that a behavior can be traced back to a version.
 
