@@ -46,7 +46,12 @@ delete process.env[CoreSecretEnv.databaseUrl];
 delete process.env[CoreSecretEnv.coreTokens];
 delete process.env[CoreSecretEnv.frontToken];
 delete process.env[CoreSecretEnv.repositoryToken];
-const registry = new AgentRegistry(coreTokens);
+// Only a file can change while the core runs: the variable is gone.
+let rereadTokens: (() => Map<string, string>) | undefined;
+if (config.coreTokensFile !== undefined) {
+  rereadTokens = (): Map<string, string> => readCoreTokens(process.env);
+}
+const registry = new AgentRegistry(coreTokens, rereadTokens);
 let isShuttingDown = false;
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
