@@ -7,7 +7,7 @@ describe("startConversation", () => {
   it("posts the agent and the message as written, and gives the new conversation", async () => {
     const conversation = conversationOf();
     const core = answering(201, conversation);
-    expect(await startConversation("demo", " Hello\n", core.fetcher)).toEqual({
+    expect(await startConversation("demo", " Hello\n", undefined, core.fetcher)).toEqual({
       ok: true,
       value: conversation,
     });
@@ -25,14 +25,22 @@ describe("startConversation", () => {
       code: "agent_not_ready",
       message: 'The agent "demo" is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN.',
     });
-    expect(await startConversation("demo", "Hello", core.fetcher)).toEqual({
+    expect(await startConversation("demo", "Hello", undefined, core.fetcher)).toEqual({
       ok: false,
       message: 'The agent "demo" is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN.',
     });
   });
 
+  it("names the chosen model", async () => {
+    const core = answering(201, conversationOf({ model: "claude-haiku-5-5" }));
+    await startConversation("demo", "Hello", "claude-haiku-5-5", core.fetcher);
+    expect(core.sent[0]?.body).toBe(
+      JSON.stringify({ agent: "demo", text: "Hello", model: "claude-haiku-5-5" }),
+    );
+  });
+
   it("says that the core does not know the agent", async () => {
-    expect(await startConversation("gone", "Hello", answering(404).fetcher)).toEqual({
+    expect(await startConversation("gone", "Hello", undefined, answering(404).fetcher)).toEqual({
       ok: false,
       message: "The core no longer knows this agent.",
     });
@@ -40,7 +48,7 @@ describe("startConversation", () => {
 
   it("refuses an empty message without asking the core", async () => {
     const core = answering(201, conversationOf());
-    expect(await startConversation("demo", " \n", core.fetcher)).toEqual({
+    expect(await startConversation("demo", " \n", undefined, core.fetcher)).toEqual({
       ok: false,
       message: "Write a message first.",
     });
@@ -49,10 +57,15 @@ describe("startConversation", () => {
 
   it("never throws: says so when the core does not answer, or breaks the contract", async () => {
     const message = "The core cannot be reached. Try again in a moment.";
-    expect(await startConversation("demo", "Hello", unreachable())).toEqual({ ok: false, message });
-    expect(await startConversation("demo", "Hello", answering(201, {}).fetcher)).toEqual({
+    expect(await startConversation("demo", "Hello", undefined, unreachable())).toEqual({
       ok: false,
-      message: "The core gave an answer this page does not understand. Reload the page.",
+      message,
     });
+    expect(await startConversation("demo", "Hello", undefined, answering(201, {}).fetcher)).toEqual(
+      {
+        ok: false,
+        message: "The core gave an answer this page does not understand. Reload the page.",
+      },
+    );
   });
 });

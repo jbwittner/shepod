@@ -6,7 +6,7 @@ import { answering, CONVERSATION_ID, unreachable } from "../helpers.ts";
 describe("sendMessage", () => {
   it("posts the message to the conversation", async () => {
     const core = answering(202);
-    expect(await sendMessage(CONVERSATION_ID, "And then?", core.fetcher)).toEqual({
+    expect(await sendMessage(CONVERSATION_ID, "And then?", undefined, core.fetcher)).toEqual({
       ok: true,
       value: undefined,
     });
@@ -19,6 +19,14 @@ describe("sendMessage", () => {
     ]);
   });
 
+  it("names the chosen model", async () => {
+    const core = answering(202);
+    await sendMessage(CONVERSATION_ID, "And then?", "claude-haiku-5-5", core.fetcher);
+    expect(core.sent[0]?.body).toBe(
+      JSON.stringify({ text: "And then?", model: "claude-haiku-5-5" }),
+    );
+  });
+
   it.each([
     [409, { code: "agent_offline", message: 'The agent "demo" is offline.' }, /^The agent "demo"/],
     [409, { unexpected: true }, /refused this message/],
@@ -29,20 +37,29 @@ describe("sendMessage", () => {
     [502, undefined, /cannot be reached/],
     [503, undefined, /database is unavailable.*may have been recorded/],
   ])("says why after a %i with the body %o", async (status, body, expected) => {
-    const result = await sendMessage(CONVERSATION_ID, "Hi", answering(status, body).fetcher);
+    const result = await sendMessage(
+      CONVERSATION_ID,
+      "Hi",
+      undefined,
+      answering(status, body).fetcher,
+    );
     expect(result).toEqual({ ok: false, message: expect.stringMatching(expected) as string });
   });
 
   it("never throws, even when a 409 is not JSON or the core does not answer", async () => {
     const notJson = (): Promise<Response> =>
       Promise.resolve(new Response("<html>", { status: 409 }));
-    expect(await sendMessage(CONVERSATION_ID, "Hi", notJson)).toMatchObject({ ok: false });
-    expect(await sendMessage(CONVERSATION_ID, "Hi", unreachable())).toMatchObject({ ok: false });
+    expect(await sendMessage(CONVERSATION_ID, "Hi", undefined, notJson)).toMatchObject({
+      ok: false,
+    });
+    expect(await sendMessage(CONVERSATION_ID, "Hi", undefined, unreachable())).toMatchObject({
+      ok: false,
+    });
   });
 
   it("refuses a message that is too long without asking the core", async () => {
     const core = answering(202);
-    const result = await sendMessage(CONVERSATION_ID, "a".repeat(20_001), core.fetcher);
+    const result = await sendMessage(CONVERSATION_ID, "a".repeat(20_001), undefined, core.fetcher);
     expect(result).toEqual({
       ok: false,
       message: "This message is too long: 20,000 characters at most.",

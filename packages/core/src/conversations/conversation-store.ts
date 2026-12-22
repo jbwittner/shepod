@@ -7,6 +7,8 @@ export type NewConversation = {
   title: string;
   turnId: string;
   text: string;
+  /** The chosen model; absent for the profile's. */
+  model?: string;
 };
 
 /** A stored conversation, and the event of its first message. */
@@ -18,6 +20,8 @@ export type StartedTurn = {
   text: string;
   /** True when an earlier turn of the conversation completed. */
   hasHistory: boolean;
+  /** The model chosen for this message; absent for the profile's. */
+  model?: string;
   event: ConversationEvent;
 };
 
@@ -50,11 +54,12 @@ export abstract class ConversationStore {
   /** The conversation with this id; undefined when there is none. */
   abstract find(id: string): Promise<Conversation | undefined>;
 
-  /** Adds a message to an existing conversation, as a turn that waits. */
+  /** Adds a message, as a turn that waits; its model, or none, becomes the conversation's. */
   abstract addTurn(
     conversationId: string,
     turnId: string,
     text: string,
+    model?: string,
   ): Promise<ConversationEvent>;
 
   /**

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { AgentNameSchema } from "../agent-protocol/hello.ts";
-import { CommitSchema } from "../agent-protocol/profile.ts";
+import { CommitSchema, ModelNameSchema } from "../agent-protocol/profile.ts";
 import {
   AgentEventKind,
   EventTextSchema,
@@ -12,6 +12,7 @@ import {
   TOOL_FINISHED_FIELDS,
   TOOL_STARTED_FIELDS,
 } from "../agent-protocol/turns.ts";
+import { SelectableModelSchema } from "./models.ts";
 
 /** Longest title of a conversation. */
 export const TITLE_MAX_LENGTH = 80;
@@ -33,6 +34,8 @@ export const ConversationSchema = z.strictObject({
   state: z.enum(ConversationState),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  /** The model chosen with the last message, even one that has left the list; absent for the profile's. */
+  model: ModelNameSchema.optional(),
 });
 
 /** Response of GET /api/conversations: the most recently active first. */
@@ -44,11 +47,15 @@ export const ConversationListSchema = z.strictObject({
 export const NewConversationRequestSchema = z.strictObject({
   agent: AgentNameSchema,
   text: MessageTextSchema,
+  /** The model that answers; absent for the profile's. */
+  model: SelectableModelSchema.optional(),
 });
 
 /** Body of POST /api/conversations/<id>/turns: the next message. */
 export const NewTurnRequestSchema = z.strictObject({
   text: MessageTextSchema,
+  /** The model that answers; absent for the profile's, whatever the messages before chose. */
+  model: SelectableModelSchema.optional(),
 });
 
 /** Body of POST /api/conversations/<id>/stop: the turn to stop, ignored when it no longer runs. */

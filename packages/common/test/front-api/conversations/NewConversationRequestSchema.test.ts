@@ -28,6 +28,11 @@ describe("NewConversationRequestSchema", () => {
     expect(isAccepted({ agent: "Agent_1" })).toBe(false);
   });
 
+  it("accepts a model of the list, and no other", () => {
+    expect(isAccepted({ model: "claude-sonnet-5-6" })).toBe(true);
+    expect(isAccepted({ model: "sonnet" })).toBe(false);
+  });
+
   it("rejects an unknown field", () => {
     expect(isAccepted({ extra: true })).toBe(false);
   });

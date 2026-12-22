@@ -58,6 +58,29 @@ describe("ConversationsService.create", () => {
     });
   });
 
+  it("replaces the profile's model with the chosen one, for this turn only", async () => {
+    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
+    tested.gateway.configuration = { kind: "ready", configuration };
+    const chosen = await tested.service.create("demo", "Hello", "claude-haiku-5-5");
+    await tested.service.create("demo", "Hello");
+    await settle();
+    expect(chosen.model).toBe("claude-haiku-5-5");
+    expect(tested.gateway.turnAt(0).turn.configuration).toEqual({
+      ...configuration,
+      settings: { ...SETTINGS, model: "claude-haiku-5-5" },
+    });
+    expect(tested.gateway.turnAt(1).turn.configuration).toEqual(configuration);
+  });
+
+  it("refuses a chosen model without a repository, and stores nothing", async () => {
+    const failure: unknown = await tested.service
+      .create("demo", "Hello", "claude-haiku-5-5")
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TurnRefusedError);
+    expect(failure).toMatchObject({ reason: { code: "agent_not_configured" } });
+    expect(await tested.service.list()).toEqual([]);
+  });
+
   it("adds nothing to the turn without a repository, which an older agent would refuse", async () => {
     await tested.service.create("demo", "Hello");
     await settle();

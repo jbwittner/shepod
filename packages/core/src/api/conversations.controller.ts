@@ -67,13 +67,13 @@ export class ConversationsController {
     if (!request.success) {
       throw new BadRequestException();
     }
-    const { agent, text } = request.data;
+    const { agent, text, model } = request.data;
     if (!this.#agents.knownAgents().includes(agent)) {
       throw new NotFoundException();
     }
     let conversation: Conversation;
     try {
-      conversation = await this.#conversations.create(agent, text);
+      conversation = await this.#conversations.create(agent, text, model);
     } catch (error: unknown) {
       throw toHttpError(error);
     }
@@ -100,7 +100,7 @@ export class ConversationsController {
       throw new BadRequestException();
     }
     try {
-      await this.#conversations.addTurn(conversationId, request.data.text);
+      await this.#conversations.addTurn(conversationId, request.data.text, request.data.model);
     } catch (error: unknown) {
       throw toHttpError(error);
     }

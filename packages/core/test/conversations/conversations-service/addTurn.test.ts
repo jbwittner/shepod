@@ -10,7 +10,14 @@ import {
   TurnRefusedError,
   UnknownConversationError,
 } from "../../../src/conversations/conversations.service.ts";
-import { followed, type ServiceUnderTest, serviceUnderTest, settle } from "../../helpers.ts";
+import {
+  COMMIT,
+  followed,
+  type ServiceUnderTest,
+  serviceUnderTest,
+  SETTINGS,
+  settle,
+} from "../../helpers.ts";
 
 /** Most events of one turn that wait to be written. */
 const MAX_WAITING_EVENTS = 1000;
@@ -87,6 +94,36 @@ describe("ConversationsService.addTurn", () => {
       "turn_completed",
       "turn_started",
     ]);
+  });
+
+  it("runs a message that waits with the model chosen for it, on the profile of that moment", async () => {
+    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
+    tested.gateway.configuration = { kind: "ready", configuration };
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two", "claude-haiku-5-5");
+    await tested.service.addTurn(id, "Three");
+    await settle();
+    const later = { ...SETTINGS, model: "claude-opus-5-5" };
+    tested.gateway.configuration = {
+      kind: "ready",
+      configuration: { ...configuration, settings: later },
+    };
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    tested.gateway.turnAt(1).listener.onEvent({ kind: "completed" });
+    await settle();
+    const models = tested.gateway.given.map((given) => given.turn.configuration?.settings.model);
+    expect(models).toEqual([SETTINGS.model, "claude-haiku-5-5", "claude-opus-5-5"]);
+    expect(await tested.service.find(id)).not.toHaveProperty("model");
+  });
+
+  it("refuses a chosen model without a repository, and stores nothing", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    await expect(tested.service.addTurn(id, "Two", "claude-haiku-5-5")).rejects.toThrow(
+      TurnRefusedError,
+    );
+    expect(tested.store.storedEvents(id)).toHaveLength(2);
   });
 
   it("refuses an unknown conversation", async () => {
