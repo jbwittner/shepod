@@ -1,0 +1,59 @@
+# The interface
+
+What Shepod looks like, screen by screen. The agents, conversations and repository shown here are sample data.
+
+## Sign in
+
+Paste the access token of your installation: the `SHEPOD_FRONT_TOKEN` of the core. The session lasts 30 days.
+
+![Sign-in page asking for the access token of the instance](images/interface/sign-in.png)
+
+## Start a conversation
+
+Choose an agent, describe the task, then press "Start". Each card says what the agent is for, which model it uses, and why it cannot answer when it cannot. The model can be changed for a message.
+
+![New conversation screen: four agents, developer selected, and a task written](images/interface/new-conversation.png)
+
+## Follow the work
+
+The answer appears as it is written, with one line per tool: `…` while it runs, `✓` when it is done, `✗` when it failed. "Stop the turn" interrupts the agent.
+
+![Turn in progress, with the tools used so far and the "Stop the turn" button](images/interface/running-turn.png)
+
+Answers are formatted: highlighted code with a copy button, tables, lists. The model that answered is written below.
+
+![Finished answer with a code block, a table and the name of the model](images/interface/conversation.png)
+
+A stopped turn stays in the conversation, and a failed one says why. You can write again after either.
+
+![Conversation with a stopped turn, then a failed one and its reason](images/interface/stopped-and-failed.png)
+
+## Configuration
+
+The "Configuration" page shows what your agents receive from [your Git repository](profiles.md). It is read-only: change the repository, and the change applies from the next message. "Fetch" reads the repository at once.
+
+**Repository** lists the agents of `shepod.yaml` and the skills, with the agents that use them.
+
+![Repository tab: the version in use, three agents with their profile and skills, then the skills](images/interface/configuration.png)
+
+Open an agent to see its settings, its `SOUL.md` and its skills.
+
+![The researcher agent opened: model, effort, limits, permissions, SOUL.md and skills](images/interface/configuration-agent.png)
+
+**Connected agents** compares the agents that the core knows with the repository, and marks what to check.
+
+![Connected agents tab: the state of four agents, one of which shepod.yaml does not list](images/interface/configuration-connected-agents.png)
+
+The rest, such as tokens and ports, is set with [environment variables](configuration.md).
+
+## Themes
+
+Dark, light, or the system's: choose at the top of the screen. The browser remembers it.
+
+![The same finished answer in the light theme](images/interface/conversation-light.png)
+
+## On a phone
+
+The conversation takes the whole screen. The menu button opens the agents, the conversations, the configuration and the themes.
+
+<img src="images/interface/phone-conversation.png" width="300" alt="Conversation on a phone"> <img src="images/interface/phone-agents.png" width="300" alt="Menu on a phone, with the agents and their conversations">
