@@ -1,0 +1,20 @@
+# Secret scan of the CI (gitleaks): every default rule, one more rule, and one narrow exception.
+[extend]
+useDefault = true
+
+# The token an agent uses to call Claude (claude setup-token): the default rules do not report it.
+[[rules]]
+id = "claude-oauth-token"
+description = "Claude OAuth token"
+regex = '''sk-ant-o[a-z]{2}[0-9]{2}-[A-Za-z0-9_-]{40,}'''
+keywords = ["sk-ant-o"]
+
+# The recorded exchanges with Claude hold message identifiers (msg_…), which look like API keys.
+# Both conditions must hold: anything else in these files, and these identifiers elsewhere, is reported.
+[[allowlists]]
+description = "Claude's message identifiers in the agent's test recordings"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^packages/agent/test/recordings/[a-z-]+\.jsonl$''']
+regexTarget = "secret"
+regexes = ['''^msg_[A-Za-z0-9]{20,32}$''']
