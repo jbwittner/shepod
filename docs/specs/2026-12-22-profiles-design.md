@@ -4,7 +4,7 @@ December 22, 2026 · design · approach approved by the project owner in the con
 
 ## Intent
 
-Turn identical agents into specialists: a Java developer, a product owner, an SRE. Each deployed agent gets a **profile** (who it is, its model, its limits) and **skills** (what it knows how to do), written in a Git repository that the user versions and reviews. Changing a role requires neither a new image nor a restart. The [projects](2026-12-22-projects-design.md) will then give their tasks to these specialists.
+Turn identical agents into specialists: a Java developer, a product owner, an SRE. Each deployed agent gets a **profile** (who it is, its model, its limits) and **skills** (what it knows how to do), written in a Git repository that the user versions and reviews. Changing a role requires neither a new image nor a restart. An agent can also propose to improve itself: the core turns its proposal into a pull request, which the user reviews. The [projects](2026-12-22-projects-design.md) will then give their tasks to these specialists.
 
 ## Goals
 
@@ -13,6 +13,7 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 3. The core downloads the repository and pushes to each agent its own profile and skills, and nothing about the others.
 4. A pushed change applies to the next turn, in existing conversations too.
 5. The application shows the configuration in use, read-only: the matrix, the profiles, the skills, the commit and the errors to fix. A "Fetch" button gets the latest version at once.
+6. An agent can propose a change of its `SOUL.md` or skills, or a new skill, through a pull request that the core opens. Nothing applies before the user merges it.
 
 ## Non-goals
 
@@ -21,13 +22,15 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 - Webhooks: the core may not be reachable from the Git host.
 - Codex profiles (milestone 3), GitHub access of the agents (next step), MCP servers in a profile.
 - Choosing a profile per conversation: a profile belongs to an agent.
-- Agents that propose changes to their own profile and skills: planned for later, see "Later".
+- Merging a proposal from Shepod, or automatically: the review happens on GitHub.
+- Proposals on a Git host other than github.com: reading works on any host, proposing does not _(my call)_.
 
 ## Anti-goals
 
 - An agent that silently falls back to default settings because of a typo: a read-only agent would regain every right.
 - A secret in the configuration repository: its content is stored in Postgres and sent to the model.
 - The repository's token in a log, an error message, a URL or an agent.
+- An agent that widens its own rights, or changes its configuration without a review.
 
 ## Approaches
 
@@ -35,7 +38,7 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 
 | Approach                                            | Trade-offs                                                                                                                                                         | Decision                     |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
-| The core fetches it and sends each agent its part   | One access to configure, one version for all, errors visible even when an agent is offline. The core must reach the Git host and hold a read-only token            | **Chosen** (user's decision) |
+| The core fetches it and sends each agent its part   | One access to configure, one version for all, errors visible even when an agent is offline. The core must reach the Git host and hold an access to it              | **Chosen** (user's decision) |
 | Each agent clones it                                | The core keeps no access to the Internet. A token per agent, every agent reads all the profiles, and two agents may run different versions                         | Not chosen                   |
 | A folder mounted in the core (the V1 design's idea) | Nothing to fetch. A Kubernetes ConfigMap exposes files through symbolic links, which that design forbids, creates no subfolders by itself, and is limited to 1 MiB | Not chosen                   |
 
@@ -45,6 +48,13 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 | ------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------- |
 | A file at the root of the repository | Versioned and reviewed like the rest. Changing a box takes a commit                 | **Chosen** (user's decision) |
 | The front end, stored in Postgres    | Quicker to change. Assignments have no history, and Git is no longer the only truth | Not chosen                   |
+
+**Who opens the pull request of a proposal**
+
+| Approach                         | Trade-offs                                                                                                                                                                                              | Decision                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| The core, at the agent's request | The agent has no access to the repository and does not see the other profiles. The core refuses what is out of bounds and validates the files first. It needs write access, and code specific to GitHub | **Chosen** (user's decision) |
+| The agent, with `git` and `gh`   | Nothing to build in the core. One write access per agent, each reads every profile, and only the review limits what it proposes                                                                         | Not chosen                   |
 
 ## Design
 
@@ -59,7 +69,8 @@ my-shepod-config/
 │   ├── dev-java/
 │   │   ├── profile.yaml
 │   │   ├── SOUL.md
-│   │   └── agents/reviewer.md
+│   │   ├── agents/reviewer.md
+│   │   └── skills/release-notes/SKILL.md   # skill of this profile only
 │   └── sre/…
 └── skills/
     ├── java/
@@ -84,6 +95,7 @@ agents:
 - **Agent names** are those of `SHEPOD_CORE_TOKENS`. The file does not create agents: a name the core does not know is shown as a warning and blocks nothing.
 - **`profile`** and **`skills`** are both optional. Paths are relative to the root of the repository and cannot leave it.
 - **A skill folder** is either one skill (it holds a `SKILL.md`) or a group, whose direct subfolders holding a `SKILL.md` are the skills. A skill added to a group later is given without touching `shepod.yaml`.
+- **A profile's own `skills/` folder** is given without being listed in `shepod.yaml`. This is where an agent's new skills go, so creating one touches neither `shepod.yaml` nor the other profiles.
 - **Two skills with the same name** for one agent are an error, never a silent choice. The same folder reached twice counts once.
 
 ### A profile
@@ -93,6 +105,7 @@ agents:
 | `profile.yaml` | the settings below; required                                               |
 | `SOUL.md`      | identity, added to Claude Code's instructions; optional, 20,000 characters |
 | `agents/*.md`  | sub-agents in Claude Code's format; optional                               |
+| `skills/`      | skills of this profile only; optional                                      |
 
 | Setting       | Values                                        | When absent   |
 | ------------- | --------------------------------------------- | ------------- |
@@ -108,17 +121,22 @@ agents:
 - **A model name** is only checked for its format: a wrong name fails the turn, with the SDK's message.
 - **When `maxTurns` is reached,** the turn fails with a message that says so; the conversation can go on.
 
-**`read-only`** means that the agent can run no command and write no file, **by any route**: tools, sub-agents, the hooks of a repository's settings, or commands embedded in a skill. It reads files and the web. A skill that needs a script does not work with it. An SRE agent is therefore not `read-only`, since it needs `kubectl`: its Kubernetes role is what limits it.
+**`read-only`** means that the agent can run no command and write no file, **by any route**: tools, sub-agents, the hooks of a repository's settings, or commands embedded in a skill. It reads files and the web. A skill that needs a script does not work with it. An SRE agent is therefore not `read-only`, since it needs `kubectl`: its Kubernetes role is what limits it. A `read-only` agent can still propose a change: the core writes it, in a pull request.
 
 ### Fetching
 
-| Variable of the core              | Content                                                                             |
-| --------------------------------- | ----------------------------------------------------------------------------------- |
-| `SHEPOD_CONFIG_REPOSITORY_URL`    | `https://` address, on any Git host _(my call)_; one holding credentials is refused |
-| `SHEPOD_CONFIG_REPOSITORY_BRANCH` | the branch to follow, `main` by default                                             |
-| `SHEPOD_CONFIG_REPOSITORY_TOKEN`  | secret, only for a private repository: read-only, limited to this repository        |
+| Variable of the core                           | Content                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `SHEPOD_CONFIG_REPOSITORY_URL`                 | `https://` address, on any Git host _(my call)_; one holding credentials is refused   |
+| `SHEPOD_CONFIG_REPOSITORY_BRANCH`              | the branch to follow, `main` by default                                               |
+| `SHEPOD_CONFIG_REPOSITORY_TOKEN`               | secret, for a private repository or for proposals: a token limited to this repository |
+| `SHEPOD_CONFIG_REPOSITORY_APP_ID`              | a GitHub App instead of the token, for github.com                                     |
+| `SHEPOD_CONFIG_REPOSITORY_APP_INSTALLATION_ID` | the installation of this App on the repository                                        |
+| `SHEPOD_CONFIG_REPOSITORY_APP_KEY`             | secret, the private key of this App                                                   |
 
-- **Without a URL,** nothing changes from today: every agent runs with the default settings. The branch or the token without the URL stops the core at startup.
+- **Without a URL,** nothing changes from today: every agent runs with the default settings. Any of the other variables without the URL stops the core at startup.
+- **A token or a GitHub App, not both.** Reading is enough for everything except proposals, which need to write contents and pull requests. Without that access, everything else works and agents are not offered `propose_change`.
+- **The GitHub App is recommended for proposals.** GitHub does not let the author of a pull request approve it: with the user's own token, the user would be that author.
 - **The core checks the branch** at startup, every minute, and when the user clicks "Fetch". It does not check again while a check is running.
 - **Everything in one version comes from one commit.** The core reads it, validates it, then replaces the previous version in a single step.
 - **The last version read is stored in Postgres,** errors included. When the Git host does not answer, the core keeps it, even after a restart, and the front end shows since when the check fails.
@@ -150,6 +168,33 @@ A turn already running continues with the version it started with. A waiting tur
 - **Files keep their content and their executable bit,** since a skill can hold scripts or images.
 - **Each turn records its commit,** and the API gives it, so that a behavior can be traced back to a version.
 
+### Proposing a change
+
+```
+Git ───fetch───▶ core ──profile + skills──▶ agent
+ ▲                │ ◀─────propose_change─────┘
+ └──pull request──┘   the user reviews and merges, then the core fetches
+```
+
+1. The agent calls the harness tool **`propose_change`** with a title, a reason and the files to write or delete. It does so when the user asks, or by itself when it has learned something durable _(my call)_. Its instructions give the paths of its own files in the repository.
+2. The core checks the scope, applies the change to the commit of the turn, and validates the result for every agent it affects, with the same rules as a fetch. If something is wrong, the tool gives the error to the agent, which can correct it.
+3. The core pushes a branch `shepod/<agent>/<id>` and opens the pull request. It names the agent, the conversation's id, the reason and **the other agents that use the changed files**. It never copies the conversation.
+4. The conversation shows the link. The agent goes on with its current configuration.
+
+| An agent may propose                         | It may never propose                                    |
+| -------------------------------------------- | ------------------------------------------------------- |
+| its profile's `SOUL.md`                      | `profile.yaml`, hence its model and its permissions     |
+| its profile's `skills/`, new skills included | its sub-agents (`agents/`)                              |
+| a change in a shared skill it uses           | `shepod.yaml`, another profile, a skill it does not use |
+
+- **The core enforces this scope** from the agent's connection, never from a name given in the request. A path with `..` or a symbolic link is refused.
+- **Two agents that share a profile** share its `SOUL.md` and its skills: the pull request names both.
+- **A second proposal from the same conversation** updates its pull request while it is open.
+- **Bounds** _(my call)_: text files only, 256 KiB per proposal, 5 open proposals per agent.
+- **If the followed branch changed meanwhile,** the pull request may show a conflict. The core does not resolve it: the user closes it or asks the agent again.
+- **The core never merges,** and never pushes to the followed branch.
+- **If GitHub fails,** the tool says so, and nothing is retried in the background.
+
 ### What the user sees
 
 A read-only "Configuration" page:
@@ -166,39 +211,38 @@ demo       default settings
 
 - **"Fetch"** runs a check at once, then says whether a new version was found, nothing changed, or why it failed.
 - **Clicking an agent** shows its settings, its `SOUL.md` as sanitized Markdown, and its skills: name, description and `SKILL.md`.
+- **Proposals:** the page lists the open ones with their agent, title and link. Their state is refreshed with each check of the repository.
 - **The agent's card** on "New conversation" shows its description and its model, or why it cannot be chosen.
 - If the design has no such page, it is drawn there before it is built.
 
 ### Security
 
-**Whoever can push to the followed branch controls the agents,** and what they run with their secrets. The documentation says to protect this branch, above all when an agent can write to this repository: otherwise it could change its own profile.
+**Whoever can push to the followed branch controls the agents,** and what they run with their secrets. The documentation says to protect it on GitHub: a pull request and an approval required, with no exception for the core's token or App. An agent that has its own GitHub access must not be given this repository, or it would bypass the scope above.
+
+**The review is what protects against a harmful proposal.** A text read on the web or in a repository can push an agent to propose a dangerous skill, scripts included. Once merged, a skill runs with the rights of every agent that uses it, which is why the pull request names them.
 
 The core now reaches the Internet, which the V1 design avoided. On Kubernetes, its network rule opens HTTPS to the Git host only, or to the Internet when the network plugin cannot filter by name. The core still sees neither the model credentials nor the agents' GitHub access.
-
-## Later: agents that improve themselves
-
-The owner wants agents to be able, eventually, to propose an improvement of their `SOUL.md` or skills, and to create skills, **through a pull request** on the configuration repository. It comes after GitHub access and gets its own design. What is already known:
-
-- **The path stays the same:** the agent opens a pull request, the user reviews and merges it, the core fetches it, and the next turn uses it. An agent never changes its own configuration directly, and the copy it receives stays disposable.
-- **What this version prepares:** each turn carries the commit, and the core knows the path of every folder it sends. Telling the agent where its files come from will be a small addition.
-- **What will have to be settled:**
-  - the access: the agent will need to write to this repository, so the followed branch must require a review that the agent cannot give;
-  - the identity: GitHub does not let the author of a pull request approve it. With the user's own PAT, the user would be that author; a GitHub App gives the agent its own identity;
-  - what an agent may propose: its own files only, or also shared skills, `permissions` and `shepod.yaml`;
-  - the confidentiality: an agent that clones this repository reads the profiles of the others;
-  - a trap to avoid: text read on the web or in a repository could push an agent to propose a harmful skill. The review is the protection, so the change must be easy to read.
 
 ## Tests
 
 - Reading and validating are tested on folders, without a network; fetching, against a local Git repository served by the test; the storage, against a real Postgres.
+- Proposals are tested against a fake GitHub API and a local Git repository: each line of the scope table, a new skill, an invalid file, a second proposal, the limit, an access without write permission.
 - `read-only` is tested on each route: tool, sub-agent, repository hook, command embedded in a skill.
-- A real run: two agents with different profiles that share a skill, a change pushed between two turns, an invalid commit then its fix, the Git host cut off then the core restarted, a private repository. Then the token is searched for in the logs of every container: none.
+- A real run: two agents with different profiles that share a skill, a change pushed between two turns, an invalid commit then its fix, the Git host cut off then the core restarted, a private repository, a proposal merged then used at the next turn. Then the token and the key are searched for in the logs of every container: none.
+
+## Delivery
+
+1. **Read and push:** fetching, `shepod.yaml`, profiles and skills (a profile's own included), the "Configuration" page.
+2. **Propose:** `propose_change`, the pull requests and their display. It needs nothing from the agents' own GitHub access (milestone 4a).
+
+Each step is a pull request of its own, useful alone.
 
 ## What this amends in the V1 design
 
 - Profiles come from a Git repository, no longer from a `profiles/<agent>/` folder mounted in the core; the ConfigMap goes away.
-- A profile no longer holds its skills: `shepod.yaml` assigns them.
-- The core reaches the Git host, and holds a read-only token for the configuration repository.
+- A profile's `skills/` folder holds only its own skills; `shepod.yaml` assigns the shared ones.
+- The core reaches the Git host, and holds an access to the configuration repository only: to read, and to write when proposals are wanted.
+- `propose_change` joins the harness tools `show_file` and `ask_user`. It is a request from an agent to the core, so it brings that part of the request → response layer of milestone 2b.
 - The agent does not keep its last profile on its disk. Its `/readyz` still requires `SHEPOD_CLAUDE_OAUTH_TOKEN`, until a second SDK exists.
 
 ## Left to the builder
