@@ -33,6 +33,7 @@ RUN apt-get update \
 ENV NODE_ENV=production \
     SHEPOD_STATIC_DIR=/app/front
 WORKDIR /app
+COPY LICENSE ./
 COPY --from=build /out/core ./
 COPY --from=build /src/packages/front/build ./front
 # Numeric (node, uid 1000): Kubernetes' runAsNonRoot can only check a numeric user.
@@ -53,6 +54,7 @@ RUN apt-get update \
  && echo "node ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/node \
  && chmod 0440 /etc/sudoers.d/node
 COPY --from=build /out/agent /opt/shepod-agent
+COPY LICENSE /opt/shepod-agent/
 RUN chmod +x /opt/shepod-agent/dist/main.js \
  && ln -s /opt/shepod-agent/dist/main.js /usr/local/bin/shepod-agent
 ENV NODE_ENV=production \

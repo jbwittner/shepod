@@ -41,3 +41,11 @@ Design documents:
 - [Migration of the core and the agent to NestJS and TypeORM](docs/specs/2026-12-21-nestjs-migration-design.md), and its [plan](docs/plans/2026-12-21-nestjs-migration.md).
 
 Coding agents working on this repository follow [AGENTS.md](AGENTS.md).
+
+## Security
+
+Report a vulnerability privately, as the [security policy](SECURITY.md) explains, never in a public issue.
+
+## License
+
+Copyright 2026 Jean-Baptiste Wittner. Shepod is under the [Apache License 2.0](LICENSE).

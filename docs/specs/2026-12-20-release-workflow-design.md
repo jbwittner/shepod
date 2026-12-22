@@ -62,7 +62,7 @@ Permissions:
 ## Prerequisites the owner handles
 
 - While the repository is private, the images on ghcr.io and the npm packages are private too.
-- The license is chosen (an open question of the V1 design). Without one, nobody may legally use the published packages.
+- The license is chosen: Apache-2.0 (user's decision of 2026-12-22).
 
 ## Left to the builder
 

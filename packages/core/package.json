@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Shepod core: API, SSE streams, agents' WebSocket; serves the front end.",
+  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": {
