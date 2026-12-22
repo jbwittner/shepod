@@ -42,7 +42,7 @@ Write to an agent from the front end and see Claude's answer appear as it is wri
 
 Follows the "V6-E2" (conversation) and "Nouvelle" (new conversation) screens of the design, with English labels. Tabs, quotas and navigation entries for features that do not exist are left out.
 
-- **Sidebar:** "+ New conversation", then each agent with its state and its conversations, newest first. On a phone, it opens from a button.
+- **Sidebar:** "+ New conversation", then each agent with its state and its conversations, newest first. Clicking an agent that can take a message opens the new conversation with it chosen (`/?agent=<name>`). The conversations of one agent, or of all, can be folded; the browser remembers it. On a phone, it opens from a button.
 - **New conversation (`/`):** a card per agent. An agent that is offline, not ready or needs updating cannot be chosen, and its card says why. A text area and "Start".
 - **Conversation (`/conversations/<id>`):** title, "Stop the turn" while one runs, the messages, and the input. The title is the first line of the first message, cut at 80 characters _(my call)_.
 - **Waiting message:** shown with "waiting for the current turn". Stopping ends only the turn in progress; the next message then starts _(my call)_.
