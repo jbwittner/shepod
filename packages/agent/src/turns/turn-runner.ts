@@ -186,7 +186,7 @@ export class TurnRunner {
     this.#end(turn, failure);
   }
 
-  /** Removes the profile of a turn that is over; a failure is only logged, since the next turn removes it too. */
+  /** Removes the profile of a turn that is over; a failure is only logged: what stays blocks no turn. */
   #removeProfile(turn: Turn): void {
     const { conversationId, turnId } = turn.start;
     try {
