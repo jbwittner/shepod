@@ -1,6 +1,6 @@
 # The "Configuration" page in two tabs
 
-December 22, 2026 · short design · waiting for the project owner's approval. Points marked _(my call)_ are the builder's proposals. It replaces the page described in "What the user sees" of the [profiles design](2026-12-22-profiles-design.md).
+December 22, 2026 · short design · approved by the project owner in the conversation. Points marked _(my call)_ are the builder's proposals. It replaces the page described in "What the user sees" of the [profiles design](2026-12-22-profiles-design.md).
 
 ## Intent
 
