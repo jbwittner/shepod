@@ -82,14 +82,51 @@ type AgentFiles = {
   skills: SkillFiles[];
 };
 
+/** A commit whose contents are read and encoded once: agents share files, and each read starts a program. */
+class KnownTree implements RepositoryTree {
+  readonly files: readonly TreeFile[];
+  readonly #tree: RepositoryTree;
+  readonly #contents = new Map<string, Buffer>();
+  readonly #texts = new Map<string, string>();
+
+  /** The files of this commit, none of them read yet. */
+  constructor(tree: RepositoryTree) {
+    this.files = tree.files;
+    this.#tree = tree;
+  }
+
+  /** The contents of these files, of which only the unknown ones are read, all together. */
+  async read(files: readonly TreeFile[]): Promise<Buffer[]> {
+    const unknown = files.filter((file) => !this.#contents.has(file.objectId));
+    if (unknown.length > 0) {
+      const contents = await this.#tree.read(unknown);
+      unknown.forEach((file, index) => {
+        this.#contents.set(file.objectId, contents[index] ?? Buffer.alloc(0));
+      });
+    }
+    return files.map((file) => this.#contents.get(file.objectId) ?? Buffer.alloc(0));
+  }
+
+  /** The content of a file already read, in base64: the same text for every agent that uses it. */
+  base64(file: TreeFile): string {
+    let text = this.#texts.get(file.objectId);
+    if (text === undefined) {
+      text = (this.#contents.get(file.objectId) ?? Buffer.alloc(0)).toString("base64");
+      this.#texts.set(file.objectId, text);
+    }
+    return text;
+  }
+}
+
 /**
  * What this commit says for each agent of shepod.yaml, errors included: they are part of the
  * result. Rejects only when the repository itself can no longer be read.
  */
 export async function readConfiguration(
-  tree: RepositoryTree,
+  repositoryTree: RepositoryTree,
   commit: string,
 ): Promise<RepositoryConfiguration> {
+  const tree = new KnownTree(repositoryTree);
   let configuration: RepositoryConfiguration;
   try {
     const entries = await readRootFile(tree);
@@ -123,7 +160,7 @@ async function readRootFile(tree: RepositoryTree): Promise<[string, unknown][]> 
 
 /** One agent of shepod.yaml, with its content or what is wrong with it. */
 async function readAgent(
-  tree: RepositoryTree,
+  tree: KnownTree,
   fullName: string,
   entry: unknown,
 ): Promise<AgentConfiguration> {
@@ -141,6 +178,7 @@ async function readAgent(
     agent.skillFolders = folders.skillFolders;
     const files = findAgentFiles(tree, folders);
     checkBounds(files);
+    await tree.read(allFiles(files));
     agent.result = { kind: AgentResultKind.ready, content: await readContent(tree, files) };
   } catch (error: unknown) {
     agent.result = { kind: AgentResultKind.refused, message: messageOf(error) };
@@ -236,23 +274,32 @@ function findSkills(tree: RepositoryTree, folder: string): SkillFiles[] {
     }
   }
   return skillFolders.map((skillFolder) => {
+    if (skillFolder.length > PROFILE_PATH_MAX_LENGTH) {
+      throw new ConfigurationError(`\`${skillFolder}\` is too long a path`);
+    }
     const skillFiles = filesOf(tree, skillFolder);
     skillFiles.forEach(checkIsFile);
     return { folder: skillFolder, files: skillFiles };
   });
 }
 
+/** The files that an agent uses, all together. */
+function allFiles({ profile, soul, subagents, skills }: AgentFiles): TreeFile[] {
+  const optional = [profile, soul].filter((file) => file !== undefined);
+  return [...optional, ...subagents, ...skills.flatMap((skill) => skill.files)];
+}
+
 /** Throws ConfigurationError when an agent uses too many files, or files that are too large. */
 function checkBounds(files: AgentFiles): void {
-  const all = [...files.subagents, ...files.skills.flatMap((skill) => skill.files)];
-  if (files.soul !== undefined) {
-    all.push(files.soul);
-  }
+  const all = allFiles(files).filter((file) => file !== files.profile);
   const size = all.reduce((total, file) => total + file.size, 0);
   if (all.length > PROFILE_FILES_MAX) {
     throw new ConfigurationError(
       `its profile and its skills hold more than ${PROFILE_FILES_MAX} files`,
     );
+  }
+  if (files.profile !== undefined && files.profile.size > PROFILE_BYTES_MAX) {
+    throw new ConfigurationError(`\`${files.profile.path}\` is larger than 1 MiB`);
   }
   if (size > PROFILE_BYTES_MAX) {
     throw new ConfigurationError("its profile and its skills hold more than 1 MiB");
@@ -260,7 +307,7 @@ function checkBounds(files: AgentFiles): void {
 }
 
 /** Reads and checks the files of an agent; throws ConfigurationError for the first wrong one. */
-async function readContent(tree: RepositoryTree, files: AgentFiles): Promise<AgentContent> {
+async function readContent(tree: KnownTree, files: AgentFiles): Promise<AgentContent> {
   const content: AgentContent = {
     settings: await readSettings(tree, files.profile),
     skills: [],
@@ -285,16 +332,15 @@ async function readContent(tree: RepositoryTree, files: AgentFiles): Promise<Age
   }
   const skillFolders = new Map<string, string>();
   for (const skillFiles of files.skills) {
-    const buffers = await tree.read(skillFiles.files);
     const documentPath = posix.join(skillFiles.folder, SKILL_FILE_NAME);
-    const documentIndex = skillFiles.files.findIndex((file) => file.path === documentPath);
-    const text = readText(documentPath, buffers[documentIndex] ?? Buffer.alloc(0));
-    const skill = readSkill(skillFiles.folder, text);
+    const document = skillFiles.files.filter((file) => file.path === documentPath);
+    const [buffer] = await tree.read(document);
+    const skill = readSkill(skillFiles.folder, readText(documentPath, buffer ?? Buffer.alloc(0)));
     claimName(skillFolders, skill.name, skillFiles.folder, "skill");
     content.skills.push(skill);
-    skillFiles.files.forEach((file, index) => {
-      content.files.push(toProfileFile(skill, file, buffers[index] ?? Buffer.alloc(0)));
-    });
+    for (const file of skillFiles.files) {
+      content.files.push(toProfileFile(skill, file, tree.base64(file)));
+    }
   }
   return content;
 }
@@ -336,14 +382,14 @@ async function readSoul(
 function toProfileFile(
   skill: AgentContent["skills"][number],
   file: TreeFile,
-  content: Buffer,
+  content: string,
 ): ProfileFile {
   const relativePath = posix.relative(skill.folder, file.path);
   const path = `${ProfileFolder.skills}/${skill.name}/${relativePath}`;
   if (!isProfileFilePath(path)) {
     throw new ConfigurationError(`\`${skill.folder}\` holds a file whose name is not supported`);
   }
-  return { path, content: content.toString("base64"), isExecutable: file.isExecutable };
+  return { path, content, isExecutable: file.isExecutable };
 }
 
 /** Records who has this name; throws when another one does, since a folder may ignore the case. */

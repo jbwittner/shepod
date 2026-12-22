@@ -101,4 +101,13 @@ describe("GitRepository.readTree", () => {
       repositoryOf(host).readTree(AbortSignal.timeout(300), () => Promise.resolve()),
     ).rejects.toThrow("The Git host did not answer in time.");
   });
+
+  it("reads a repository whose identifiers are SHA-256", async () => {
+    const host = await startGitHost({}, "sha256");
+    const commit = host.commit({ a: "1" });
+    const repository = repositoryOf(host);
+
+    expect(await repository.latestCommit(NO_LIMIT)).toBe(commit);
+    expect(await repository.readTree(NO_LIMIT, (given) => Promise.resolve(given))).toBe(commit);
+  });
 });

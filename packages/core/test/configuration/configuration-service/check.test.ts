@@ -130,4 +130,33 @@ describe("ConfigurationService.check", () => {
     expect(service.view([]).lastCheck?.error).toBe("The repository could not be checked.");
     expect(JSON.stringify(vi.mocked(log).mock.calls)).not.toContain("SECRET");
   });
+
+  it("logs the name of an unexpected error, which the user is not shown", async () => {
+    const { service, source } = configurationUnderTest("{ demo: {} }");
+    const failure = Object.assign(new TypeError("secret"), { code: "ENOSPC" });
+    vi.spyOn(source, "readTree").mockRejectedValue(failure);
+
+    expect(await service.check()).toBe("failed");
+
+    expect(log).toHaveBeenCalledWith("error", "a check failed unexpectedly", {
+      error: "TypeError",
+      code: "ENOSPC",
+    });
+    expect(service.view([]).lastCheck?.error).toBe("The repository could not be checked.");
+  });
+
+  it("logs a failure again when its reason changes", async () => {
+    const { service, source } = configurationUnderTest("{ demo: {} }");
+    source.failure = "One.";
+    await service.check();
+    source.failure = "Two.";
+    await service.check();
+    await service.check();
+
+    const reasons = vi
+      .mocked(log)
+      .mock.calls.filter(([, message]) => message === "configuration not checked")
+      .map(([, , fields]) => fields);
+    expect(reasons).toEqual([{ reason: "One." }, { reason: "Two." }]);
+  });
 });

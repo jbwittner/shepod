@@ -1,3 +1,4 @@
+import { PROFILE_BYTES_MAX } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { readSubagent } from "../../../src/configuration/subagent.ts";
@@ -70,6 +71,29 @@ describe("readSubagent", () => {
     );
     expect(() => readSubagent(PATH, "---\nname: x\n---\n")).toThrow(
       `\`${PATH}\`: \`description\` is missing`,
+    );
+  });
+
+  it.each([
+    ['description: "Reviews --- x"', "tools: Read"],
+    ["description: Reviews", 'tools: "Read---x"'],
+    ["description: |\n  Reviews\n  ---\n  x", "tools: Read"],
+  ])(
+    "refuses three dashes in the header, where Claude Code would stop reading it: %s",
+    (...lines) => {
+      const text = `---\nname: reviewer\n${lines.join("\n")}\n---\nYou review.`;
+
+      expect(() => readSubagent(PATH, text)).toThrow(
+        `\`${PATH}\`: no setting may hold three dashes`,
+      );
+    },
+  );
+
+  it("refuses a file that is too large once written again", () => {
+    const body = "x".repeat(PROFILE_BYTES_MAX - 30);
+
+    expect(() => readSubagent(PATH, `---\nname: a\ndescription: d\n---\n${body}`)).toThrow(
+      `\`${PATH}\` is larger than 1 MiB`,
     );
   });
 });

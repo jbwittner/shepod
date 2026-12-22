@@ -1,7 +1,7 @@
 import { Check, Column, Entity, ForeignKey, Index, PrimaryColumn } from "typeorm";
 
-import type { RepositoryConfiguration } from "../configuration/repository-configuration.ts";
 import type { EventContent } from "../conversations/event-content.ts";
+import type { PackedConfiguration } from "./configuration-content.ts";
 
 /** States of a turn, as the database stores them. */
 export const TurnState = {
@@ -110,5 +110,5 @@ export class ConfigurationEntity {
 
   /** json and not jsonb, for the same reason as the events. */
   @Column("json")
-  content!: RepositoryConfiguration;
+  content!: PackedConfiguration;
 }

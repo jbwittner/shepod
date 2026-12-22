@@ -7,6 +7,9 @@ import { ConfigurationError } from "./configuration-error.ts";
 /** The character that no text of a configuration holds. */
 const NUL_CHARACTER = "\0";
 
+/** Longest YAML text: reading a larger one takes seconds, during which the core does nothing else. */
+const YAML_MAX_LENGTH = 65_536;
+
 /** Longest name of an unknown setting that an error quotes. */
 const SETTING_NAME_MAX_LENGTH = 64;
 
@@ -46,6 +49,9 @@ export function readText(path: string, content: Buffer): string {
  * the line only: the words of the library quote the file.
  */
 export function readYaml(path: string, text: string, firstLine = 1): unknown {
+  if (text.length > YAML_MAX_LENGTH) {
+    throw new ConfigurationError(`\`${path}\` holds more than 64 KiB of settings`);
+  }
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter, prettyErrors: false });
   const error = document.errors[0];

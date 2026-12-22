@@ -39,4 +39,10 @@ describe("readYaml", () => {
 
     expect(() => readYaml("shepod.yaml", lines.join("\n"))).toThrow("`shepod.yaml`: invalid YAML");
   });
+
+  it("refuses a text so long that reading it would block the core", () => {
+    const text = "a: 1\n".repeat(20_000);
+
+    expect(() => readYaml("p.yaml", text)).toThrow("`p.yaml` holds more than 64 KiB of settings");
+  });
 });

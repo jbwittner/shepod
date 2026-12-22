@@ -72,6 +72,23 @@ describe("GitRepository.latestCommit", () => {
     );
   });
 
+  it("says that the repository is too large when the disk is full", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "shepod-fake-git-"));
+    const program = join(folder, "git");
+    writeFileSync(
+      program,
+      "#!/bin/sh\necho 'fatal: write error: No space left on device' >&2\nexit 128\n",
+    );
+    chmodSync(program, 0o755);
+    vi.stubEnv("PATH", `${folder}:${process.env["PATH"] ?? ""}`);
+    const url = "https://git.example.test/config.git";
+    const repository = new GitRepository({ url, branch: "main", token: undefined });
+
+    await expect(repository.latestCommit(NO_LIMIT)).rejects.toThrow(
+      "The repository is too large for the temporary folder of the core.",
+    );
+  });
+
   it("explains a refused token, without quoting it", async () => {
     const host = await startGitHost({ token: "another" });
     const repository = new GitRepository({ url: host.url, branch: "main", token: TOKEN });

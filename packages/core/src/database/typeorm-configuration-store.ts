@@ -5,8 +5,8 @@ import {
   ConfigurationStore,
   type StoredConfiguration,
 } from "../configuration/configuration-store.ts";
-import { RepositoryConfigurationSchema } from "../configuration/repository-configuration.ts";
 import { StoreUnavailableError } from "../conversations/conversation-store.ts";
+import { packConfiguration, unpackConfiguration } from "./configuration-content.ts";
 import { CONFIGURATION_ID, ConfigurationEntity } from "./entities.ts";
 import { errorCode } from "./error-code.ts";
 
@@ -29,14 +29,14 @@ export class TypeormConfigurationStore extends ConfigurationStore {
     return this.#whenConnected(async (repository) => {
       let stored: StoredConfiguration | undefined;
       const row = await repository.findOneBy({ id: CONFIGURATION_ID, url, branch });
-      const content = RepositoryConfigurationSchema.safeParse(row?.content);
-      if (row !== null && content.success) {
+      const content = unpackConfiguration(row?.content);
+      if (row !== null && content !== undefined) {
         stored = {
           url,
           branch,
           readAt: row.readAt,
           failingSince: row.failingSince ?? undefined,
-          configuration: content.data,
+          configuration: content,
         };
       }
       return stored;
@@ -46,14 +46,14 @@ export class TypeormConfigurationStore extends ConfigurationStore {
   /** Replaces the row. */
   save(configuration: StoredConfiguration): Promise<void> {
     return this.#whenConnected(async (repository) => {
-      const { url, branch, readAt, failingSince, configuration: content } = configuration;
+      const { url, branch, readAt, failingSince } = configuration;
       await repository.save({
         id: CONFIGURATION_ID,
         url,
         branch,
         readAt,
         failingSince: failingSince ?? null,
-        content,
+        content: packConfiguration(configuration.configuration),
       });
     });
   }

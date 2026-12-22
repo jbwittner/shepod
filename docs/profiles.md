@@ -81,8 +81,8 @@ permissions: read-only
 
 - **An unknown setting is an error,** so that a typo never disables a limit.
 - **A `read-only` agent** reads files and the web, and nothing else: no command, no written file, no hook, neither by itself nor through a sub-agent or a skill. A skill that runs a script does not work with it.
-- **A sub-agent** accepts only `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns` and `skills`.
-- **Limits:** 1 MiB and 200 files of profile and skills per agent. A symbolic link or a submodule in a folder in use is an error.
+- **A sub-agent** cannot have `---` in its header, where Claude Code would stop reading its limits. It accepts only `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns` and `skills`.
+- **Limits:** 1 MiB and 200 files of profile and skills per agent, and 64 KiB for `shepod.yaml`, a `profile.yaml` or a header. The core downloads the whole last commit: with Docker Compose, it must fit in 200 MB, so keep large files out of this repository. A symbolic link or a submodule in a folder in use is an error.
 
 ## Connect it to Shepod
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { readConfiguration } from "../../../src/configuration/read-configuration.ts";
 import type {
@@ -294,5 +294,33 @@ describe("readConfiguration", () => {
     const broken = { files: tree.files, read: () => Promise.reject(new Error("gone")) };
 
     await expect(readConfiguration(broken, COMMIT)).rejects.toThrow("gone");
+  });
+
+  it("reads each content once, and all those of an agent together: each read starts a program", async () => {
+    const tree = treeOf({
+      "shepod.yaml": [
+        "version: 1",
+        "agents:",
+        "  one: { profile: p, skills: [skills] }",
+        "  two: { profile: p, skills: [skills] }",
+      ].join("\n"),
+      "p/profile.yaml": "",
+      "p/SOUL.md": "Kind",
+      "skills/a/SKILL.md": skillDocument("a"),
+      "skills/b/SKILL.md": skillDocument("b"),
+    });
+    const read = vi.spyOn(tree, "read");
+
+    const { agents } = await readConfiguration(tree, COMMIT);
+
+    expect(agents.map((agent) => agent.result.kind)).toEqual(["ready", "ready"]);
+    expect(read.mock.calls.map(([files]) => files.length)).toEqual([1, 4]);
+  });
+
+  it("refuses a skill whose folder is too deep to be shown", async () => {
+    const deep = `${"d".repeat(255)}/${"d".repeat(255)}`;
+    await expect(
+      contentOf(`{ skills: [${deep}] }`, { [`${deep}/one/SKILL.md`]: skillDocument("one") }),
+    ).rejects.toThrow("is too long a path");
   });
 });

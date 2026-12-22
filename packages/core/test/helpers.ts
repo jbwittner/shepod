@@ -42,6 +42,7 @@ import {
   type StoredConfiguration,
 } from "../src/configuration/configuration-store.ts";
 import { RepositoryError } from "../src/configuration/git-repository.ts";
+import type { RepositoryConfiguration } from "../src/configuration/repository-configuration.ts";
 import type { RepositoryTree, TreeFile } from "../src/configuration/repository-tree.ts";
 import {
   ConversationStore,
@@ -169,7 +170,8 @@ export async function startDatabaseProxy(databaseUrl: string): Promise<DatabaseP
     postgres.on("error", () => {});
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
   });
   const url = new URL(databaseUrl);
   url.hostname = "127.0.0.1";
@@ -285,7 +287,7 @@ export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Pro
     abortOnError: false,
   });
   prepareApp(app);
-  await app.listen(0, "127.0.0.1");
+  await app.listen(0);
   const url = await app.getUrl();
   return { url, app, close: (): Promise<void> => app.close() };
 }
@@ -367,7 +369,7 @@ export async function startAgentServer(): Promise<RunningAgentServer> {
   const turns = new AgentTurns(registry, defaultConfiguration());
   const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
-    agents.server.listen(0, "127.0.0.1", resolve);
+    agents.server.listen(0, resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
   return { url: `ws://127.0.0.1:${port}`, registry, turns, agents };
@@ -470,7 +472,8 @@ export function roundTrip(ws: WebSocket): Promise<void> {
 export async function closedPort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
   });
   const { port } = server.address() as AddressInfo;
   await new Promise<void>((resolve) => {
@@ -491,7 +494,8 @@ export async function startSilentServer(): Promise<SilentServer> {
     sockets.push(socket);
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
   });
   const { port } = server.address() as AddressInfo;
   const close = (): void => {
@@ -972,10 +976,15 @@ const TEST_GIT_ENVIRONMENT: NodeJS.ProcessEnv = {
 };
 
 /** Starts a Git host, whose repository has no commit yet; it stops at the end of the test. */
-export async function startGitHost(behavior: GitHostBehavior = {}): Promise<GitHost> {
+export async function startGitHost(
+  behavior: GitHostBehavior = {},
+  objectFormat = "sha1",
+): Promise<GitHost> {
   const root = mkdtempSync(join(tmpdir(), "shepod-git-host-"));
   const bare = join(root, "config.git");
-  execFileSync("git", ["init", "--quiet", "--bare", bare], { env: TEST_GIT_ENVIRONMENT });
+  execFileSync("git", ["init", "--quiet", "--bare", `--object-format=${objectFormat}`, bare], {
+    env: TEST_GIT_ENVIRONMENT,
+  });
   const host: GitHost = {
     url: "",
     behavior,
@@ -1005,7 +1014,8 @@ export async function startGitHost(behavior: GitHostBehavior = {}): Promise<GitH
     }
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
   });
   const { port } = server.address() as AddressInfo;
   host.url = `http://127.0.0.1:${port}/config.git`;
@@ -1205,4 +1215,27 @@ export async function startConfiguredCore(
   // The check of the startup, or one more right after it: read either way.
   await core.app.get(ConfigurationService).check();
   return { core, host, url: host.url, headers: await signIn(core) };
+}
+
+/** A version where two agents share a file, and a third one is refused. */
+export function sharingConfiguration(): RepositoryConfiguration {
+  const shared = { path: "skills/a/SKILL.md", content: "c2hhcmVk", isExecutable: false };
+  const own = { path: "skills/b/run.sh", content: "b3du", isExecutable: true };
+  const content = { settings: { permissions: "all" as const }, skills: [], subagents: [] };
+  return {
+    commit: COMMIT,
+    agents: [
+      {
+        name: "a",
+        skillFolders: [],
+        result: { kind: "ready", content: { ...content, files: [shared] } },
+      },
+      {
+        name: "b",
+        skillFolders: [],
+        result: { kind: "ready", content: { ...content, files: [shared, own] } },
+      },
+      { name: "c", skillFolders: [], result: { kind: "refused", message: "wrong" } },
+    ],
+  };
 }

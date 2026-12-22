@@ -252,10 +252,16 @@ export class ConfigurationService {
         error = UNKNOWN_FAILURE_MESSAGE;
         if (failure instanceof RepositoryError) {
           error = failure.message;
+        } else {
+          logUnexpected(failure);
         }
       }
     }
     if (!this.#stop.signal.aborted) {
+      const isNewReason = error !== undefined && error !== this.#lastCheck?.error;
+      if (isNewReason) {
+        log("warn", "configuration not checked", { reason: error });
+      }
       this.#lastCheck = { at: new Date(), error };
       const canTell = error === undefined || isRepositoryFailing;
       if (canTell) {
@@ -312,7 +318,6 @@ export class ConfigurationService {
       this.#failingSince = undefined;
       if (isFailing) {
         this.#failingSince = new Date();
-        log("warn", "configuration not checked", { reason: error });
       } else {
         log("info", "configuration checked again");
       }
@@ -338,6 +343,17 @@ function toLine(agent: AgentConfiguration, isKnown: boolean): ConfiguredAgent {
     line.error = result.message;
   }
   return line;
+}
+
+/** Logs an error that the service did not expect: its name and its code only, since its words may quote a file. */
+function logUnexpected(failure: unknown): void {
+  let error: string = typeof failure;
+  let code: unknown;
+  if (failure instanceof Error) {
+    error = failure.name;
+    code = (failure as NodeJS.ErrnoException).code;
+  }
+  log("error", "a check failed unexpectedly", { error, code });
 }
 
 /** Logs a new version: its commit, and what is wrong in it by name. */

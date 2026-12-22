@@ -57,8 +57,11 @@ services:
   core:
     image: ${SHEPOD_IMAGE_PREFIX:-ghcr.io/jbwittner}/shepod-core:${SHEPOD_VERSION:-dev}
     restart: unless-stopped
+    # Docker's init is process 1 instead of Node, which would not reap what a stopped Git leaves behind.
+    init: true
     read_only: true
-    tmpfs: [/tmp]
+    # Holds the download of the configuration repository, within the memory limit below.
+    tmpfs: ["/tmp:size=200m"]
     stop_grace_period: 30s
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]

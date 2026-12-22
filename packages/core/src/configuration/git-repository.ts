@@ -60,6 +60,11 @@ const SUBMODULE_MODE = "160000";
 /** One entry of ls-tree: its mode, type, identifier and size, then its path. */
 const TREE_ENTRY = /^(\d+) \w+ ([0-9a-f]+) +(\d+|-)\t([\s\S]+)$/;
 
+/** The two ways Git names a commit, and the length of the longer one. */
+const SHA1_FORMAT = "sha1";
+const SHA256_FORMAT = "sha256";
+const SHA256_LENGTH = 64;
+
 /** What ends each entry of ls-tree -z, since a path may hold a line break. */
 const ENTRY_END = "\0";
 
@@ -71,6 +76,8 @@ const NO_BRANCH = /couldn't find remote ref/i;
 
 /** What the user reads for each thing that Git may say, the first that matches. */
 const EXPLANATIONS: readonly (readonly [RegExp, string])[] = [
+  // First: Git may add other words after these.
+  [/no space left/i, "The repository is too large for the temporary folder of the core."],
   [
     /authentication failed|could not read (username|password)|returned error: 40[13]/i,
     `The Git host refused the access: check ${CoreSecretEnv.repositoryToken}.`,
@@ -103,6 +110,8 @@ type GitResult = { exitCode: number | null; output: Buffer; errors: string };
 /** The configuration repository, read with the git program: any host that serves Git over HTTPS works. */
 export class GitRepository {
   readonly #options: GitRepositoryOptions;
+  /** How the host names its commits, known from the last one it gave. */
+  #objectFormat = SHA1_FORMAT;
 
   /** A repository that is not contacted until the first call. */
   constructor(options: GitRepositoryOptions) {
@@ -126,6 +135,7 @@ export class GitRepository {
     if (commit === undefined) {
       throw this.#unknownBranch();
     }
+    this.#objectFormat = commit.length === SHA256_LENGTH ? SHA256_FORMAT : SHA1_FORMAT;
     return commit;
   }
 
@@ -140,7 +150,8 @@ export class GitRepository {
     const reference = this.#reference();
     const folder = await mkdtemp(join(tmpdir(), FOLDER_PREFIX));
     try {
-      await this.#git(["init", "--quiet", "--bare"], folder, signal);
+      const format = `--object-format=${this.#objectFormat}`;
+      await this.#git(["init", "--quiet", "--bare", format], folder, signal);
       const fetch = ["fetch", "--quiet", "--depth=1", "--no-tags", "--"];
       await this.#git([...fetch, this.#options.url, `+${reference}:${reference}`], folder, signal);
       const commit = (await this.#git(["rev-parse", reference], folder, signal)).toString().trim();
