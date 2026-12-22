@@ -81,6 +81,7 @@ curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
 For the last one, set `SHEPOD_CORE_TOKEN` in your shell to the agent's token first, the one of `packages/agent/dev.env`. `/api/agents` lists `demo` as `online`; `/status` shows `"state":"connected"`. Without Postgres, the core still starts: its `/readyz` answers 503 `database_unavailable`, and the rest works.
 
 - **Ports:** they must be free. Stop a Docker Compose installation of Shepod first (`docker compose down` in `deploy/compose/`), since it publishes the core on 8080, and any Postgres already listening on 5432.
+- **Talk to the agent:** without a Claude token, `demo` is `online` but not ready, and refuses messages. To run real turns, add `SHEPOD_CLAUDE_OAUTH_TOKEN` to `packages/agent/dev.env` and restart the agent. Think first: this agent runs outside any container, so Claude acts on **your machine**, with your rights, without asking. Prefer [Docker Compose](installation.md#give-the-agent-its-claude-token) for real conversations.
 - **Another agent:** add its entry to `SHEPOD_CORE_TOKENS` in `packages/core/dev.env` (`demo=dev-token-demo,other=dev-token-other`) and restart the core, then start the agent with its own name, token and port: `SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other SHEPOD_HTTP_PORT=8083 pnpm dev:agent`.
 - **Start over with an empty database:** `docker compose --file compose.dev.yaml down -v`.
 
@@ -98,7 +99,7 @@ pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept
 ## 5. Make a change
 
 1. **Branch from `main`.** `main` is the only long-lived branch, and nothing is pushed to it directly.
-2. **Test first.** Write the failing test, see it fail for the expected reason, then write the code. Tests live in each module's `test/` folder, one `<method>.test.ts` per tested method (see [AGENTS.md](../AGENTS.md)).
+2. **Test first.** Write the failing test, see it fail for the expected reason, then write the code. Tests live in each module's `test/` folder, one `<method>.test.ts` per tested method (see [AGENTS.md](../AGENTS.md)). No test calls Claude: the driver's tests replay the exchanges recorded in `packages/agent/test/recordings/`.
 3. **Check.** `pnpm format`, then `pnpm check`.
 4. **Commit** with a [Conventional Commits](https://www.conventionalcommits.org/) message, in English: `feat: …`, `fix: …`, `docs: …`, `ci: …`, `chore: …`.
 5. **Open a pull request to `main`.**

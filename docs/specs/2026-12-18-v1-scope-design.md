@@ -5,6 +5,8 @@ December 18, 2026 · design · validated in the conversation. Rewritten after th
 > Architecture diagram: [`docs/images/v1-architecture.png`](../images/v1-architecture.png) (editable source: `v1-architecture.svg`).
 >
 > Plan for the first milestone: [`docs/plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md`](../plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md).
+>
+> Amended on December 21, 2026 by the [first conversation design](2026-12-21-first-conversation-design.md): the Codex prototype no longer comes before the Claude driver, an agent needs its Claude token to be ready, and svelte-streamdown highlights the code.
 
 ## Intent
 
@@ -34,7 +36,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 | Contract   | **zod**, in two contracts kept in one shared package, `common`: `agent-protocol` (core ↔ agent) and `front-api` (core ↔ front). The HTTP APIs are described in **OpenAPI 3.1**, generated from the zod schemas by **zod-openapi** (code-first)                                                                                             |
 | Core       | **NestJS** on Express (HTTP, SSE, cookies, security headers, body size limit, validation with the contracts' zod schemas). Agent WebSocket on **`ws`**, in a Nest provider                                                                                                                                                                 |
 | Database   | **Postgres**, with **TypeORM** (`@nestjs/typeorm`) for the schema and migrations, and **`@nestjs/terminus`** for its readiness check                                                                                                                                                                                                       |
-| Front end  | **SvelteKit (Svelte 5) in static mode** (`adapter-static`, no server rendering), built by Vite and served by the core. **shadcn-svelte** (Bits UI) + **Tailwind**. **Svelte AI Elements** for the chat components, copied and adapted. **svelte-streamdown** for streaming Markdown. **highlight.js** for code, **xterm** for the terminal |
+| Front end  | **SvelteKit (Svelte 5) in static mode** (`adapter-static`, no server rendering), built by Vite and served by the core. **shadcn-svelte** (Bits UI) + **Tailwind**. **Svelte AI Elements** for the chat components, copied and adapted. **svelte-streamdown** for streaming Markdown, highlighted code included, **xterm** for the terminal |
 | Agent      | **Claude Agent** SDK; for Codex, `codex app-server` or the **Codex SDK** depending on the prototype (milestone 1). HTTP status API on **NestJS**                                                                                                                                                                                           |
 | Tooling    | **Vitest** for tests, **ESLint** (typescript-eslint, rules that read the types) for lint, **Prettier** for formatting (ESLint and Prettier replaced Biome on 2026-12-21)                                                                                                                                                                   |
 | Deployment | **Kubernetes** (Kustomize, one Deployment per agent) **or Docker Compose** (one service per agent). Same images, same secret paths. A worker can also run in another image or on a VM, installed from the **npm package** `@jbwittner/shepod-agent`                                                                                        |
@@ -230,14 +232,14 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - **In development,** the Vite server runs separately, with hot reload, and proxies `/api` to the local core.
 - **Login:** a front token, exchanged for an `HttpOnly`, `Secure`, `SameSite=Strict` cookie. The core checks the `Origin` header on every request that modifies something.
 - **One SSE stream per open conversation,** with `Last-Event-ID`: opening a conversation means loading its events then following the stream from the last one. **A global SSE stream** for the list of agents (online or not) and conversations. No periodic polling.
-- **Rendering:** Markdown is rendered as it streams by svelte-streamdown, which handles a code block that is still open, and sanitized (no raw HTML coming from an agent or a repository is executed); links open in a new tab with `noopener`. Code highlighted by highlight.js, with a copy button. _svelte-streamdown is a community port: check its activity before committing to it; fallback: marked + DOMPurify._
+- **Rendering:** Markdown is rendered as it streams by svelte-streamdown, which handles a code block that is still open, and sanitized (no raw HTML coming from an agent or a repository is executed); links open in a new tab with `noopener`. Code highlighted by svelte-streamdown's own highlighter, with a copy button. _svelte-streamdown is a community port: check its activity before committing to it; fallback: marked + DOMPurify._
 - **Strict CSP:** no `unsafe-eval`, no `unsafe-inline` for scripts.
 - **Components:** shadcn-svelte for the structure (sidebar, dialogs, menus, tabs, notifications). For the conversation, the Svelte AI Elements components (conversation, messages, input area) are copied into the repository and adapted to our events, without reusing their message format. The tool, sub-agent and workflow cards, the questions and the files are homemade.
 - **Screens:** the list of conversations and agents, a conversation, the changes view, the terminal. Readable on a phone.
 
 ### 4. The agent and `AgentDriver`
 
-**Prototype first: `codex app-server` (milestone 1).**
+**Prototype before the Codex driver: `codex app-server` (milestone 1, moved to the start of milestone 3).** The Claude driver was built first, so `AgentDriver` stays provisional until then.
 
 - **Before freezing `AgentDriver`,** a disposable prototype of the Codex driver on `codex app-server` (JSON-RPC, in the same binary as Codex). This mode brings:
   - a single process per agent;
@@ -279,7 +281,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - `GET /readyz`: 200 when the agent can work, 503 otherwise, with the **names** of the missing items. It checks:
   - that `SHEPOD_CORE_TOKEN` is set;
   - that `/home/node` is writable;
-  - that the secrets of the last profile received are present. This profile is kept on the agent's disk, since the core sends it with each turn. On first startup, before any turn, only `SHEPOD_CORE_TOKEN` is checked. _(My call.)_
+  - that the secrets of the last profile received are present. This profile is kept on the agent's disk, since the core sends it with each turn. On first startup, before any turn, only `SHEPOD_CORE_TOKEN` is checked. _(My call.)_ Until profiles say which SDK an agent uses, `SHEPOD_CLAUDE_OAUTH_TOKEN` is required too.
   - that the required tools are there: Node version, git, gh, and the Codex binary for an `sdk: codex` profile.
 
   It does not depend on the WebSocket either.
@@ -620,7 +622,7 @@ What the POC did and V1 must not do again:
 
 Each milestone delivers a harness that works end to end.
 
-1. **`codex app-server` prototype,** disposable, outside the repository's packages. It settles the Codex driver and the shape of `AgentDriver`.
+1. **`codex app-server` prototype,** disposable, outside the repository's packages. It settles the Codex driver and the shape of `AgentDriver`. It no longer comes before milestone 2: it moves to the start of milestone 3.
 2. **End-to-end foundation with Claude,** in two steps:
    - **2a. The shortest path:**
      - monorepo, `common` with the two contracts and their generated and checked OpenAPI documents;
