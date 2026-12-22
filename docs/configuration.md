@@ -49,11 +49,11 @@ With Docker Compose, `compose.yaml` also reads `SHEPOD_HTTP_PORT` (the core's ho
 
 The configuration's routes, on port 8080, all read-only:
 
-| Route                                  | Answer                                                                                                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/configuration`               | the repository, the version in use, the last check, and each agent with its profile, skill folders and error        |
-| `POST /api/configuration/check`        | checks the repository now, and answers once done: `new_version`, `unchanged` or `failed`, with the configuration    |
-| `GET /api/configuration/agents/<name>` | what this agent receives with each message: settings, `SOUL.md`, skills, sub-agents; 404 when it has nothing usable |
+| Route                                  | Answer                                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /api/configuration`               | the repository, the version in use, the last check, and each agent with its profile, skill folders and error     |
+| `POST /api/configuration/check`        | checks the repository now, and answers once done: `new_version`, `unchanged` or `failed`, with the configuration |
+| `GET /api/configuration/agents/<name>` | what this agent uses: settings, `SOUL.md`, skills, sub-agents; 404 when it has nothing usable                    |
 
 The conversations' routes, on port 8080:
 

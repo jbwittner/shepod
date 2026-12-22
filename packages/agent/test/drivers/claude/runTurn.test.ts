@@ -98,7 +98,7 @@ describe("ClaudeDriver.runTurn", () => {
     const profile = {
       settings: { permissions: "read-only" as const, model: "opus" },
       soul: "Be kind.",
-      folder: "/home/node/profiles/one/profile",
+      folder: "/home/node/profile",
     };
     const { claude } = run({ messages: readRecording("text") }, { turn: { ...TURN, profile } });
     await settle();

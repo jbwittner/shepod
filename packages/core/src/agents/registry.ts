@@ -4,9 +4,11 @@ import {
   AgentState,
   type AgentSummary,
   StandardCloseCode,
-  type TurnStart,
+  type TurnConfiguration,
   type TurnStop,
 } from "@jbwittner/shepod-common";
+
+import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 
 /** Injection token of the registry, which the module receives already built. */
 export const AGENT_REGISTRY = Symbol("AgentRegistry");
@@ -18,8 +20,10 @@ export type AgentConnection = {
   protocolVersion: number;
   /** What the agent lacks to work, by name; empty when it can take turns. */
   missing: string[];
-  /** Sends a turn's message to the agent; throws when the socket is not open. */
-  send(message: TurnStart | TurnStop): void;
+  /** Sends a turn's message to the agent, after its configuration if this changed; throws when the socket is not open. */
+  send(message: ConfiguredTurn | TurnStop): void;
+  /** Sends this configuration to the agent, unless it has it already; throws when the socket is not open. */
+  configure(configuration: TurnConfiguration): void;
   close(code: number, reason: string): void;
 };
 

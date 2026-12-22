@@ -1,6 +1,6 @@
 # Profiles and skills
 
-A Git repository of yours can give each agent a **profile** (who it is, its model, its limits) and **skills** (what it knows how to do). The core reads it and sends each agent its own part with every message. A pushed change applies from the next message, in existing conversations too, without a restart. The reasons are in the [design](specs/2026-12-22-profiles-design.md).
+A Git repository of yours can give each agent a **profile** (who it is, its model, its limits) and **skills** (what it knows how to do). The core reads it and sends each agent its own part, when it connects and when it changes. The agent installs it on its disk, in `~/profile/`: `SOUL.md`, `skills/` and `agents/`. Do not edit these files there: the agent puts them back as Git has them before each message. A pushed change applies from the next message, in existing conversations too, without a restart. The reasons are in the [design](specs/2026-12-22-profiles-design.md).
 
 Without a repository, every agent keeps the default settings.
 

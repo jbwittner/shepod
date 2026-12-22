@@ -158,14 +158,15 @@ The rule: what Git says applies, and an agent whose configuration is wrong **sto
 
 Only a commit that was actually read can block an agent: an expired token does not stop them all. An error names the file and the setting, for example "`profiles/sre/profile.yaml`: `effort` must be low, medium, high, xhigh or max". It never quotes the content of a file.
 
-A turn already running continues with the version it started with. A waiting turn takes the version in force when it starts, and fails with the error if there is none.
+A turn already running keeps its settings and its `SOUL.md`, but its skill files are updated under it, as when they are edited under Claude Code. A waiting turn takes the version in force when it starts, and fails with the error if there is none.
 
 ### What the agent receives
 
-- **The core pushes the profile, its skills and the commit with each turn;** the agent never contacts the repository. They travel in the message that starts the turn, on the WebSocket the agent already keeps open: no download link, no stream, since the 1 MiB bound keeps that message small _(my call)_.
-- **A content travels only when the agent does not hold it,** since an agent may run on a VPS with a slow or unstable connection. Each file comes with the digest of its content. The agent keeps the contents of the last configuration in memory, and its `hello` gives their digests, so that a reconnection sends nothing again; a restart of the agent does. The settings and `SOUL.md`, which are small, come with every turn _(my call)_. An agent that lacks a content closes the connection, and its next `hello` settles it.
+- **The core pushes the profile and its skills apart from the turns:** when the agent connects, then each time a new version changes something for this agent. A turn only names the configuration it must run with. Everything travels on the WebSocket the agent already keeps open; the agent never contacts the repository.
+- **The agent installs them on its disk, where they stay,** like Claude Code's own folder: `~/profile/` holds `SOUL.md`, `skills/` and `agents/`. They are found again after a restart of the agent, if its disk is kept.
+- **A content travels only when the agent does not hold it,** since an agent may run on a VPS with a slow or unstable connection. Each file comes with the digest of its content, and the agent's `hello` gives the digests of what is on its disk. The settings and `SOUL.md`, which are small, come with each configuration message _(my call)_. An agent that lacks a content or a configuration closes the connection, and its next `hello` settles it.
 - **The protocol gets a new version.** Once a repository is configured, an agent of an older version gets no turn and shows as "needs updating": it would ignore the restrictions.
-- **The agent writes them in a folder made for this turn,** outside the conversation's folder, and deletes it afterwards. Two turns in parallel never share it, and a change made by an agent does not survive the turn.
+- **Before each turn, the agent puts its files back as Git has them** _(my call)_: Git stays the source of truth, and a change made by an agent lasts until the next turn at most. The turns that run in parallel share these files.
 - **Order of the instructions:** Claude Code's own, then `SOUL.md`, then the repository's `CLAUDE.md`.
 - **A changed `SOUL.md` reaches existing conversations only with `snapshot: false`** in the SDK's `systemPrompt`: by default, the SDK records the instructions at the first message and ignores later ones. Accepted cost: after such a change, the conversation's prompt cache is rebuilt and the model's earlier reasoning is dropped. A test resumes a conversation with a changed `SOUL.md`.
 - **Files keep their content and their executable bit,** since a skill can hold scripts or images.

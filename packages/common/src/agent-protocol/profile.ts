@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { MessageType } from "./message-type.ts";
+
 /** Longest description of what an agent is for. */
 export const PROFILE_DESCRIPTION_MAX_LENGTH = 200;
 
@@ -114,7 +116,7 @@ export const DIGEST_ALGORITHM = "sha256";
 /** The digest of a content, in hexadecimal. */
 export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
-/** The contents an agent holds: those of the last configuration it received. */
+/** The contents that an agent holds: those of the last configuration it received, found again on its disk. */
 export const KnownContentsSchema = z.array(DigestSchema).max(PROFILE_FILES_MAX);
 
 /** A file as it is sent: without its content when the agent holds it already. */
@@ -123,12 +125,15 @@ const SentFileSchema = ProfileFileSchema.extend({
   content: ProfileFileSchema.shape.content.optional(),
 });
 
-/** What an agent uses for one turn, as it is sent. */
-export const SentConfigurationSchema = TurnConfigurationSchema.extend({
+/** The core gives an agent its configuration: at the connection, then whenever it changes. */
+export const ConfigurationMessageSchema = TurnConfigurationSchema.omit({ commit: true }).extend({
+  type: z.literal(MessageType.configuration),
+  /** Drawn from everything below: a turn names the configuration it must run with. */
+  id: DigestSchema,
   files: z.array(SentFileSchema).max(PROFILE_FILES_MAX),
 });
 
-export type SentConfiguration = z.infer<typeof SentConfigurationSchema>;
+export type ConfigurationMessage = z.infer<typeof ConfigurationMessageSchema>;
 export type EffortValue = (typeof Effort)[keyof typeof Effort];
 export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
 export type ProfileFile = z.infer<typeof ProfileFileSchema>;

@@ -6,8 +6,8 @@ import {
   isFinalEvent,
   log,
   MessageType,
+  PROFILES_PROTOCOL_VERSION,
   type TurnEvent,
-  type TurnStart,
 } from "@jbwittner/shepod-common";
 
 import {
@@ -15,14 +15,21 @@ import {
   ResolutionKind,
   type ResolvedConfiguration,
 } from "../configuration/configuration.service.ts";
-import type { TurnGateway, TurnListener } from "../conversations/conversations.service.ts";
+import type {
+  ConfiguredTurn,
+  TurnGateway,
+  TurnListener,
+} from "../conversations/conversations.service.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
 /** A turn that runs: the connection it was given to, and who follows it. */
 type GivenTurn = { connection: AgentConnection; listener: TurnListener };
 
 /** What the turns need of the configuration. */
-type AgentsConfiguration = Pick<ConfigurationService, "resolve" | "requiredProtocolVersion">;
+type AgentsConfiguration = Pick<
+  ConfigurationService,
+  "resolve" | "requiredProtocolVersion" | "onVersion"
+>;
 
 /**
  * The turns the agents run over their WebSocket, each bound to the connection it was given to:
@@ -37,6 +44,11 @@ export class AgentTurns implements TurnGateway {
   constructor(registry: AgentRegistry, configuration: AgentsConfiguration) {
     this.#registry = registry;
     this.#configuration = configuration;
+    configuration.onVersion(() => {
+      for (const agent of registry.knownAgents()) {
+        this.configure(agent);
+      }
+    });
   }
 
   /** Why this agent cannot take a turn: offline, too old, not ready or not configured; undefined when it can. */
@@ -56,6 +68,22 @@ export class AgentTurns implements TurnGateway {
   /** What the repository gives this agent now, or why it gives nothing usable. */
   configurationOf(agent: string): ResolvedConfiguration {
     return this.#configuration.resolve(agent);
+  }
+
+  /** Installs its configuration on an agent that is online, ahead of its turns; does nothing without a usable one. */
+  configure(agent: string): void {
+    const connection = this.#registry.find(agent);
+    const resolved = this.configurationOf(agent);
+    const isRecent =
+      connection !== undefined && connection.protocolVersion >= PROFILES_PROTOCOL_VERSION;
+    if (isRecent && resolved.kind === ResolutionKind.ready) {
+      try {
+        connection.configure(resolved.configuration);
+      } catch {
+        // The connection is closing: the next one starts with the configuration.
+        log("warn", "a configuration could not be sent to its agent", { agent });
+      }
+    }
   }
 
   /** Why the agent's connection cannot take a turn, whatever its configuration. */
@@ -79,7 +107,7 @@ export class AgentTurns implements TurnGateway {
   }
 
   /** Sends the turn to the agent's connection; false, and the listener is never called, when it cannot. */
-  start(agent: string, turn: TurnStart, listener: TurnListener): boolean {
+  start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean {
     let isTaken = false;
     const connection = this.#registry.find(agent);
     if (connection !== undefined && this.#connectionRefusal(agent) === undefined) {

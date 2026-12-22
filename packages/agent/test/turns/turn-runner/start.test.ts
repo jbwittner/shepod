@@ -1,10 +1,19 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
-import { createRunner, FIRST, OTHER, SECOND, settle, THIRD, turnStart } from "../../helpers.ts";
+import {
+  configurationMessage,
+  createRunner,
+  FIRST,
+  OTHER,
+  SECOND,
+  settle,
+  THIRD,
+  turnStart,
+} from "../../helpers.ts";
 
 /** An error that throws again when its message is read. */
 class UnreadableError extends Error {
@@ -46,48 +55,33 @@ describe("TurnRunner.start", () => {
     expect(driver.runs[0]?.hadFolder).toBe(true);
   });
 
-  it("gives the driver the profile of the turn, in a folder that is deleted afterwards", async () => {
-    const { runner, driver, home } = createRunner();
-    const content = Buffer.from("skill").toString("base64");
-    const configuration = {
-      commit: "a".repeat(40),
-      settings: { permissions: "all" as const },
-      soul: "Be kind.",
-      files: [{ path: "skills/java/SKILL.md", content, isExecutable: false }],
-    };
-    runner.start(turnStart({ configuration }));
+  it("gives the driver the installed profile, which stays on the disk after the turn", async () => {
+    const { runner, driver, home, profiles } = createRunner();
+    const configuration = { ...configurationMessage({ java: "skill" }), soul: "Be kind." };
+    profiles.install(configuration);
+    const skill = join(home, "profile/skills/java/SKILL.md");
+    writeFileSync(skill, "changed by an earlier turn");
+
+    runner.start(turnStart({ configurationId: configuration.id }));
     await settle();
-    const folder = join(home, "profiles", FIRST.conversationId, "profile");
+
     expect(driver.runs[0]?.turn.profile).toEqual({
       settings: { permissions: "all" },
       soul: "Be kind.",
-      folder,
+      folder: join(home, "profile"),
     });
-    expect(readFileSync(join(folder, "skills/java/SKILL.md"), "utf8")).toBe("skill");
-    driver.runs[0]?.fail(new Error("broken"));
-    await settle();
-    expect(existsSync(folder)).toBe(false);
-  });
-
-  it("leaves the profile of the next turn alone when a driver given up ends at last", async () => {
-    const { runner, driver, home } = createRunner();
-    const configuration = {
-      commit: "a".repeat(40),
-      settings: { permissions: "all" as const },
-      files: [],
-    };
-    runner.start(turnStart({ configuration }));
-    await settle();
-    runner.stop(FIRST.turnId);
-    await vi.advanceTimersByTimeAsync(10_000);
-    runner.start({ ...SECOND, configuration });
-    await settle();
-    expect(driver.runs).toHaveLength(2);
+    expect(readFileSync(skill, "utf8")).toBe("skill");
     driver.runs[0]?.end();
     await settle();
-    expect(existsSync(join(home, "profiles", FIRST.conversationId, "profile"))).toBe(true);
-    driver.runs[1]?.end();
+    expect(readFileSync(skill, "utf8")).toBe("skill");
+  });
+
+  it("gives no profile to a turn that names none, even if one is installed", async () => {
+    const { runner, driver, profiles } = createRunner();
+    profiles.install(configurationMessage({ java: "skill" }));
+    runner.start(FIRST);
     await settle();
+    expect(driver.runs[0]?.turn).not.toHaveProperty("profile");
   });
 
   it("sends the events in order, the driver's final one last", async () => {

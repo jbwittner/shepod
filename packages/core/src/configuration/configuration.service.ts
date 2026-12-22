@@ -80,6 +80,7 @@ export class ConfigurationService {
   /** True once this core read a version itself: a stored one may have been checked by older rules. */
   #hasRead = false;
   #isStarted = false;
+  readonly #listeners: (() => void)[] = [];
 
   /** A service that follows this repository, or gives the default settings when there is none. */
   constructor(repository: FollowedRepository | undefined, store: ConfigurationStore) {
@@ -94,6 +95,11 @@ export class ConfigurationService {
       version = PROFILES_PROTOCOL_VERSION;
     }
     return version;
+  }
+
+  /** Calls this listener, which must not throw, each time another version comes into use. */
+  onVersion(listener: () => void): void {
+    this.#listeners.push(listener);
   }
 
   /** Starts the checks without waiting: the core serves meanwhile. */
@@ -277,6 +283,9 @@ export class ConfigurationService {
       this.#current = await this.#store.load(url, branch);
       this.#failingSince = this.#current?.failingSince;
       this.#isLoaded = true;
+      if (this.#current !== undefined) {
+        this.#tellVersion();
+      }
     }
   }
 
@@ -302,12 +311,20 @@ export class ConfigurationService {
       await this.#store.save(next);
       this.#current = next;
       this.#hasRead = true;
+      this.#tellVersion();
       if (isNewCommit) {
         outcome = CheckOutcome.newVersion;
         logVersion(next);
       }
     }
     return outcome;
+  }
+
+  /** Tells the listeners that a version was put in use. */
+  #tellVersion(): void {
+    for (const listener of this.#listeners) {
+      listener();
+    }
   }
 
   /** Keeps the date of the first of several failures, or forgets it once a check works. */

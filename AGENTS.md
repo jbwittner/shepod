@@ -67,6 +67,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `agents/` (core): the agents' registry, their WebSocket server and the turns given to them; `core-connection/` (agent): the WebSocket to the core and the `hello`;
   - `configuration/` (core): the Git repository of the profiles and skills, its validation, and the version in use; its TypeORM store is in `database/`;
   - `conversations/` (core): the rules of the conversations, the store's interface and the event stream; the TypeORM store is in `database/`;
+  - `profile/` (agent): the profile and the skills installed on the agent's disk;
   - `turns/` (agent): the `AgentDriver` interface and the `TurnRunner`, common to every SDK; `drivers/` (agent): one driver per SDK, only Claude's today;
   - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
@@ -74,7 +75,8 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
   - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
 - **Profiles and skills** ([docs/profiles.md](docs/profiles.md)):
-  - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in `turn_start`, and nothing about the others; `SentContents` (core) leaves out the contents that `KnownContents` (agent) holds, and both keep those of the last configuration only;
+  - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in a `configuration` message, when it connects and when they change, and nothing about the others; a `turn_start` only names the configuration;
+  - the agent installs them in `~/profile/`, where they stay; `ConfigurationSender` (core) leaves out the contents that `ProfileStore` (agent) holds, and both keep those of the last configuration only;
   - an agent whose configuration is wrong takes no message: never fall back to the default settings, which would give a `read-only` agent every right.
 - **Claude driver** (`packages/agent/src/drivers/`):
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;

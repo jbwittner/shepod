@@ -17,10 +17,11 @@ import type {
 import {
   type AgentEvent,
   type AgentStatus,
+  type ConfigurationMessage,
   type Hello,
   MessageType,
+  type ProfileFile,
   PROTOCOL_VERSION,
-  type SentTurnStart,
   type TurnEvent,
   TurnEventSchema,
   type TurnStart,
@@ -33,6 +34,7 @@ import { WebSocketServer } from "ws";
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
+import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
@@ -176,6 +178,7 @@ export function connectionTo(
     readToken: () => "t",
     onMessage: () => {},
     onLost: () => {},
+    profiles: new ProfileStore(temporaryHome()),
     ...overrides,
   });
 }
@@ -271,6 +274,7 @@ export type TestRunner = {
   runner: TurnRunner;
   driver: FakeDriver;
   home: string;
+  profiles: ProfileStore;
   sent: TurnEvent[];
   /** The events sent for this turn, in order. */
   eventsOf(turn: TurnStart): AgentEvent[];
@@ -291,10 +295,12 @@ export function temporaryHome(): string {
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
   const home = temporaryHome();
+  const profiles = new ProfileStore(home);
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,
     home,
+    profiles,
     missing: () => [],
     send: (event) => {
       // Every event must be one the core accepts, whatever the test is about.
@@ -308,7 +314,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     return sent.filter((message) => message.turnId === turn.turnId).map((message) => message.event);
   }
 
-  return { runner, driver, home, sent, eventsOf };
+  return { runner, driver, home, profiles, sent, eventsOf };
 }
 
 /** Lets everything that waits for no delay happen; needs fake timers. */
@@ -512,19 +518,40 @@ export class FakeClaudeSdk {
   }
 }
 
-/** A digest that stands for this text, in the format of the contract. */
+/** The digest of the content of a file that holds this text. */
 export function digestOf(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
+  return createHash("sha256").update(Buffer.from(text).toString("base64")).digest("hex");
 }
 
-/** A turn as the core sends it, whose configuration holds these files. */
-export function sentTurn(
-  ...files: NonNullable<SentTurnStart["configuration"]>["files"]
-): SentTurnStart {
-  const configuration = {
-    commit: "a".repeat(40),
-    settings: { permissions: "all" as const },
+/** A file of a profile with this content. */
+export function profileFile(
+  path: string,
+  content: string | Buffer,
+  isExecutable = false,
+): ProfileFile {
+  return { path, content: Buffer.from(content).toString("base64"), isExecutable };
+}
+
+/** A configuration as the core sends it, with these skills by name; those listed come without their content. */
+export function configurationMessage(
+  skills: Record<string, string>,
+  known: string[] = [],
+): ConfigurationMessage {
+  const files = Object.entries(skills).map(([name, text]) => {
+    const file: ConfigurationMessage["files"][number] = {
+      path: `skills/${name}/SKILL.md`,
+      isExecutable: false,
+      digest: digestOf(text),
+    };
+    if (!known.includes(name)) {
+      file.content = Buffer.from(text).toString("base64");
+    }
+    return file;
+  });
+  return {
+    type: MessageType.configuration,
+    id: digestOf(JSON.stringify(skills)),
+    settings: { permissions: "all" },
     files,
   };
-  return { ...turnStart(), configuration };
 }

@@ -5,7 +5,7 @@ export type DriverProfile = {
   settings: AgentSettings;
   /** The content of SOUL.md; undefined when there is none. */
   soul: string | undefined;
-  /** Holds the skills and the sub-agents, until the end of the turn. */
+  /** Holds the skills and the sub-agents, on the agent's disk. */
   folder: string;
 };
 

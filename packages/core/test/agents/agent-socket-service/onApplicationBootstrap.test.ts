@@ -1,4 +1,4 @@
-import { SentTurnStartSchema } from "@jbwittner/shepod-common";
+import { TurnStartSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentSocketService } from "../../../src/agents/agent-socket.service.ts";
@@ -39,7 +39,7 @@ describe("AgentSocketService.onApplicationBootstrap", () => {
     const agent = await connectAgent(`ws://127.0.0.1:${port}`, "token-demo", helloOf(), true);
     const received = nextMessage(agent);
     const { id } = await core.app.get(ConversationsService).create("demo", "Hi");
-    const { turnId } = SentTurnStartSchema.parse(await received);
+    const { turnId } = TurnStartSchema.parse(await received);
     const event = { kind: "completed" };
     agent.send(JSON.stringify({ type: "turn_event", turnId, event }));
     await vi.waitFor(() => {

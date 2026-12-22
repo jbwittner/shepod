@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import {
   AUTHORIZATION_HEADER,
   CloseCode,
+  type ConfigurationMessage,
   HelloSchema,
   HelloVersionSchema,
   HttpStatus,
@@ -11,8 +12,8 @@ import {
   MessageType,
   PROTOCOL_VERSION,
   readBearerToken,
-  type SentTurnStart,
   StandardCloseCode,
+  type TurnConfiguration,
   TurnEventSchema,
   type TurnStart,
   type TurnStop,
@@ -20,10 +21,11 @@ import {
 } from "@jbwittner/shepod-common";
 import { WebSocket, WebSocketServer } from "ws";
 
+import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 import { errorCode } from "../database/error-code.ts";
 import type { AgentTurns } from "./agent-turns.ts";
+import { ConfigurationSender } from "./configuration-sender.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
-import { SentContents } from "./sent-contents.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */
 const HELLO_TIMEOUT_MS = 5_000;
@@ -203,25 +205,45 @@ function answerHello(
     log("warn", "agent rejected: hello names another agent", { agent, named: hello.data.agent });
     ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
   } else {
-    const contents = new SentContents(hello.data.knownContents ?? []);
+    const sender = new ConfigurationSender(hello.data.knownContents ?? []);
+
+    /** Sends this message; throws when the socket is not open, since ws would drop it in silence. */
+    function sendMessage(message: ConfigurationMessage | TurnStart | TurnStop): void {
+      assertOpen(ws);
+      ws.send(JSON.stringify(message));
+    }
+
+    /** Sends this configuration unless the agent has it, and gives its identifier. */
+    function sendConfiguration(configuration: TurnConfiguration): string {
+      // First: what is prepared counts as received.
+      assertOpen(ws);
+      const { id, message } = sender.prepare(configuration);
+      if (message !== undefined) {
+        sendMessage(message);
+      }
+      return id;
+    }
+
     const candidate: AgentConnection = {
       instanceId: hello.data.instanceId,
       agentVersion: hello.data.agentVersion,
       protocolVersion: hello.data.protocolVersion,
       // Absent from a version 1 agent, which gets no turn anyway.
       missing: hello.data.missing ?? [],
-      send: (message: TurnStart | TurnStop): void => {
-        // ws drops in silence what is sent on a closing socket, which would look like success.
-        if (ws.readyState !== WebSocket.OPEN) {
-          throw new Error("socket not open");
-        }
-        let sent: SentTurnStart | TurnStop;
+      configure: (configuration: TurnConfiguration): void => {
+        sendConfiguration(configuration);
+      },
+      send: (message: ConfiguredTurn | TurnStop): void => {
         if (message.type === MessageType.turnStart) {
-          sent = contents.reduce(message);
+          const { configuration, ...turn } = message;
+          const start: TurnStart = turn;
+          if (configuration !== undefined) {
+            start.configurationId = sendConfiguration(configuration);
+          }
+          sendMessage(start);
         } else {
-          sent = message;
+          sendMessage(message);
         }
-        ws.send(JSON.stringify(sent));
       },
       close: (code: number, reason: string): void => {
         ws.close(code, reason);
@@ -236,6 +258,8 @@ function answerHello(
       if (previous !== undefined) {
         turns.lose(previous);
       }
+      // Before any turn, so that the first one does not wait for it.
+      turns.configure(agent);
       log("info", "agent connected", {
         agent,
         instanceId: candidate.instanceId,
@@ -249,6 +273,13 @@ function answerHello(
   }
 
   return accepted;
+}
+
+/** Throws unless this socket is open. */
+function assertOpen(ws: WebSocket): void {
+  if (ws.readyState !== WebSocket.OPEN) {
+    throw new Error("socket not open");
+  }
 }
 
 /** Parses JSON text; undefined when the text is not valid JSON. */

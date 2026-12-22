@@ -12,6 +12,7 @@ import {
   log,
   MessageType,
   TITLE_MAX_LENGTH,
+  type TurnConfiguration,
   type TurnStart,
 } from "@jbwittner/shepod-common";
 
@@ -35,6 +36,11 @@ export type TurnListener = {
   onLost(): void;
 };
 
+/** A turn with the configuration it must run with, absent without a repository. */
+export type ConfiguredTurn = Omit<TurnStart, "configurationId"> & {
+  configuration?: TurnConfiguration;
+};
+
 /** The way turns reach the agents; the agents' WebSocket implements it. */
 export interface TurnGateway {
   /** Why this agent cannot take a turn, or undefined when it can. */
@@ -42,7 +48,7 @@ export interface TurnGateway {
   /** What this agent uses for a turn that starts now, or why it can use nothing. */
   configurationOf(agent: string): ResolvedConfiguration;
   /** Gives the turn to the agent's connection; the listener is bound to that connection. False when it cannot. */
-  start(agent: string, turn: TurnStart, listener: TurnListener): boolean;
+  start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean;
   /** Asks the agent to stop this turn; does nothing when the agent does not run it. */
   stop(agent: string, turnId: string): void;
 }
@@ -334,7 +340,7 @@ export class ConversationsService {
         message: cutText(message, FAILURE_MESSAGE_MAX_LENGTH),
       });
     } else {
-      const start: TurnStart = {
+      const start: ConfiguredTurn = {
         type: MessageType.turnStart,
         conversationId: work.id,
         turnId,
@@ -350,7 +356,7 @@ export class ConversationsService {
   }
 
   /** Sends this running turn to its agent, then the stop that was asked meanwhile, if any. */
-  #sendTurn(work: ConversationWork, turn: RunningTurn, start: TurnStart): void {
+  #sendTurn(work: ConversationWork, turn: RunningTurn, start: ConfiguredTurn): void {
     let isTaken = false;
     try {
       isTaken = this.#gateway.start(work.agent, start, {

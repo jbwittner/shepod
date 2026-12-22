@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
-import { SentConfigurationSchema, type TurnConfiguration } from "./profile.ts";
+import { DigestSchema } from "./profile.ts";
 
 /** Longest message a user writes. */
 export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
@@ -79,8 +79,8 @@ export function isFinalEvent(event: AgentEvent): boolean {
   return isCompleted || isStopped || isFailed;
 }
 
-/** The core asks an agent to run a turn, as it is sent. */
-export const SentTurnStartSchema = z.strictObject({
+/** The core asks an agent to run a turn. */
+export const TurnStartSchema = z.strictObject({
   type: z.literal(MessageType.turnStart),
   /** Also names the conversation's folder on the agent, hence a UUID. */
   conversationId: z.uuid(),
@@ -88,8 +88,8 @@ export const SentTurnStartSchema = z.strictObject({
   text: MessageTextSchema,
   /** True when an earlier turn completed, so the agent should still remember it. */
   hasHistory: z.boolean(),
-  /** Set when the core has a configuration repository; an older agent refuses this field. */
-  configuration: SentConfigurationSchema.optional(),
+  /** The configuration sent before, set when the core has a repository; an older agent refuses this field. */
+  configurationId: DigestSchema.optional(),
 });
 
 /** The core asks an agent to stop a turn. */
@@ -105,12 +105,7 @@ export const TurnEventSchema = z.strictObject({
   event: AgentEventSchema,
 });
 
-export type SentTurnStart = z.infer<typeof SentTurnStartSchema>;
-
-/** The same turn with every content of its configuration, as the core gives it and the agent runs it. */
-export type TurnStart = Omit<SentTurnStart, "configuration"> & {
-  configuration?: TurnConfiguration | undefined;
-};
+export type TurnStart = z.infer<typeof TurnStartSchema>;
 
 export type TurnStop = z.infer<typeof TurnStopSchema>;
 export type TurnEvent = z.infer<typeof TurnEventSchema>;

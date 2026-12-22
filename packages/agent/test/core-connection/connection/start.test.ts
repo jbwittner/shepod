@@ -2,13 +2,15 @@ import { CloseCode, type TurnStart, type TurnStop } from "@jbwittner/shepod-comm
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CoreConnection } from "../../../src/core-connection/connection.ts";
+import { ProfileStore } from "../../../src/profile/profile-store.ts";
 import {
+  configurationMessage,
   connectionTo,
   DEMO_HELLO,
   digestOf,
   type FakeCore,
-  sentTurn,
   startFakeCore,
+  temporaryHome,
   turnStart,
   WELCOME_TEXT,
 } from "../../helpers.ts";
@@ -174,40 +176,41 @@ describe("CoreConnection.start", () => {
     ]);
   });
 
-  it("keeps the contents over a reconnection, and tells the core which ones", async () => {
+  it("installs the configuration it receives, and tells the core what it holds", async () => {
     core = await startFakeCore({ kind: "welcome" });
     const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
-    connection = connectionTo(core.url, { onMessage });
+    const profiles = new ProfileStore(temporaryHome());
+    connection = connectionTo(core.url, { onMessage, profiles });
     connection.start();
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("connected");
     });
-    const known = { path: "skills/a/SKILL.md", isExecutable: false, digest: digestOf("a") };
-    core.send(JSON.stringify(sentTurn({ ...known, content: "YQ==" })));
+    const configuration = configurationMessage({ java: "Java" });
+    const turn = turnStart({ configurationId: configuration.id });
+    core.send(JSON.stringify(configuration));
+    core.send(JSON.stringify(turn));
     await vi.waitFor(() => {
-      expect(onMessage).toHaveBeenCalledTimes(1);
+      expect(onMessage.mock.calls).toEqual([[turn]]);
     });
+    expect(profiles.has(configuration.id)).toBe(true);
     core.disconnect();
     await vi.waitFor(
       () => {
-        expect(connection?.state.state).toBe("connected");
         expect(core?.received).toHaveLength(2);
       },
       { timeout: 3_000 },
     );
-    core.send(JSON.stringify(sentTurn(known)));
-    await vi.waitFor(() => {
-      expect(onMessage).toHaveBeenCalledTimes(2);
-    });
 
     expect(core.received).toEqual([
-      { ...DEMO_HELLO },
-      { ...DEMO_HELLO, knownContents: [digestOf("a")] },
+      DEMO_HELLO,
+      { ...DEMO_HELLO, knownContents: [digestOf("Java")] },
     ]);
-    expect(onMessage.mock.calls[1]).toEqual(onMessage.mock.calls[0]);
   });
 
-  it("closes the connection when it lacks a content, so that its next hello tells the core", async () => {
+  it.each([
+    ["a content", JSON.stringify(configurationMessage({ java: "Java" }, ["java"]))],
+    ["the configuration of a turn", JSON.stringify(turnStart({ configurationId: digestOf("x") }))],
+  ])("closes the connection when it lacks %s: its next hello tells the core", async (_, text) => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     core = await startFakeCore({ kind: "welcome" });
     const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
@@ -217,16 +220,12 @@ describe("CoreConnection.start", () => {
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("connected");
     });
-    core.send(
-      JSON.stringify(
-        sentTurn({ path: "skills/a/SKILL.md", isExecutable: false, digest: digestOf("a") }),
-      ),
-    );
+    core.send(text);
     await vi.waitFor(() => {
       expect(onLost).toHaveBeenCalledTimes(1);
     });
 
     expect(onMessage).not.toHaveBeenCalled();
-    expect(connection.state.lastError).toContain("the core did not send a content of the profile");
+    expect(connection.state.lastError).toContain("the core did not send");
   });
 });

@@ -24,7 +24,7 @@ describe("profileOptions", () => {
       maxTurns: 12,
       description: "Java",
     };
-    const profile = { settings, soul: "Be kind.", folder: "/home/node/profiles/one/profile" };
+    const profile = { settings, soul: "Be kind.", folder: "/home/node/profile" };
 
     expect(profileOptions(profile, FOLDER)).toStrictEqual({
       settingSources: ["project"],
@@ -34,7 +34,7 @@ describe("profileOptions", () => {
         append: "Be kind.",
         snapshot: false,
       },
-      plugins: [{ type: "local", path: "/home/node/profiles/one/profile" }],
+      plugins: [{ type: "local", path: "/home/node/profile" }],
       model: "opus",
       effort: "high",
       maxTurns: 12,

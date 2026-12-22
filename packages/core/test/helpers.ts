@@ -13,14 +13,14 @@ import { join } from "node:path";
 import {
   type AgentEvent,
   type ApiError,
+  type ConfigurationMessage,
   type Conversation,
   type ConversationEvent,
   ConversationEventSchema,
   type Hello,
   isFinalEvent,
   PROTOCOL_VERSION,
-  type SentTurnStart,
-  type TurnStart,
+  type TurnConfiguration,
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -52,6 +52,7 @@ import {
   type StartedTurn,
   StoreUnavailableError,
 } from "../src/conversations/conversation-store.ts";
+import type { ConfiguredTurn } from "../src/conversations/conversations.service.ts";
 import {
   ConversationsService,
   type TurnGateway,
@@ -311,13 +312,14 @@ export function fakeConnection(
     protocolVersion: PROTOCOL_VERSION,
     missing: [],
     send: vi.fn(),
+    configure: vi.fn(),
     close: vi.fn(),
     ...overrides,
   };
 }
 
 /** A turn_start as the core sends it, for a new conversation and a new turn. */
-export function turnStartOf(overrides: Partial<TurnStart> = {}): TurnStart {
+export function turnStartOf(overrides: Partial<ConfiguredTurn> = {}): ConfiguredTurn {
   return {
     type: "turn_start",
     conversationId: randomUUID(),
@@ -365,9 +367,11 @@ export type RunningAgentServer = {
 };
 
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
-export async function startAgentServer(): Promise<RunningAgentServer> {
+export async function startAgentServer(
+  configuration = defaultConfiguration(),
+): Promise<RunningAgentServer> {
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
-  const turns = new AgentTurns(registry, defaultConfiguration());
+  const turns = new AgentTurns(registry, configuration);
   const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, resolve);
@@ -697,7 +701,7 @@ function viewOf(stored: MemoryConversation): Conversation {
 }
 
 /** A turn the fake gateway received, with the listener that reports about it. */
-export type GivenTurn = { agent: string; turn: TurnStart; listener: TurnListener };
+export type GivenTurn = { agent: string; turn: ConfiguredTurn; listener: TurnListener };
 
 /** An agent's side played by the test: it records the turns and the stops it receives. */
 export class FakeTurnGateway implements TurnGateway {
@@ -723,7 +727,7 @@ export class FakeTurnGateway implements TurnGateway {
   }
 
   /** Records the turn. */
-  start(agent: string, turn: TurnStart, listener: TurnListener): boolean {
+  start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean {
     const given = { agent, turn, listener };
     this.given.push(given);
     this.onStart(given);
@@ -1241,21 +1245,19 @@ export function sharingConfiguration(): RepositoryConfiguration {
   };
 }
 
-/** A turn whose configuration holds one file for each of these texts. */
-export function turnWithFiles(...texts: string[]): TurnStart {
+/** A configuration that holds one file for each of these texts. */
+export function configurationWithFiles(...texts: string[]): TurnConfiguration {
   const files = texts.map((text, index) => ({
     path: `skills/s${index}/SKILL.md`,
     content: Buffer.from(text).toString("base64"),
     isExecutable: false,
   }));
-  return turnStartOf({
-    configuration: { commit: COMMIT, settings: { permissions: "all" }, files },
-  });
+  return { commit: COMMIT, settings: { permissions: "all" }, files };
 }
 
-/** The texts that a turn sent to an agent carries, undefined for a file known by its digest only. */
-export function contentsOf(turn: SentTurnStart): (string | undefined)[] {
-  const contents = turn.configuration?.files.map((file) => file.content) ?? [];
+/** The texts that a message to an agent carries, undefined for a file known by its digest only. */
+export function contentsOf(message: ConfigurationMessage | undefined): (string | undefined)[] {
+  const contents = message?.files.map((file) => file.content) ?? [];
   return contents.map((content) => {
     let text: string | undefined;
     if (content !== undefined) {
@@ -1263,4 +1265,26 @@ export function contentsOf(turn: SentTurnStart): (string | undefined)[] {
     }
     return text;
   });
+}
+
+/** Keeps every message that this socket receives from now on, parsed. */
+export function collectMessages(ws: WebSocket): unknown[] {
+  const messages: unknown[] = [];
+  ws.on("message", (data) => {
+    // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+    // eslint-disable-next-line @typescript-eslint/no-base-to-string
+    messages.push(JSON.parse(data.toString()));
+  });
+  return messages;
+}
+
+/** What this service gives the agent "demo", which must be usable. */
+export function readyConfiguration(service: ConfigurationService): {
+  configuration: TurnConfiguration;
+} {
+  const resolved = service.resolve("demo");
+  if (resolved.kind !== "ready") {
+    throw new Error("the agent has no configuration");
+  }
+  return { configuration: resolved.configuration };
 }
