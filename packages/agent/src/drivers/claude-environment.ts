@@ -2,6 +2,15 @@
 const CLAUDE_TOKEN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN";
 
 /**
+ * The variable that keeps Claude Code's sub-agents and commands in the foreground: the turn ends with
+ * Claude's first result, and its process soon after, so work left in the background would be lost.
+ */
+const NO_BACKGROUND_VARIABLE = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS";
+
+/** The value that turns on a variable of Claude Code. */
+const TURNED_ON = "1";
+
+/**
  * Starts of the names that are not passed on: Shepod's own, and those that would change the account
  * or send the token to another address (another credential, address, provider or host application).
  */
@@ -28,7 +37,10 @@ const REMOVED_NAMES = [
 /** Names that only choose a model, such as ANTHROPIC_MODEL: they are passed on. */
 const MODEL_VARIABLE = /^ANTHROPIC_(\w+_)?MODEL(_|$)/;
 
-/** The environment of Claude's process: this one, with the token as its only credential. */
+/**
+ * The environment of Claude's process: this one, with the token as its only credential, and with
+ * background work off whatever this environment says.
+ */
 export function claudeEnvironment(
   environment: NodeJS.ProcessEnv,
   token: string,
@@ -42,5 +54,6 @@ export function claudeEnvironment(
     }
   }
   kept[CLAUDE_TOKEN_VARIABLE] = token;
+  kept[NO_BACKGROUND_VARIABLE] = TURNED_ON;
   return kept;
 }

@@ -101,6 +101,7 @@ describe("ClaudeDriver.runTurn", () => {
       PATH: "/bin",
       CLAUDE_CONFIG_DIR: "/config",
       CLAUDE_CODE_OAUTH_TOKEN: CLAUDE_TOKEN,
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     });
   });
 

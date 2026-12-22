@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { claudeEnvironment } from "../../../src/drivers/claude-environment.ts";
 
+/** What is always added: the token, and no work in the background. */
+const ADDED = { CLAUDE_CODE_OAUTH_TOKEN: "token", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" };
+
 describe("claudeEnvironment", () => {
-  it("keeps the environment and adds the token, without changing the one it was given", () => {
+  it("keeps the environment and adds its own variables, without changing the one it was given", () => {
     const environment = {
       PATH: "/bin",
       HOME: "/home/node",
@@ -12,14 +15,19 @@ describe("claudeEnvironment", () => {
     };
     expect(claudeEnvironment(environment, "token")).toEqual({
       ...environment,
-      CLAUDE_CODE_OAUTH_TOKEN: "token",
+      ...ADDED,
     });
     expect(environment).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
   });
 
   it("replaces an inherited token", () => {
     const environment = { CLAUDE_CODE_OAUTH_TOKEN: "other" };
-    expect(claudeEnvironment(environment, "token")).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "token" });
+    expect(claudeEnvironment(environment, "token")).toEqual(ADDED);
+  });
+
+  it.each(["0", "", "false"])("turns background work off, though it was given as %j", (value) => {
+    const environment = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: value };
+    expect(claudeEnvironment(environment, "token")).toEqual(ADDED);
   });
 
   it.each([
@@ -48,7 +56,7 @@ describe("claudeEnvironment", () => {
   ])("does not pass %s on", (name) => {
     expect(claudeEnvironment({ PATH: "/bin", [name]: "x" }, "token")).toEqual({
       PATH: "/bin",
-      CLAUDE_CODE_OAUTH_TOKEN: "token",
+      ...ADDED,
     });
   });
 

@@ -29,6 +29,10 @@ export class ClaudeAnswer {
     if (missingText !== "") {
       events.push(...this.#addText(missingText));
     }
+    if (message.type === "assistant") {
+      // A block has ended: its last letters must not wait for the next one, maybe a long tool call.
+      events.push(...toTextEvents(this.#redactor.release()));
+    }
     for (const event of translate(message)) {
       if (event.kind === AgentEventKind.textDelta) {
         this.#streamed += event.text;
