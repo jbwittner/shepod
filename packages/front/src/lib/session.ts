@@ -24,7 +24,7 @@ export const SignInResult = {
 export type SignInResultValue = (typeof SignInResult)[keyof typeof SignInResult];
 
 /** Header that tells the core the body is JSON. */
-const JSON_HEADERS = { "content-type": "application/json" };
+export const JSON_HEADERS = { "content-type": "application/json" };
 
 /** Whether the visitor is signed in, as the core answers GET /api/session. */
 export const SessionStatus = {

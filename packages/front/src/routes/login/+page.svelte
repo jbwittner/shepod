@@ -1,7 +1,7 @@
 <script lang="ts">
   import ShepodMark from "#lib/components/ShepodMark.svelte";
   import ThemePicker from "#lib/components/ThemePicker.svelte";
-  import { FrontPath, SessionStatus, signIn, signInMessage, SignInResult } from "#lib/session.ts";
+  import { SessionStatus, signIn, signInMessage, SignInResult } from "#lib/session.ts";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -25,7 +25,7 @@
     const result = await signIn(token, fetch);
     message = signInMessage(result);
     if (result === SignInResult.signedIn) {
-      await goto(resolve(FrontPath.home), { refreshAll: true });
+      await goto(resolve("/(app)"), { refreshAll: true });
     }
     isSigningIn = false;
   }

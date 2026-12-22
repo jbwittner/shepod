@@ -1,19 +1,48 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { type AddressInfo, createServer, type Socket } from "node:net";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Hello, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
+import {
+  type AgentEvent,
+  type ApiError,
+  type Conversation,
+  type ConversationEvent,
+  ConversationEventSchema,
+  type Hello,
+  isFinalEvent,
+  PROTOCOL_VERSION,
+  type TurnStart,
+} from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { DataSource } from "typeorm";
 import { vi } from "vitest";
 import WebSocket from "ws";
 
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
+import { AgentTurns } from "../src/agents/agent-turns.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
+import {
+  ConversationStore,
+  type CreatedConversation,
+  type NewConversation,
+  type StartedTurn,
+  StoreUnavailableError,
+} from "../src/conversations/conversation-store.ts";
+import {
+  ConversationsService,
+  type TurnGateway,
+  type TurnListener,
+} from "../src/conversations/conversations.service.ts";
+import { type EventContent, eventContentOf } from "../src/conversations/event-content.ts";
+import { EventStream } from "../src/conversations/event-stream.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
+import { databaseOptions } from "../src/database/database-options.ts";
+import { TypeormConversationStore } from "../src/database/typeorm-conversation-store.ts";
 
 /** The token of each agent, as the core reads them from SHEPOD_CORE_TOKENS. */
 export function agentTokens(tokens: Record<string, string>): Map<string, string> {
@@ -39,6 +68,140 @@ export async function startPostgres(hostPort?: number): Promise<StartedPostgreSq
     container = container.withExposedPorts({ container: POSTGRES_PORT, host: hostPort });
   }
   return container.start();
+}
+
+/** An open store on a Postgres of its own; stop() closes both. */
+export type RunningStore = {
+  store: TypeormConversationStore;
+  dataSource: DataSource;
+  url: string;
+  stop(): Promise<void>;
+};
+
+/** Starts a real Postgres and opens a store on it, with the options and the migrations of the core. */
+export async function startStore(): Promise<RunningStore> {
+  const postgres = await startPostgres();
+  const url = postgres.getConnectionUri();
+  const dataSource = new DataSource(databaseOptions(url));
+  await dataSource.initialize();
+  const store = new TypeormConversationStore(dataSource);
+  await store.open("The core restarted, turn lost.");
+  const stop = async (): Promise<void> => {
+    if (dataSource.isInitialized) {
+      await dataSource.destroy();
+    }
+    await postgres.stop();
+  };
+  return { store, dataSource, url, stop };
+}
+
+/** The network between a core and its Postgres, which the test can silence or cut. */
+export type DatabaseProxy = {
+  /** The database's URL through the proxy. */
+  url: string;
+  /** Loses every byte from now on, both ways, without closing a connection. */
+  silence(): void;
+  /** Carries the bytes again; those lost stay lost. */
+  restore(): void;
+  /** Cuts the core's side of the next connection that sends COMMIT, which is kept for deliverCommit. */
+  holdNextCommit(): void;
+  /** Gives Postgres the COMMIT that was kept. */
+  deliverCommit(): void;
+  close(): void;
+};
+
+/** Starts a proxy on a free port, in front of the Postgres of this URL. */
+export async function startDatabaseProxy(databaseUrl: string): Promise<DatabaseProxy> {
+  const target = new URL(databaseUrl);
+  const sockets: Socket[] = [];
+  let isSilent = false;
+  let isHoldingCommit = false;
+  let deliver = (): void => {};
+  const server = createServer((client) => {
+    const postgres = connect(Number(target.port), target.hostname);
+    let isCommitHeld = false;
+    sockets.push(client, postgres);
+    client.on("data", (data) => {
+      if (isHoldingCommit && data.includes("COMMIT")) {
+        isHoldingCommit = false;
+        isCommitHeld = true;
+        deliver = (): void => {
+          postgres.write(data);
+        };
+        client.destroy();
+      } else if (!isSilent) {
+        postgres.write(data);
+      }
+    });
+    postgres.on("data", (data) => {
+      if (!isSilent) {
+        client.write(data);
+      }
+    });
+    client.on("close", () => {
+      if (!isCommitHeld) {
+        postgres.destroy();
+      }
+    });
+    postgres.on("close", () => client.destroy());
+    client.on("error", () => {});
+    postgres.on("error", () => {});
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const url = new URL(databaseUrl);
+  url.hostname = "127.0.0.1";
+  url.port = String((server.address() as AddressInfo).port);
+  return {
+    url: url.toString(),
+    silence: (): void => {
+      isSilent = true;
+    },
+    restore: (): void => {
+      isSilent = false;
+    },
+    holdNextCommit: (): void => {
+      isHoldingCommit = true;
+    },
+    deliverCommit: (): void => {
+      deliver();
+    },
+    close: (): void => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      server.close();
+    },
+  };
+}
+
+/** Opens another store on this URL, as a second core would; the caller destroys its data source. */
+export async function openStore(
+  url: string,
+): Promise<{ store: TypeormConversationStore; dataSource: DataSource }> {
+  const dataSource = new DataSource(databaseOptions(url));
+  await dataSource.initialize();
+  const store = new TypeormConversationStore(dataSource);
+  await store.open("The core restarted, turn lost.");
+  return { store, dataSource };
+}
+
+/** A store whose data source never connected, as before Postgres first answers. */
+export function unconnectedStore(): TypeormConversationStore {
+  return new TypeormConversationStore(new DataSource(databaseOptions(UNUSED_DATABASE_URL)));
+}
+
+/** A new conversation with random identifiers, with the given fields replaced. */
+export function newConversation(overrides: Partial<NewConversation> = {}): NewConversation {
+  return {
+    id: randomUUID(),
+    agent: "demo",
+    title: "Hello",
+    turnId: randomUUID(),
+    text: "Hello",
+    ...overrides,
+  };
 }
 
 /** Polls this URL until it answers with this status; throws after the delay, with the last status. */
@@ -90,6 +253,7 @@ export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Pro
     config: testConfig(),
     registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
+    conversationStore: new InMemoryConversationStore(),
     databaseUrl: UNUSED_DATABASE_URL,
     frontToken: TEST_FRONT_TOKEN,
     ...overrides,
@@ -111,23 +275,72 @@ export function frontEndDir(indexHtml: string): string {
   return dir;
 }
 
-/** A connection of the given instance whose close() is a spy, as the registry receives it. */
-export function fakeConnection(instanceId: string): AgentConnection {
-  return { instanceId, agentVersion: "0.0.0", protocolVersion: 1, close: vi.fn() };
+/** A connection of the given instance whose send() and close() are spies, with the given fields replaced. */
+export function fakeConnection(
+  instanceId: string,
+  overrides: Partial<AgentConnection> = {},
+): AgentConnection {
+  return {
+    instanceId,
+    agentVersion: "0.0.0",
+    protocolVersion: PROTOCOL_VERSION,
+    missing: [],
+    send: vi.fn(),
+    close: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** A turn_start as the core sends it, for a new conversation and a new turn. */
+export function turnStartOf(overrides: Partial<TurnStart> = {}): TurnStart {
+  return {
+    type: "turn_start",
+    conversationId: randomUUID(),
+    turnId: randomUUID(),
+    text: "Hello",
+    hasHistory: false,
+    ...overrides,
+  };
+}
+
+/** A listener of a turn whose two methods are spies. */
+export function spyListener(): TurnListener {
+  return { onEvent: vi.fn(), onLost: vi.fn() };
+}
+
+/** The turns of the agent "demo", which is online through a fake connection, all visible to the test. */
+export type TurnsUnderTest = {
+  registry: AgentRegistry;
+  turns: AgentTurns;
+  connection: AgentConnection;
+};
+
+/** Builds the turns of an online agent whose connection has these fields replaced. */
+export function turnsUnderTest(overrides: Partial<AgentConnection> = {}): TurnsUnderTest {
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
+  const connection = fakeConnection("i1", overrides);
+  registry.accept("demo", connection);
+  return { registry, turns: new AgentTurns(registry), connection };
 }
 
 /** A running agents' server for the agent "demo" (token "token-demo"), on a free local port. */
-export type RunningAgentServer = { url: string; registry: AgentRegistry; agents: AgentServer };
+export type RunningAgentServer = {
+  url: string;
+  registry: AgentRegistry;
+  turns: AgentTurns;
+  agents: AgentServer;
+};
 
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
 export async function startAgentServer(): Promise<RunningAgentServer> {
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
-  const agents = createAgentServer(registry);
+  const turns = new AgentTurns(registry);
+  const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, "127.0.0.1", resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
-  return { url: `ws://127.0.0.1:${port}`, registry, agents };
+  return { url: `ws://127.0.0.1:${port}`, registry, turns, agents };
 }
 
 /** A valid hello of the agent "demo", with the given fields replaced. */
@@ -190,6 +403,17 @@ export function connectAgent(
   });
 }
 
+/** Resolves with the next message this socket receives, parsed; ask for it before it can arrive. */
+export function nextMessage(ws: WebSocket): Promise<unknown> {
+  return new Promise((resolve) => {
+    ws.once("message", (data) => {
+      // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      resolve(JSON.parse(data.toString()));
+    });
+  });
+}
+
 /** Resolves with "ping" when the core pings this socket, or with the close code if it closes first. */
 export function nextPingOrClose(ws: WebSocket): Promise<"ping" | number> {
   return new Promise((resolve) => {
@@ -247,4 +471,392 @@ export async function startSilentServer(): Promise<SilentServer> {
     server.close();
   };
   return { port, close };
+}
+
+/** A turn as InMemoryConversationStore keeps it. */
+type MemoryTurn = { id: string; text: string; state: "queued" | "running" | "completed" | "ended" };
+
+/** A conversation as InMemoryConversationStore keeps it. */
+type MemoryConversation = {
+  conversation: Conversation;
+  turns: MemoryTurn[];
+  events: ConversationEvent[];
+};
+
+/** The conversations in memory, with the same rules as in Postgres, and failures on demand. */
+export class InMemoryConversationStore extends ConversationStore {
+  readonly #conversations = new Map<string, MemoryConversation>();
+  /** Makes every call fail: before it does anything, or for a write after it was committed. */
+  failure: "none" | "before" | "after_commit" = "none";
+
+  /** Creates a conversation with its first message, as a turn that waits. */
+  override create(input: NewConversation): Promise<CreatedConversation> {
+    return this.#write(() => {
+      const now = new Date().toISOString();
+      const { id, agent, title, turnId, text } = input;
+      const stored: MemoryConversation = {
+        conversation: { id, agent, title, state: "idle", createdAt: now, updatedAt: now },
+        turns: [{ id: turnId, text, state: "queued" }],
+        events: [],
+      };
+      this.#conversations.set(id, stored);
+      const event = storeInMemory(stored, turnId, { kind: "user_message", text });
+      return { conversation: viewOf(stored), event };
+    });
+  }
+
+  /** The most recently active conversations first. */
+  override list(): Promise<Conversation[]> {
+    return this.#read(() => {
+      const conversations = [...this.#conversations.values()].map(viewOf);
+      return conversations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    });
+  }
+
+  /** The conversation with this id; undefined when there is none. */
+  override find(id: string): Promise<Conversation | undefined> {
+    return this.#read(() => {
+      let found: Conversation | undefined;
+      const stored = this.#conversations.get(id);
+      if (stored !== undefined) {
+        found = viewOf(stored);
+      }
+      return found;
+    });
+  }
+
+  /** Adds a message to an existing conversation, as a turn that waits. */
+  override addTurn(id: string, turnId: string, text: string): Promise<ConversationEvent> {
+    return this.#write(() => {
+      const stored = this.#conversations.get(id);
+      if (stored === undefined) {
+        throw new StoreUnavailableError("unknown", false);
+      }
+      stored.turns.push({ id: turnId, text, state: "queued" });
+      return storeInMemory(stored, turnId, { kind: "user_message", text });
+    });
+  }
+
+  /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
+  override startNextTurn(id: string): Promise<StartedTurn | undefined> {
+    return this.#write(() => {
+      let started: StartedTurn | undefined;
+      const stored = this.#conversations.get(id);
+      const isRunning = stored?.turns.some((turn) => turn.state === "running") ?? false;
+      const next = stored?.turns.find((turn) => turn.state === "queued");
+      if (stored !== undefined && next !== undefined && !isRunning) {
+        next.state = "running";
+        const hasHistory = stored.turns.some((turn) => turn.state === "completed");
+        const event = storeInMemory(stored, next.id, { kind: "turn_started" });
+        started = { turnId: next.id, text: next.text, hasHistory, event };
+      }
+      return started;
+    });
+  }
+
+  /** Stores an event of a running turn; a final one also ends it. */
+  override append(
+    id: string,
+    turnId: string,
+    event: AgentEvent,
+  ): Promise<ConversationEvent | undefined> {
+    return this.#write(() => {
+      let appended: ConversationEvent | undefined;
+      const stored = this.#conversations.get(id);
+      const turn = stored?.turns.find((each) => each.id === turnId && each.state === "running");
+      if (stored !== undefined && turn !== undefined) {
+        if (event.kind === "completed") {
+          turn.state = "completed";
+        } else if (isFinalEvent(event)) {
+          turn.state = "ended";
+        }
+        appended = storeInMemory(stored, turnId, eventContentOf(event));
+      }
+      return appended;
+    });
+  }
+
+  /** Fails the queued and running turns of one conversation, or of all of them. */
+  override failUnfinished(message: string, id?: string): Promise<ConversationEvent[]> {
+    return this.#write(() => {
+      const events: ConversationEvent[] = [];
+      for (const [conversationId, stored] of this.#conversations) {
+        const isConcerned = id === undefined || id === conversationId;
+        for (const turn of stored.turns) {
+          const isUnfinished = turn.state === "queued" || turn.state === "running";
+          if (isConcerned && isUnfinished) {
+            turn.state = "ended";
+            events.push(storeInMemory(stored, turn.id, { kind: "turn_failed", message }));
+          }
+        }
+      }
+      return events;
+    });
+  }
+
+  /** The events that follow this number, in order, at most this many. */
+  override eventsAfter(id: string, number: number, limit: number): Promise<ConversationEvent[]> {
+    return this.#read(() => this.storedEvents(id).slice(number, number + limit));
+  }
+
+  /** The number of the conversation's last event; 0 when it has none. */
+  override lastEventNumber(id: string): Promise<number> {
+    return this.#read(() => this.storedEvents(id).length);
+  }
+
+  /** What is stored for this conversation, read at once even while the store fails. */
+  storedEvents(id: string): ConversationEvent[] {
+    return [...(this.#conversations.get(id)?.events ?? [])];
+  }
+
+  /** The ids of the stored conversations, read at once even while the store fails. */
+  storedIds(): string[] {
+    return [...this.#conversations.keys()];
+  }
+
+  /** Runs a read, which fails in the same cases as a write. */
+  async #read<Result>(work: () => Result): Promise<Result> {
+    await Promise.resolve();
+    if (this.failure !== "none") {
+      throw new StoreUnavailableError("ECONNREFUSED", false);
+    }
+    return work();
+  }
+
+  /** Runs a write, and fails before or after it when asked to. */
+  async #write<Result>(work: () => Result): Promise<Result> {
+    await Promise.resolve();
+    if (this.failure === "before") {
+      throw new StoreUnavailableError("ECONNREFUSED", false);
+    }
+    const result = work();
+    if (this.failure === "after_commit") {
+      throw new StoreUnavailableError("ECONNRESET", true);
+    }
+    return result;
+  }
+}
+
+/** Adds an event with the next number to a conversation in memory. */
+function storeInMemory(
+  stored: MemoryConversation,
+  turnId: string,
+  content: EventContent,
+): ConversationEvent {
+  const at = new Date().toISOString();
+  const event: ConversationEvent = {
+    number: stored.events.length + 1,
+    at,
+    turnId,
+    ...content,
+  };
+  stored.events.push(event);
+  stored.conversation.updatedAt = at;
+  return event;
+}
+
+/** The front end's view of a conversation in memory. */
+function viewOf(stored: MemoryConversation): Conversation {
+  const isRunning = stored.turns.some((turn) => turn.state === "running");
+  return { ...stored.conversation, state: isRunning ? "running" : "idle" };
+}
+
+/** A turn the fake gateway received, with the listener that reports about it. */
+export type GivenTurn = { agent: string; turn: TurnStart; listener: TurnListener };
+
+/** An agent's side played by the test: it records the turns and the stops it receives. */
+export class FakeTurnGateway implements TurnGateway {
+  /** The refusal it answers; undefined when the agent can take a turn. */
+  refused: ApiError | undefined;
+  /** What start() answers. */
+  isTakingTurns = true;
+  /** Called by start() before it answers, for what happens meanwhile. */
+  onStart: (given: GivenTurn) => void = () => {};
+  readonly given: GivenTurn[] = [];
+  readonly stops: { agent: string; turnId: string }[] = [];
+
+  /** The refusal the test chose. */
+  refusal(_agent: string): ApiError | undefined {
+    return this.refused;
+  }
+
+  /** Records the turn. */
+  start(agent: string, turn: TurnStart, listener: TurnListener): boolean {
+    const given = { agent, turn, listener };
+    this.given.push(given);
+    this.onStart(given);
+    return this.isTakingTurns;
+  }
+
+  /** Records the stop. */
+  stop(agent: string, turnId: string): void {
+    this.stops.push({ agent, turnId });
+  }
+
+  /** The turn given at this position, from 0; throws when there is none. */
+  turnAt(index: number): GivenTurn {
+    const given = this.given[index];
+    if (given === undefined) {
+      throw new Error(`only ${this.given.length} turns were given`);
+    }
+    return given;
+  }
+}
+
+/** The conversations' service on an in-memory store and a fake gateway, all visible to the test. */
+export type ServiceUnderTest = {
+  service: ConversationsService;
+  store: InMemoryConversationStore;
+  gateway: FakeTurnGateway;
+  events: EventStream;
+};
+
+/** Builds a service with nothing stored and an agent that takes every turn. */
+export function serviceUnderTest(): ServiceUnderTest {
+  const store = new InMemoryConversationStore();
+  const gateway = new FakeTurnGateway();
+  const events = new EventStream();
+  const service = new ConversationsService(store, gateway, events);
+  return { service, store, gateway, events };
+}
+
+/** The events a subscriber received, in order. */
+export function followed(events: EventStream, conversationId: string): ConversationEvent[] {
+  const received: ConversationEvent[] = [];
+  events.subscribe(conversationId, {
+    onEvent: (event) => {
+      received.push(event);
+    },
+    onClose: () => {},
+  });
+  return received;
+}
+
+/** Lets the work already queued finish, with fake timers, without reaching any delay. */
+export async function settle(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+/** A core whose agent "demo" is online and takes turns, with a signed-in browser. */
+export type ConversationCore = {
+  core: RunningCore;
+  store: InMemoryConversationStore;
+  registry: AgentRegistry;
+  /** The fake connection of the agent, whose send() is a spy. */
+  connection: AgentConnection;
+  headers: Record<string, string>;
+};
+
+/** Starts a core on an in-memory store, with the agent "demo" online and the agent "away" offline. */
+export async function startConversationCore(
+  overrides: Partial<AgentConnection> = {},
+): Promise<ConversationCore> {
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
+  const connection = fakeConnection("i1", overrides);
+  registry.accept("demo", connection);
+  const store = new InMemoryConversationStore();
+  const core = await startCore({ registry, conversationStore: store });
+  return { core, store, registry, connection, headers: await signIn(core) };
+}
+
+/** Posts this JSON body with these headers. */
+export function postJson(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+): Promise<Response> {
+  return fetch(url, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** What separates two frames of an SSE stream. */
+const FRAME_END = "\n\n";
+
+/** A browser that follows a conversation: it reads the SSE frames one by one. */
+export class BrowserStream {
+  readonly response: Response;
+  readonly #reader: ReadableStreamDefaultReader<string>;
+  readonly #abort: AbortController;
+  #text = "";
+
+  /** A browser that received this response, and leaves with this controller. */
+  constructor(response: Response, abort: AbortController) {
+    if (response.body === null) {
+      throw new Error("the response has no body");
+    }
+    this.response = response;
+    this.#reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    this.#abort = abort;
+  }
+
+  /** The next frame, without its end; undefined once the core ended the stream. */
+  async nextFrame(): Promise<string | undefined> {
+    let isOver = false;
+    while (!isOver && !this.#text.includes(FRAME_END)) {
+      const { value, done } = await this.#reader.read();
+      this.#text += value ?? "";
+      isOver = done;
+    }
+    let frame: string | undefined;
+    if (!isOver) {
+      const end = this.#text.indexOf(FRAME_END);
+      frame = this.#text.slice(0, end);
+      this.#text = this.#text.slice(end + FRAME_END.length);
+    }
+    return frame;
+  }
+
+  /** The next events, this many or fewer if the stream ends; throws when an id is not its event's number. */
+  async read(count: number): Promise<ConversationEvent[]> {
+    const events: ConversationEvent[] = [];
+    let isOver = false;
+    while (!isOver && events.length < count) {
+      const frame = await this.nextFrame();
+      isOver = frame === undefined;
+      if (frame !== undefined && !frame.startsWith(":")) {
+        const [, id, data] = /^id: (\d+)\ndata: (.*)$/.exec(frame) ?? [];
+        const event = ConversationEventSchema.parse(JSON.parse(data ?? "null"));
+        if (Number(id) !== event.number) {
+          throw new Error(`the event ${event.number} has the id ${id}`);
+        }
+        events.push(event);
+      }
+    }
+    return events;
+  }
+
+  /** Closes the connection, as a browser that leaves the page. */
+  leave(): void {
+    this.#abort.abort();
+  }
+}
+
+/** Follows this conversation, after this event when given; resolves with the headers of the answer. */
+export async function followConversation(
+  core: RunningCore,
+  headers: Record<string, string>,
+  id: string,
+  lastEventId?: string,
+): Promise<BrowserStream> {
+  const abort = new AbortController();
+  const allHeaders = { ...headers };
+  if (lastEventId !== undefined) {
+    allHeaders["last-event-id"] = lastEventId;
+  }
+  const url = `${core.url}/api/conversations/${id}/events`;
+  const response = await fetch(url, { headers: allHeaders, signal: abort.signal });
+  return new BrowserStream(response, abort);
+}
+
+/** The numbers of these events. */
+export function numbersOf(events: ConversationEvent[]): number[] {
+  return events.map((event) => event.number);
+}
+
+/** The whole numbers from the first to the last, both included. */
+export function range(first: number, last: number): number[] {
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
 }

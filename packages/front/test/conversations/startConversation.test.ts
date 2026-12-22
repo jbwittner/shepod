@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+
+import { startConversation } from "../../src/lib/conversations.ts";
+import { answering, conversationOf, unreachable } from "../helpers.ts";
+
+describe("startConversation", () => {
+  it("posts the agent and the message as written, and gives the new conversation", async () => {
+    const conversation = conversationOf();
+    const core = answering(201, conversation);
+    expect(await startConversation("demo", " Hello\n", core.fetcher)).toEqual({
+      ok: true,
+      value: conversation,
+    });
+    expect(core.sent).toEqual([
+      {
+        path: "/api/conversations",
+        method: "POST",
+        body: JSON.stringify({ agent: "demo", text: " Hello\n" }),
+      },
+    ]);
+  });
+
+  it("gives the core's message when the agent cannot take it", async () => {
+    const core = answering(409, {
+      code: "agent_not_ready",
+      message: 'The agent "demo" is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN.',
+    });
+    expect(await startConversation("demo", "Hello", core.fetcher)).toEqual({
+      ok: false,
+      message: 'The agent "demo" is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN.',
+    });
+  });
+
+  it("says that the core does not know the agent", async () => {
+    expect(await startConversation("gone", "Hello", answering(404).fetcher)).toEqual({
+      ok: false,
+      message: "The core no longer knows this agent.",
+    });
+  });
+
+  it("refuses an empty message without asking the core", async () => {
+    const core = answering(201, conversationOf());
+    expect(await startConversation("demo", " \n", core.fetcher)).toEqual({
+      ok: false,
+      message: "Write a message first.",
+    });
+    expect(core.sent).toEqual([]);
+  });
+
+  it("never throws: says so when the core does not answer, or breaks the contract", async () => {
+    const message = "The core cannot be reached. Try again in a moment.";
+    expect(await startConversation("demo", "Hello", unreachable())).toEqual({ ok: false, message });
+    expect(await startConversation("demo", "Hello", answering(201, {}).fetcher)).toEqual({
+      ok: false,
+      message: "The core gave an answer this page does not understand. Reload the page.",
+    });
+  });
+});

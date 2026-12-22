@@ -1,0 +1,111 @@
+<script lang="ts">
+  import { onDestroy } from "svelte";
+
+  import { agentProblem } from "#lib/agent-label.ts";
+  import AgentCard from "#lib/components/AgentCard.svelte";
+  import MessageInput from "#lib/components/MessageInput.svelte";
+  import { startConversation } from "#lib/conversations.ts";
+  import { getWorkspace } from "#lib/workspace.ts";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
+
+  const workspace = getWorkspace();
+
+  let chosenName = $state<string | undefined>(undefined);
+  let hasLeft = false;
+
+  const agents = $derived(workspace.agents ?? []);
+  const chosen = $derived(agents.find((agent) => agent.name === chosenName));
+  /** Why the chosen agent can no longer take a message; undefined while it can. */
+  const chosenProblem = $derived.by(() => {
+    let problem: string | undefined;
+    if (chosen !== undefined) {
+      problem = agentProblem(chosen);
+    }
+    return problem;
+  });
+
+  // Chosen once, never replaced: a message must not go to another agent because this one left.
+  $effect(() => {
+    const available = agents.find((agent) => agentProblem(agent) === undefined);
+    if (chosenName === undefined && available !== undefined) {
+      chosenName = available.name;
+    }
+  });
+
+  onDestroy(() => {
+    hasLeft = true;
+  });
+
+  /** Starts the conversation and goes to it, unless the visitor went elsewhere meanwhile. */
+  async function start(text: string): Promise<string | undefined> {
+    let refusal: string | undefined;
+    if (chosenName === undefined) {
+      refusal = "Choose an agent first.";
+    } else if (chosenProblem !== undefined) {
+      refusal = chosenProblem;
+    } else {
+      const result = await startConversation(chosenName, text, fetch);
+      void workspace.refresh();
+      if (!result.ok) {
+        refusal = result.message;
+      } else if (!hasLeft) {
+        await goto(resolve("/(app)/conversations/[id]", { id: result.value.id }));
+      }
+    }
+    return refusal;
+  }
+</script>
+
+<svelte:head>
+  <title>New conversation · shepod</title>
+</svelte:head>
+
+<div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-8 md:py-14">
+  <div class="mx-auto flex w-full max-w-[780px] flex-col gap-6">
+    <div>
+      <h1 class="m-0 text-[28px] font-bold">New conversation</h1>
+      <p id="choice" class="m-0 mt-1 text-muted">Which agent do you want to talk to?</p>
+    </div>
+
+    {#if workspace.agents === undefined}
+      <p class="m-0 text-muted">Loading the agents…</p>
+    {:else if agents.length === 0}
+      <p class="m-0 text-muted">
+        No agent declared in the core's <code class="font-mono">SHEPOD_CORE_TOKENS</code>.
+      </p>
+    {:else}
+      <div
+        role="group"
+        aria-labelledby="choice"
+        class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      >
+        {#each agents as agent (agent.name)}
+          <AgentCard
+            {agent}
+            isChosen={agent.name === chosenName && chosenProblem === undefined}
+            onchoose={() => {
+              chosenName = agent.name;
+            }}
+          />
+        {/each}
+      </div>
+    {/if}
+
+    {#if chosen !== undefined && chosenProblem !== undefined}
+      <p role="alert" class="m-0 text-[13px] text-warning">
+        {chosen.name} can no longer take a message: choose another agent, or wait for it.
+      </p>
+    {/if}
+
+    <MessageInput
+      label="First message"
+      placeholder="Describe the task…"
+      rows={4}
+      agent={chosenName}
+      sendLabel="Start"
+      sendingLabel="Starting…"
+      onsend={start}
+    />
+  </div>
+</div>

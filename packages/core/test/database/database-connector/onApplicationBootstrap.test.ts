@@ -3,7 +3,9 @@ import { DataSource } from "typeorm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DatabaseConnector } from "../../../src/database/database-connector.ts";
-import { startPostgres } from "../../helpers.ts";
+import { databaseOptions } from "../../../src/database/database-options.ts";
+import { TypeormConversationStore } from "../../../src/database/typeorm-conversation-store.ts";
+import { newConversation, startDatabaseProxy, startPostgres } from "../../helpers.ts";
 
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
@@ -40,8 +42,12 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
     "connects to Postgres in the background",
     async () => {
       postgres = await startPostgres();
-      const dataSource = new DataSource({ type: "postgres", url: postgres.getConnectionUri() });
-      connector = new DatabaseConnector(dataSource, TEST_RETRY_DELAY_MS);
+      const dataSource = new DataSource(databaseOptions(postgres.getConnectionUri()));
+      connector = new DatabaseConnector(
+        dataSource,
+        new TypeormConversationStore(dataSource),
+        TEST_RETRY_DELAY_MS,
+      );
       connector.onApplicationBootstrap();
       await eventually(() => dataSource.isInitialized);
       expect(await dataSource.query("SELECT 1 AS one")).toEqual([{ one: 1 }]);
@@ -56,8 +62,10 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
       const output = vi.spyOn(console, "log").mockImplementation(() => {});
       const wrongPassword = "wrong-password-7c9e";
       const url = postgres.getConnectionUri().replace(/:[^:@/]+@/, `:${wrongPassword}@`);
+      const dataSource = new DataSource(databaseOptions(url));
       connector = new DatabaseConnector(
-        new DataSource({ type: "postgres", url }),
+        dataSource,
+        new TypeormConversationStore(dataSource),
         TEST_RETRY_DELAY_MS,
       );
       connector.onApplicationBootstrap();
@@ -68,6 +76,80 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
       for (const line of lines) {
         expect(line).not.toContain(wrongPassword);
       }
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "fails the turns of the previous run before the store accepts calls, and retries that recovery",
+    async () => {
+      postgres = await startPostgres();
+      const output = vi.spyOn(console, "log").mockImplementation(() => {});
+      const previousSource = new DataSource(databaseOptions(postgres.getConnectionUri()));
+      await previousSource.initialize();
+      const previousStore = new TypeormConversationStore(previousSource);
+      await previousStore.open("unused");
+      const input = newConversation();
+      await previousStore.create(input);
+      await previousStore.startNextTurn(input.id);
+      // Postgres answers, but the recovery fails until the table is back.
+      await previousSource.query("ALTER TABLE turns RENAME TO turns_away");
+
+      const dataSource = new DataSource(databaseOptions(postgres.getConnectionUri()));
+      const store = new TypeormConversationStore(dataSource);
+      const connections = vi.spyOn(dataSource, "initialize");
+      connector = new DatabaseConnector(dataSource, store, TEST_RETRY_DELAY_MS);
+      connector.onApplicationBootstrap();
+      await eventually(() => connections.mock.calls.length > 1);
+      await expect(store.find(input.id)).rejects.toMatchObject({ code: "not_connected" });
+      const lines = output.mock.calls.map((call) => String(call[0]));
+      expect(lines[0]).toContain('"code":"42P01"');
+      expect(lines.join()).not.toContain('"msg":"database connected"');
+
+      await previousSource.query("ALTER TABLE turns_away RENAME TO turns");
+      await previousSource.destroy();
+      await eventually(() => output.mock.calls.join().includes('"msg":"database connected"'));
+      expect(await store.find(input.id)).toMatchObject({ state: "idle" });
+      expect(await store.eventsAfter(input.id, 2, 10)).toMatchObject([
+        { number: 3, kind: "turn_failed", message: "The core restarted, turn lost." },
+      ]);
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "tries again when the database goes silent while it connects or recovers",
+    async () => {
+      postgres = await startPostgres();
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const proxy = await startDatabaseProxy(postgres.getConnectionUri());
+      const dataSource = new DataSource(databaseOptions(proxy.url));
+      const store = new TypeormConversationStore(dataSource);
+      const open = store.open.bind(store);
+      const opening = vi.spyOn(store, "open").mockImplementationOnce((message) => {
+        proxy.silence();
+        return open(message);
+      });
+      const migrating = vi.spyOn(dataSource, "runMigrations").mockImplementationOnce(() => {
+        proxy.silence();
+        return dataSource.runMigrations();
+      });
+      connector = new DatabaseConnector(dataSource, store, TEST_RETRY_DELAY_MS);
+      connector.onApplicationBootstrap();
+      const connections = vi.spyOn(dataSource, "initialize");
+      for (const step of [migrating, opening]) {
+        await vi.waitFor(() => {
+          expect(step).toHaveBeenCalled();
+        }, 10_000);
+        const attempts = connections.mock.calls.length;
+        await vi.waitFor(() => {
+          expect(connections.mock.calls.length).toBeGreaterThan(attempts);
+        }, 20_000);
+        proxy.restore();
+      }
+      await vi.waitFor(() => store.list(), 20_000);
+      await connector.beforeApplicationShutdown();
+      proxy.close();
     },
     POSTGRES_TEST_TIMEOUT_MS,
   );

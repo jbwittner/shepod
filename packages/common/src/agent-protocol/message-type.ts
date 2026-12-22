@@ -2,4 +2,7 @@
 export const MessageType = {
   hello: "hello",
   welcome: "welcome",
+  turnStart: "turn_start",
+  turnStop: "turn_stop",
+  turnEvent: "turn_event",
 } as const;

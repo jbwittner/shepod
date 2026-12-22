@@ -1,0 +1,169 @@
+import { type ConversationEvent, ConversationEventKind } from "@jbwittner/shepod-common";
+
+/** States of a turn as the page shows it. */
+export const TurnState = {
+  waiting: "waiting",
+  running: "running",
+  completed: "completed",
+  stopped: "stopped",
+  failed: "failed",
+} as const;
+
+/** One of the values of TurnState. */
+export type TurnStateValue = (typeof TurnState)[keyof typeof TurnState];
+
+/** Kinds of the blocks of an answer. */
+export const BlockKind = { text: "text", tool: "tool", contextLost: "context_lost" } as const;
+
+/** States of a tool the agent uses. */
+export const ToolState = { running: "running", done: "done", failed: "failed" } as const;
+
+/** One of the values of ToolState. */
+export type ToolStateValue = (typeof ToolState)[keyof typeof ToolState];
+
+/** A piece of an answer: a text, a tool, or the notice that the agent forgot the conversation. */
+export type TurnBlock =
+  | { kind: typeof BlockKind.text; text: string }
+  | {
+      kind: typeof BlockKind.tool;
+      toolUseId: string;
+      name: string;
+      summary: string;
+      state: ToolStateValue;
+    }
+  | { kind: typeof BlockKind.contextLost };
+
+/** A user's message and its answer so far; error is set when the turn failed. */
+export type TurnView = {
+  turnId: string;
+  message: string;
+  state: TurnStateValue;
+  error?: string;
+  /** The exact names of the models that answered, each once, in order. */
+  models: string[];
+  blocks: TurnBlock[];
+};
+
+/** A conversation as its events tell it, up to the event of this number. */
+export type ConversationView = { lastNumber: number; turns: TurnView[] };
+
+/** A conversation before its first event. */
+export const EMPTY_VIEW: ConversationView = { lastNumber: 0, turns: [] };
+
+/**
+ * The view after this event. An event the view already holds gives the same view back; the turns and
+ * blocks the event is not about stay the same objects, so that the page draws only what changed.
+ */
+export function applyEvent(view: ConversationView, event: ConversationEvent): ConversationView {
+  let next = view;
+  const isNew = event.number > view.lastNumber;
+  if (isNew && event.kind === ConversationEventKind.userMessage) {
+    const turn: TurnView = {
+      turnId: event.turnId,
+      message: event.text,
+      state: TurnState.waiting,
+      models: [],
+      blocks: [],
+    };
+    next = { lastNumber: event.number, turns: [...view.turns, turn] };
+  } else if (isNew) {
+    const turns = view.turns.map((turn) => {
+      let updated = turn;
+      if (turn.turnId === event.turnId) {
+        updated = updateTurn(turn, event);
+      }
+      return updated;
+    });
+    next = { lastNumber: event.number, turns };
+  }
+  return next;
+}
+
+/** The turn after this event, which is about it; the same turn for a kind that changes nothing. */
+function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
+  let updated = turn;
+  if (event.kind === ConversationEventKind.turnStarted) {
+    updated = { ...turn, state: TurnState.running };
+  } else if (event.kind === ConversationEventKind.text) {
+    const last = turn.blocks.at(-1);
+    if (last?.kind === BlockKind.text) {
+      const joined: TurnBlock = { kind: BlockKind.text, text: last.text + event.text };
+      updated = { ...turn, blocks: [...turn.blocks.slice(0, -1), joined] };
+    } else {
+      updated = { ...turn, blocks: [...turn.blocks, { kind: BlockKind.text, text: event.text }] };
+    }
+  } else if (event.kind === ConversationEventKind.toolStarted) {
+    const tool: TurnBlock = {
+      kind: BlockKind.tool,
+      toolUseId: event.toolUseId,
+      name: event.name,
+      summary: event.summary,
+      state: ToolState.running,
+    };
+    updated = { ...turn, blocks: [...turn.blocks, tool] };
+  } else if (event.kind === ConversationEventKind.toolFinished) {
+    const state = event.isError ? ToolState.failed : ToolState.done;
+    updated = { ...turn, blocks: finishTools(turn.blocks, state, event.toolUseId) };
+  } else if (event.kind === ConversationEventKind.contextLost) {
+    updated = { ...turn, blocks: [...turn.blocks, { kind: BlockKind.contextLost }] };
+  } else if (event.kind === ConversationEventKind.modelUsed) {
+    if (!turn.models.includes(event.model)) {
+      updated = { ...turn, models: [...turn.models, event.model] };
+    }
+  } else if (event.kind === ConversationEventKind.turnCompleted) {
+    updated = endTurn(turn, TurnState.completed);
+  } else if (event.kind === ConversationEventKind.turnStopped) {
+    updated = endTurn(turn, TurnState.stopped);
+  } else if (event.kind === ConversationEventKind.turnFailed) {
+    updated = { ...endTurn(turn, TurnState.failed), error: event.message };
+  }
+  return updated;
+}
+
+/** The turn once it ended in this state: a tool that never finished shows as failed. */
+function endTurn(turn: TurnView, state: TurnStateValue): TurnView {
+  return { ...turn, state, blocks: finishTools(turn.blocks, ToolState.failed) };
+}
+
+/** The blocks once the running tools have this state: the tool with this id, or all of them without an id. */
+function finishTools(blocks: TurnBlock[], state: ToolStateValue, toolUseId?: string): TurnBlock[] {
+  return blocks.map((block) => {
+    let finished = block;
+    if (block.kind === BlockKind.tool && block.state === ToolState.running) {
+      const isConcerned = toolUseId === undefined || block.toolUseId === toolUseId;
+      if (isConcerned) {
+        finished = { ...block, state };
+      }
+    }
+    return finished;
+  });
+}
+
+/** The turn in progress, the one "Stop the turn" ends; undefined when none runs. */
+export function runningTurn(view: ConversationView): TurnView | undefined {
+  return view.turns.find((turn) => turn.state === TurnState.running);
+}
+
+/** Whether a turn started or ended between these views, even both; a message that waits does not count. */
+export function isTurnChanged(before: ConversationView, after: ConversationView): boolean {
+  // Turns are only ever added at the end: a turn has the same place in both views.
+  return after.turns.some(
+    (turn, index) => turn.state !== TurnState.waiting && turn.state !== before.turns[index]?.state,
+  );
+}
+
+/** How the last turn that started goes, for a screen reader; empty before the first one. */
+export function announcementOf(view: ConversationView): string {
+  let text = "";
+  const last = view.turns.findLast((turn) => turn.state !== TurnState.waiting);
+  if (last?.state === TurnState.running) {
+    text = "The agent is answering.";
+  } else if (last?.state === TurnState.completed) {
+    text = "The answer is complete.";
+  } else if (last?.state === TurnState.stopped) {
+    text = "The turn is stopped.";
+  } else if (last?.state === TurnState.failed) {
+    text = `The turn failed: ${last.error ?? ""}`;
+  }
+  return text;
+}

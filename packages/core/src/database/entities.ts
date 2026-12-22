@@ -1,0 +1,85 @@
+import { Check, Column, Entity, ForeignKey, Index, PrimaryColumn } from "typeorm";
+
+import type { EventContent } from "../conversations/event-content.ts";
+
+/** States of a turn, as the database stores them. */
+export const TurnState = {
+  queued: "queued",
+  running: "running",
+  completed: "completed",
+  stopped: "stopped",
+  failed: "failed",
+} as const;
+
+/** The state of a turn. */
+export type TurnStateValue = (typeof TurnState)[keyof typeof TurnState];
+
+/** A conversation between the user and one agent. */
+@Entity("conversations")
+export class ConversationEntity {
+  @PrimaryColumn("uuid", { primaryKeyConstraintName: "conversations_pkey" })
+  id!: string;
+
+  @Column("text")
+  agent!: string;
+
+  @Column("text")
+  title!: string;
+
+  /** Number of its last event: incremented in the transaction that writes an event. */
+  @Column("integer", { name: "last_event_number" })
+  lastEventNumber!: number;
+
+  @Column("timestamptz", { name: "created_at" })
+  createdAt!: Date;
+
+  /** Date of its last event. */
+  @Column("timestamptz", { name: "updated_at" })
+  updatedAt!: Date;
+
+  /** Not a column: the turn that runs, when a query maps it. */
+  runningTurn?: TurnEntity | null;
+}
+
+/** A message of the user and the agent's work on it; at most one runs per conversation. */
+@Entity("turns")
+@Check("turns_state_check", "state IN ('queued', 'running', 'completed', 'stopped', 'failed')")
+@Index("turns_one_running", ["conversationId"], { unique: true, where: "state = 'running'" })
+@Index("turns_message_key", ["conversationId", "messageNumber"], { unique: true })
+export class TurnEntity {
+  @PrimaryColumn("uuid", { primaryKeyConstraintName: "turns_pkey" })
+  id!: string;
+
+  @Column("uuid", { name: "conversation_id" })
+  @ForeignKey(() => ConversationEntity, { name: "turns_conversation_id_fkey" })
+  conversationId!: string;
+
+  /** Number of the event that holds the user's message: it orders the turns. */
+  @Column("integer", { name: "message_number" })
+  messageNumber!: number;
+
+  @Column("text")
+  state!: TurnStateValue;
+}
+
+/** One numbered event of a conversation, never changed once written. */
+@Entity("events")
+export class EventEntity {
+  @PrimaryColumn("uuid", { name: "conversation_id", primaryKeyConstraintName: "events_pkey" })
+  @ForeignKey(() => ConversationEntity, { name: "events_conversation_id_fkey" })
+  conversationId!: string;
+
+  @PrimaryColumn("integer", { primaryKeyConstraintName: "events_pkey" })
+  number!: number;
+
+  @Column("uuid", { name: "turn_id" })
+  @ForeignKey(() => TurnEntity, { name: "events_turn_id_fkey" })
+  turnId!: string;
+
+  @Column("timestamptz")
+  at!: Date;
+
+  /** json and not jsonb, which refuses the NUL characters and lone surrogates a text may hold. */
+  @Column("json")
+  content!: EventContent;
+}

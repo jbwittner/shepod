@@ -1,0 +1,10 @@
+# Only what the recorder needs: nothing else of the repository reaches its image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!spikes/claude-sdk/package.json
+!spikes/claude-sdk/record.ts
+!spikes/claude-sdk/redact.ts
+!spikes/claude-sdk/secrets.ts
+!spikes/claude-sdk/rules.ts

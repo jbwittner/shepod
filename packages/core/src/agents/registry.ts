@@ -5,6 +5,8 @@ import {
   type AgentSummary,
   PROTOCOL_VERSION,
   StandardCloseCode,
+  type TurnStart,
+  type TurnStop,
 } from "@jbwittner/shepod-common";
 
 /** Injection token of the registry, which the module receives already built. */
@@ -15,6 +17,10 @@ export type AgentConnection = {
   instanceId: string;
   agentVersion: string;
   protocolVersion: number;
+  /** What the agent lacks to work, by name; empty when it can take turns. */
+  missing: string[];
+  /** Sends a turn's message to the agent; throws when the socket is not open. */
+  send(message: TurnStart | TurnStop): void;
   close(code: number, reason: string): void;
 };
 
@@ -98,6 +104,11 @@ export class AgentRegistry {
     }
   }
 
+  /** The connection of this agent; undefined when it is offline or unknown. */
+  find(agent: string): AgentConnection | undefined {
+    return this.#online.get(agent)?.connection;
+  }
+
   /** Every known agent for the front end: online with its version, or offline and since when. */
   list(): AgentSummary[] {
     const summaries: AgentSummary[] = [];
@@ -110,6 +121,7 @@ export class AgentRegistry {
           since: online.since.toISOString(),
           agentVersion: online.connection.agentVersion,
           needsUpdate: online.connection.protocolVersion !== PROTOCOL_VERSION,
+          missing: online.connection.missing,
         });
       } else {
         const offlineAgent: AgentSummary = { name, state: AgentState.offline };

@@ -1,0 +1,346 @@
+import type { AgentEvent } from "@jbwittner/shepod-common";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ClaudeDriver } from "../../../src/drivers/claude.ts";
+import type { DriverTurn } from "../../../src/turns/agent-driver.ts";
+import {
+  CLAUDE_TOKEN,
+  type ClaudeScript,
+  FakeClaudeSdk,
+  FIRST,
+  MESSAGE_START,
+  readRecording,
+  resultMessage,
+  settle,
+  textDelta,
+} from "../../helpers.ts";
+
+const TURN: DriverTurn = {
+  conversationId: FIRST.conversationId,
+  text: "Hello",
+  hasHistory: false,
+  folder: "/home/node/sessions/one",
+};
+
+/** Where the held messages of the recording "stopped" start: the result of the interrupted tool. */
+const STOPPED_HOLD = readRecording("stopped").findIndex((message) => message.type === "user");
+
+/** A turn being run on a fake SDK, with what it gave so far. */
+type TestTurn = {
+  claude: FakeClaudeSdk;
+  controller: AbortController;
+  events: AgentEvent[];
+  /** Whether the driver's iteration has ended. */
+  isOver(): boolean;
+};
+
+/** Runs a turn on this script and collects its events; a driver that throws fails the test. */
+function run(
+  script: ClaudeScript,
+  { turn = TURN, hasSession = false }: { turn?: DriverTurn; hasSession?: boolean } = {},
+): TestTurn {
+  const claude = new FakeClaudeSdk(script);
+  claude.hasSession = hasSession;
+  const environment = {
+    PATH: "/bin",
+    CLAUDE_CONFIG_DIR: "/config",
+    ANTHROPIC_API_KEY: "key",
+    ANTHROPIC_AUTH_TOKEN: "auth",
+    SHEPOD_AGENT_NAME: "demo",
+  };
+  const driver = new ClaudeDriver({ token: CLAUDE_TOKEN, environment, sdk: claude.sdk });
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  let isOver = false;
+
+  /** Reads the turn until its end. */
+  async function collect(): Promise<void> {
+    for await (const event of driver.runTurn(turn, controller.signal)) {
+      events.push(event);
+    }
+    isOver = true;
+  }
+
+  void collect();
+  return { claude, controller, events, isOver: () => isOver };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  // Whatever the turn, the driver leaves no timer behind.
+  expect(vi.getTimerCount()).toBe(0);
+  vi.useRealTimers();
+});
+
+describe("ClaudeDriver.runTurn", () => {
+  it("asks Claude in the conversation's folder, without permissions nor questions", async () => {
+    const { claude } = run({ messages: readRecording("text") });
+    await settle();
+    expect(claude.calls).toHaveLength(1);
+    expect(claude.calls[0]?.options).toMatchObject({
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+      settingSources: ["project"],
+      systemPrompt: { type: "preset", preset: "claude_code" },
+      disallowedTools: ["AskUserQuestion", "Monitor", "Workflow", "CronCreate", "ScheduleWakeup"],
+      includePartialMessages: true,
+      cwd: TURN.folder,
+    });
+    expect(claude.calls[0]?.prompts).toEqual([
+      { type: "user", message: { role: "user", content: "Hello" }, parent_tool_use_id: null },
+    ]);
+  });
+
+  it("gives Claude the token, and no other credential nor Shepod's variables", async () => {
+    const { claude } = run({ messages: readRecording("text") });
+    await settle();
+    expect(claude.calls[0]?.options.env).toEqual({
+      PATH: "/bin",
+      CLAUDE_CONFIG_DIR: "/config",
+      CLAUDE_CODE_OAUTH_TOKEN: CLAUDE_TOKEN,
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+    });
+  });
+
+  it("creates the session with the conversation's id when it does not exist", async () => {
+    const { claude, events } = run({ messages: readRecording("text") });
+    await settle();
+    expect(claude.askedSessions).toEqual([{ id: TURN.conversationId, dir: TURN.folder }]);
+    expect(claude.calls[0]?.options).toMatchObject({ sessionId: TURN.conversationId });
+    expect(claude.calls[0]?.options).not.toHaveProperty("resume");
+    expect(events).not.toContainEqual({ kind: "context_lost" });
+  });
+
+  it.each([true, false])(
+    "resumes the session when it exists, with a history or not (%s)",
+    async (hasHistory) => {
+      const { claude, events } = run(
+        { messages: readRecording("resumed") },
+        { turn: { ...TURN, hasHistory }, hasSession: true },
+      );
+      await settle();
+      expect(claude.calls[0]?.options).toMatchObject({ resume: TURN.conversationId });
+      expect(claude.calls[0]?.options).not.toHaveProperty("sessionId");
+      expect(events).not.toContainEqual({ kind: "context_lost" });
+      expect(events.at(-1)).toEqual({ kind: "completed" });
+    },
+  );
+
+  it("says first that the context is lost when a conversation with history has no session", async () => {
+    const { claude, events } = run(
+      { messages: readRecording("text") },
+      { turn: { ...TURN, hasHistory: true } },
+    );
+    await settle();
+    expect(events[0]).toEqual({ kind: "context_lost" });
+    expect(claude.calls[0]?.options).toMatchObject({ sessionId: TURN.conversationId });
+    expect(events.at(-1)).toEqual({ kind: "completed" });
+  });
+
+  it("keeps Claude's input open until the result, then closes it and ends", async () => {
+    const { claude, isOver } = run({ messages: readRecording("text") });
+    await settle();
+    expect(claude.calls[0]).toMatchObject({
+      wasInputOpenAtResult: true,
+      isInputOpen: false,
+      hasEnded: true,
+    });
+    expect(isOver()).toBe(true);
+  });
+
+  it("gives each event as it comes", async () => {
+    const messages = [MESSAGE_START, textDelta("Hel"), textDelta("lo"), resultMessage()];
+    const { controller, events } = run({ messages, holdBefore: 2 });
+    await settle();
+    expect(events).toEqual([{ kind: "text_delta", text: "Hel" }]);
+    controller.abort();
+    await settle();
+  });
+
+  it("gives one failure for a refused token, whatever the SDK throws after its result", async () => {
+    const { events, isOver } = run({ messages: readRecording("invalid-token") });
+    await settle();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ kind: "failed" });
+    expect(JSON.stringify(events)).toContain("SHEPOD_CLAUDE_OAUTH_TOKEN");
+    expect(isOver()).toBe(true);
+  });
+
+  it("ignores what follows the result", async () => {
+    const messages = [resultMessage(), textDelta("late"), resultMessage({ is_error: true })];
+    const { events } = run({ messages });
+    await settle();
+    expect(events).toEqual([{ kind: "completed" }]);
+  });
+
+  it("aborts Claude 5 s after the result when it does not end by itself", async () => {
+    const { claude, events, isOver } = run({ messages: [resultMessage()], staysAlive: true });
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(events).toEqual([{ kind: "completed" }]);
+    expect(isOver()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isOver()).toBe(true);
+    expect(claude.calls[0]?.hasEnded).toBe(true);
+    expect(events).toEqual([{ kind: "completed" }]);
+  });
+
+  it("says that Claude Code could not start when it fails before any message", async () => {
+    const thrown = new Error(`exited with code 1. stderr: bad ${CLAUDE_TOKEN}`);
+    const { claude, events, isOver } = run({ messages: [], thrown });
+    await settle();
+    expect(events).toEqual([
+      {
+        kind: "failed",
+        message: "Claude Code could not start: exited with code 1. stderr: bad <token>",
+      },
+    ]);
+    expect(isOver()).toBe(true);
+    expect(claude.calls[0]?.isInputOpen).toBe(false);
+  });
+
+  it("fails with the SDK's words when it throws during the answer", async () => {
+    const thrown = new Error(`terminated by signal SIGKILL ${CLAUDE_TOKEN}`);
+    const { events } = run({ messages: [MESSAGE_START, textDelta("Hel")], thrown });
+    await settle();
+    expect(events).toEqual([
+      { kind: "text_delta", text: "Hel" },
+      { kind: "failed", message: "terminated by signal SIGKILL <token>" },
+    ]);
+  });
+
+  it("fails when Claude ends without a result", async () => {
+    const { claude, controller, events, isOver } = run({
+      messages: [MESSAGE_START],
+      endsEarly: true,
+    });
+    await settle();
+    expect(events).toEqual([
+      { kind: "failed", message: "Claude Code ended without finishing its answer." },
+    ]);
+    expect(isOver()).toBe(true);
+    // A stop that comes too late does nothing.
+    controller.abort();
+    expect(claude.calls[0]?.interruptCount).toBe(0);
+  });
+
+  it("fails when the session cannot be read or the query cannot be created", async () => {
+    const sdk = new FakeClaudeSdk({ messages: [] }).sdk;
+    const drivers = [
+      { ...sdk, getSessionInfo: () => Promise.reject(new Error("unreadable")) },
+      {
+        ...sdk,
+        query: () => {
+          throw new Error("no binary");
+        },
+      },
+    ].map((each) => new ClaudeDriver({ token: CLAUDE_TOKEN, environment: {}, sdk: each }));
+    const events: AgentEvent[] = [];
+    for (const driver of drivers) {
+      for await (const event of driver.runTurn(TURN, new AbortController().signal)) {
+        events.push(event);
+      }
+    }
+    expect(events).toEqual([
+      { kind: "failed", message: "Claude Code could not start: unreadable" },
+      { kind: "failed", message: "Claude Code could not start: no binary" },
+    ]);
+  });
+
+  it("interrupts Claude when asked to stop, and gives stopped once", async () => {
+    const { claude, controller, events, isOver } = run({
+      messages: readRecording("stopped"),
+      holdBefore: STOPPED_HOLD,
+    });
+    await settle();
+    expect(claude.calls[0]?.interruptCount).toBe(0);
+    controller.abort();
+    await settle();
+    expect(claude.calls[0]?.interruptCount).toBe(1);
+    expect(claude.calls[0]?.options.abortController?.signal.aborted).toBe(false);
+    expect(events.map((event) => event.kind)).toEqual([
+      "model_used",
+      "tool_started",
+      "tool_finished",
+      "stopped",
+    ]);
+    expect(JSON.stringify(events)).not.toContain("doesn't want to proceed");
+    expect(isOver()).toBe(true);
+  });
+
+  it.each<ClaudeScript["interrupt"]>(["hangs", "rejects"])(
+    "aborts Claude 5 s after an interrupt that %s, and gives stopped",
+    async (interrupt) => {
+      const { claude, controller, events, isOver } = run({
+        messages: readRecording("stopped"),
+        holdBefore: STOPPED_HOLD,
+        interrupt,
+      });
+      await settle();
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(claude.calls[0]?.options.abortController?.signal.aborted).toBe(false);
+      expect(isOver()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(events.map((event) => event.kind)).toEqual(["model_used", "tool_started", "stopped"]);
+      expect(isOver()).toBe(true);
+    },
+  );
+
+  it("gives stopped, not failed, for any error once asked to stop", async () => {
+    const messages = [
+      MESSAGE_START,
+      resultMessage({ is_error: true, api_error_status: 401, result: "x" }),
+    ];
+    const { controller, events } = run({ messages, holdBefore: 1 });
+    await settle();
+    controller.abort();
+    await settle();
+    expect(events).toEqual([{ kind: "stopped" }]);
+  });
+
+  it("stays completed when the answer ended just as the stop was asked", async () => {
+    const { controller, events } = run({
+      messages: [MESSAGE_START, resultMessage()],
+      holdBefore: 1,
+    });
+    await settle();
+    controller.abort();
+    await settle();
+    expect(events).toEqual([{ kind: "completed" }]);
+  });
+
+  it("does not interrupt a turn that has given its result", async () => {
+    const { claude, controller, events } = run({ messages: [resultMessage()], staysAlive: true });
+    await settle();
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(claude.calls[0]?.interruptCount).toBe(0);
+    expect(events).toEqual([{ kind: "completed" }]);
+  });
+
+  it("does not start Claude when the stop comes before it", async () => {
+    const { claude, controller, events, isOver } = run({ messages: readRecording("text") });
+    controller.abort();
+    await settle();
+    expect(claude.calls).toHaveLength(0);
+    expect(events).toEqual([{ kind: "stopped" }]);
+    expect(isOver()).toBe(true);
+  });
+
+  it("closes Claude and its input when nobody reads the turn any more", async () => {
+    const claude = new FakeClaudeSdk({
+      messages: [MESSAGE_START, textDelta("Hel")],
+      staysAlive: true,
+    });
+    const driver = new ClaudeDriver({ token: CLAUDE_TOKEN, environment: {}, sdk: claude.sdk });
+    for await (const event of driver.runTurn(TURN, new AbortController().signal)) {
+      expect(event).toEqual({ kind: "text_delta", text: "Hel" });
+      break;
+    }
+    await settle();
+    expect(claude.calls[0]).toMatchObject({ hasEnded: true, isInputOpen: false });
+  });
+});

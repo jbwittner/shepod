@@ -1,0 +1,424 @@
+import {
+  type AgentEvent,
+  AgentEventKind,
+  type Conversation,
+  CONVERSATION_LIST_MAX,
+  type ConversationEvent,
+  ConversationEventKind,
+  ConversationState,
+} from "@jbwittner/shepod-common";
+import { Injectable } from "@nestjs/common";
+import { DataSource, type EntityManager, In, MoreThan, type SelectQueryBuilder } from "typeorm";
+
+import {
+  ConversationStore,
+  type CreatedConversation,
+  type NewConversation,
+  type StartedTurn,
+  StoreUnavailableError,
+} from "../conversations/conversation-store.ts";
+import { type EventContent, eventContentOf } from "../conversations/event-content.ts";
+import {
+  ConversationEntity,
+  EventEntity,
+  TurnEntity,
+  TurnState,
+  type TurnStateValue,
+} from "./entities.ts";
+import { errorCode } from "./error-code.ts";
+
+/** Code of the calls made before open(), or after close(). */
+const NOT_CONNECTED_CODE = "not_connected";
+
+/** Code of the calls that Postgres did not answer in time. */
+const TIMED_OUT_CODE = "timed_out";
+
+/** Longest duration of a call once it has a connection: a silent database blocks no conversation. */
+const CALL_TIMEOUT_MS = 5000;
+
+/** Longest duration of the recovery at startup, which may fail the turns of many conversations. */
+const RECOVERY_TIMEOUT_MS = 30_000;
+
+/** The part of pg's client the store needs: end() breaks the connection, even during a query. */
+type DatabaseClient = { end(): Promise<void> };
+
+/** What UPDATE … RETURNING gives for the conversation whose event is numbered. */
+type NumberedRow = { last_event_number: number };
+
+/**
+ * The conversations in Postgres. Every write locks its conversation first, a creation included: the
+ * writes of one conversation follow each other, even one whose connection the core gave up. Every
+ * call ends in time, and a connection whose call failed is never used again.
+ */
+@Injectable()
+export class TypeormConversationStore extends ConversationStore {
+  readonly #dataSource: DataSource;
+  #isOpen = false;
+
+  /** A store on this data source, closed until open(). */
+  constructor(dataSource: DataSource) {
+    super();
+    this.#dataSource = dataSource;
+  }
+
+  /** Fails with this message the turns a previous run left, then accepts calls; stays closed if that fails. */
+  async open(message: string): Promise<void> {
+    await this.#transaction(
+      (manager) => failUnfinishedTurns(manager, message, undefined),
+      RECOVERY_TIMEOUT_MS,
+    );
+    this.#isOpen = true;
+  }
+
+  /** Refuses the calls that follow; to call before the data source closes. */
+  close(): void {
+    this.#isOpen = false;
+  }
+
+  /** Creates a conversation with its first message, as a turn that waits. */
+  create(input: NewConversation): Promise<CreatedConversation> {
+    return this.#whenOpen(async (manager) => {
+      await lockConversation(manager, input.id);
+      const now = new Date();
+      await manager.insert(ConversationEntity, {
+        id: input.id,
+        agent: input.agent,
+        title: input.title,
+        lastEventNumber: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const event = await addMessage(manager, input.id, input.turnId, input.text);
+      const conversation: Conversation = {
+        id: input.id,
+        agent: input.agent,
+        title: input.title,
+        state: ConversationState.idle,
+        createdAt: now.toISOString(),
+        updatedAt: event.at,
+      };
+      return { conversation, event };
+    });
+  }
+
+  /** The most recently active conversations, newest first, within the contract's limit. */
+  list(): Promise<Conversation[]> {
+    return this.#whenOpen(async (manager) => {
+      const entities = await conversationQuery(manager)
+        .orderBy("conversation.updatedAt", "DESC")
+        .addOrderBy("conversation.id")
+        .limit(CONVERSATION_LIST_MAX)
+        .getMany();
+      return entities.map(toConversation);
+    });
+  }
+
+  /** The conversation with this id; undefined when there is none. */
+  find(id: string): Promise<Conversation | undefined> {
+    return this.#whenOpen(async (manager) => {
+      let conversation: Conversation | undefined;
+      const entity = await conversationQuery(manager)
+        .where("conversation.id = :id", { id })
+        .getOne();
+      if (entity !== null) {
+        conversation = toConversation(entity);
+      }
+      return conversation;
+    });
+  }
+
+  /** Adds a message to an existing conversation, as a turn that waits. */
+  addTurn(conversationId: string, turnId: string, text: string): Promise<ConversationEvent> {
+    return this.#whenOpen(async (manager) => {
+      await lockConversation(manager, conversationId);
+      return addMessage(manager, conversationId, turnId, text);
+    });
+  }
+
+  /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
+  startNextTurn(conversationId: string): Promise<StartedTurn | undefined> {
+    return this.#whenOpen(async (manager) => {
+      let started: StartedTurn | undefined;
+      await lockConversation(manager, conversationId);
+      const isRunning = await manager.existsBy(TurnEntity, {
+        conversationId,
+        state: TurnState.running,
+      });
+      const next = await manager.findOne(TurnEntity, {
+        where: { conversationId, state: TurnState.queued },
+        order: { messageNumber: "ASC" },
+      });
+      if (!isRunning && next !== null) {
+        const number = next.messageNumber;
+        const message = await manager.findOneByOrFail(EventEntity, { conversationId, number });
+        const hasHistory = await manager.existsBy(TurnEntity, {
+          conversationId,
+          state: TurnState.completed,
+        });
+        const content: EventContent = { kind: ConversationEventKind.turnStarted };
+        const event = await changeTurn(manager, next, TurnState.running, content);
+        started = { turnId: next.id, text: textOf(message.content), hasHistory, event };
+      }
+      return started;
+    });
+  }
+
+  /** Stores an event; a final one also ends its turn. Undefined when the turn is not running. */
+  append(
+    conversationId: string,
+    turnId: string,
+    event: AgentEvent,
+  ): Promise<ConversationEvent | undefined> {
+    return this.#whenOpen(async (manager) => {
+      let stored: ConversationEvent | undefined;
+      // Locked before the turn is read: a final event stored meanwhile is then seen.
+      await lockConversation(manager, conversationId);
+      const turn = await manager.findOneBy(TurnEntity, {
+        id: turnId,
+        conversationId,
+        state: TurnState.running,
+      });
+      if (turn !== null) {
+        stored = await changeTurn(manager, turn, stateAfter(event), eventContentOf(event));
+      }
+      return stored;
+    });
+  }
+
+  /** Fails the queued and running turns of one conversation, or of all of them. */
+  failUnfinished(message: string, conversationId?: string): Promise<ConversationEvent[]> {
+    return this.#whenOpen((manager) => failUnfinishedTurns(manager, message, conversationId));
+  }
+
+  /** The events that follow this number, in order, at most this many. */
+  eventsAfter(conversationId: string, number: number, limit: number): Promise<ConversationEvent[]> {
+    return this.#whenOpen(async (manager) => {
+      const entities = await manager.find(EventEntity, {
+        where: { conversationId, number: MoreThan(number) },
+        order: { number: "ASC" },
+        take: limit,
+      });
+      return entities.map(toConversationEvent);
+    });
+  }
+
+  /** The number of the conversation's last event; 0 when it has none. */
+  lastEventNumber(conversationId: string): Promise<number> {
+    return this.#whenOpen(async (manager) => {
+      const entity = await manager.findOneBy(ConversationEntity, { id: conversationId });
+      return entity?.lastEventNumber ?? 0;
+    });
+  }
+
+  /** Runs this work in a transaction, or rejects when the store is not open. */
+  async #whenOpen<Result>(work: (manager: EntityManager) => Promise<Result>): Promise<Result> {
+    if (!this.#isOpen || !this.#dataSource.isInitialized) {
+      throw new StoreUnavailableError(NOT_CONNECTED_CODE, false);
+    }
+    return this.#transaction(work, CALL_TIMEOUT_MS);
+  }
+
+  /**
+   * Runs this work in a transaction, for this long at most; any failure becomes a
+   * StoreUnavailableError, and closes the connection, which also cancels the transaction.
+   */
+  async #transaction<Result>(
+    work: (manager: EntityManager) => Promise<Result>,
+    timeoutMs: number,
+  ): Promise<Result> {
+    const queryRunner = this.#dataSource.createQueryRunner();
+    let client: DatabaseClient;
+    try {
+      client = (await queryRunner.connect()) as DatabaseClient;
+    } catch (error: unknown) {
+      throw new StoreUnavailableError(errorCode(error), false);
+    }
+    let result: Result;
+    let isCommitSent = false;
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+      deadline.abort();
+      // The query in progress then fails, and the work with it.
+      void client.end();
+    }, timeoutMs);
+    try {
+      await queryRunner.startTransaction();
+      result = await work(queryRunner.manager);
+      isCommitSent = true;
+      await queryRunner.commitTransaction();
+    } catch (error: unknown) {
+      // Never back to the pool: it may still hold a query or a transaction without an answer.
+      void client.end();
+      // Only the code goes on: TypeORM's error holds the query and its parameters, texts included.
+      let code = errorCode(error);
+      if (deadline.signal.aborted) {
+        code = TIMED_OUT_CODE;
+      }
+      throw new StoreUnavailableError(code, isCommitSent);
+    } finally {
+      clearTimeout(timer);
+      await queryRunner.release();
+    }
+    return result;
+  }
+}
+
+/** Conversations with, for each, its running turn if any; the unique index allows only one. */
+function conversationQuery(manager: EntityManager): SelectQueryBuilder<ConversationEntity> {
+  return manager
+    .createQueryBuilder(ConversationEntity, "conversation")
+    .leftJoinAndMapOne(
+      "conversation.runningTurn",
+      TurnEntity,
+      "turn",
+      "turn.conversationId = conversation.id AND turn.state = :running",
+      { running: TurnState.running },
+    );
+}
+
+/**
+ * Makes the other writes of this conversation wait for the end of this transaction. A lock on its id
+ * and not on its row, which nobody else sees while the transaction that creates it is not committed.
+ */
+async function lockConversation(manager: EntityManager, conversationId: string): Promise<void> {
+  await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))", [
+    conversationId,
+  ]);
+}
+
+/** Gives the next event number of this conversation; rejects when it is unknown. */
+async function nextEventNumber(
+  manager: EntityManager,
+  conversationId: string,
+  at: Date,
+): Promise<number> {
+  const result = await manager
+    .createQueryBuilder()
+    .update(ConversationEntity)
+    .set({ lastEventNumber: () => "last_event_number + 1", updatedAt: at })
+    .where("id = :id", { id: conversationId })
+    .returning("last_event_number")
+    .execute();
+  const rows = result.raw as NumberedRow[];
+  const row = rows[0];
+  if (row === undefined) {
+    throw new Error("unknown conversation");
+  }
+  return row.last_event_number;
+}
+
+/** Stores a message of the user, as a turn that waits; the message's number orders the turns. */
+async function addMessage(
+  manager: EntityManager,
+  conversationId: string,
+  turnId: string,
+  text: string,
+): Promise<ConversationEvent> {
+  const at = new Date();
+  const number = await nextEventNumber(manager, conversationId, at);
+  await manager.insert(TurnEntity, {
+    id: turnId,
+    conversationId,
+    messageNumber: number,
+    state: TurnState.queued,
+  });
+  const content: EventContent = { kind: ConversationEventKind.userMessage, text };
+  const event: EventEntity = { conversationId, number, turnId, at, content };
+  await manager.insert(EventEntity, event);
+  return toConversationEvent(event);
+}
+
+/** Gives a turn this state and stores the event that comes with it. */
+async function changeTurn(
+  manager: EntityManager,
+  turn: TurnEntity,
+  state: TurnStateValue,
+  content: EventContent,
+): Promise<ConversationEvent> {
+  const at = new Date();
+  const { conversationId } = turn;
+  const number = await nextEventNumber(manager, conversationId, at);
+  if (state !== turn.state) {
+    await manager.update(TurnEntity, { id: turn.id }, { state });
+  }
+  const event: EventEntity = { conversationId, number, turnId: turn.id, at, content };
+  await manager.insert(EventEntity, event);
+  return toConversationEvent(event);
+}
+
+/** Fails the queued and running turns of one conversation, or of all of them, oldest first. */
+async function failUnfinishedTurns(
+  manager: EntityManager,
+  message: string,
+  onlyConversationId: string | undefined,
+): Promise<ConversationEvent[]> {
+  const events: ConversationEvent[] = [];
+  const state = In([TurnState.queued, TurnState.running]);
+  let conversationIds: string[];
+  if (onlyConversationId === undefined) {
+    // Waits for the writes still in progress, such as the last ones of a core that was killed.
+    await manager.query("LOCK TABLE turns IN SHARE ROW EXCLUSIVE MODE");
+    const turns = await manager.findBy(TurnEntity, { state });
+    // Always locked in the same order, so that two such calls never wait for each other.
+    conversationIds = [...new Set(turns.map((turn) => turn.conversationId))].sort();
+  } else {
+    conversationIds = [onlyConversationId];
+  }
+  for (const conversationId of conversationIds) {
+    await lockConversation(manager, conversationId);
+    const turns = await manager.find(TurnEntity, {
+      where: { conversationId, state },
+      order: { messageNumber: "ASC" },
+    });
+    for (const turn of turns) {
+      const content: EventContent = { kind: ConversationEventKind.turnFailed, message };
+      events.push(await changeTurn(manager, turn, TurnState.failed, content));
+    }
+  }
+  return events;
+}
+
+/** The state of a running turn once this event is stored: still running unless it is final. */
+function stateAfter(event: AgentEvent): TurnStateValue {
+  let state: TurnStateValue = TurnState.running;
+  if (event.kind === AgentEventKind.completed) {
+    state = TurnState.completed;
+  } else if (event.kind === AgentEventKind.stopped) {
+    state = TurnState.stopped;
+  } else if (event.kind === AgentEventKind.failed) {
+    state = TurnState.failed;
+  }
+  return state;
+}
+
+/** The text of a user's message; empty for any other event, which no turn points to. */
+function textOf(content: EventContent): string {
+  let text = "";
+  if (content.kind === ConversationEventKind.userMessage) {
+    text = content.text;
+  }
+  return text;
+}
+
+/** The front end's view of a stored conversation. */
+function toConversation(entity: ConversationEntity): Conversation {
+  const isRunning = entity.runningTurn !== undefined && entity.runningTurn !== null;
+  return {
+    id: entity.id,
+    agent: entity.agent,
+    title: entity.title,
+    state: isRunning ? ConversationState.running : ConversationState.idle,
+    createdAt: entity.createdAt.toISOString(),
+    updatedAt: entity.updatedAt.toISOString(),
+  };
+}
+
+/** The front end's view of a stored event. */
+function toConversationEvent(entity: EventEntity): ConversationEvent {
+  return {
+    number: entity.number,
+    at: entity.at.toISOString(),
+    turnId: entity.turnId,
+    ...entity.content,
+  };
+}

@@ -1,0 +1,486 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  type AgentEvent,
+  AgentEventKind,
+  type ApiError,
+  type Conversation,
+  type ConversationEvent,
+  cutText,
+  isFinalEvent,
+  log,
+  MessageType,
+  TITLE_MAX_LENGTH,
+  type TurnStart,
+} from "@jbwittner/shepod-common";
+
+import {
+  ConversationStore,
+  type StartedTurn,
+  StoreUnavailableError,
+} from "./conversation-store.ts";
+import { EventStream } from "./event-stream.ts";
+import { TextBatcher } from "./text-batcher.ts";
+
+/** What a connection reports about the turn it was given. */
+export type TurnListener = {
+  /** Something happened during the turn. */
+  onEvent(event: AgentEvent): void;
+  /** The connection closed: the turn will report nothing more. */
+  onLost(): void;
+};
+
+/** The way turns reach the agents; the agents' WebSocket implements it. */
+export interface TurnGateway {
+  /** Why this agent cannot take a turn, or undefined when it can. */
+  refusal(agent: string): ApiError | undefined;
+  /** Gives the turn to the agent's connection; the listener is bound to that connection. False when it cannot. */
+  start(agent: string, turn: TurnStart, listener: TurnListener): boolean;
+  /** Asks the agent to stop this turn; does nothing when the agent does not run it. */
+  stop(agent: string, turnId: string): void;
+}
+
+/** The agent cannot take a message now; nothing was stored. */
+export class TurnRefusedError extends Error {
+  /** Why, as the front end receives it. */
+  readonly reason: ApiError;
+
+  /** A refusal for this reason. */
+  constructor(reason: ApiError) {
+    super(reason.message);
+    this.name = "TurnRefusedError";
+    this.reason = reason;
+  }
+}
+
+/** No conversation has this id. */
+export class UnknownConversationError extends Error {
+  /** An error that names no id. */
+  constructor() {
+    super("unknown conversation");
+    this.name = "UnknownConversationError";
+  }
+}
+
+/** Why the turns of a lost connection failed. */
+const AGENT_LOST_MESSAGE = "The agent disconnected, turn lost.";
+
+/** Why the turns failed that the database could not follow. */
+const STORE_FAILED_MESSAGE = "The database was unavailable, turn lost.";
+
+/** Why a turn failed whose agent reports faster than the database writes. */
+const TOO_MANY_EVENTS_MESSAGE = "The agent sent too many events, turn lost.";
+
+/** Most events of one turn that wait to be written: past it, they would fill the memory. */
+const MAX_WAITING_EVENTS = 1000;
+
+/** Delay before the core tries again to record a failure. */
+const FAILURE_RETRY_DELAY_MS = 5000;
+
+/** Events read at once when those published are caught up with those stored. */
+const EVENTS_PAGE_SIZE = 500;
+
+/** Between two lines of a message, whatever the system it was written on. */
+const LINE_BREAK = /[\r\n]/;
+
+/** The one character Postgres refuses in a title, and what replaces it. */
+const NUL_CHARACTER = "\0";
+const REPLACEMENT_CHARACTER = "\uFFFD";
+
+/** The turn an agent runs now. */
+type RunningTurn = {
+  turnId: string;
+  batcher: TextBatcher;
+  /** True once its end is known, even if not stored yet: what comes next about it is ignored. */
+  hasEnded: boolean;
+  /** Events queued for the store and not written yet. */
+  waitingWrites: number;
+};
+
+/** What the core knows of a conversation it wrote to since it started. */
+type ConversationWork = {
+  id: string;
+  agent: string;
+  /** Ends with the last piece of work asked for: the next one starts after it. */
+  lastPiece: Promise<void>;
+  /** Number of the last event published. */
+  lastNumber: number;
+  running: RunningTurn | undefined;
+  /** True while the store marks the next turn running, which is then not known here yet. */
+  isStarting: boolean;
+  /** Turns to stop that were named meanwhile: the one that starts may be among them. */
+  stopsWhileStarting: Set<string>;
+  /** Why the unfinished turns failed, until the store has recorded it. */
+  unrecordedFailure: string | undefined;
+  retryTimer: NodeJS.Timeout | undefined;
+};
+
+/**
+ * The rules of the conversations: one turn at a time in each, in the order of the messages, and
+ * every turn ends. The writes of a conversation follow each other in one chain of promises; a
+ * write that fails may still have been committed, so all its unfinished turns are then failed.
+ */
+export class ConversationsService {
+  readonly #store: ConversationStore;
+  readonly #gateway: TurnGateway;
+  readonly #events: EventStream;
+  readonly #works = new Map<string, ConversationWork>();
+  #isClosed = false;
+
+  /** A service on this store, giving the turns to this gateway and the stored events to this stream. */
+  constructor(store: ConversationStore, gateway: TurnGateway, events: EventStream) {
+    this.#store = store;
+    this.#gateway = gateway;
+    this.#events = events;
+  }
+
+  /** Creates a conversation with its first message; throws TurnRefusedError if the agent cannot take it. */
+  async create(agent: string, text: string): Promise<Conversation> {
+    this.#checkAgent(agent);
+    const id = randomUUID();
+    const work = this.#addWork(id, agent, 0);
+    const input = { id, agent, title: titleOf(text), turnId: randomUUID(), text };
+    const { conversation } = await this.#storeMessage(work, () => this.#store.create(input));
+    return conversation;
+  }
+
+  /**
+   * Adds a message, which waits for the end of the turns before it. Throws UnknownConversationError,
+   * or TurnRefusedError if the agent cannot take it.
+   */
+  async addTurn(id: string, text: string): Promise<void> {
+    const conversation = await this.#store.find(id);
+    if (conversation === undefined) {
+      throw new UnknownConversationError();
+    }
+    let work = this.#works.get(id);
+    if (work === undefined) {
+      const lastNumber = await this.#store.lastEventNumber(id);
+      // Another message may have come meanwhile: its work goes on, and this number is outdated.
+      work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
+    }
+    this.#checkAgent(conversation.agent);
+    await this.#storeMessage(work, async () => ({
+      event: await this.#store.addTurn(id, randomUUID(), text),
+    }));
+  }
+
+  /** Asks the agent to stop this turn, or does nothing when it is not running; throws UnknownConversationError. */
+  async stop(id: string, turnId: string): Promise<void> {
+    const work = this.#works.get(id);
+    const running = work?.running;
+    const isRunning = running !== undefined && running.turnId === turnId && !running.hasEnded;
+    if (work !== undefined && isRunning) {
+      this.#gateway.stop(work.agent, turnId);
+    } else if (work?.isStarting === true) {
+      work.stopsWhileStarting.add(turnId);
+    } else {
+      const conversation = await this.#store.find(id);
+      if (conversation === undefined) {
+        throw new UnknownConversationError();
+      }
+    }
+  }
+
+  /** The most recently active conversations, newest first. */
+  list(): Promise<Conversation[]> {
+    return this.#store.list();
+  }
+
+  /** The conversation with this id; undefined when there is none. */
+  find(id: string): Promise<Conversation | undefined> {
+    return this.#store.find(id);
+  }
+
+  /** Nest's first shutdown step: closes before the agents' sockets and the database do, in any module. */
+  onModuleDestroy(): void {
+    this.close();
+  }
+
+  /** Stops every timer and gives no more turn; the next start of the core fails the unfinished turns. */
+  close(): void {
+    this.#isClosed = true;
+    for (const work of this.#works.values()) {
+      clearTimeout(work.retryTimer);
+      if (work.running !== undefined) {
+        work.running.hasEnded = true;
+        work.running.batcher.discard();
+      }
+    }
+  }
+
+  /** Throws TurnRefusedError when this agent cannot take a turn now. */
+  #checkAgent(agent: string): void {
+    const refusal = this.#gateway.refusal(agent);
+    if (refusal !== undefined) {
+      throw new TurnRefusedError(refusal);
+    }
+  }
+
+  /** Starts following a conversation whose last event has this number. */
+  #addWork(id: string, agent: string, lastNumber: number): ConversationWork {
+    const work: ConversationWork = {
+      id,
+      agent,
+      lastPiece: Promise.resolve(),
+      lastNumber,
+      running: undefined,
+      isStarting: false,
+      stopsWhileStarting: new Set(),
+      unrecordedFailure: undefined,
+      retryTimer: undefined,
+    };
+    this.#works.set(id, work);
+    return work;
+  }
+
+  /** Runs this piece of work after those of the same conversation, and gives its result. */
+  #enqueue<Result>(work: ConversationWork, piece: () => Promise<Result>): Promise<Result> {
+    const result = work.lastPiece.then(piece);
+    // Whoever asked for the piece handles its failure; the next piece starts either way.
+    work.lastPiece = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+
+  /** Stores a message with this write, publishes it, then starts its turn if none runs. */
+  #storeMessage<Result extends { event: ConversationEvent }>(
+    work: ConversationWork,
+    write: () => Promise<Result>,
+  ): Promise<Result> {
+    return this.#enqueue(work, async () => {
+      // First, so that a failure not recorded yet does not take this message with it.
+      await this.#recordFailure(work);
+      let result: Result;
+      try {
+        result = await write();
+      } catch (error: unknown) {
+        const isCertainlyNotStored = error instanceof StoreUnavailableError && !error.mayBeStored;
+        if (!isCertainlyNotStored) {
+          // Failed with the others, so that a message reported as refused never runs.
+          this.#abandonTurns(work);
+        }
+        throw error;
+      }
+      this.#publish(work, result.event);
+      this.#askForNextTurn(work);
+      return result;
+    });
+  }
+
+  /** Queues the start of the next turn, which also records a failure that waits. */
+  #askForNextTurn(work: ConversationWork): void {
+    void this.#enqueue(work, () => this.#startNextTurn(work));
+  }
+
+  /** Records the failure that waits, then starts the oldest waiting turn if none runs; never throws. */
+  async #startNextTurn(work: ConversationWork): Promise<void> {
+    try {
+      await this.#recordFailure(work);
+      if (work.running === undefined) {
+        work.isStarting = true;
+        const next = await this.#store.startNextTurn(work.id);
+        if (next !== undefined && !this.#isClosed) {
+          this.#publish(work, next.event);
+          this.#giveTurn(work, next);
+        }
+      }
+    } catch (error: unknown) {
+      logStoreFailure(work, error);
+      if (work.unrecordedFailure === undefined) {
+        work.unrecordedFailure = STORE_FAILED_MESSAGE;
+      }
+      this.#retryLater(work);
+    } finally {
+      work.isStarting = false;
+      work.stopsWhileStarting.clear();
+    }
+  }
+
+  /** Gives a turn that the store marked running to its agent; it is lost when the agent does not take it. */
+  #giveTurn(work: ConversationWork, next: StartedTurn): void {
+    const { turnId, text, hasHistory } = next;
+    const batcher = new TextBatcher((joined) => {
+      this.#record(work, turn, { kind: AgentEventKind.textDelta, text: joined });
+    });
+    const turn: RunningTurn = { turnId, batcher, hasEnded: false, waitingWrites: 0 };
+    // Set before start(), which may already report events or a lost connection.
+    work.running = turn;
+    let isTaken = false;
+    try {
+      isTaken = this.#gateway.start(
+        work.agent,
+        { type: MessageType.turnStart, conversationId: work.id, turnId, text, hasHistory },
+        {
+          onEvent: (event) => {
+            this.#onEvent(work, turn, event);
+          },
+          onLost: () => {
+            this.#onLost(work, turn);
+          },
+        },
+      );
+    } catch (error: unknown) {
+      log("error", "a turn could not be given to its agent", { error: errorName(error) });
+    }
+    if (!isTaken) {
+      this.#onLost(work, turn);
+    } else if (work.stopsWhileStarting.has(turnId) && !turn.hasEnded) {
+      this.#gateway.stop(work.agent, turnId);
+    }
+  }
+
+  /** Stores what an agent reports about its turn, in order, unless the turn has ended. */
+  #onEvent(work: ConversationWork, turn: RunningTurn, event: AgentEvent): void {
+    if (!turn.hasEnded) {
+      if (event.kind === AgentEventKind.textDelta) {
+        turn.batcher.add(event.text);
+      } else {
+        turn.batcher.flush();
+        this.#record(work, turn, event);
+      }
+    }
+  }
+
+  /** Queues the write of what a turn reports, unless it has ended; fails a turn too far ahead of the store. */
+  #record(work: ConversationWork, turn: RunningTurn, event: AgentEvent): void {
+    if (!turn.hasEnded) {
+      // A final event passes: it is the last one, so nothing more can pile up.
+      const isPastBound = turn.waitingWrites >= MAX_WAITING_EVENTS && !isFinalEvent(event);
+      if (isPastBound) {
+        turn.hasEnded = true;
+        turn.batcher.discard();
+        const kind = AgentEventKind.failed;
+        this.#append(work, turn, { kind, message: TOO_MANY_EVENTS_MESSAGE });
+        this.#gateway.stop(work.agent, turn.turnId);
+      } else {
+        turn.hasEnded = isFinalEvent(event);
+        this.#append(work, turn, event);
+      }
+    }
+  }
+
+  /** Fails the turn and those that wait after it, unless the turn has ended. */
+  #onLost(work: ConversationWork, turn: RunningTurn): void {
+    // Nothing waits once the turn has ended; the flush itself may end it, past the bound.
+    turn.batcher.flush();
+    if (!turn.hasEnded) {
+      turn.hasEnded = true;
+      void this.#enqueue(work, async () => {
+        // Otherwise the store failed first: the turn is already abandoned.
+        if (work.running === turn) {
+          work.running = undefined;
+          work.unrecordedFailure = AGENT_LOST_MESSAGE;
+        }
+        await this.#startNextTurn(work);
+      });
+    }
+  }
+
+  /** Queues the write of an event of this turn; a final one makes room for the next turn. */
+  #append(work: ConversationWork, turn: RunningTurn, event: AgentEvent): void {
+    turn.waitingWrites += 1;
+    void this.#enqueue(work, async () => {
+      try {
+        // An earlier event could not be stored: the answer would have a hole.
+        if (work.running === turn) {
+          const stored = await this.#store.append(work.id, turn.turnId, event);
+          if (stored !== undefined) {
+            this.#publish(work, stored);
+          }
+          if (isFinalEvent(event)) {
+            work.running = undefined;
+            this.#askForNextTurn(work);
+          } else if (stored === undefined) {
+            // The store ended the turn without this service: the agent must not work for nothing.
+            this.#abandonTurns(work);
+          }
+        }
+      } catch (error: unknown) {
+        logStoreFailure(work, error);
+        this.#abandonTurns(work);
+      } finally {
+        turn.waitingWrites -= 1;
+      }
+    });
+  }
+
+  /** After a failure of the store: stops the running turn, and has the unfinished ones recorded as failed. */
+  #abandonTurns(work: ConversationWork): void {
+    const running = work.running;
+    work.running = undefined;
+    work.unrecordedFailure = STORE_FAILED_MESSAGE;
+    this.#askForNextTurn(work);
+    if (running !== undefined) {
+      running.hasEnded = true;
+      running.batcher.discard();
+      this.#gateway.stop(work.agent, running.turnId);
+    }
+  }
+
+  /** Records the failure that waits, if any; throws while the store is unavailable. */
+  async #recordFailure(work: ConversationWork): Promise<void> {
+    if (work.unrecordedFailure !== undefined) {
+      await this.#store.failUnfinished(work.unrecordedFailure, work.id);
+      await this.#publishMissed(work);
+      work.unrecordedFailure = undefined;
+      clearTimeout(work.retryTimer);
+      work.retryTimer = undefined;
+    }
+  }
+
+  /** Tries again after the delay to record the failure; a retry already planned is enough. */
+  #retryLater(work: ConversationWork): void {
+    if (work.retryTimer === undefined && !this.#isClosed) {
+      work.retryTimer = setTimeout(() => {
+        work.retryTimer = undefined;
+        this.#askForNextTurn(work);
+      }, FAILURE_RETRY_DELAY_MS);
+    }
+  }
+
+  /** Publishes an event that was just stored. */
+  #publish(work: ConversationWork, event: ConversationEvent): void {
+    work.lastNumber = event.number;
+    this.#events.publish(work.id, event);
+  }
+
+  /** Publishes the stored events that were not, read again since a failed write may have been committed. */
+  async #publishMissed(work: ConversationWork): Promise<void> {
+    let isUpToDate = false;
+    while (!isUpToDate) {
+      const events = await this.#store.eventsAfter(work.id, work.lastNumber, EVENTS_PAGE_SIZE);
+      for (const event of events) {
+        this.#publish(work, event);
+      }
+      isUpToDate = events.length < EVENTS_PAGE_SIZE;
+    }
+  }
+}
+
+/** The first line of the message that is not blank, trimmed and cut at the longest title. */
+function titleOf(text: string): string {
+  const firstLine = text.split(LINE_BREAK).find((line) => line.trim() !== "") ?? "";
+  const line = firstLine.trim().replaceAll(NUL_CHARACTER, REPLACEMENT_CHARACTER);
+  return cutText(line, TITLE_MAX_LENGTH);
+}
+
+/** Logs a failure of the store: its code only, never a message, which could quote a text. */
+function logStoreFailure(work: ConversationWork, error: unknown): void {
+  let code = errorName(error);
+  if (error instanceof StoreUnavailableError) {
+    code = error.code;
+  }
+  log("warn", "conversation not stored", { conversationId: work.id, code });
+}
+
+/** The class of an error, without its message; "unknown" for anything else. */
+function errorName(error: unknown): string {
+  let name = "unknown";
+  if (error instanceof Error) {
+    name = error.name;
+  }
+  return name;
+}

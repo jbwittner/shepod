@@ -1,0 +1,321 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+
+import { createRunner, FIRST, OTHER, SECOND, settle, THIRD, turnStart } from "../../helpers.ts";
+
+/** An error that throws again when its message is read. */
+class UnreadableError extends Error {
+  /** Throws, as a faulty library could. */
+  override get message(): string {
+    throw new Error("unreadable");
+  }
+}
+
+let output: MockInstance<typeof console.log>;
+
+/** Everything logged since the test started. */
+function logged(): string {
+  return output.mock.calls.map((call) => String(call[0])).join("\n");
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  output = vi.spyOn(console, "log").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("TurnRunner.start", () => {
+  it("starts the driver in the conversation's folder, which exists", async () => {
+    const { runner, driver, home } = createRunner();
+    runner.start(turnStart({ hasHistory: true }));
+    await settle();
+    expect(driver.runs).toHaveLength(1);
+    expect(driver.runs[0]?.turn).toEqual({
+      conversationId: FIRST.conversationId,
+      text: "Hello",
+      hasHistory: true,
+      folder: join(home, "sessions", FIRST.conversationId),
+    });
+    expect(driver.runs[0]?.hadFolder).toBe(true);
+  });
+
+  it("sends the events in order, the driver's final one last", async () => {
+    const { runner, driver, sent } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "text_delta", text: "Hel" });
+    driver.runs[0]?.give({ kind: "text_delta", text: "lo" });
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.end();
+    await settle();
+    const { turnId } = FIRST;
+    expect(sent).toEqual([
+      { type: "turn_event", turnId, event: { kind: "text_delta", text: "Hel" } },
+      { type: "turn_event", turnId, event: { kind: "text_delta", text: "lo" } },
+      { type: "turn_event", turnId, event: { kind: "completed" } },
+    ]);
+  });
+
+  it("sends each event as soon as the driver gives it", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "text_delta", text: "Hel" });
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "text_delta", text: "Hel" }]);
+  });
+
+  it("ignores what the driver gives after its final event, a second one or an error included", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.give({ kind: "text_delta", text: "late" });
+    driver.runs[0]?.give({ kind: "failed", message: "late" });
+    driver.runs[0]?.fail(new Error("late"));
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "completed" }]);
+  });
+
+  it("fails the turn when the driver ends without a final event", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "text_delta", text: "Hel" });
+    driver.runs[0]?.end();
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([
+      { kind: "text_delta", text: "Hel" },
+      { kind: "failed", message: "The agent ended the turn without finishing its answer." },
+    ]);
+  });
+
+  it("fails the turn with the driver's error, which is not logged", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(turnStart({ text: "secret question" }));
+    await settle();
+    driver.runs[0]?.give({ kind: "text_delta", text: "secret answer" });
+    driver.runs[0]?.fail(new TypeError("secret reason"));
+    await settle();
+    expect(eventsOf(FIRST).at(-1)).toEqual({ kind: "failed", message: "secret reason" });
+    expect(logged()).toContain("TypeError");
+    expect(logged()).toContain(FIRST.turnId);
+    expect(logged()).not.toContain("secret");
+  });
+
+  it.each<[string, unknown]>([
+    ["an error without a message", new Error("")],
+    ["an error whose message is an object", Object.assign(new Error("x"), { message: { a: 1 } })],
+    ["an error whose name cannot be logged", Object.assign(new Error(""), { name: 1n })],
+    ["an error whose message cannot be read", new UnreadableError()],
+    ["nothing", undefined],
+    ["a text", "a text"],
+    ["an object without a prototype", Object.create(null)],
+  ])(
+    "fails the turn and goes on with the next one when the driver throws %s",
+    async (_, thrown) => {
+      const { runner, driver, eventsOf } = createRunner();
+      runner.start(FIRST);
+      runner.start(SECOND);
+      await settle();
+      driver.runs[0]?.fail(thrown);
+      await settle();
+      expect(eventsOf(FIRST)).toEqual([
+        { kind: "failed", message: "The agent failed without saying why." },
+      ]);
+      expect(driver.runs).toHaveLength(2);
+      driver.runs[1]?.give({ kind: "completed" });
+      driver.runs[1]?.end();
+      await expect(runner.stopAll()).resolves.toBeUndefined();
+    },
+  );
+
+  it("goes on with the next turn even when an event cannot be sent", async () => {
+    const send = vi.fn<(event: TurnEvent) => void>().mockImplementation(() => {
+      throw new Error("not sent");
+    });
+    const { runner, driver } = createRunner({ send });
+    runner.start(FIRST);
+    runner.start(SECOND);
+    await settle();
+    driver.runs[0]?.end();
+    await settle();
+    expect(driver.runs).toHaveLength(2);
+  });
+
+  it("fails the turn at a malformed event and stops its driver, even one that hangs", async () => {
+    const signals: AbortSignal[] = [];
+    const { runner, eventsOf } = createRunner({
+      driver: {
+        async *runTurn(_turn, signal): AsyncGenerator<AgentEvent> {
+          signals.push(signal);
+          try {
+            yield { kind: "text_delta" } as AgentEvent;
+          } finally {
+            await new Promise<void>(() => {});
+          }
+        },
+      },
+    });
+    runner.start(FIRST);
+    runner.start(SECOND);
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([
+      { kind: "failed", message: "The agent gave an event that cannot be read." },
+    ]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(signals).toHaveLength(2);
+  });
+
+  it("still ends the turn when the driver's final event is malformed", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "failed" } as AgentEvent);
+    await settle();
+    expect(eventsOf(FIRST)).toMatchObject([{ kind: "failed" }]);
+  });
+
+  it("fails the turn when the driver throws before giving anything to follow", async () => {
+    const { runner, eventsOf } = createRunner({
+      driver: {
+        runTurn: () => {
+          throw new Error("no binary");
+        },
+      },
+    });
+    runner.start(FIRST);
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "failed", message: "no binary" }]);
+  });
+
+  it("fails the turn when the folder cannot be created", async () => {
+    const { runner, driver, home, eventsOf } = createRunner();
+    writeFileSync(join(home, "sessions"), "a file, not a folder");
+    runner.start(FIRST);
+    await settle();
+    expect(eventsOf(FIRST)).toMatchObject([{ kind: "failed" }]);
+    expect(driver.runs).toHaveLength(0);
+  });
+
+  it("makes the events fit the contract: a long text is sent in several parts", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "text_delta", text: `${"a".repeat(15_999)}😀` });
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([
+      { kind: "text_delta", text: "a".repeat(15_999) },
+      { kind: "text_delta", text: "😀" },
+    ]);
+  });
+
+  it("fails the turn naming what is missing, without starting the driver", async () => {
+    const { runner, driver, eventsOf } = createRunner({
+      missing: () => ["variable SHEPOD_A", "variable SHEPOD_B"],
+    });
+    runner.start(FIRST);
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([
+      {
+        kind: "failed",
+        message: "The agent is not ready, it misses: variable SHEPOD_A, variable SHEPOD_B.",
+      },
+    ]);
+    expect(driver.runs).toHaveLength(0);
+  });
+
+  it("ignores a turn that already runs or waits", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    runner.start(FIRST);
+    runner.start(SECOND);
+    runner.start(SECOND);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.end();
+    await settle();
+    driver.runs[1]?.give({ kind: "completed" });
+    driver.runs[1]?.end();
+    await settle();
+    expect(driver.runs).toHaveLength(2);
+    expect(eventsOf(FIRST)).toEqual([{ kind: "completed" }]);
+    expect(eventsOf(SECOND)).toEqual([{ kind: "completed" }]);
+  });
+
+  it("waits for the end of the previous driver of the conversation, not only its final event", async () => {
+    const { runner, driver } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    await settle();
+    runner.start(SECOND);
+    await settle();
+    expect(driver.runs).toHaveLength(1);
+    driver.runs[0]?.end();
+    await settle();
+    expect(driver.runs.map((run) => run.turn.text)).toEqual(["Hello", "Next"]);
+  });
+
+  it("makes a turn wait for the one that waited before it", async () => {
+    const { runner, driver } = createRunner();
+    runner.start(FIRST);
+    runner.start(SECOND);
+    await settle();
+    driver.runs[0]?.end();
+    await settle();
+    runner.start(THIRD);
+    await settle();
+    expect(driver.runs.map((run) => run.turn.text)).toEqual(["Hello", "Next"]);
+    driver.runs[1]?.end();
+    await settle();
+    expect(driver.runs.map((run) => run.turn.text)).toEqual(["Hello", "Next", "Last"]);
+  });
+
+  it("runs the turns of different conversations in parallel", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    runner.start(OTHER);
+    await settle();
+    expect(driver.runs).toHaveLength(2);
+    driver.runs[1]?.give({ kind: "completed" });
+    await settle();
+    expect(eventsOf(OTHER)).toEqual([{ kind: "completed" }]);
+    expect(eventsOf(FIRST)).toEqual([]);
+  });
+
+  it("stops a driver that does not end 10 s after its final event, then lets the next turn go", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    await settle();
+    runner.start(SECOND);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(driver.runs[0]?.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(driver.runs[0]?.signal.aborted).toBe(true);
+    expect(driver.runs).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(driver.runs).toHaveLength(2);
+    expect(eventsOf(FIRST)).toEqual([{ kind: "completed" }]);
+  });
+
+  it("leaves no timer once the driver has ended", async () => {
+    const { runner, driver } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.end();
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

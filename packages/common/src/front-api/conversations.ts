@@ -1,0 +1,137 @@
+import { z } from "zod";
+
+import { AgentNameSchema } from "../agent-protocol/hello.ts";
+import {
+  AgentEventKind,
+  EventTextSchema,
+  FAILURE_MESSAGE_MAX_LENGTH,
+  FailureMessageSchema,
+  MessageTextSchema,
+  MODEL_USED_FIELDS,
+  TOOL_FINISHED_FIELDS,
+  TOOL_STARTED_FIELDS,
+} from "../agent-protocol/turns.ts";
+
+/** Longest title of a conversation. */
+export const TITLE_MAX_LENGTH = 80;
+
+/** Most conversations the list may hold. */
+export const CONVERSATION_LIST_MAX = 500;
+
+/** Longest explanation of a refused request. */
+export const API_ERROR_MESSAGE_MAX_LENGTH = FAILURE_MESSAGE_MAX_LENGTH;
+
+/** States of a conversation: running while one of its turns is. */
+export const ConversationState = { idle: "idle", running: "running" } as const;
+
+/** A conversation between the user and one agent. */
+export const ConversationSchema = z.strictObject({
+  id: z.uuid(),
+  agent: AgentNameSchema,
+  title: z.string().max(TITLE_MAX_LENGTH),
+  state: z.enum(ConversationState),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+/** Response of GET /api/conversations: the most recently active first. */
+export const ConversationListSchema = z.strictObject({
+  conversations: z.array(ConversationSchema).max(CONVERSATION_LIST_MAX),
+});
+
+/** Body of POST /api/conversations: the agent and the first message. */
+export const NewConversationRequestSchema = z.strictObject({
+  agent: AgentNameSchema,
+  text: MessageTextSchema,
+});
+
+/** Body of POST /api/conversations/<id>/turns: the next message. */
+export const NewTurnRequestSchema = z.strictObject({
+  text: MessageTextSchema,
+});
+
+/** Body of POST /api/conversations/<id>/stop: the turn to stop, ignored when it no longer runs. */
+export const StopTurnRequestSchema = z.strictObject({
+  turnId: z.uuid(),
+});
+
+/** Kinds of the events of a conversation's stream; those an agent reports keep their name. */
+export const ConversationEventKind = {
+  userMessage: "user_message",
+  text: "text",
+  toolStarted: AgentEventKind.toolStarted,
+  toolFinished: AgentEventKind.toolFinished,
+  contextLost: AgentEventKind.contextLost,
+  modelUsed: AgentEventKind.modelUsed,
+  turnStarted: "turn_started",
+  turnCompleted: "turn_completed",
+  turnStopped: "turn_stopped",
+  turnFailed: "turn_failed",
+} as const;
+
+/** What every event of a conversation says; each variant stays a strict object. */
+const EVENT_FIELDS: { number: z.ZodNumber; at: z.ZodISODateTime; turnId: z.ZodUUID } = {
+  /** Position in the conversation, from 1 and without gaps. */
+  number: z.number().int().positive(),
+  at: z.iso.datetime(),
+  turnId: z.uuid(),
+};
+
+/** One stored event of a conversation, as the SSE stream sends it. */
+export const ConversationEventSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.userMessage),
+    text: MessageTextSchema,
+  }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.text),
+    text: EventTextSchema,
+  }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.toolStarted),
+    ...TOOL_STARTED_FIELDS,
+  }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.toolFinished),
+    ...TOOL_FINISHED_FIELDS,
+  }),
+  z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.contextLost) }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.modelUsed),
+    ...MODEL_USED_FIELDS,
+  }),
+  z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.turnStarted) }),
+  z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.turnCompleted) }),
+  z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.turnStopped) }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.turnFailed),
+    message: FailureMessageSchema,
+  }),
+]);
+
+/** Why the core refuses a message. */
+export const ApiErrorCode = {
+  agentOffline: "agent_offline",
+  agentNotReady: "agent_not_ready",
+  agentNeedsUpdate: "agent_needs_update",
+} as const;
+
+/** Body of a 409 answer. */
+export const ApiErrorSchema = z.strictObject({
+  code: z.enum(ApiErrorCode),
+  message: z.string().max(API_ERROR_MESSAGE_MAX_LENGTH),
+});
+
+export type Conversation = z.infer<typeof ConversationSchema>;
+export type ConversationList = z.infer<typeof ConversationListSchema>;
+export type NewConversationRequest = z.infer<typeof NewConversationRequestSchema>;
+export type NewTurnRequest = z.infer<typeof NewTurnRequestSchema>;
+export type StopTurnRequest = z.infer<typeof StopTurnRequestSchema>;
+export type ConversationEvent = z.infer<typeof ConversationEventSchema>;
+export type ApiError = z.infer<typeof ApiErrorSchema>;

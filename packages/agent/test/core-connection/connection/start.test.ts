@@ -1,23 +1,33 @@
-import { CloseCode } from "@jbwittner/shepod-common";
+import { CloseCode, type TurnStart, type TurnStop } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CoreConnection } from "../../../src/core-connection/connection.ts";
-import { DEMO_HELLO, type FakeCore, startFakeCore } from "../../helpers.ts";
+import type { CoreConnection } from "../../../src/core-connection/connection.ts";
+import {
+  connectionTo,
+  DEMO_HELLO,
+  type FakeCore,
+  startFakeCore,
+  turnStart,
+  WELCOME_TEXT,
+} from "../../helpers.ts";
 
 let core: FakeCore | undefined;
 let connection: CoreConnection | undefined;
+
+const TURN_STOP: TurnStop = { type: "turn_stop", turnId: turnStart().turnId };
 
 afterEach(async () => {
   connection?.stop();
   await core?.close();
   core = undefined;
   connection = undefined;
+  vi.restoreAllMocks();
 });
 
 describe("CoreConnection.start", () => {
   it("is connected once the core welcomes the hello", async () => {
     core = await startFakeCore({ kind: "welcome" });
-    connection = new CoreConnection({ url: core.url, hello: DEMO_HELLO, readToken: () => "t" });
+    connection = connectionTo(core.url);
     connection.start();
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("connected");
@@ -27,7 +37,7 @@ describe("CoreConnection.start", () => {
 
   it("reports a rejected token when the core answers 401", async () => {
     core = await startFakeCore({ kind: "unauthorized" });
-    connection = new CoreConnection({ url: core.url, hello: DEMO_HELLO, readToken: () => "t" });
+    connection = connectionTo(core.url);
     connection.start();
     await vi.waitFor(() => {
       expect(connection?.state).toMatchObject({
@@ -40,7 +50,7 @@ describe("CoreConnection.start", () => {
   it("reports the reason the core gives when it rejects the hello", async () => {
     const reason = "this agent is already connected from another instance";
     core = await startFakeCore({ kind: "close", code: CloseCode.alreadyConnected, reason });
-    connection = new CoreConnection({ url: core.url, hello: DEMO_HELLO, readToken: () => "t" });
+    connection = connectionTo(core.url);
     connection.start();
     await vi.waitFor(() => {
       expect(connection?.state).toMatchObject({ state: "disconnected", lastError: reason });
@@ -49,11 +59,116 @@ describe("CoreConnection.start", () => {
 
   it("reports a missing token without trying to connect", () => {
     const url = "ws://127.0.0.1:9";
-    connection = new CoreConnection({ url, hello: DEMO_HELLO, readToken: () => undefined });
+    connection = connectionTo(url, { readToken: () => undefined });
     connection.start();
     expect(connection.state).toMatchObject({
       state: "disconnected",
       lastError: "SHEPOD_CORE_TOKEN is missing",
     });
+  });
+
+  it("gives the turns to start and to stop, once welcomed", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    connection = connectionTo(core.url, { onMessage });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    core.send(JSON.stringify(turnStart()));
+    core.send(JSON.stringify(TURN_STOP));
+    await vi.waitFor(() => {
+      expect(onMessage.mock.calls).toEqual([[turnStart()], [TURN_STOP]]);
+    });
+  });
+
+  it("ignores a turn given before the welcome", async () => {
+    core = await startFakeCore({ kind: "silent" });
+    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    connection = connectionTo(core.url, { onMessage });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(core?.received).toHaveLength(1);
+    });
+    core.send(JSON.stringify(turnStart()));
+    core.send(WELCOME_TEXT);
+    core.send(JSON.stringify(TURN_STOP));
+    await vi.waitFor(() => {
+      expect(onMessage).toHaveBeenCalled();
+    });
+    expect(onMessage.mock.calls).toEqual([[TURN_STOP]]);
+  });
+
+  it("ignores an invalid message and logs it without its content", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    connection = connectionTo(core.url, { onMessage });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    core.send(JSON.stringify(turnStart({ conversationId: "../secret-path", text: "secret-text" })));
+    core.send("secret-text, not JSON");
+    core.send(JSON.stringify(TURN_STOP));
+    await vi.waitFor(() => {
+      expect(onMessage.mock.calls).toEqual([[TURN_STOP]]);
+    });
+    const lines = output.mock.calls.map((call) => String(call[0]));
+    expect(lines.filter((line) => line.includes("invalid message"))).toHaveLength(2);
+    expect(lines.join("\n")).not.toContain("secret");
+  });
+
+  it("tells once that a welcomed connection is lost, when it is already disconnected", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const statesWhenLost: (string | undefined)[] = [];
+    connection = connectionTo(core.url, {
+      onLost: () => {
+        statesWhenLost.push(connection?.state.state);
+      },
+    });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    core.disconnect();
+    await vi.waitFor(() => {
+      expect(statesWhenLost).toEqual(["disconnected"]);
+    });
+    connection.stop();
+    expect(statesWhenLost).toHaveLength(1);
+  });
+
+  it("does not tell that a connection never welcomed is lost", async () => {
+    core = await startFakeCore({ kind: "close", code: CloseCode.invalidHello, reason: "no" });
+    const onLost = vi.fn<() => void>();
+    connection = connectionTo(core.url, { onLost });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.lastError).toBe("no");
+    });
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("builds its hello again for each connection: what was missing may no longer be", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    let missing = ["writable home /data"];
+    connection = connectionTo(core.url, { hello: () => ({ ...DEMO_HELLO, missing }) });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    missing = [];
+    core.disconnect();
+    await vi.waitFor(
+      () => {
+        expect(core?.received).toHaveLength(2);
+      },
+      { timeout: 3_000 },
+    );
+    expect(core.received).toEqual([
+      { ...DEMO_HELLO, missing: ["writable home /data"] },
+      { ...DEMO_HELLO, missing: [] },
+    ]);
   });
 });

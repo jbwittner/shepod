@@ -9,6 +9,7 @@ import {
 import type { CoreConfig } from "../config/config.ts";
 import { CORE_CONFIG } from "../config/core-config.ts";
 import { type AgentServer, createAgentServer } from "./agent-socket.ts";
+import { AgentTurns } from "./agent-turns.ts";
 import { AGENT_REGISTRY, type AgentRegistry } from "./registry.ts";
 
 /** The agents' WebSocket on its own port, opened and closed with the application. */
@@ -21,8 +22,9 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
   constructor(
     @Inject(AGENT_REGISTRY) registry: AgentRegistry,
     @Inject(CORE_CONFIG) config: CoreConfig,
+    turns: AgentTurns,
   ) {
-    this.#agents = createAgentServer(registry);
+    this.#agents = createAgentServer(registry, turns);
     this.#configuredPort = config.agentPort;
   }
 

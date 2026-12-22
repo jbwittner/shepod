@@ -10,7 +10,7 @@ A pnpm monorepo, organized like the modules of a Maven project: each module has 
 | ----------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------- |
 | `packages/common` | `@jbwittner/shepod-common` | What the others share: core ↔ agent and core ↔ front end contracts, JSON logs, HTTP status codes; browser-safe | —          |
 | `packages/core`   | `@jbwittner/shepod-core`   | NestJS server: API, agents' WebSocket, Postgres (TypeORM); serves the built front end                          | `common`   |
-| `packages/agent`  | `@jbwittner/shepod-agent`  | NestJS worker: runs conversations with the Claude and Codex SDKs; exposes its status over HTTP                 | `common`   |
+| `packages/agent`  | `@jbwittner/shepod-agent`  | NestJS worker: runs conversations with the Claude SDK (Codex is planned); exposes its status over HTTP         | `common`   |
 | `packages/front`  | `@jbwittner/shepod-front`  | Static SvelteKit application (Svelte 5 runes, Tailwind 4)                                                      | `common`   |
 
 ```
@@ -27,11 +27,22 @@ agent ──▶ common ◀── core
 - Values shared by several modules (paths, header names, close codes, HTTP status codes, enum values) are exported by `common` and never retyped.
 - Contracts are zod schemas: each schema is the single source of truth, bounded and strict, and the types are inferred from it.
 
+## How a turn runs
+
+A turn is one message from the user and the agent's answer to it.
+
+1. The front end posts the message. The core refuses it when the agent is offline, not ready or too old; otherwise it stores the turn in Postgres. A message sent during a turn waits there, in the core; when no other turn of the conversation runs, the core gives the turn to the agent over the WebSocket (`turn_start`).
+2. The agent's `TurnRunner` (`packages/agent/src/turns/`) runs the turn in the folder `~/sessions/<conversation id>`, once the driver of the previous one has ended or was given up. It calls an `AgentDriver` and guarantees exactly one final event, whatever the driver does.
+3. `ClaudeDriver` (`packages/agent/src/drivers/`) calls the Claude SDK, which starts Claude Code's own binary in a child process, and translates its messages into the contract's events. The Claude session has the conversation's id.
+4. The core's `ConversationsService` (`packages/core/src/conversations/`) numbers and stores each event, and only then sends it to the browsers as server-sent events. A browser that reconnects asks for what follows the last event it received.
+
+When the agent's connection closes, or when the core restarts, the turns in progress and those waiting behind them end as failed: they do not resume.
+
 ## NestJS in the core and the agent
 
 - Each server module has one root module built by a static method from values: `CoreModule.register(options)`, `AgentModule.register(options)`. `main.ts` reads the configuration and passes it; tests pass their own and start the real application on port 0.
 - The protocol code is plain TypeScript wrapped in providers: the agents' WebSocket server (`AgentSocketService`), the agent's connection to the core (`CoreConnectionService`).
-- Postgres is a TypeORM data source with `manualInitialization`: `DatabaseConnector` connects it in the background and retries every 5 seconds, so that the core starts while Postgres is down. `/readyz` uses Terminus' TypeORM ping check.
+- Postgres is a TypeORM data source with `manualInitialization`: `DatabaseConnector` connects it in the background and retries every 5 seconds, so that the core starts while Postgres is down. Each connection runs the migrations of `src/database/migrations/`, then fails the turns that a previous run left unfinished, and only then opens the conversations' store. Entities and migrations are listed as classes in `database-options.ts`; the schema only changes through a new migration. Every query is bounded in time, by the core and by the server (limits in the same file): a call that Postgres does not answer fails, and its connection is closed. `/readyz` uses Terminus' TypeORM ping check.
 - Nest's own logs go through `JsonLogger`, as one JSON object per line like the rest.
 - **Decorators need a compile step.** Node strips types but cannot run decorators, so `core` and `agent` turn `erasableSyntaxOnly` off and decorator metadata on. SWC compiles them on the fly: in Vitest through `unplugin-swc`, in development through `scripts/register-swc.ts`, a Node loader hook. The build uses `tsc`, which emits the metadata too. `common` stays erasable and runs from its sources.
 

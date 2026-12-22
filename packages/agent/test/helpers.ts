@@ -1,17 +1,37 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
 
+import type {
+  Options,
+  Query,
+  SDKMessage,
+  SDKSessionInfo,
+  SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import {
+  type AgentEvent,
   type AgentStatus,
   type Hello,
   MessageType,
   PROTOCOL_VERSION,
+  type TurnEvent,
+  TurnEventSchema,
+  type TurnStart,
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
+import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
+import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
+import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
+import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
 /** The status a test agent "demo" gives, connected to the core. */
 export const DEMO_STATUS: AgentStatus = {
@@ -46,29 +66,51 @@ export async function startAgent(
   return { url, app, close: (): Promise<void> => app.close() };
 }
 
-/** How the fake core answers: a welcome, a 401 on the upgrade, or a close after the hello. */
+/** How the fake core answers: a welcome, nothing, a 401 on the upgrade, or a close after the hello. */
 export type FakeCoreAnswer =
-  { kind: "welcome" } | { kind: "unauthorized" } | { kind: "close"; code: number; reason: string };
+  | { kind: "welcome" }
+  | { kind: "silent" }
+  | { kind: "unauthorized" }
+  | { kind: "close"; code: number; reason: string };
 
 /** A fake core listening on a free local port, and how to stop it. */
-export type FakeCore = { url: string; close(): Promise<void> };
+export type FakeCore = {
+  url: string;
+  /** Every message received, parsed, the hello first. */
+  received: unknown[];
+  /** Sends this text to every connected agent. */
+  send(text: string): void;
+  /** Closes every connection, as a core that restarts; the port stays open. */
+  disconnect(): void;
+  close(): Promise<void>;
+};
 
-/** Starts a fake core that answers every connection the same way. */
+/** The welcome of the core, as it is sent. */
+export const WELCOME_TEXT: string = JSON.stringify({
+  type: MessageType.welcome,
+  protocolVersion: PROTOCOL_VERSION,
+});
+
+/** Starts a fake core that answers the hello of every connection the same way. */
 export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
   const server = createServer();
   const wss = new WebSocketServer({ noServer: true });
+  const received: unknown[] = [];
 
   server.on("upgrade", (request, socket, head) => {
     if (answer.kind === "unauthorized") {
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     } else {
       wss.handleUpgrade(request, socket, head, (ws) => {
-        ws.on("message", () => {
+        ws.on("message", (data) => {
+          // ws gives a Buffer: its binaryType stays "nodebuffer".
+          // eslint-disable-next-line @typescript-eslint/no-base-to-string
+          received.push(JSON.parse(data.toString()));
+        });
+        ws.once("message", () => {
           if (answer.kind === "welcome") {
-            ws.send(
-              JSON.stringify({ type: MessageType.welcome, protocolVersion: PROTOCOL_VERSION }),
-            );
-          } else {
+            ws.send(WELCOME_TEXT);
+          } else if (answer.kind === "close") {
             ws.close(answer.code, answer.reason);
           }
         });
@@ -80,6 +122,20 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
     server.listen(0, "127.0.0.1", resolve);
   });
   const { port } = server.address() as AddressInfo;
+
+  /** Sends this text on every connection. */
+  function send(text: string): void {
+    for (const ws of wss.clients) {
+      ws.send(text);
+    }
+  }
+
+  /** Closes every connection normally. */
+  function disconnect(): void {
+    for (const ws of wss.clients) {
+      ws.close();
+    }
+  }
 
   /** Cuts every connection and stops listening. */
   function close(): Promise<void> {
@@ -93,7 +149,7 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
     });
   }
 
-  return { url: `ws://127.0.0.1:${port}`, close };
+  return { url: `ws://127.0.0.1:${port}`, received, send, disconnect, close };
 }
 
 /** A valid hello of the agent "demo". */
@@ -104,3 +160,348 @@ export const DEMO_HELLO: Hello = {
   agentVersion: "0.0.0",
   instanceId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
 };
+
+/** A connection of the agent "demo" to this address, with the given options replaced. */
+export function connectionTo(
+  url: string,
+  overrides: Partial<CoreConnectionOptions> = {},
+): CoreConnection {
+  return new CoreConnection({
+    url,
+    hello: () => DEMO_HELLO,
+    readToken: () => "t",
+    onMessage: () => {},
+    onLost: () => {},
+    ...overrides,
+  });
+}
+
+/** A turn the core gives, with the given fields replaced. */
+export function turnStart(overrides: Partial<TurnStart> = {}): TurnStart {
+  return {
+    type: MessageType.turnStart,
+    conversationId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c01",
+    turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0a",
+    text: "Hello",
+    hasHistory: false,
+    ...overrides,
+  };
+}
+
+/** The first turn of the demo conversation. */
+export const FIRST: TurnStart = turnStart();
+
+/** The turn after FIRST, in the same conversation. */
+export const SECOND: TurnStart = turnStart({
+  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0b",
+  text: "Next",
+});
+
+/** The turn after SECOND, in the same conversation. */
+export const THIRD: TurnStart = turnStart({
+  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0d",
+  text: "Last",
+});
+
+/** A turn of another conversation. */
+export const OTHER: TurnStart = turnStart({
+  conversationId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c02",
+  turnId: "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0c",
+});
+
+/** One turn a fake driver was asked to run, and what the test makes it do. */
+export type FakeRun = {
+  turn: DriverTurn;
+  signal: AbortSignal;
+  /** Whether the conversation's folder existed when the driver was started. */
+  hadFolder: boolean;
+  /** Whether nobody reads the events any more, or all were read. */
+  isClosed(): boolean;
+  /** Gives this event. */
+  give(event: AgentEvent): void;
+  /** Ends the turn, without any event of its own. */
+  end(): void;
+  /** Ends the turn by throwing this value. */
+  fail(error: unknown): void;
+};
+
+/** A driver whose turns do nothing by themselves, not even stop: the test decides. */
+export class FakeDriver implements AgentDriver {
+  readonly runs: FakeRun[] = [];
+
+  /** Records the turn and gives what the test makes it give. */
+  runTurn(turn: DriverTurn, signal: AbortSignal): AsyncIterable<AgentEvent> {
+    const events = new PassThrough({ objectMode: true });
+    this.runs.push({
+      turn,
+      signal,
+      hadFolder: existsSync(turn.folder),
+      isClosed: () => events.destroyed,
+      give: (event) => {
+        events.write(event);
+      },
+      end: () => {
+        events.end();
+      },
+      fail: (error) => {
+        // Wrapped, since a stream accepts only an Error; unwrapped below.
+        events.write({ thrown: error });
+      },
+    });
+    return readEvents(events);
+  }
+}
+
+/** The events written in this stream, until its end or a value to throw. */
+async function* readEvents(events: PassThrough): AsyncGenerator<AgentEvent> {
+  for await (const item of events as AsyncIterable<AgentEvent | { thrown: unknown }>) {
+    if ("thrown" in item) {
+      throw item.thrown;
+    }
+    yield item;
+  }
+}
+
+/** A runner on a fake driver and a new home folder, with everything it sent. */
+export type TestRunner = {
+  runner: TurnRunner;
+  driver: FakeDriver;
+  home: string;
+  sent: TurnEvent[];
+  /** The events sent for this turn, in order. */
+  eventsOf(turn: TurnStart): AgentEvent[];
+};
+
+/** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
+export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
+  const driver = new FakeDriver();
+  const home = mkdtempSync(join(tmpdir(), "shepod-home-"));
+  onTestFinished(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+  const sent: TurnEvent[] = [];
+  const runner = new TurnRunner({
+    driver,
+    home,
+    missing: () => [],
+    send: (event) => {
+      // Every event must be one the core accepts, whatever the test is about.
+      sent.push(TurnEventSchema.parse(event));
+    },
+    ...overrides,
+  });
+
+  /** The events of one turn among those sent. */
+  function eventsOf(turn: TurnStart): AgentEvent[] {
+    return sent.filter((message) => message.turnId === turn.turnId).map((message) => message.event);
+  }
+
+  return { runner, driver, home, sent, eventsOf };
+}
+
+/** Lets everything that waits for no delay happen; needs fake timers. */
+export async function settle(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+/** A made-up token, shaped like those of `claude setup-token`. */
+export const CLAUDE_TOKEN = "sk-ant-oat01-made-up-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGH";
+
+/** The names of the exchanges recorded with the real Claude SDK. */
+export type RecordingName = "invalid-token" | "resumed" | "stopped" | "text" | "tool";
+
+/** The messages of a recorded exchange, in order. */
+export function readRecording(name: RecordingName): SDKMessage[] {
+  const file = new URL(`recordings/${name}.jsonl`, import.meta.url);
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  return lines.map((line) => JSON.parse(line) as SDKMessage);
+}
+
+/** A message of the Claude SDK reduced to the fields that matter to a test. */
+export function claudeMessage(fields: Record<string, unknown>): SDKMessage {
+  return { parent_tool_use_id: null, ...fields } as unknown as SDKMessage;
+}
+
+/** The start of a streamed answer. */
+export const MESSAGE_START: SDKMessage = claudeMessage({
+  type: "stream_event",
+  event: { type: "message_start", message: { model: "" } },
+});
+
+/** The start of an answer streamed by this model; MESSAGE_START names none. */
+export function messageStart(model: string, parentToolUseId: string | null = null): SDKMessage {
+  const event = { type: "message_start", message: { model } };
+  return claudeMessage({ type: "stream_event", event, parent_tool_use_id: parentToolUseId });
+}
+
+/** A piece of streamed text. */
+export function textDelta(text: string): SDKMessage {
+  const event = { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } };
+  return claudeMessage({ type: "stream_event", event });
+}
+
+/** A whole message of Claude with these blocks, with the given fields replaced. */
+export function assistantMessage(
+  content: Record<string, unknown>[],
+  overrides: Record<string, unknown> = {},
+): SDKMessage {
+  return claudeMessage({ type: "assistant", message: { content, model: "" }, ...overrides });
+}
+
+/** The successful result of a turn, with the given fields replaced. */
+export function resultMessage(overrides: Record<string, unknown> = {}): SDKMessage {
+  return claudeMessage({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "",
+    ...overrides,
+  });
+}
+
+/** What the fake Claude SDK does during a query. */
+export type ClaudeScript = {
+  messages: SDKMessage[];
+  /** Waits for interrupt() or an abort before the message at this position. */
+  holdBefore?: number;
+  /** What interrupt() does; by default it lets the held messages go on. */
+  interrupt?: "works" | "hangs" | "rejects";
+  /** Thrown after the messages; by default an error result makes the SDK throw, as the real one. */
+  thrown?: Error;
+  /** The process ends after the messages, although its input is open. */
+  endsEarly?: boolean;
+  /** The process goes on after its input is closed, until it is aborted. */
+  staysAlive?: boolean;
+};
+
+/** One call of the fake SDK's query(). */
+export type ClaudeCall = {
+  options: Options;
+  /** What was written to Claude's input. */
+  prompts: SDKUserMessage[];
+  /** Whether the input is still open. */
+  isInputOpen: boolean;
+  /** Whether the input was open at the result, as interrupt() needs until then. */
+  wasInputOpenAtResult: boolean | undefined;
+  interruptCount: number;
+  /** Whether the query ended by itself, was closed or was left. */
+  hasEnded: boolean;
+};
+
+/** The error of the real SDK once aborted. */
+const ABORTED_MESSAGE = "Claude Code process aborted by user";
+
+/** A Claude SDK that replays messages and starts no process. */
+export class FakeClaudeSdk {
+  readonly calls: ClaudeCall[] = [];
+  /** The folder given with each session id asked to getSessionInfo(). */
+  readonly askedSessions: { id: string; dir: string | undefined }[] = [];
+  /** Whether the conversation's session exists. */
+  hasSession = false;
+  readonly #script: ClaudeScript;
+
+  /** An SDK whose every query follows this script. */
+  constructor(script: ClaudeScript) {
+    this.#script = script;
+  }
+
+  /** The two functions the driver uses. */
+  get sdk(): ClaudeDriverOptions["sdk"] {
+    return {
+      getSessionInfo: (id, options) => {
+        this.askedSessions.push({ id, dir: options?.dir });
+        let info: SDKSessionInfo | undefined;
+        if (this.hasSession) {
+          info = { sessionId: id, summary: "", lastModified: 0 };
+        }
+        return Promise.resolve(info);
+      },
+      query: ({ prompt, options }) => this.#query(prompt, options ?? {}),
+    };
+  }
+
+  /** Starts replaying the script. */
+  #query(prompt: string | AsyncIterable<SDKUserMessage>, options: Options): Query {
+    const script = this.#script;
+    const call: ClaudeCall = {
+      options,
+      prompts: [],
+      isInputOpen: true,
+      wasInputOpenAtResult: undefined,
+      interruptCount: 0,
+      hasEnded: false,
+    };
+    this.calls.push(call);
+    const inputEnd = Promise.withResolvers<undefined>();
+    const interrupted = Promise.withResolvers<undefined>();
+    const aborted = Promise.withResolvers<undefined>();
+    const signal = options.abortController?.signal;
+    signal?.addEventListener("abort", () => {
+      aborted.resolve(undefined);
+    });
+
+    /** Reads the input until the driver closes it. */
+    async function readInput(): Promise<void> {
+      for await (const message of prompt as AsyncIterable<SDKUserMessage>) {
+        call.prompts.push(message);
+      }
+      call.isInputOpen = false;
+      inputEnd.resolve(undefined);
+    }
+
+    /** Gives the messages, then ends as the real SDK does. */
+    async function* replay(): AsyncGenerator<SDKMessage> {
+      try {
+        let thrown = script.thrown;
+        for (const [index, message] of script.messages.entries()) {
+          if (index === script.holdBefore) {
+            await Promise.race([interrupted.promise, aborted.promise]);
+          }
+          if (signal?.aborted === true) {
+            throw new Error(ABORTED_MESSAGE);
+          }
+          if (message.type === "result") {
+            call.wasInputOpenAtResult = call.isInputOpen;
+            if (message.is_error && thrown === undefined) {
+              thrown = new Error("Claude Code returned an error result: again");
+            }
+          }
+          yield message;
+        }
+        if (script.staysAlive === true) {
+          await aborted.promise;
+        } else if (script.thrown === undefined && script.endsEarly !== true) {
+          await Promise.race([inputEnd.promise, aborted.promise]);
+        }
+        if (signal?.aborted === true) {
+          throw new Error(ABORTED_MESSAGE);
+        }
+        if (thrown !== undefined) {
+          throw thrown;
+        }
+      } finally {
+        call.hasEnded = true;
+      }
+    }
+
+    /** Counts the call, then answers as the script says. */
+    async function interrupt(): Promise<undefined> {
+      call.interruptCount += 1;
+      if (script.interrupt === "rejects") {
+        throw new Error("no answer");
+      } else if (script.interrupt === "hangs") {
+        await aborted.promise;
+      } else {
+        interrupted.resolve(undefined);
+      }
+    }
+
+    void readInput();
+    return Object.assign(replay(), {
+      interrupt,
+      close: () => {
+        call.hasEnded = true;
+      },
+    }) as unknown as Query;
+  }
+}

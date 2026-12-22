@@ -4,11 +4,15 @@ import {
   CloseCode,
   type ConnectionState,
   ConnectionStatus,
+  CoreMessageSchema,
   type Hello,
   HttpStatus,
   log,
+  MessageType,
   StandardCloseCode,
-  WelcomeSchema,
+  type TurnEvent,
+  type TurnStart,
+  type TurnStop,
 } from "@jbwittner/shepod-common";
 import WebSocket from "ws";
 
@@ -23,12 +27,17 @@ const MAX_RETRY_DELAY_MS = 30_000;
 /** Factor applied to the delay after each failed attempt. */
 const RETRY_DELAY_FACTOR = 2;
 
-/** What the connection needs: where the core is, what to say, and how to read the token. */
+/** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
   url: string;
-  hello: Hello;
+  /** Called for each connection, since what the agent lacks may change between two of them. */
+  hello: () => Hello;
   /** Called before each attempt; undefined when the agent has no token, which retries later. */
   readToken: () => string | undefined;
+  /** Receives the turns to start and to stop, once the core has welcomed the agent. */
+  onMessage: (message: TurnStart | TurnStop) => void;
+  /** Called once when a welcomed connection closes, by either side: the core has failed its turns. */
+  onLost: () => void;
 };
 
 /** The agent's WebSocket to the core, reopened with a growing delay whenever it closes. */
@@ -39,6 +48,8 @@ export class CoreConnection {
     since: new Date().toISOString(),
   };
   #ws: WebSocket | undefined;
+  /** The socket the core welcomed, until it closes: turns pass through no other. */
+  #welcomedWs: WebSocket | undefined;
   #timer: NodeJS.Timeout | undefined;
   #retryDelay = MIN_RETRY_DELAY_MS;
   #isStopped = false;
@@ -65,6 +76,16 @@ export class CoreConnection {
     clearTimeout(this.#timer);
     if (this.#ws !== undefined) {
       this.#ws.close(StandardCloseCode.goingAway, "agent shutting down");
+      // Told now: a core that no longer answers would delay the close event by 30 seconds.
+      this.#tellLost(this.#ws);
+    }
+  }
+
+  /** Sends what happened during a turn; dropped when the connection is not open, since the turn is then lost. */
+  send(message: TurnEvent): void {
+    const ws = this.#welcomedWs;
+    if (ws !== undefined && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(message));
     }
   }
 
@@ -83,19 +104,15 @@ export class CoreConnection {
       let errorBeforeClose: string | undefined;
 
       ws.on("open", () => {
-        ws.send(JSON.stringify(this.#options.hello));
+        ws.send(JSON.stringify(this.#options.hello()));
       });
 
       ws.on("message", (data) => {
-        // Turns come with the next milestones: only the welcome matters for now.
-        const isWaitingForWelcome = this.#state.state !== ConnectionStatus.connected;
-        // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
-        // eslint-disable-next-line @typescript-eslint/no-base-to-string
-        const isWelcome = WelcomeSchema.safeParse(parseJson(data.toString())).success;
-        if (isWaitingForWelcome && isWelcome) {
-          this.#retryDelay = MIN_RETRY_DELAY_MS;
-          this.#setState(ConnectionStatus.connected, undefined);
-          log("info", "connected to the core", { url: this.#options.url });
+        // Messages still arrive while the socket closes: neither a welcome nor a turn counts then.
+        if (ws.readyState === WebSocket.OPEN) {
+          // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+          // eslint-disable-next-line @typescript-eslint/no-base-to-string
+          this.#receive(ws, data.toString());
         }
       });
 
@@ -122,9 +139,39 @@ export class CoreConnection {
           if (lastError !== undefined) {
             log("warn", "disconnected from the core", { code, error: lastError });
           }
+          this.#tellLost(ws);
           this.#scheduleRetry();
         }
       });
+    }
+  }
+
+  /** Handles a message of the core: its welcome, or a turn once welcomed; any other is ignored and logged. */
+  #receive(ws: WebSocket, text: string): void {
+    const message = CoreMessageSchema.safeParse(parseJson(text));
+    const isWelcomed = this.#welcomedWs === ws;
+    if (!message.success) {
+      // Without its content, which may hold what the user wrote.
+      log("warn", "invalid message from the core ignored");
+    } else if (message.data.type !== MessageType.welcome) {
+      if (isWelcomed) {
+        this.#options.onMessage(message.data);
+      } else {
+        log("warn", "turn message before the core's welcome ignored");
+      }
+    } else if (!isWelcomed) {
+      this.#welcomedWs = ws;
+      this.#retryDelay = MIN_RETRY_DELAY_MS;
+      this.#setState(ConnectionStatus.connected, undefined);
+      log("info", "connected to the core", { url: this.#options.url });
+    }
+  }
+
+  /** Tells that this socket is lost, unless it was never welcomed or that was already told. */
+  #tellLost(ws: WebSocket): void {
+    if (this.#welcomedWs === ws) {
+      this.#welcomedWs = undefined;
+      this.#options.onLost();
     }
   }
 

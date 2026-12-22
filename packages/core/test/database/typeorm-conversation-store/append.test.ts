@@ -1,0 +1,155 @@
+import { randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
+import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
+import { EventStream } from "../../../src/conversations/event-stream.ts";
+import {
+  FakeTurnGateway,
+  newConversation,
+  openStore,
+  type RunningStore,
+  startDatabaseProxy,
+  startStore,
+  unconnectedStore,
+} from "../../helpers.ts";
+
+/** Longest wait for a real Postgres: starting a container takes a few seconds. */
+const POSTGRES_TEST_TIMEOUT_MS = 120_000;
+
+/** Longest wait for a store to give up on a silent database, and to work again. */
+const SILENCE_LIMIT_MS = 30_000;
+
+let running: RunningStore;
+
+beforeAll(async () => {
+  running = await startStore();
+}, POSTGRES_TEST_TIMEOUT_MS);
+
+afterAll(async () => {
+  await running.stop();
+});
+
+describe("TypeormConversationStore.append", () => {
+  it("numbers 20 concurrent events 1, 2, 3… without gaps", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    await running.store.startNextTurn(input.id);
+    const appended = Array.from({ length: 20 }, (_, i) =>
+      running.store.append(input.id, input.turnId, { kind: "text_delta", text: `${i}` }),
+    );
+    const returned = (await Promise.all(appended)).map((event) => event?.number ?? 0);
+    const everyNumber = Array.from({ length: 22 }, (_, i) => i + 1);
+    expect(returned.sort((a, b) => a - b)).toEqual(everyNumber.slice(2));
+    const stored = await running.store.eventsAfter(input.id, 0, 100);
+    expect(stored.map((event) => event.number)).toEqual(everyNumber);
+  });
+
+  it("ends the turn with a final event, then takes nothing more for it", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    await running.store.startNextTurn(input.id);
+    const final = await running.store.append(input.id, input.turnId, { kind: "completed" });
+    expect(final).toMatchObject({ number: 3, kind: "turn_completed" });
+    const late = { kind: "text_delta", text: "late" } as const;
+    expect(await running.store.append(input.id, input.turnId, late)).toBeUndefined();
+    expect(await running.store.append(input.id, input.turnId, { kind: "stopped" })).toBeUndefined();
+    expect(await running.store.lastEventNumber(input.id)).toBe(3);
+  });
+
+  it("keeps a single final event of two that arrive at once", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    await running.store.startNextTurn(input.id);
+    const finals = await Promise.all([
+      running.store.append(input.id, input.turnId, { kind: "completed" }),
+      running.store.append(input.id, input.turnId, { kind: "stopped" }),
+    ]);
+    expect(finals.filter((event) => event !== undefined)).toHaveLength(1);
+    expect(await running.store.lastEventNumber(input.id)).toBe(3);
+  });
+
+  it("gives undefined for a turn that waits, is unknown or belongs to another conversation", async () => {
+    const input = newConversation();
+    const other = newConversation();
+    await running.store.create(input);
+    await running.store.create(other);
+    await running.store.startNextTurn(other.id);
+    const event = { kind: "context_lost" } as const;
+    expect(await running.store.append(input.id, input.turnId, event)).toBeUndefined();
+    expect(await running.store.append(input.id, randomUUID(), event)).toBeUndefined();
+    expect(await running.store.append(input.id, other.turnId, event)).toBeUndefined();
+    expect(await running.store.append(randomUUID(), other.turnId, event)).toBeUndefined();
+    expect(await running.store.lastEventNumber(input.id)).toBe(1);
+  });
+
+  it("rejects with StoreUnavailableError before the connection", async () => {
+    await expect(
+      unconnectedStore().append(randomUUID(), randomUUID(), { kind: "completed" }),
+    ).rejects.toThrow(StoreUnavailableError);
+  });
+
+  it(
+    "ends as failed a turn during which the database goes silent, then runs the next message",
+    async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const proxy = await startDatabaseProxy(running.url);
+      const { store, dataSource } = await openStore(proxy.url);
+      const gateway = new FakeTurnGateway();
+      const service = new ConversationsService(store, gateway, new EventStream());
+      const { id } = await service.create("demo", "One");
+      await vi.waitFor(() => gateway.turnAt(0));
+      proxy.silence();
+      gateway.turnAt(0).listener.onEvent({ kind: "context_lost" });
+      const calls = [service.list(), service.find(id), service.addTurn(id, "Refused")];
+      for (const call of await Promise.allSettled(calls)) {
+        expect(call).toMatchObject({ status: "rejected" });
+        expect((call as PromiseRejectedResult).reason).toBeInstanceOf(StoreUnavailableError);
+      }
+      await vi.waitFor(() => {
+        expect(gateway.stops).toHaveLength(1);
+      }, SILENCE_LIMIT_MS);
+      proxy.restore();
+      await vi.waitFor(() => service.addTurn(id, "Two"), { timeout: SILENCE_LIMIT_MS });
+      await vi.waitFor(() => gateway.turnAt(1), SILENCE_LIMIT_MS);
+      expect(gateway.turnAt(1).turn.text).toBe("Two");
+      const events = await running.store.eventsAfter(id, 2, 10);
+      expect(events).toMatchObject([
+        { number: 3, kind: "turn_failed", message: "The database was unavailable, turn lost." },
+        { number: 4, kind: "user_message", text: "Two" },
+        { number: 5, kind: "turn_started" },
+      ]);
+      service.close();
+      await dataSource.destroy();
+      proxy.close();
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "gives its connection up after a silence, and the server frees the conversation",
+    async () => {
+      const proxy = await startDatabaseProxy(running.url);
+      const { store, dataSource } = await openStore(proxy.url);
+      const input = newConversation();
+      await store.create(input);
+      await store.startNextTurn(input.id);
+      proxy.silence();
+      const start = Date.now();
+      const event = { kind: "context_lost" } as const;
+      const failure = store.append(input.id, input.turnId, event);
+      await expect(failure).rejects.toMatchObject({ code: "timed_out", mayBeStored: false });
+      expect(Date.now() - start).toBeLessThan(8_000);
+      proxy.restore();
+      // Every connection of the pool answers: none of them holds a query or a transaction left open.
+      const appended = Array.from({ length: 10 }, () =>
+        store.append(input.id, input.turnId, event),
+      );
+      expect((await Promise.all(appended)).map((stored) => stored?.kind)).not.toContain(undefined);
+      await dataSource.destroy();
+      proxy.close();
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
+});

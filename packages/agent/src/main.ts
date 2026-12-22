@@ -3,22 +3,28 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { JsonLogger, log, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
+import { getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
+import { JsonLogger, log, MessageType, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { AgentModule, prepareApp } from "./agent.module.ts";
 import { readConfig } from "./config/config.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
-import { AgentSecretEnv, readCoreToken } from "./config/secrets.ts";
+import { AgentSecretEnv, readClaudeToken, readCoreToken } from "./config/secrets.ts";
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
+import { ClaudeDriver } from "./drivers/claude.ts";
+import { TurnRunner } from "./turns/turn-runner.ts";
 
 /** The agent's package.json, one folder above both src/ and dist/: it holds the version. */
 const PACKAGE_FILE = new URL("../package.json", import.meta.url);
 
-/** Longest wait for a graceful shutdown before the process is forced to exit. */
-const SHUTDOWN_TIMEOUT_MS = 10_000;
+/**
+ * Longest wait for a graceful shutdown before the process is forced to exit: later than the 10 s
+ * after which the runner gives up a driver that does not end.
+ */
+const SHUTDOWN_TIMEOUT_MS = 15_000;
 
 /** Exit code once the shutdown completed. */
 const EXIT_CODE_CLEAN = 0;
@@ -28,8 +34,10 @@ const EXIT_CODE_FORCED = 1;
 
 const config = readConfig(process.env);
 const coreToken = readCoreToken(process.env);
-// Read once, then removed: the SDKs' shells and tools inherit the environment, never this token.
+const claudeToken = readClaudeToken(process.env);
+// Read once, then removed: child processes inherit the environment, never these variables.
 delete process.env[AgentSecretEnv.coreToken];
+delete process.env[AgentSecretEnv.claudeToken];
 const { version } = JSON.parse(readFileSync(PACKAGE_FILE, "utf8")) as { version: string };
 const instanceId = randomUUID();
 const startedAt = new Date().toISOString();
@@ -39,16 +47,47 @@ function currentCoreToken(): string | undefined {
   return coreToken;
 }
 
+/** Names of what this agent misses to work, checked on each call. */
+function currentMissing(): string[] {
+  return listMissingRequirements({ coreToken, claudeToken }, homedir());
+}
+
+const driver = new ClaudeDriver({
+  // Never used when empty: the runner refuses the turns while the token is missing.
+  token: claudeToken ?? "",
+  environment: process.env,
+  sdk: { query, getSessionInfo },
+});
+
+const runner = new TurnRunner({
+  driver,
+  home: homedir(),
+  missing: currentMissing,
+  send: (event) => {
+    connection.send(event);
+  },
+});
+
 const connection = new CoreConnection({
   url: config.coreUrl,
-  hello: helloMessage(config.agent, version, instanceId),
+  hello: () => helloMessage(config.agent, version, instanceId, currentMissing()),
   readToken: currentCoreToken,
+  onMessage: (message) => {
+    if (message.type === MessageType.turnStart) {
+      runner.start(message);
+    } else {
+      runner.stop(message.turnId);
+    }
+  },
+  onLost: () => {
+    void runner.stopAll();
+  },
 });
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
   AgentModule.register({
     readToken: currentCoreToken,
-    missing: () => listMissingRequirements(currentCoreToken, homedir()),
+    missing: currentMissing,
     status: () => ({
       agent: config.agent,
       agentVersion: version,
@@ -73,7 +112,7 @@ log("info", "agent started", {
 
 let isShuttingDown = false;
 
-/** Closes the connection to the core and the HTTP API, then exits. */
+/** Closes the connection to the core, waits for the turns to stop, closes the HTTP API, then exits. */
 async function shutdown(signal: string): Promise<void> {
   if (!isShuttingDown) {
     isShuttingDown = true;
@@ -81,7 +120,9 @@ async function shutdown(signal: string): Promise<void> {
     setTimeout(() => {
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();
-    // Nest runs the shutdown hooks first (the connection to the core), then closes the HTTP server.
+    // First, so that no turn starts any more; Nest's shutdown hook then finds it already closed.
+    connection.stop();
+    await runner.stopAll();
     await app.close();
     process.exit(EXIT_CODE_CLEAN);
   }
