@@ -41,22 +41,35 @@ flowchart LR
 
 ## Try it
 
-You need Docker, a Claude subscription, and Claude Code to create a token.
+You need Docker, a Claude subscription, and Claude Code to create a token. Nothing to build: the images are published.
 
-```bash
-git clone https://github.com/jbwittner/shepod.git
-cd shepod/deploy/compose
-./init-secrets.sh demo          # writes the secrets into .env
-claude setup-token              # prints your Claude token
-```
+1. Choose the latest `main-<date>-<sha>` tag on the [package page](https://github.com/jbwittner/shepod/pkgs/container/shepod-core), and download the two files that go with it:
 
-Add the token to `.env`, as `SHEPOD_CLAUDE_OAUTH_TOKEN=<the token>`, then:
+   ```bash
+   mkdir shepod && cd shepod
+   tag=main-20261222135843-2497ba3     # replace with your tag
+   base="https://raw.githubusercontent.com/jbwittner/shepod/${tag##*-}/deploy/compose"
+   curl -fsSLO "$base/compose.yaml"
+   curl -fsSLO "$base/init-secrets.sh"
+   ```
 
-```bash
-docker compose up -d --build
-```
+2. Write the version and the secrets into `.env`:
+
+   ```bash
+   echo "SHEPOD_VERSION=$tag" >> .env
+   sh init-secrets.sh demo
+   claude setup-token
+   ```
+
+3. Add the token it prints to `.env`, as `SHEPOD_CLAUDE_OAUTH_TOKEN=<the token>`, then start:
+
+   ```bash
+   docker compose up -d
+   ```
 
 Open <http://127.0.0.1:8080>, sign in with the `SHEPOD_FRONT_TOKEN` of `.env`, and say hello to `demo`.
+
+To build the images yourself, see [Build the images locally](docs/installation.md#build-the-images-locally).
 
 ## Give an agent a role
 

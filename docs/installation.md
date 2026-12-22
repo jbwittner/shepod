@@ -1,6 +1,8 @@
 # Installation
 
-With Docker Compose, in about five minutes. To run from sources with Node, see [Development](development.md).
+With Docker Compose and the published images: no clone, nothing to build.
+
+To use your own build, see [Build the images locally](#build-the-images-locally). To work on the code, see [Development](development.md).
 
 ```mermaid
 flowchart LR
@@ -16,28 +18,41 @@ flowchart LR
 
 ## Start
 
-1. **Create the secrets.** They go into `.env`, which git ignores.
+1. **Choose a version** on the [core's package page](https://github.com/jbwittner/shepod/pkgs/container/shepod-core): the latest `main-<date>-<sha>` tag. The agent's image has the same.
+
+2. **Download** the two files of that version:
 
    ```bash
-   cd deploy/compose
+   mkdir shepod && cd shepod
+   tag=main-20261222135843-2497ba3     # replace with your tag
+   base="https://raw.githubusercontent.com/jbwittner/shepod/${tag##*-}/deploy/compose"
+   curl -fsSLO "$base/compose.yaml"
+   curl -fsSLO "$base/init-secrets.sh"
+   chmod +x init-secrets.sh
+   ```
+
+3. **Write the version and the secrets** into `.env`:
+
+   ```bash
+   echo "SHEPOD_VERSION=$tag" >> .env
    ./init-secrets.sh demo
    ```
 
-2. **[Give the agent its Claude token](#give-the-agent-its-claude-token).**
+4. **[Give the agent its Claude token](#give-the-agent-its-claude-token).**
 
-3. **Start everything.**
+5. **Start.** Docker pulls the images from ghcr.io:
 
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
 
-4. **Check** that the three containers are `healthy`.
+6. **Check** that the three containers are `healthy`:
 
    ```bash
    docker compose ps
    ```
 
-5. **Sign in** on <http://127.0.0.1:8080> with the `SHEPOD_FRONT_TOKEN` of `.env`.
+7. **Sign in** on <http://127.0.0.1:8080> with the `SHEPOD_FRONT_TOKEN` of `.env`.
 
 > **From another machine,** serve it over HTTPS: a reverse proxy, or a VPN such as Tailscale. Over plain HTTP, browsers keep the session cookie only on `localhost` and `127.0.0.1`.
 
@@ -135,30 +150,29 @@ RUN apt-get update \
 USER 1000:1000
 ```
 
-`<tag>` is a [published tag](#published-images-and-packages), or `dev` for the image built from sources. Then set `image:` in the agent's service.
+`<tag>` is a [published tag](#published-images-and-packages), or `dev` for a [local build](#build-the-images-locally). Then set `image:` in the agent's service.
 
 **What the image guarantees:** user `node` (1000), its disk in `/home/node`, port 8082, entry point `shepod-agent`, `git` and `sudo` installed, secrets in environment variables.
 
-## Run the published images
+## Build the images locally
 
-No clone needed: two files and a tag.
+To try a change, or a commit that is not published. From a clone:
 
-1. Choose a tag on the [core's package page](https://github.com/jbwittner/shepod/pkgs/container/shepod-core), such as `main-20261220170326-6eb3feb`. The agent has the same.
-2. Download the files of that commit, and start:
+```bash
+git clone https://github.com/jbwittner/shepod.git
+cd shepod/deploy/compose
+./init-secrets.sh demo
+docker compose up -d --build
+```
 
-   ```bash
-   mkdir shepod && cd shepod
-   tag=main-<date>-<sha>     # the tag of step 1
-   base="https://raw.githubusercontent.com/jbwittner/shepod/${tag##*-}/deploy/compose"
-   curl -fsSLO "$base/compose.yaml"
-   curl -fsSLO "$base/init-secrets.sh"
-   chmod +x init-secrets.sh
-   ./init-secrets.sh demo
-   echo "SHEPOD_VERSION=$tag" >> .env
-   docker compose up -d
-   ```
+- `compose.override.yaml`, which only the clone has, tells Docker Compose to build. The images get the tag `dev`.
+- Leave `SHEPOD_VERSION` out of this `.env`: your build would take the name of a published version.
+- The [Claude token](#give-the-agent-its-claude-token) goes into this `.env` too.
+- To use the published images from a clone, set `SHEPOD_VERSION`, then ignore the override:
 
-3. [Give the agent its Claude token](#give-the-agent-its-claude-token), in this folder.
+  ```bash
+  docker compose -f compose.yaml up -d
+  ```
 
 ## Stop, update, remove
 
@@ -169,16 +183,17 @@ No clone needed: two files and a tag.
 
 **Update the core first:** it accepts agents of the previous version, but refuses newer ones.
 
-From a clone:
+1. Choose a newer tag, and replace `SHEPOD_VERSION` in `.env`.
+2. Download `compose.yaml` and `init-secrets.sh` again, from the new tag. Put back the agents you added to `compose.yaml`.
+3. Apply:
 
-```bash
-git pull
-./init-secrets.sh demo                  # adds the new secrets, keeps the others
-docker compose up -d --build --wait core
-docker compose up -d --build
-```
+   ```bash
+   ./init-secrets.sh demo                  # adds the new secrets, keeps the others
+   docker compose up -d --wait core
+   docker compose up -d
+   ```
 
-With the published images: download both files again from the new tag, replace `SHEPOD_VERSION` in `.env`, then run the same commands without `git pull` and `--build`.
+With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git pull`, and add `--build` to both `up` commands.
 
 **Back up the database:** it holds your conversations.
 
