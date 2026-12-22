@@ -175,6 +175,7 @@ export function configurationOf(fields: Partial<Configuration> = {}): Configurat
     version: { commit: COMMIT, readAt: "2026-12-22T10:00:00.000Z" },
     lastCheck: { at: "2026-12-22T10:00:00.000Z" },
     agents: [{ name: "demo", isKnown: true, skillFolders: [] }],
+    skills: [{ folder: "skills/java", name: "java", description: "How to java", users: [] }],
     ...fields,
   };
 }

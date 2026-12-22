@@ -8,7 +8,16 @@ import {
   SKILL_FOLDER_PARAMETER,
   type SkillDocument,
 } from "@jbwittner/shepod-common";
-import { Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Query } from "@nestjs/common";
+import {
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
 
 import { AGENT_REGISTRY, AgentRegistry } from "../agents/registry.ts";
 import { ConfigurationService } from "../configuration/configuration.service.ts";

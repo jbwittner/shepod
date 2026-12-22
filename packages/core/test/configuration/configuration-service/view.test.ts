@@ -29,7 +29,11 @@ describe("ConfigurationService.view", () => {
   it("shows the agents of shepod.yaml only, and the skills without their documents", async () => {
     const { service } = configurationUnderTest(
       "{ dev: { profile: p, skills: [s] }, stranger: { profile: base } }",
-      { "p/profile.yaml": PROFILE_TEXT, "s/SKILL.md": skillDocument("java"), "skills/b/SKILL.md": "" },
+      {
+        "p/profile.yaml": PROFILE_TEXT,
+        "s/SKILL.md": skillDocument("java"),
+        "skills/b/SKILL.md": "",
+      },
     );
     await service.check();
     const view = service.view(["dev", "po"]);

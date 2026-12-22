@@ -13,7 +13,7 @@ const FAILED = {
 describe("configurationWarning", () => {
   it("is undefined when all is well", () => {
     expect(configurationWarning(configurationOf(), LATER)).toBeUndefined();
-    expect(configurationWarning({ agents: [] }, LATER)).toBeUndefined();
+    expect(configurationWarning({ agents: [], skills: [] }, LATER)).toBeUndefined();
   });
 
   it("says why the checks fail and for how long, and that the last version stays in use", () => {

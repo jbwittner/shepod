@@ -10,11 +10,7 @@
   const settings = $derived(describeSettings(profile.settings));
 </script>
 
-<section
-  aria-label="Profile of {profile.name}"
-  class="flex flex-col gap-5 rounded-xl border border-line bg-surface p-[18px]"
->
-  <h2 class="m-0 text-[17px] font-bold wrap-anywhere">{profile.name}</h2>
+<section aria-label="Profile of {profile.name}" class="flex flex-col gap-5">
   <dl class="m-0 grid grid-cols-2 gap-3.5 md:grid-cols-4">
     {#each settings as { label, value } (label)}
       <div>

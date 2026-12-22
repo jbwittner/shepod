@@ -14,6 +14,6 @@ describe("describeVersion", () => {
     const configuration = configurationOf();
     delete configuration.version;
     expect(describeVersion(configuration)).toBe("github.com/me/my-shepod-config · main");
-    expect(describeVersion({ agents: [] })).toBe("");
+    expect(describeVersion({ agents: [], skills: [] })).toBe("");
   });
 });

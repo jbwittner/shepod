@@ -19,7 +19,11 @@ import { StoreUnavailableError } from "../conversations/conversation-store.ts";
 import type { ConfigurationStore, StoredConfiguration } from "./configuration-store.ts";
 import { type GitRepository, RepositoryError } from "./git-repository.ts";
 import { readConfiguration, ROOT_FILE_NAME } from "./read-configuration.ts";
-import { type AgentConfiguration, AgentResultKind, type ListedSkill } from "./repository-configuration.ts";
+import {
+  type AgentConfiguration,
+  AgentResultKind,
+  type ListedSkill,
+} from "./repository-configuration.ts";
 import { SKILL_FILE_NAME } from "./skill.ts";
 
 /** Time between the end of a check and the start of the next one. */
