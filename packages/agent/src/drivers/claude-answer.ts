@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
 
-import { translate } from "./claude-messages.ts";
+import { modelOf, translate } from "./claude-messages.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
 /** Separates a text from the different one that was streamed before it, which cannot be taken back. */
@@ -16,6 +16,8 @@ export class ClaudeAnswer {
   /** What was streamed and has not come again yet in a whole message. */
   #streamed = "";
   #hasText = false;
+  /** The last model that was named; empty before the first one. */
+  #model = "";
 
   /** An answer that holds nothing yet, with the token that must never appear in it. */
   constructor(token: string) {
@@ -25,6 +27,13 @@ export class ClaudeAnswer {
   /** The events that the next message of the SDK gives. */
   read(message: SDKMessage): AgentEvent[] {
     const events: AgentEvent[] = [];
+    const model = modelOf(message);
+    const isNewModel = model !== "" && model !== this.#model;
+    if (isNewModel) {
+      this.#model = model;
+      // Not through end(), which would forget the letters held back: the token may go on after it.
+      events.push({ kind: AgentEventKind.modelUsed, model: this.#redactor.redact(model) });
+    }
     const missingText = this.#findMissingText(message);
     if (missingText !== "") {
       events.push(...this.#addText(missingText));

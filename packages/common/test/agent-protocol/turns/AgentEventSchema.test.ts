@@ -5,6 +5,7 @@ import {
   AgentEventSchema,
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
+  MODEL_NAME_MAX_LENGTH,
   TOOL_NAME_MAX_LENGTH,
   TOOL_SUMMARY_MAX_LENGTH,
   TOOL_USE_ID_MAX_LENGTH,
@@ -15,6 +16,7 @@ const events: AgentEvent[] = [
   { kind: "tool_started", toolUseId: "toolu_1", name: "Bash", summary: "echo hello" },
   { kind: "tool_finished", toolUseId: "toolu_1", isError: false },
   { kind: "context_lost" },
+  { kind: "model_used", model: "claude-sonnet-5-5" },
   { kind: "completed" },
   { kind: "stopped" },
   { kind: "failed", message: "The token was refused." },
@@ -48,6 +50,15 @@ describe("AgentEventSchema", () => {
     expect(isAccepted({ kind: "tool_started", toolUseId: "1", name: "Bash", summary: "" })).toBe(
       true,
     );
+  });
+
+  it("bounds the name of a model, which cannot be empty", () => {
+    const longest = "a".repeat(MODEL_NAME_MAX_LENGTH);
+
+    expect(MODEL_NAME_MAX_LENGTH).toBe(128);
+    expect(isAccepted({ kind: "model_used", model: longest })).toBe(true);
+    expect(isAccepted({ kind: "model_used", model: `${longest}a` })).toBe(false);
+    expect(isAccepted({ kind: "model_used", model: "" })).toBe(false);
   });
 
   it("bounds the text of a delta", () => {

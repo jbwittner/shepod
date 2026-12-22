@@ -15,7 +15,13 @@ const TOOL = {
 
 describe("applyEvent", () => {
   it("adds a waiting turn for a message, which runs once started", () => {
-    const waiting = { turnId: FIRST_TURN, message: "Hello", state: "waiting", blocks: [] };
+    const waiting = {
+      turnId: FIRST_TURN,
+      message: "Hello",
+      state: "waiting",
+      models: [],
+      blocks: [],
+    };
     expect(viewOf([MESSAGE])).toEqual({ lastNumber: 1, turns: [waiting] });
     expect(viewOf([MESSAGE, STARTED])).toEqual({
       lastNumber: 2,
@@ -67,9 +73,10 @@ describe("applyEvent", () => {
         turnId: FIRST_TURN,
         message: "Hello",
         state: "running",
+        models: [],
         blocks: [{ kind: "text", text: "One, two." }],
       },
-      { turnId: SECOND_TURN, message: "And then?", state: "waiting", blocks: [] },
+      { turnId: SECOND_TURN, message: "And then?", state: "waiting", models: [], blocks: [] },
     ]);
   });
 
@@ -117,6 +124,7 @@ describe("applyEvent", () => {
       message: "Hello",
       state: "failed",
       error: "The core restarted, turn lost.",
+      models: [],
       blocks: [],
     });
   });
@@ -145,5 +153,19 @@ describe("applyEvent", () => {
     expect(after.turns[0]).toBe(before.turns[0]);
     expect(after.turns[1]?.blocks[0]).toBe(before.turns[1]?.blocks[0]);
     expect(before.turns[1]?.blocks).toHaveLength(1);
+  });
+
+  it("keeps the models of an answer, each once, without cutting its text", () => {
+    const view = viewOf([
+      MESSAGE,
+      STARTED,
+      { kind: "model_used", turnId: FIRST_TURN, model: "one" },
+      { kind: "text", turnId: FIRST_TURN, text: "I " },
+      { kind: "model_used", turnId: FIRST_TURN, model: "two" },
+      { kind: "text", turnId: FIRST_TURN, text: "look." },
+      { kind: "model_used", turnId: FIRST_TURN, model: "one" },
+    ]);
+    expect(view.turns[0]?.models).toEqual(["one", "two"]);
+    expect(view.turns[0]?.blocks).toEqual([{ kind: "text", text: "I look." }]);
   });
 });

@@ -5,12 +5,13 @@ import {
   cutText,
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
+  MODEL_NAME_MAX_LENGTH,
   TOOL_NAME_MAX_LENGTH,
   TOOL_SUMMARY_MAX_LENGTH,
   TOOL_USE_ID_MAX_LENGTH,
 } from "@jbwittner/shepod-common";
 
-/** Stands for a tool's name or id that the driver left empty, which the contract refuses. */
+/** Stands for a name or a tool's id that the driver left empty, which the contract refuses. */
 const UNKNOWN = "unknown";
 
 /** What the user reads when a turn failed without an explanation. */
@@ -32,6 +33,8 @@ export function fitEvent(event: AgentEvent): AgentEvent[] {
   } else if (event.kind === AgentEventKind.toolFinished) {
     const toolUseId = fitName(event.toolUseId, TOOL_USE_ID_MAX_LENGTH);
     fitted = [{ kind: event.kind, toolUseId, isError: event.isError }];
+  } else if (event.kind === AgentEventKind.modelUsed) {
+    fitted = [{ kind: event.kind, model: fitName(event.model, MODEL_NAME_MAX_LENGTH) }];
   } else if (event.kind === AgentEventKind.failed) {
     let message = cutText(event.message, FAILURE_MESSAGE_MAX_LENGTH);
     if (message.trim() === "") {
@@ -61,7 +64,7 @@ function splitText(text: unknown): AgentEvent[] {
   return events;
 }
 
-/** A tool's name or id within this length, never empty. */
+/** A name or a tool's id within this length, never empty. */
 function fitName(value: string, maxLength: number): string {
   let name = cutText(value, maxLength);
   if (name === "") {

@@ -42,6 +42,9 @@ const TELLING_FIELDS: ReadonlyMap<string, string> = new Map([
   ["Monitor", "description"],
 ]);
 
+/** The model Claude Code names in the messages it writes itself, such as an error. */
+const NO_MODEL = "<synthetic>";
+
 /** What a one-line summary cannot hold: line breaks, repeated spaces and control characters. */
 const BLANKS = /[\s\p{Cc}]+/gu;
 
@@ -77,6 +80,23 @@ export function translate(message: SDKMessage): AgentEvent[] {
     events = [translateResult(message)];
   }
   return events;
+}
+
+/** The exact name of the model that writes this message; empty for a sub-agent's or when none does. */
+export function modelOf(message: SDKMessage): string {
+  let model = "";
+  const isAnswer = "parent_tool_use_id" in message && message.parent_tool_use_id === null;
+  if (isAnswer && message.type === "stream_event") {
+    if (message.event.type === "message_start") {
+      model = message.event.message.model;
+    }
+  } else if (isAnswer && message.type === "assistant") {
+    model = message.message.model;
+  }
+  if (model === NO_MODEL) {
+    model = "";
+  }
+  return model;
 }
 
 /** The start of each tool that this message uses. */

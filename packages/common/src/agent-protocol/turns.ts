@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
-import { DigestSchema } from "./profile.ts";
+import { DigestSchema, MODEL_NAME_MAX_LENGTH } from "./profile.ts";
 
 /** Longest message a user writes. */
 export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
@@ -47,12 +47,19 @@ export const TOOL_FINISHED_FIELDS: { toolUseId: z.ZodString; isError: z.ZodBoole
   isError: z.boolean(),
 };
 
+/** What both contracts say when a model starts to answer: its exact name. */
+export const MODEL_USED_FIELDS: { model: z.ZodString } = {
+  model: z.string().min(1).max(MODEL_NAME_MAX_LENGTH),
+};
+
 /** Kinds of the events an agent reports during a turn. */
 export const AgentEventKind = {
   textDelta: "text_delta",
   toolStarted: "tool_started",
   toolFinished: "tool_finished",
   contextLost: "context_lost",
+  /** The model that answers, once at the start of the turn, then each time it changes. */
+  modelUsed: "model_used",
   completed: "completed",
   stopped: "stopped",
   failed: "failed",
@@ -64,6 +71,7 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal(AgentEventKind.toolStarted), ...TOOL_STARTED_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.toolFinished), ...TOOL_FINISHED_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.contextLost) }),
+  z.strictObject({ kind: z.literal(AgentEventKind.modelUsed), ...MODEL_USED_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.completed) }),
   z.strictObject({ kind: z.literal(AgentEventKind.stopped) }),
   z.strictObject({ kind: z.literal(AgentEventKind.failed), message: FailureMessageSchema }),

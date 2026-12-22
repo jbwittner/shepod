@@ -7,6 +7,7 @@ const cases: [AgentEvent, boolean][] = [
   [{ kind: "tool_started", toolUseId: "1", name: "Bash", summary: "" }, false],
   [{ kind: "tool_finished", toolUseId: "1", isError: true }, false],
   [{ kind: "context_lost" }, false],
+  [{ kind: "model_used", model: "claude-sonnet-5-5" }, false],
   [{ kind: "completed" }, true],
   [{ kind: "stopped" }, true],
   [{ kind: "failed", message: "No." }, true],

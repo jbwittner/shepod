@@ -78,4 +78,11 @@
       This turn failed: {turn.error}
     </p>
   {/if}
+
+  {#if turn.models.length > 0}
+    <p class="m-0 font-mono text-xs wrap-anywhere text-muted">
+      <span class="sr-only">Model:</span>
+      {turn.models.join(", ")}
+    </p>
+  {/if}
 </article>

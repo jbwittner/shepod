@@ -54,7 +54,7 @@ Follows the "V6-E2" (conversation) and "Nouvelle" (new conversation) screens of 
 
 - `hello` gains an optional `missing`: the names of what the agent lacks to work. Secrets are read at startup, so sending it once per connection is enough.
 - Core → agent: `turn_start` (conversation, turn, text, `hasHistory`) and `turn_stop` (turn).
-- Agent → core: `turn_event` (turn, event). Events: `text_delta`, `tool_started`, `tool_finished`, `context_lost`, then exactly one of `completed`, `stopped`, `failed`.
+- Agent → core: `turn_event` (turn, event). Events: `text_delta`, `tool_started`, `tool_finished`, `context_lost`, `model_used` (the exact name of the model, at the start of the answer and each time it changes; shown under the answer, sub-agents' models left out), then exactly one of `completed`, `stopped`, `failed`.
 
 **Front API.**
 

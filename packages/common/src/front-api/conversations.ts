@@ -8,6 +8,7 @@ import {
   FAILURE_MESSAGE_MAX_LENGTH,
   FailureMessageSchema,
   MessageTextSchema,
+  MODEL_USED_FIELDS,
   TOOL_FINISHED_FIELDS,
   TOOL_STARTED_FIELDS,
 } from "../agent-protocol/turns.ts";
@@ -62,6 +63,7 @@ export const ConversationEventKind = {
   toolStarted: AgentEventKind.toolStarted,
   toolFinished: AgentEventKind.toolFinished,
   contextLost: AgentEventKind.contextLost,
+  modelUsed: AgentEventKind.modelUsed,
   turnStarted: "turn_started",
   turnCompleted: "turn_completed",
   turnStopped: "turn_stopped",
@@ -99,6 +101,11 @@ export const ConversationEventSchema = z.discriminatedUnion("kind", [
     ...TOOL_FINISHED_FIELDS,
   }),
   z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.contextLost) }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.modelUsed),
+    ...MODEL_USED_FIELDS,
+  }),
   z.strictObject({
     ...EVENT_FIELDS,
     kind: z.literal(ConversationEventKind.turnStarted),
