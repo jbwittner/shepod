@@ -1,6 +1,6 @@
 # Shepod V1, in a new repository
 
-December 18, 2026 · design · validated in the conversation. Rewritten after the decision to **start over from a new repository, all in TypeScript**. Completed on December 20, 2026: **code-first OpenAPI documents** for the front end and for the agents, and an **HTTP status API for agents** with their health probes; **public project**, worker installable in three ways, **a single agent per environment**, and a V1 that prepares the **V2 multi-user support**; everything in English. Amended on December 21, 2026 by the [NestJS migration design](2026-12-21-nestjs-migration-design.md): **NestJS** for the core and the agent, **TypeORM** for Postgres.
+December 18, 2026 · design · validated in the conversation. Rewritten after the decision to **start over from a new repository, all in TypeScript**. Completed on December 20, 2026: **code-first OpenAPI documents** for the front end and for the agents, and an **HTTP status API for agents** with their health probes; **public project**, worker installable in three ways, **a single agent per environment**, and a V1 that prepares the **V2 multi-user support**; everything in English. Amended on December 21, 2026 by the [NestJS migration design](2026-12-21-nestjs-migration-design.md): **NestJS** for the core and the agent, **TypeORM** for Postgres. Amended on December 22, 2026 by the [projects design](2026-12-22-projects-design.md): **projects**, from which tasks are given to agents. Amended the same day by the [profiles design](2026-12-22-profiles-design.md): **profiles and skills read by the core from a Git repository**.
 
 > Architecture diagram: [`docs/images/v1-architecture.png`](../images/v1-architecture.png) (editable source: `v1-architecture.svg`).
 >
@@ -75,9 +75,11 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   10. **A single agent per environment, and a single instance of each agent,** checked by the worker and by the core.
   11. **A public, versioned release:** public images and packages, semver versions, announced compatibility between core and agents, installation documentation, license and security policy.
   12. **A V1 that prepares the multi-user support** of V2, without implementing it.
+  13. **Projects:** describe a project once, then give its tasks to specialized agents already deployed ([projects design](2026-12-22-projects-design.md)).
 - **Non-goals (V1)**
   - Professional use and the Copilot agent: postponed. The `AgentDriver` interface is built to accommodate it.
   - Review and delegation between agents: postponed.
+  - CPU, memory and swap of the agents in the front end: a separate feature, to design later (user's decision).
   - Reusing the POC code or data.
   - Notifications (Discord) and incoming webhooks.
   - SSO, multi-user and permissions: planned for V2. V1 prepares for it (point 9 of the design).
@@ -218,7 +220,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - **not ready**, with the missing secrets, by name;
   - **unreachable**, if `/status` does not respond.
 
-**Profiles.**
+**Profiles.** _Replaced by the [profiles design](2026-12-22-profiles-design.md): the core reads them from a Git repository, whose `shepod.yaml` says which profile and which skills each agent uses._
 
 - One folder per agent: `profiles/<agent>/` with `profile.yaml`, `SOUL.md` (identity, at the top of the instructions), `skills/` and `agents/` (Claude Code plugin format).
 - `profile.yaml`: `description`, `sdk` (`claude` or `codex`), `model`, `effort`, `permissions` (`all` or `read-only`), `maxTurns`, `github` (see point 5).
@@ -634,7 +636,9 @@ Each milestone delivers a harness that works end to end.
      - graceful shutdown, and turns that resume after a core restart;
      - the agent's questions, including those that wait during a restart.
 3. **Codex driver,** depending on the prototype, with the import of the ChatGPT session onto the agent's disk.
-4. **GitHub:** secret in the agent's container (PAT or App), credential helper, `gh` wrapper, commit identity, private repositories.
+4. **GitHub, then projects,** in two steps:
+   - **4a. GitHub:** secret in the agent's container (PAT or App), credential helper, `gh` wrapper, commit identity, private repositories;
+   - **4b. Projects:** the "Projects" tab, tasks given to an agent, and the project's instructions sent with each turn ([projects design](2026-12-22-projects-design.md)).
 5. **The rest of the features,** in two steps:
    - **5a. The agent's work:** changes view, terminal (with its own channel or its flow control), attachments, `show_file`;
    - **5b. Following the work:** sub-agent and workflow cards, cost and quotas.
