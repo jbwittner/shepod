@@ -77,6 +77,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 - **Profiles and skills** ([docs/profiles.md](docs/profiles.md)):
   - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in a `configuration` message, when it connects and when they change, and nothing about the others; a `turn_start` only names the configuration;
   - the agent installs them in `~/profile/`, where they stay; `ConfigurationSender` (core) leaves out the contents that `ProfileStore` (agent) holds, and both keep those of the last configuration only;
+  - a turn fails when Claude Code does not announce an installed skill or sub-agent (`claude-components.ts`);
   - an agent whose configuration is wrong takes no message: never fall back to the default settings, which would give a `read-only` agent every right.
 - **Claude driver** (`packages/agent/src/drivers/`):
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;

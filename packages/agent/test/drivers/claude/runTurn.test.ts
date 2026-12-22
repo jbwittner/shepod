@@ -2,16 +2,20 @@ import type { AgentEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ClaudeDriver } from "../../../src/drivers/claude.ts";
+import { updateProfileFolder } from "../../../src/profile/profile-folder.ts";
 import type { DriverTurn } from "../../../src/turns/agent-driver.ts";
 import {
   CLAUDE_TOKEN,
+  claudeMessage,
   type ClaudeScript,
   FakeClaudeSdk,
   FIRST,
   MESSAGE_START,
+  profileFile,
   readRecording,
   resultMessage,
   settle,
+  temporaryHome,
   textDelta,
 } from "../../helpers.ts";
 
@@ -109,6 +113,45 @@ describe("ClaudeDriver.runTurn", () => {
       plugins: [{ type: "local", path: profile.folder }],
       cwd: TURN.folder,
     });
+  });
+
+  it("fails, before any answer, when Claude Code did not load what is installed", async () => {
+    const folder = updateProfileFolder(temporaryHome(), undefined, [
+      profileFile("skills/java/SKILL.md", "---\nname: java\n---\n"),
+      profileFile("skills/sql/SKILL.md", "---\nname: sql\n---\n"),
+      profileFile("agents/reviewer.md", "---\nname: reviewer\n---\n"),
+    ]);
+    const profile = { settings: { permissions: "all" as const }, soul: undefined, folder };
+    const messages = [
+      claudeMessage({ type: "system", subtype: "init", skills: ["profile:java"], agents: [] }),
+      ...readRecording("text").slice(1),
+    ];
+    const { events, isOver } = run({ messages }, { turn: { ...TURN, profile } });
+    await settle();
+
+    expect(events).toEqual([
+      {
+        kind: "failed",
+        message:
+          "Claude Code did not load a part of the profile: skill profile:sql, sub-agent profile:reviewer.",
+      },
+    ]);
+    expect(isOver()).toBe(true);
+  });
+
+  it("answers when Claude Code loaded everything that is installed", async () => {
+    const folder = updateProfileFolder(temporaryHome(), undefined, [
+      profileFile("skills/java/SKILL.md", "---\nname: java\n---\n"),
+    ]);
+    const profile = { settings: { permissions: "all" as const }, soul: undefined, folder };
+    const messages = [
+      claudeMessage({ type: "system", subtype: "init", skills: ["profile:java", "debug"] }),
+      ...readRecording("text").slice(1),
+    ];
+    const { events } = run({ messages }, { turn: { ...TURN, profile } });
+    await settle();
+
+    expect(events.at(-1)).toEqual({ kind: "completed" });
   });
 
   it("gives Claude the token, and no other credential nor Shepod's variables", async () => {

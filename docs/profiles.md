@@ -113,5 +113,8 @@ The core checks the repository every minute. "Fetch" checks it at once.
 | an agent's profile or skill is wrong or missing    | this agent only takes no message; the page and its card say why |
 | the Git host does not answer, or refuses the token | the last version read stays in use, after a restart too         |
 | the repository was never read                      | no agent takes a message until it is                            |
+| Claude Code did not load a skill or a sub-agent    | the message fails and names it                                  |
 
-A wrong agent stops rather than running with the default settings: a typo would otherwise give a `read-only` agent every right. A message already being answered goes on with the version it started with.
+A wrong agent stops rather than running with the default settings: a typo would otherwise give a `read-only` agent every right. A message already being answered keeps its settings and its `SOUL.md`; its skills are updated under it.
+
+At each message, the agent compares what Claude Code says it loaded with what is installed. This costs no token. It does not tell whether Claude will use a skill: that depends on its `description`, which must say when to use it. A skill with `user-invocable: false` is not checked, since Claude Code does not announce it.

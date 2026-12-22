@@ -211,6 +211,8 @@ function createWorld(route: Route): World {
   const env = { PATH: process.env["PATH"], HOME: world.home };
   const author = ["-c", "user.name=a", "-c", "user.email=a@example.test"];
   execFileSync("git", ["init", "--quiet"], { cwd: world.folder, env });
+  // Its background work would change files while they are compared.
+  execFileSync("git", ["config", "maintenance.auto", "false"], { cwd: world.folder, env });
   execFileSync("git", ["add", "--all"], { cwd: world.folder, env });
   execFileSync("git", [...author, "commit", "--quiet", "-m", "x"], { cwd: world.folder, env });
   return world;
