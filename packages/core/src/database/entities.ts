@@ -1,6 +1,7 @@
 import { Check, Column, Entity, ForeignKey, Index, PrimaryColumn } from "typeorm";
 
 import type { EventContent } from "../conversations/event-content.ts";
+import type { PackedConfiguration } from "./configuration-content.ts";
 
 /** States of a turn, as the database stores them. */
 export const TurnState = {
@@ -82,4 +83,32 @@ export class EventEntity {
   /** json and not jsonb, which refuses the NUL characters and lone surrogates a text may hold. */
   @Column("json")
   content!: EventContent;
+}
+
+/** The identifier of the only row of the configuration. */
+export const CONFIGURATION_ID = 1;
+
+/** The last version read in the configuration repository, errors included. */
+@Entity("configuration")
+@Check("configuration_single_row_check", "id = 1")
+export class ConfigurationEntity {
+  @PrimaryColumn("integer", { primaryKeyConstraintName: "configuration_pkey" })
+  id!: number;
+
+  @Column("text", { name: "repository_url" })
+  url!: string;
+
+  @Column("text", { name: "repository_branch" })
+  branch!: string;
+
+  @Column("timestamptz", { name: "read_at" })
+  readAt!: Date;
+
+  /** When the checks started to fail; null when the last one worked. */
+  @Column("timestamptz", { name: "failing_since", nullable: true })
+  failingSince!: Date | null;
+
+  /** json and not jsonb, for the same reason as the events. */
+  @Column("json")
+  content!: PackedConfiguration;
 }

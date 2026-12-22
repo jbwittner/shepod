@@ -1,9 +1,16 @@
-import { PROTOCOL_VERSION } from "@jbwittner/shepod-common";
+import { TURNS_PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentTurns } from "../../../src/agents/agent-turns.ts";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
-import { agentTokens, spyListener, turnStartOf, turnsUnderTest } from "../../helpers.ts";
+import {
+  agentTokens,
+  configurationUnderTest,
+  defaultConfiguration,
+  spyListener,
+  turnStartOf,
+  turnsUnderTest,
+} from "../../helpers.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -18,14 +25,24 @@ describe("AgentTurns.start", () => {
   });
 
   it("does not take a turn for an agent that is offline", () => {
-    const turns = new AgentTurns(new AgentRegistry(agentTokens({ demo: "t" })));
+    const turns = new AgentTurns(
+      new AgentRegistry(agentTokens({ demo: "t" })),
+      defaultConfiguration(),
+    );
     expect(turns.start("demo", turnStartOf(), spyListener())).toBe(false);
   });
 
   it("does not take a turn that refusal() would refuse", () => {
-    const { turns, connection } = turnsUnderTest({ protocolVersion: PROTOCOL_VERSION - 1 });
+    const { turns, connection } = turnsUnderTest({ protocolVersion: TURNS_PROTOCOL_VERSION - 1 });
     expect(turns.start("demo", turnStartOf(), spyListener())).toBe(false);
     expect(connection.send).not.toHaveBeenCalled();
+  });
+
+  it("takes a turn whatever the configuration says by now: the turn carries its own", async () => {
+    const { service } = configurationUnderTest("{}");
+    await service.check();
+    const { turns } = turnsUnderTest({}, service);
+    expect(turns.start("demo", turnStartOf(), spyListener())).toBe(true);
   });
 
   it("does not take a turn it cannot send, and never calls its listener afterwards", () => {

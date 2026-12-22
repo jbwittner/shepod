@@ -1,10 +1,13 @@
 import { AGENT_LIST_MAX, AgentNameSchema, LOGIN_TOKEN_MAX_LENGTH } from "@jbwittner/shepod-common";
 
+import { CoreEnv } from "./config.ts";
+
 /** Environment variables that hold the core's secrets; main.ts removes them once read. */
 export const CoreSecretEnv = {
   databaseUrl: "SHEPOD_DATABASE_URL",
   coreTokens: "SHEPOD_CORE_TOKENS",
   frontToken: "SHEPOD_FRONT_TOKEN",
+  repositoryToken: "SHEPOD_CONFIG_REPOSITORY_TOKEN",
 } as const;
 
 /** Shortest front token the core accepts: shorter ones are too easy to guess. */
@@ -15,6 +18,9 @@ const POSTGRES_SCHEMES = ["postgres:", "postgresql:"];
 
 /** What separates the entries of SHEPOD_CORE_TOKENS: commas, spaces or line breaks. */
 const TOKEN_ENTRY_SEPARATOR = /[\s,]+/;
+
+/** A token that fits in an HTTP header. */
+const TOKEN_PATTERN = /^\S+$/;
 
 /** What separates an agent's name from its token in an entry. */
 const NAME_TOKEN_SEPARATOR = "=";
@@ -54,6 +60,23 @@ export function readFrontToken(env: NodeJS.ProcessEnv): string {
   }
   if (token.length > LOGIN_TOKEN_MAX_LENGTH) {
     throw new Error(`${name} must hold at most ${LOGIN_TOKEN_MAX_LENGTH} characters`);
+  }
+  return token;
+}
+
+/**
+ * The token that reads the configuration repository, from SHEPOD_CONFIG_REPOSITORY_TOKEN; undefined when it
+ * is blank. Throws without a repository, or when it cannot be sent in a header, and never quotes the value.
+ */
+export function readRepositoryToken(env: NodeJS.ProcessEnv): string | undefined {
+  const name = CoreSecretEnv.repositoryToken;
+  let token: string | undefined = env[name]?.trim() ?? "";
+  if (token === "") {
+    token = undefined;
+  } else if ((env[CoreEnv.repositoryUrl] ?? "") === "") {
+    throw new Error(`${name} needs ${CoreEnv.repositoryUrl}`);
+  } else if (!TOKEN_PATTERN.test(token)) {
+    throw new Error(`${name} must hold no space nor line break`);
   }
   return token;
 }

@@ -15,6 +15,8 @@ import { AgentSecretEnv, readClaudeToken, readCoreToken } from "./config/secrets
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
 import { ClaudeDriver } from "./drivers/claude.ts";
+import { clearRemovedFolders } from "./profile/profile-folder.ts";
+import { ProfileStore } from "./profile/profile-store.ts";
 import { TurnRunner } from "./turns/turn-runner.ts";
 
 /** The agent's package.json, one folder above both src/ and dist/: it holds the version. */
@@ -52,6 +54,9 @@ function currentMissing(): string[] {
   return listMissingRequirements({ coreToken, claudeToken }, homedir());
 }
 
+clearRemovedFolders(homedir());
+const profiles = new ProfileStore(homedir());
+
 const driver = new ClaudeDriver({
   // Never used when empty: the runner refuses the turns while the token is missing.
   token: claudeToken ?? "",
@@ -62,6 +67,7 @@ const driver = new ClaudeDriver({
 const runner = new TurnRunner({
   driver,
   home: homedir(),
+  profiles,
   missing: currentMissing,
   send: (event) => {
     connection.send(event);
@@ -82,6 +88,7 @@ const connection = new CoreConnection({
   onLost: () => {
     void runner.stopAll();
   },
+  profiles,
 });
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(

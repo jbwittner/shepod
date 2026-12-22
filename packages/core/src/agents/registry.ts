@@ -3,11 +3,12 @@ import { timingSafeEqual } from "node:crypto";
 import {
   AgentState,
   type AgentSummary,
-  PROTOCOL_VERSION,
   StandardCloseCode,
-  type TurnStart,
+  type TurnConfiguration,
   type TurnStop,
 } from "@jbwittner/shepod-common";
+
+import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 
 /** Injection token of the registry, which the module receives already built. */
 export const AGENT_REGISTRY = Symbol("AgentRegistry");
@@ -19,8 +20,10 @@ export type AgentConnection = {
   protocolVersion: number;
   /** What the agent lacks to work, by name; empty when it can take turns. */
   missing: string[];
-  /** Sends a turn's message to the agent; throws when the socket is not open. */
-  send(message: TurnStart | TurnStop): void;
+  /** Sends a turn's message to the agent, after its configuration if this changed; throws when the socket is not open. */
+  send(message: ConfiguredTurn | TurnStop): void;
+  /** Sends this configuration to the agent, unless it has it already; throws when the socket is not open. */
+  configure(configuration: TurnConfiguration): void;
   close(code: number, reason: string): void;
 };
 
@@ -109,8 +112,11 @@ export class AgentRegistry {
     return this.#online.get(agent)?.connection;
   }
 
-  /** Every known agent for the front end: online with its version, or offline and since when. */
-  list(): AgentSummary[] {
+  /**
+   * Every known agent for the front end: online with its version, or offline and since when. One
+   * that speaks a contract older than this version needs an update.
+   */
+  list(requiredProtocolVersion: number): AgentSummary[] {
     const summaries: AgentSummary[] = [];
     for (const name of this.knownAgents()) {
       const online = this.#online.get(name);
@@ -120,7 +126,7 @@ export class AgentRegistry {
           state: AgentState.online,
           since: online.since.toISOString(),
           agentVersion: online.connection.agentVersion,
-          needsUpdate: online.connection.protocolVersion !== PROTOCOL_VERSION,
+          needsUpdate: online.connection.protocolVersion < requiredProtocolVersion,
           missing: online.connection.missing,
         });
       } else {

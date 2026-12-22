@@ -16,6 +16,14 @@ describe("AgentSummarySchema", () => {
     expect(AgentSummarySchema.parse(notReady)).toEqual(notReady);
   });
 
+  it("accepts what the agent's profile says, or why it cannot be used", () => {
+    const described: AgentSummary = { ...agent, description: "Java developer", model: "opus" };
+    const refused: AgentSummary = { ...agent, configurationError: "`shepod.yaml` is missing" };
+
+    expect(AgentSummarySchema.parse(described)).toEqual(described);
+    expect(AgentSummarySchema.parse(refused)).toEqual(refused);
+  });
+
   it("bounds the number and the length of the missing names", () => {
     const longest = "a".repeat(MISSING_ITEM_MAX_LENGTH);
     const full = Array.from({ length: MISSING_ITEMS_MAX }, () => longest);

@@ -114,6 +114,10 @@ Only the tags published since this guide reached `main` work this way: the `comp
 
 The core knows its agents from `SHEPOD_CORE_TOKENS`, read at startup: an agent missing from it is refused, and the core restarts when step 4 changes it.
 
+## Give the agents a role
+
+By default, every agent is the same. A Git repository can give each one its identity, its model, its limits and its skills: see [Profiles and skills](profiles.md).
+
 ## Stop, update, remove
 
 ```bash

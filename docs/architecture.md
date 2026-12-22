@@ -31,12 +31,20 @@ agent ──▶ common ◀── core
 
 A turn is one message from the user and the agent's answer to it.
 
-1. The front end posts the message. The core refuses it when the agent is offline, not ready or too old; otherwise it stores the turn in Postgres. A message sent during a turn waits there, in the core; when no other turn of the conversation runs, the core gives the turn to the agent over the WebSocket (`turn_start`).
-2. The agent's `TurnRunner` (`packages/agent/src/turns/`) runs the turn in the folder `~/sessions/<conversation id>`, once the driver of the previous one has ended or was given up. It calls an `AgentDriver` and guarantees exactly one final event, whatever the driver does.
+1. The front end posts the message. The core refuses it when the agent is offline, not ready or too old, or when its configuration is wrong; otherwise it stores the turn in Postgres. A message sent during a turn waits there, in the core; when no other turn of the conversation runs, the core gives the turn to the agent over the WebSocket (`turn_start`), which names its configuration when a [configuration repository](profiles.md) is set.
+2. The agent's `TurnRunner` (`packages/agent/src/turns/`) runs the turn in the folder `~/sessions/<conversation id>`, once the driver of the previous one has ended or was given up. It puts the files of `~/.shepod/profile/` back as the core last sent them, calls an `AgentDriver` and guarantees exactly one final event, whatever the driver does. A turn that waits keeps the settings and `SOUL.md` of the configuration it names, even when a newer one arrives; only the files of the skills and the sub-agents are then the newer ones.
 3. `ClaudeDriver` (`packages/agent/src/drivers/`) calls the Claude SDK, which starts Claude Code's own binary in a child process, and translates its messages into the contract's events. The Claude session has the conversation's id.
 4. The core's `ConversationsService` (`packages/core/src/conversations/`) numbers and stores each event, and only then sends it to the browsers as server-sent events. A browser that reconnects asks for what follows the last event it received.
 
 When the agent's connection closes, or when the core restarts, the turns in progress and those waiting behind them end as failed: they do not resume.
+
+## How the configuration is read
+
+1. `ConfigurationService` (`packages/core/src/configuration/`) checks the repository at startup, every minute and when the page asks for it. `GitRepository` runs `git` with a time limit: it first asks for the commit of the branch, and downloads only a commit it has not read yet.
+2. `readConfiguration` validates that commit as a whole: `shepod.yaml`, then the profile and the skills of each agent. An error stays with its agent; only a wrong `shepod.yaml` stops them all.
+3. The result, errors included, replaces the previous version in one step, in Postgres and in memory. A failed check changes nothing.
+4. `AgentTurns` sends an agent its configuration when it connects and when a new version is in use. `ConfigurationSender` sends nothing that has not changed, and leaves out the contents that the agent holds. The agent's `ProfileStore` (`packages/agent/src/profile/`) installs them in `~/.shepod/profile/`, where they stay.
+5. The configuration of a turn is chosen when it starts, never before: a waiting turn gets the version in use at that moment, and its commit is recorded in the turn's first event.
 
 ## NestJS in the core and the agent
 
@@ -62,5 +70,5 @@ All versions are in the catalog of `pnpm-workspace.yaml`, like Maven's `dependen
 ## Deployment
 
 - One `Dockerfile` with two targets, `core` and `agent`, which share a build stage running `pnpm deploy`.
-- The core image holds no SDK and no git; it serves the built front end from `/app/front`.
+- The core image holds no SDK, but has `git`, to read the configuration repository; it serves the built front end from `/app/front`.
 - The agent image is a contract that users extend with `FROM` (see [Installation](installation.md#extend-the-agent-image)). The agent can also be installed with npm in another image or on a VM.

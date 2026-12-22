@@ -57,8 +57,11 @@ services:
   core:
     image: ${SHEPOD_IMAGE_PREFIX:-ghcr.io/jbwittner}/shepod-core:${SHEPOD_VERSION:-dev}
     restart: unless-stopped
+    # Docker's init is process 1 instead of Node, which would not reap what a stopped Git leaves behind.
+    init: true
     read_only: true
-    tmpfs: [/tmp]
+    # Holds the download of the configuration repository, within the memory limit below.
+    tmpfs: ["/tmp:size=200m"]
     stop_grace_period: 30s
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -76,6 +79,11 @@ services:
       # The access token of the sign-in page. The session cookie is Secure: open the front end over
       # HTTPS, or on 127.0.0.1 or localhost, where browsers accept it over HTTP.
       SHEPOD_FRONT_TOKEN: ${SHEPOD_FRONT_TOKEN:?run ./init-secrets.sh demo first}
+      # The Git repository of the agents' profiles and skills (docs/profiles.md). Without its address,
+      # every agent has the default settings. The token only needs to read this repository.
+      SHEPOD_CONFIG_REPOSITORY_URL: ${SHEPOD_CONFIG_REPOSITORY_URL:-}
+      SHEPOD_CONFIG_REPOSITORY_BRANCH: ${SHEPOD_CONFIG_REPOSITORY_BRANCH:-}
+      SHEPOD_CONFIG_REPOSITORY_TOKEN: ${SHEPOD_CONFIG_REPOSITORY_TOKEN:-}
     healthcheck:
       test:
         [
@@ -110,7 +118,7 @@ networks:
   # Postgres and the core only; no Internet access through it.
   db:
     internal: true
-  # Published port of the core.
+  # Published port of the core, and its way out to the configuration repository.
   front: {}
   # Core's port 8081 and agents' port 8082; no Internet access through it.
   agents:

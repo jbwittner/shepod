@@ -2,6 +2,7 @@
 export const MessageType = {
   hello: "hello",
   welcome: "welcome",
+  configuration: "configuration",
   turnStart: "turn_start",
   turnStop: "turn_stop",
   turnEvent: "turn_event",

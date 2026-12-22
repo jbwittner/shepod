@@ -10,6 +10,7 @@
   import { UNREAD_LISTS, type WorkspaceLists, WorkspaceReader } from "#lib/workspace-reader.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
 
   import type { LayoutProps } from "./$types";
 
@@ -88,6 +89,13 @@
 <svelte:window onfocus={refreshIfVisible} />
 
 {#snippet account()}
+  <a
+    href={resolve("/(app)/configuration")}
+    aria-current={page.url.pathname === resolve("/(app)/configuration") ? "page" : undefined}
+    class="rounded-md px-2.5 py-2 text-[13px] text-muted no-underline hover:text-ink aria-[current=page]:bg-selected aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+  >
+    Configuration
+  </a>
   <AccountControls core={lists.core} {actorName} />
 {/snippet}
 

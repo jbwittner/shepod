@@ -35,6 +35,11 @@ describe("TurnStartSchema", () => {
     expect(isAccepted({ turnId: "1" })).toBe(false);
   });
 
+  it("names the configuration to use, without carrying it", () => {
+    expect(isAccepted({ configurationId: "a".repeat(64) })).toBe(true);
+    expect(isAccepted({ configurationId: "main" })).toBe(false);
+  });
+
   it("rejects an unknown field", () => {
     expect(isAccepted({ extra: true })).toBe(false);
   });

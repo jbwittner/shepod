@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
+import { ConfigurationMessageSchema } from "./profile.ts";
 import { TurnStartSchema, TurnStopSchema } from "./turns.ts";
 
 /** The core's answer to an accepted hello. */
@@ -15,6 +16,7 @@ export type Welcome = z.infer<typeof WelcomeSchema>;
 /** Every message the core sends to an agent. */
 export const CoreMessageSchema = z.discriminatedUnion("type", [
   WelcomeSchema,
+  ConfigurationMessageSchema,
   TurnStartSchema,
   TurnStopSchema,
 ]);
@@ -28,6 +30,9 @@ export const StandardCloseCode = {
   /** The side that closes is shutting down. */
   goingAway: 1001,
 } as const;
+
+/** Close code of an agent that lacks a configuration or a content: its next hello says what it holds. */
+export const MISSING_CONFIGURATION_CLOSE_CODE = 4422;
 
 /**
  * Close codes the core uses to reject an agent; the close reason carries a readable message.

@@ -3,8 +3,10 @@ import { type AgentEvent, AgentEventKind, isFinalEvent } from "@jbwittner/shepod
 
 import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
 import { ClaudeAnswer } from "./claude-answer.ts";
+import { listComponents, missingComponents } from "./claude-components.ts";
 import { claudeEnvironment } from "./claude-environment.ts";
 import { START_FAILURE_PREFIX } from "./claude-messages.ts";
+import { profileOptions } from "./claude-profile.ts";
 
 /**
  * Longest wait for Claude to end by itself, once interrupted or once it gave its result, before its
@@ -15,11 +17,14 @@ const CLAUDE_END_TIMEOUT_MS = 5_000;
 /** What the user reads when Claude Code ends without a result nor an error. */
 const NO_RESULT_MESSAGE = "Claude Code ended without finishing its answer.";
 
+/** Start of what the user reads when Claude Code left out a skill or a sub-agent; their names follow. */
+const NOT_LOADED_MESSAGE = "Claude Code did not load a part of the profile";
+
 /**
  * Tools whose use would come to nothing: nobody can answer Claude's questions yet, and the others
  * promise work after the turn, when Claude's process has ended.
  */
-const DISALLOWED_TOOLS: string[] = [
+export const DISALLOWED_TOOLS: string[] = [
   "AskUserQuestion",
   "Monitor",
   "Workflow",
@@ -51,6 +56,7 @@ export class ClaudeDriver implements AgentDriver {
    */
   async *runTurn(turn: DriverTurn, signal: AbortSignal): AsyncGenerator<AgentEvent> {
     const { token, environment, sdk } = this.#options;
+    const { profile } = turn;
     const answer = new ClaudeAnswer(token);
     const abortController = new AbortController();
     const input = Promise.withResolvers<undefined>();
@@ -86,11 +92,10 @@ export class ClaudeDriver implements AgentDriver {
       }
       if (!signal.aborted) {
         const options: ClaudeSdk.Options = {
+          ...profileOptions(profile, turn.folder),
           // The agent's container is the boundary: nobody could answer a permission request.
           permissionMode: "bypassPermissions",
           allowDangerouslySkipPermissions: true,
-          settingSources: ["project"],
-          systemPrompt: { type: "preset", preset: "claude_code" },
           disallowedTools: DISALLOWED_TOOLS,
           includePartialMessages: true,
           cwd: turn.folder,
@@ -104,9 +109,21 @@ export class ClaudeDriver implements AgentDriver {
           options.resume = turn.conversationId;
         }
         signal.addEventListener("abort", stop, { once: true });
+        let installed: string[] = [];
+        if (profile !== undefined) {
+          // Before Claude starts: a new version may be installed while it does.
+          installed = listComponents(profile.folder);
+        }
         query = sdk.query({ prompt: givePrompt(turn.text, input.promise), options });
         for await (const message of query) {
           hasClaudeStarted = true;
+          const isStart = message.type === "system" && message.subtype === "init";
+          if (isStart && profile !== undefined) {
+            const missing = missingComponents(installed, profile.folder, message);
+            if (missing.length > 0) {
+              throw new Error(`${NOT_LOADED_MESSAGE}: ${missing.join(", ")}.`);
+            }
+          }
           if (!hasFinalEvent) {
             for (const event of answer.read(message)) {
               if (isFinalEvent(event)) {

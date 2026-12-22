@@ -25,4 +25,14 @@ describe("agentProblem", () => {
       "This agent is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN, HOME.",
     );
   });
+
+  it("gives the error of the agent's configuration, once nothing else keeps it from answering", () => {
+    const configurationError = "`p/profile.yaml` is missing";
+    expect(agentProblem({ ...READY, missing: [], configurationError })).toBe(
+      "This agent cannot be used: `p/profile.yaml` is missing",
+    );
+    expect(agentProblem({ name: "demo", state: "offline", configurationError })).toBe(
+      "This agent is offline.",
+    );
+  });
 });

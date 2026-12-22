@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
+import { DigestSchema, MODEL_NAME_MAX_LENGTH } from "./profile.ts";
 
 /** Longest message a user writes. */
 export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
@@ -16,9 +17,6 @@ export const TOOL_NAME_MAX_LENGTH = 128;
 
 /** Longest summary of what a tool was asked to do. */
 export const TOOL_SUMMARY_MAX_LENGTH = 200;
-
-/** Longest name of a model. */
-export const MODEL_NAME_MAX_LENGTH = 128;
 
 /** Longest explanation of a failed turn. */
 export const FAILURE_MESSAGE_MAX_LENGTH = 2_000;
@@ -98,6 +96,8 @@ export const TurnStartSchema = z.strictObject({
   text: MessageTextSchema,
   /** True when an earlier turn completed, so the agent should still remember it. */
   hasHistory: z.boolean(),
+  /** The configuration sent before, set when the core has a repository; an older agent refuses this field. */
+  configurationId: DigestSchema.optional(),
 });
 
 /** The core asks an agent to stop a turn. */
@@ -114,5 +114,6 @@ export const TurnEventSchema = z.strictObject({
 });
 
 export type TurnStart = z.infer<typeof TurnStartSchema>;
+
 export type TurnStop = z.infer<typeof TurnStopSchema>;
 export type TurnEvent = z.infer<typeof TurnEventSchema>;

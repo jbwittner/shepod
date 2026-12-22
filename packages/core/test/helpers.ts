@@ -1,25 +1,33 @@
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   type AgentEvent,
+  type AgentSettings,
   type ApiError,
+  type ConfigurationMessage,
   type Conversation,
   type ConversationEvent,
   ConversationEventSchema,
   type Hello,
   isFinalEvent,
   PROTOCOL_VERSION,
-  type TurnStart,
+  type TurnConfiguration,
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { DataSource } from "typeorm";
-import { vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
 
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
@@ -27,18 +35,35 @@ import { AgentTurns } from "../src/agents/agent-turns.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
 import {
+  ConfigurationService,
+  type ConfigurationSource,
+  type ResolvedConfiguration,
+} from "../src/configuration/configuration.service.ts";
+import {
+  ConfigurationStore,
+  type StoredConfiguration,
+} from "../src/configuration/configuration-store.ts";
+import { RepositoryError } from "../src/configuration/git-repository.ts";
+import type { RepositoryConfiguration } from "../src/configuration/repository-configuration.ts";
+import type { RepositoryTree, TreeFile } from "../src/configuration/repository-tree.ts";
+import {
   ConversationStore,
   type CreatedConversation,
   type NewConversation,
   type StartedTurn,
   StoreUnavailableError,
 } from "../src/conversations/conversation-store.ts";
+import type { ConfiguredTurn } from "../src/conversations/conversations.service.ts";
 import {
   ConversationsService,
   type TurnGateway,
   type TurnListener,
 } from "../src/conversations/conversations.service.ts";
-import { type EventContent, eventContentOf } from "../src/conversations/event-content.ts";
+import {
+  type EventContent,
+  eventContentOf,
+  turnStartedContent,
+} from "../src/conversations/event-content.ts";
 import { EventStream } from "../src/conversations/event-stream.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
 import { databaseOptions } from "../src/database/database-options.ts";
@@ -148,7 +173,8 @@ export async function startDatabaseProxy(databaseUrl: string): Promise<DatabaseP
     postgres.on("error", () => {});
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
   });
   const url = new URL(databaseUrl);
   url.hostname = "127.0.0.1";
@@ -254,6 +280,7 @@ export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Pro
     registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     conversationStore: new InMemoryConversationStore(),
+    configurationStore: new InMemoryConfigurationStore(),
     databaseUrl: UNUSED_DATABASE_URL,
     frontToken: TEST_FRONT_TOKEN,
     ...overrides,
@@ -263,7 +290,7 @@ export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Pro
     abortOnError: false,
   });
   prepareApp(app);
-  await app.listen(0, "127.0.0.1");
+  await app.listen(0);
   const url = await app.getUrl();
   return { url, app, close: (): Promise<void> => app.close() };
 }
@@ -286,13 +313,14 @@ export function fakeConnection(
     protocolVersion: PROTOCOL_VERSION,
     missing: [],
     send: vi.fn(),
+    configure: vi.fn(),
     close: vi.fn(),
     ...overrides,
   };
 }
 
 /** A turn_start as the core sends it, for a new conversation and a new turn. */
-export function turnStartOf(overrides: Partial<TurnStart> = {}): TurnStart {
+export function turnStartOf(overrides: Partial<ConfiguredTurn> = {}): ConfiguredTurn {
   return {
     type: "turn_start",
     conversationId: randomUUID(),
@@ -315,12 +343,20 @@ export type TurnsUnderTest = {
   connection: AgentConnection;
 };
 
+/** A service without a repository: every agent has the default settings. */
+export function defaultConfiguration(): ConfigurationService {
+  return new ConfigurationService(undefined, new InMemoryConfigurationStore());
+}
+
 /** Builds the turns of an online agent whose connection has these fields replaced. */
-export function turnsUnderTest(overrides: Partial<AgentConnection> = {}): TurnsUnderTest {
+export function turnsUnderTest(
+  overrides: Partial<AgentConnection> = {},
+  configuration = defaultConfiguration(),
+): TurnsUnderTest {
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
   const connection = fakeConnection("i1", overrides);
   registry.accept("demo", connection);
-  return { registry, turns: new AgentTurns(registry), connection };
+  return { registry, turns: new AgentTurns(registry, configuration), connection };
 }
 
 /** A running agents' server for the agent "demo" (token "token-demo"), on a free local port. */
@@ -332,12 +368,14 @@ export type RunningAgentServer = {
 };
 
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
-export async function startAgentServer(): Promise<RunningAgentServer> {
+export async function startAgentServer(
+  configuration = defaultConfiguration(),
+): Promise<RunningAgentServer> {
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
-  const turns = new AgentTurns(registry);
+  const turns = new AgentTurns(registry, configuration);
   const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
-    agents.server.listen(0, "127.0.0.1", resolve);
+    agents.server.listen(0, resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
   return { url: `ws://127.0.0.1:${port}`, registry, turns, agents };
@@ -440,7 +478,8 @@ export function roundTrip(ws: WebSocket): Promise<void> {
 export async function closedPort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
   });
   const { port } = server.address() as AddressInfo;
   await new Promise<void>((resolve) => {
@@ -461,7 +500,8 @@ export async function startSilentServer(): Promise<SilentServer> {
     sockets.push(socket);
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
   });
   const { port } = server.address() as AddressInfo;
   const close = (): void => {
@@ -538,7 +578,7 @@ export class InMemoryConversationStore extends ConversationStore {
   }
 
   /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
-  override startNextTurn(id: string): Promise<StartedTurn | undefined> {
+  override startNextTurn(id: string, commit?: string): Promise<StartedTurn | undefined> {
     return this.#write(() => {
       let started: StartedTurn | undefined;
       const stored = this.#conversations.get(id);
@@ -547,7 +587,7 @@ export class InMemoryConversationStore extends ConversationStore {
       if (stored !== undefined && next !== undefined && !isRunning) {
         next.state = "running";
         const hasHistory = stored.turns.some((turn) => turn.state === "completed");
-        const event = storeInMemory(stored, next.id, { kind: "turn_started" });
+        const event = storeInMemory(stored, next.id, turnStartedContent(commit));
         started = { turnId: next.id, text: next.text, hasHistory, event };
       }
       return started;
@@ -662,12 +702,14 @@ function viewOf(stored: MemoryConversation): Conversation {
 }
 
 /** A turn the fake gateway received, with the listener that reports about it. */
-export type GivenTurn = { agent: string; turn: TurnStart; listener: TurnListener };
+export type GivenTurn = { agent: string; turn: ConfiguredTurn; listener: TurnListener };
 
 /** An agent's side played by the test: it records the turns and the stops it receives. */
 export class FakeTurnGateway implements TurnGateway {
   /** The refusal it answers; undefined when the agent can take a turn. */
   refused: ApiError | undefined;
+  /** What it says of every agent's configuration. */
+  configuration: ResolvedConfiguration = { kind: "default" };
   /** What start() answers. */
   isTakingTurns = true;
   /** Called by start() before it answers, for what happens meanwhile. */
@@ -680,8 +722,13 @@ export class FakeTurnGateway implements TurnGateway {
     return this.refused;
   }
 
+  /** The configuration the test chose. */
+  configurationOf(_agent: string): ResolvedConfiguration {
+    return this.configuration;
+  }
+
   /** Records the turn. */
-  start(agent: string, turn: TurnStart, listener: TurnListener): boolean {
+  start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean {
     const given = { agent, turn, listener };
     this.given.push(given);
     this.onStart(given);
@@ -859,4 +906,401 @@ export function numbersOf(events: ConversationEvent[]): number[] {
 /** The whole numbers from the first to the last, both included. */
 export function range(first: number, last: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+}
+
+/** What a test puts in a repository: a text, bytes, an executable script, a link or a submodule. */
+export type TestFile =
+  string | Buffer | { script: string } | { link: string } | { submodule: true };
+
+/** The tree of a commit that holds these files, by path. */
+export function treeOf(contents: Record<string, TestFile>): RepositoryTree {
+  const files: TreeFile[] = [];
+  const buffers = new Map<string, Buffer>();
+  for (const [path, content] of Object.entries(contents)) {
+    let kind: TreeFile["kind"] = "file";
+    let bytes = Buffer.alloc(0);
+    if (typeof content === "object" && "submodule" in content) {
+      kind = "submodule";
+    } else if (typeof content === "string" || Buffer.isBuffer(content)) {
+      bytes = Buffer.from(content);
+    } else if ("link" in content) {
+      kind = "link";
+      bytes = Buffer.from(content.link);
+    } else {
+      bytes = Buffer.from(content.script);
+    }
+    const isExecutable = typeof content === "object" && "script" in content;
+    files.push({ path, kind, isExecutable, size: bytes.length, objectId: path });
+    buffers.set(path, bytes);
+  }
+  return {
+    files,
+    read: (wanted) => Promise.resolve(wanted.map((file) => buffers.get(file.path) ?? Buffer.of())),
+  };
+}
+
+/** The settings of a profile that says only what it must. */
+export const SETTINGS: AgentSettings = {
+  provider: "claude",
+  model: "claude-opus-5-6",
+  effort: "high",
+  permissions: "all",
+};
+
+/** The profile.yaml of these settings. */
+export const PROFILE_TEXT = "provider: claude\nmodel: claude-opus-5-6\neffort: high\n";
+
+/** The profile named "base" that every repository of the tests holds. */
+export const BASE_PROFILE: Record<string, TestFile> = { "base/profile.yaml": PROFILE_TEXT };
+
+/** The commit that the tests read. */
+export const COMMIT = "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3";
+
+/** A SKILL.md with this name and this description. */
+export function skillDocument(name: string, description = `How to ${name}`): string {
+  return `---\nname: ${name}\ndescription: ${description}\n---\nDo it well.\n`;
+}
+
+/** What the test's Git host does with a request, before Git answers it. */
+export type GitHostBehavior = {
+  /** The password it asks for; none when absent. */
+  token?: string;
+  /** Answers every request with this status. */
+  status?: number;
+  /** Never answers. */
+  isSilent?: boolean;
+};
+
+/** A Git host on a free local port, which serves one repository at <url>. */
+export type GitHost = {
+  /** The address of the repository. */
+  url: string;
+  /** Changed by a test between two requests. */
+  behavior: GitHostBehavior;
+  /** The Authorization header of every request, undefined when it had none. */
+  authorizations: (string | undefined)[];
+  /** Commits exactly these files on this branch, and gives the commit. */
+  commit(files: Record<string, TestFile>, branch?: string): string;
+  close(): Promise<void>;
+};
+
+/** Git's environment for the tests: no configuration of the machine, and always the same author. */
+const TEST_GIT_ENVIRONMENT: NodeJS.ProcessEnv = {
+  PATH: process.env["PATH"],
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "test",
+  GIT_AUTHOR_EMAIL: "test@example.test",
+  GIT_COMMITTER_NAME: "test",
+  GIT_COMMITTER_EMAIL: "test@example.test",
+};
+
+/** Starts a Git host, whose repository has no commit yet; it stops at the end of the test. */
+export async function startGitHost(
+  behavior: GitHostBehavior = {},
+  objectFormat = "sha1",
+): Promise<GitHost> {
+  const root = mkdtempSync(join(tmpdir(), "shepod-git-host-"));
+  const bare = join(root, "config.git");
+  execFileSync("git", ["init", "--quiet", "--bare", `--object-format=${objectFormat}`, bare], {
+    env: TEST_GIT_ENVIRONMENT,
+  });
+  const host: GitHost = {
+    url: "",
+    behavior,
+    authorizations: [],
+    commit: (files, branch = "main") => commitFiles(bare, files, branch),
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => {
+          rmSync(root, { recursive: true, force: true });
+          resolve();
+        });
+      }),
+  };
+  const server = createHttpServer((request, response) => {
+    host.authorizations.push(request.headers.authorization);
+    const { token, status, isSilent } = host.behavior;
+    const password = Buffer.from(request.headers.authorization?.split(" ")[1] ?? "", "base64")
+      .toString()
+      .split(":")[1];
+    if (status !== undefined) {
+      response.writeHead(status, { location: "http://elsewhere.test/" }).end();
+    } else if (token !== undefined && password !== token) {
+      response.writeHead(401, { "www-authenticate": "Basic" }).end();
+    } else if (isSilent !== true) {
+      serveGit(root, request, response);
+    }
+  });
+  await new Promise<void>((resolve) => {
+    // On every address, like the core: on this one alone, the system could give the port of a core.
+    server.listen(0, resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  host.url = `http://127.0.0.1:${port}/config.git`;
+  onTestFinished(() => host.close());
+  return host;
+}
+
+/** Commits these files, and only them, on this branch of a bare repository, without a checkout. */
+function commitFiles(bare: string, files: Record<string, TestFile>, branch: string): string {
+  const index = join(bare, "test-index");
+  const env = { ...TEST_GIT_ENVIRONMENT, GIT_DIR: bare, GIT_INDEX_FILE: index };
+
+  /** Runs Git in the bare repository and gives its answer. */
+  function git(args: string[], input: string | Buffer = ""): string {
+    return execFileSync("git", args, { env, input }).toString().trim();
+  }
+
+  rmSync(index, { force: true });
+  for (const [path, content] of Object.entries(files)) {
+    let mode = "100644";
+    let objectId = COMMIT;
+    if (typeof content === "string" || Buffer.isBuffer(content)) {
+      objectId = git(["hash-object", "-w", "--stdin"], content);
+    } else if ("script" in content) {
+      mode = "100755";
+      objectId = git(["hash-object", "-w", "--stdin"], content.script);
+    } else if ("link" in content) {
+      mode = "120000";
+      objectId = git(["hash-object", "-w", "--stdin"], content.link);
+    } else {
+      mode = "160000";
+    }
+    git(["update-index", "--add", "--cacheinfo", `${mode},${objectId},${path}`]);
+  }
+  const commit = git(["commit-tree", git(["write-tree"]), "-m", `Change ${randomUUID()}`]);
+  git(["update-ref", `refs/heads/${branch}`, commit]);
+  return commit;
+}
+
+/** Answers a request with Git's own CGI program, for the repositories of this folder. */
+function serveGit(root: string, request: IncomingMessage, response: ServerResponse): void {
+  const url = new URL(request.url ?? "/", "http://localhost");
+  const backend = spawn("git", ["http-backend"], {
+    env: {
+      ...TEST_GIT_ENVIRONMENT,
+      GIT_PROJECT_ROOT: root,
+      GIT_HTTP_EXPORT_ALL: "1",
+      REQUEST_METHOD: request.method,
+      PATH_INFO: url.pathname,
+      QUERY_STRING: url.search.slice(1),
+      CONTENT_TYPE: request.headers["content-type"] ?? "",
+      HTTP_CONTENT_ENCODING: request.headers["content-encoding"] ?? "",
+      HTTP_GIT_PROTOCOL: String(request.headers["git-protocol"] ?? ""),
+    },
+  });
+  request.pipe(backend.stdin);
+  const chunks: Buffer[] = [];
+  backend.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+  backend.on("close", () => {
+    const answer = Buffer.concat(chunks);
+    const end = answer.indexOf("\r\n\r\n");
+    let status = 200;
+    for (const line of answer.subarray(0, end).toString().split("\r\n")) {
+      const [name = "", value = ""] = line.split(": ");
+      if (name === "Status") {
+        status = Number(value.split(" ")[0]);
+      } else {
+        response.setHeader(name, value);
+      }
+    }
+    response.writeHead(status).end(answer.subarray(end + 4));
+  });
+}
+
+/** The configuration store of the tests, in memory; it fails while the test says so. */
+export class InMemoryConfigurationStore extends ConfigurationStore {
+  stored: StoredConfiguration | undefined;
+  isFailing = false;
+
+  /** What was saved last, if it comes from this branch of this repository. */
+  override load(url: string, branch: string): Promise<StoredConfiguration | undefined> {
+    this.#check();
+    let found: StoredConfiguration | undefined;
+    if (this.stored?.url === url && this.stored.branch === branch) {
+      found = this.stored;
+    }
+    return Promise.resolve(found);
+  }
+
+  /** Replaces what was saved. */
+  override save(configuration: StoredConfiguration): Promise<void> {
+    this.#check();
+    this.stored = configuration;
+    return Promise.resolve();
+  }
+
+  /** Throws while the store fails. */
+  #check(): void {
+    if (this.isFailing) {
+      throw new StoreUnavailableError("ECONNREFUSED", false);
+    }
+  }
+}
+
+/** A repository of the tests, in memory: its commits are given by the test. */
+export class FakeSource implements ConfigurationSource {
+  commit = COMMIT;
+  files: Record<string, TestFile> = {};
+  /** Why every call fails; undefined when they work. */
+  failure: string | undefined;
+  /** What each call waits for before it answers. */
+  gate: Promise<unknown> = Promise.resolve();
+  /** The number of checks, and of downloads. */
+  checks = 0;
+  downloads = 0;
+
+  /** The current commit. */
+  async latestCommit(): Promise<string> {
+    this.checks += 1;
+    await this.gate;
+    this.#check();
+    return this.commit;
+  }
+
+  /** The current files. */
+  async readTree<Result>(
+    _signal: AbortSignal,
+    work: (commit: string, tree: RepositoryTree) => Promise<Result>,
+  ): Promise<Result> {
+    this.downloads += 1;
+    this.#check();
+    return work(this.commit, treeOf(this.files));
+  }
+
+  /** Throws while the source fails. */
+  #check(): void {
+    if (this.failure !== undefined) {
+      throw new RepositoryError(this.failure);
+    }
+  }
+}
+
+/** A second commit, after COMMIT. */
+export const NEXT_COMMIT = "a".repeat(40);
+
+/** The repository that the tests follow. */
+export const REPOSITORY = { url: "https://git.example.test/config.git", branch: "main" };
+
+/** A configuration's service, on a source and a store that the test controls. */
+export type ConfigurationUnderTest = {
+  service: ConfigurationService;
+  source: FakeSource;
+  store: InMemoryConfigurationStore;
+};
+
+/** Builds a service whose repository holds this shepod.yaml and these files; nothing is read yet. */
+export function configurationUnderTest(
+  agents: string,
+  files: Record<string, TestFile> = {},
+  store = new InMemoryConfigurationStore(),
+): ConfigurationUnderTest {
+  const source = new FakeSource();
+  source.files = { ...BASE_PROFILE, "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files };
+  const service = new ConfigurationService({ ...REPOSITORY, source }, store);
+  onTestFinished(() => {
+    service.onModuleDestroy();
+  });
+  return { service, source, store };
+}
+
+/** Closes this core when the test ends, and gives it back. */
+export function stopAfterTest(core: RunningCore): RunningCore {
+  onTestFinished(() => core.close());
+  return core;
+}
+
+/** A core that follows a repository of its own, already read, with a signed-in browser. */
+export type ConfiguredCore = {
+  core: RunningCore;
+  host: GitHost;
+  /** The address of the repository. */
+  url: string;
+  headers: Record<string, string>;
+};
+
+/** Starts a core with the agents "demo" and "away", whose repository holds this shepod.yaml and these files. */
+export async function startConfiguredCore(
+  agents: string,
+  files: Record<string, TestFile> = {},
+): Promise<ConfiguredCore> {
+  const host = await startGitHost();
+  const rootFile = `version: 1\nagents: ${agents}\n`;
+  host.commit({ ...BASE_PROFILE, "shepod.yaml": rootFile, ...files }, "main");
+  const configurationRepository = { url: host.url, branch: "main" };
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
+  const config = testConfig({ configurationRepository });
+  const core = stopAfterTest(await startCore({ registry, config }));
+  // The check of the startup, or one more right after it: read either way.
+  await core.app.get(ConfigurationService).check();
+  return { core, host, url: host.url, headers: await signIn(core) };
+}
+
+/** A version where two agents share a file, and a third one is refused. */
+export function sharingConfiguration(): RepositoryConfiguration {
+  const shared = { path: "skills/a/SKILL.md", content: "c2hhcmVk", isExecutable: false };
+  const own = { path: "skills/b/run.sh", content: "b3du", isExecutable: true };
+  const content = { settings: SETTINGS, skills: [], subagents: [] };
+  return {
+    commit: COMMIT,
+    agents: [
+      {
+        name: "a",
+        skillFolders: [],
+        result: { kind: "ready", content: { ...content, files: [shared] } },
+      },
+      {
+        name: "b",
+        skillFolders: [],
+        result: { kind: "ready", content: { ...content, files: [shared, own] } },
+      },
+      { name: "c", skillFolders: [], result: { kind: "refused", message: "wrong" } },
+    ],
+  };
+}
+
+/** A configuration that holds one file for each of these texts. */
+export function configurationWithFiles(...texts: string[]): TurnConfiguration {
+  const files = texts.map((text, index) => ({
+    path: `skills/s${index}/SKILL.md`,
+    content: Buffer.from(text).toString("base64"),
+    isExecutable: false,
+  }));
+  return { commit: COMMIT, settings: SETTINGS, files };
+}
+
+/** The texts that a message to an agent carries, undefined for a file known by its digest only. */
+export function contentsOf(message: ConfigurationMessage | undefined): (string | undefined)[] {
+  const contents = message?.files.map((file) => file.content) ?? [];
+  return contents.map((content) => {
+    let text: string | undefined;
+    if (content !== undefined) {
+      text = Buffer.from(content, "base64").toString();
+    }
+    return text;
+  });
+}
+
+/** Keeps every message that this socket receives from now on, parsed. */
+export function collectMessages(ws: WebSocket): unknown[] {
+  const messages: unknown[] = [];
+  ws.on("message", (data) => {
+    // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
+    // eslint-disable-next-line @typescript-eslint/no-base-to-string
+    messages.push(JSON.parse(data.toString()));
+  });
+  return messages;
+}
+
+/** What this service gives the agent "demo", which must be usable. */
+export function readyConfiguration(service: ConfigurationService): {
+  configuration: TurnConfiguration;
+} {
+  const resolved = service.resolve("demo");
+  if (resolved.kind !== "ready") {
+    throw new Error("the agent has no configuration");
+  }
+  return { configuration: resolved.configuration };
 }

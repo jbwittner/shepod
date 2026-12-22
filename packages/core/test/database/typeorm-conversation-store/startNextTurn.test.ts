@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
-import { newConversation, type RunningStore, startStore, unconnectedStore } from "../../helpers.ts";
+import {
+  COMMIT,
+  newConversation,
+  type RunningStore,
+  startStore,
+  unconnectedStore,
+} from "../../helpers.ts";
 
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
@@ -29,6 +35,14 @@ describe("TypeormConversationStore.startNextTurn", () => {
       hasHistory: false,
       event: { number: 3, turnId: input.turnId, kind: "turn_started" },
     });
+  });
+
+  it("records the commit of the turn's configuration, if any", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    const started = await running.store.startNextTurn(input.id, COMMIT);
+    expect(started?.event).toMatchObject({ kind: "turn_started", commit: COMMIT });
+    expect((await running.store.eventsAfter(input.id, 1, 1))[0]).toEqual(started?.event);
   });
 
   it("starts one turn when called twice at once", async () => {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { AgentNameSchema } from "../agent-protocol/hello.ts";
+import { CommitSchema } from "../agent-protocol/profile.ts";
 import {
   AgentEventKind,
   EventTextSchema,
@@ -105,7 +106,12 @@ export const ConversationEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal(ConversationEventKind.modelUsed),
     ...MODEL_USED_FIELDS,
   }),
-  z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.turnStarted) }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.turnStarted),
+    /** The commit of the configuration the turn uses; absent without a repository. */
+    commit: CommitSchema.optional(),
+  }),
   z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.turnCompleted) }),
   z.strictObject({ ...EVENT_FIELDS, kind: z.literal(ConversationEventKind.turnStopped) }),
   z.strictObject({
@@ -120,6 +126,8 @@ export const ApiErrorCode = {
   agentOffline: "agent_offline",
   agentNotReady: "agent_not_ready",
   agentNeedsUpdate: "agent_needs_update",
+  /** The configuration repository gives this agent nothing it can use. */
+  agentNotConfigured: "agent_not_configured",
 } as const;
 
 /** Body of a 409 answer. */

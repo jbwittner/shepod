@@ -30,9 +30,11 @@ async function tables(): Promise<unknown> {
 
 describe("CreateConversations.down", () => {
   it("drops the tables, which up can create again", async () => {
+    // The later migration first: TypeORM undoes them one by one.
+    await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
     expect(await tables()).toEqual([]);
     await dataSource.runMigrations();
-    expect(await tables()).toHaveLength(3);
+    expect(await tables()).toHaveLength(4);
   });
 });

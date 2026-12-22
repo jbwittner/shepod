@@ -17,7 +17,11 @@ import {
   type StartedTurn,
   StoreUnavailableError,
 } from "../conversations/conversation-store.ts";
-import { type EventContent, eventContentOf } from "../conversations/event-content.ts";
+import {
+  type EventContent,
+  eventContentOf,
+  turnStartedContent,
+} from "../conversations/event-content.ts";
 import {
   ConversationEntity,
   EventEntity,
@@ -135,8 +139,8 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
-  /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
-  startNextTurn(conversationId: string): Promise<StartedTurn | undefined> {
+  /** Marks the oldest queued turn running, with this commit; undefined when one runs already or none waits. */
+  startNextTurn(conversationId: string, commit?: string): Promise<StartedTurn | undefined> {
     return this.#whenOpen(async (manager) => {
       let started: StartedTurn | undefined;
       await lockConversation(manager, conversationId);
@@ -155,7 +159,7 @@ export class TypeormConversationStore extends ConversationStore {
           conversationId,
           state: TurnState.completed,
         });
-        const content: EventContent = { kind: ConversationEventKind.turnStarted };
+        const content = turnStartedContent(commit);
         const event = await changeTurn(manager, next, TurnState.running, content);
         started = { turnId: next.id, text: textOf(message.content), hasHistory, event };
       }

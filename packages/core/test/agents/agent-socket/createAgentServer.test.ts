@@ -2,19 +2,33 @@ import { errorMonitor } from "node:events";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 
-import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@jbwittner/shepod-common";
+import {
+  CloseCode,
+  ConfigurationMessageSchema,
+  PROTOCOL_VERSION,
+  TURNS_PROTOCOL_VERSION,
+  TurnStartSchema,
+  WelcomeSchema,
+} from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
 import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
+import { ConfigurationSender } from "../../../src/agents/configuration-sender.ts";
 import {
+  collectMessages,
+  configurationUnderTest,
   connectAgent,
+  contentsOf,
   exchange,
   helloOf,
+  NEXT_COMMIT,
   nextMessage,
   nextPingOrClose,
+  readyConfiguration,
   roundTrip,
   type RunningAgentServer,
+  skillDocument,
   spyListener,
   startAgentServer,
   turnStartOf,
@@ -50,7 +64,9 @@ describe("createAgentServer", () => {
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
     });
-    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
+    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
+      { name: "demo", state: "online" },
+    ]);
   });
 
   it("refuses an unknown token with 401", async () => {
@@ -121,7 +137,9 @@ describe("createAgentServer", () => {
     const secondPing = nextPingOrClose(agent);
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
     expect(await secondPing).toBe("ping");
-    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
+    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
+      { name: "demo", state: "online" },
+    ]);
   });
 
   it("cuts an agent that did not answer the previous ping", async () => {
@@ -403,5 +421,64 @@ describe("createAgentServer", () => {
     running = undefined;
     expect(Date.now() - startedAt).toBeLessThan(FORCED_EXIT_DELAY_MS / 2);
     silent.terminate();
+  });
+
+  it("sends the configuration at the connection and when it changes, never with a turn", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { service, source } = configurationUnderTest("{ demo: { profile: base, skills: [s] } }", {
+      "s/SKILL.md": skillDocument("s"),
+    });
+    await service.check();
+    running = await startAgentServer(service);
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    const messages = collectMessages(agent);
+    agent.once("open", () => {
+      agent.send(JSON.stringify(helloOf()));
+    });
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(2);
+    });
+    const { configuration } = readyConfiguration(service);
+    running.turns.start("demo", { ...turnStartOf(), configuration }, spyListener());
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(3);
+    });
+    source.commit = NEXT_COMMIT;
+    source.files["s/SKILL.md"] = skillDocument("s", "Changed");
+    await service.check();
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(4);
+    });
+
+    const first = ConfigurationMessageSchema.parse(messages[1]);
+    const turn = TurnStartSchema.parse(messages[2]);
+    const changed = ConfigurationMessageSchema.parse(messages[3]);
+    expect(WelcomeSchema.safeParse(messages[0]).success).toBe(true);
+    expect(contentsOf(first)).toEqual([skillDocument("s")]);
+    expect(turn.configurationId).toBe(first.id);
+    expect(contentsOf(changed)).toEqual([skillDocument("s", "Changed")]);
+  });
+
+  it("sends no content that the agent kept on its disk", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { service } = configurationUnderTest("{ demo: { profile: base, skills: [s] } }", {
+      "s/SKILL.md": skillDocument("s"),
+    });
+    await service.check();
+    running = await startAgentServer(service);
+    const { message } = new ConfigurationSender([]).prepare(
+      readyConfiguration(service).configuration,
+    );
+    const knownContents = message?.files.map((file) => file.digest) ?? [];
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    const messages = collectMessages(agent);
+    agent.once("open", () => {
+      agent.send(JSON.stringify(helloOf({ knownContents })));
+    });
+
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(2);
+    });
+    expect(contentsOf(ConfigurationMessageSchema.parse(messages[1]))).toEqual([undefined]);
   });
 });

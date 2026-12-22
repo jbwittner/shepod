@@ -12,7 +12,7 @@
   const problem = $derived(agentProblem(agent));
 </script>
 
-<!-- A card that cannot be chosen says why, in place of what one can do with it. -->
+<!-- A card that cannot be chosen says why. -->
 <button
   type="button"
   aria-pressed={isChosen}
@@ -23,6 +23,12 @@
   <AgentBadge name={agent.name} isAvailable={problem === undefined} size={36} />
   <span class="text-[15px] font-bold wrap-anywhere">{agent.name}</span>
   <AgentState {agent} />
+  {#if agent.description !== undefined}
+    <span class="text-[13px] leading-normal wrap-anywhere">{agent.description}</span>
+  {/if}
+  {#if agent.model !== undefined}
+    <span class="font-mono text-xs wrap-anywhere text-muted">{agent.model}</span>
+  {/if}
   {#if problem !== undefined}
     <span class="text-xs leading-normal wrap-anywhere text-muted">{problem}</span>
   {/if}

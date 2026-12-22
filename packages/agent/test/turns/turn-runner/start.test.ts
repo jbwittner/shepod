@@ -1,10 +1,20 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
-import { createRunner, FIRST, OTHER, SECOND, settle, THIRD, turnStart } from "../../helpers.ts";
+import {
+  configurationMessage,
+  createRunner,
+  FIRST,
+  OTHER,
+  SECOND,
+  SETTINGS,
+  settle,
+  THIRD,
+  turnStart,
+} from "../../helpers.ts";
 
 /** An error that throws again when its message is read. */
 class UnreadableError extends Error {
@@ -44,6 +54,61 @@ describe("TurnRunner.start", () => {
       folder: join(home, "sessions", FIRST.conversationId),
     });
     expect(driver.runs[0]?.hadFolder).toBe(true);
+  });
+
+  it("gives the driver the installed profile, which stays on the disk after the turn", async () => {
+    const { runner, driver, home, profiles } = createRunner();
+    const configuration = { ...configurationMessage({ java: "skill" }), soul: "Be kind." };
+    profiles.install(configuration);
+    const skill = join(home, ".shepod/profile/skills/java/SKILL.md");
+    writeFileSync(skill, "changed by an earlier turn");
+
+    runner.start(turnStart({ configurationId: configuration.id }));
+    await settle();
+
+    expect(driver.runs[0]?.turn.profile).toEqual({
+      settings: {
+        provider: "claude",
+        model: "claude-opus-5-6",
+        effort: "high",
+        permissions: "all",
+      },
+      soul: "Be kind.",
+      folder: join(home, ".shepod/profile"),
+    });
+    expect(readFileSync(skill, "utf8")).toBe("skill");
+    driver.runs[0]?.end();
+    await settle();
+    expect(readFileSync(skill, "utf8")).toBe("skill");
+  });
+
+  it("keeps the rules of the configuration a turn names, when another comes while it waits", async () => {
+    const { runner, driver, profiles } = createRunner();
+    const restricted = {
+      ...configurationMessage({ java: "old" }),
+      settings: { ...SETTINGS, permissions: "read-only" as const },
+      soul: "Be careful.",
+    };
+    profiles.install(restricted);
+    runner.start(FIRST);
+    runner.start({ ...SECOND, configurationId: restricted.id });
+    await settle();
+    profiles.install({ ...configurationMessage({ java: "new" }), soul: "Be bold." });
+    driver.runs[0]?.end();
+    await settle();
+
+    expect(driver.runs[1]?.turn.profile).toMatchObject({
+      settings: { permissions: "read-only" },
+      soul: "Be careful.",
+    });
+  });
+
+  it("gives no profile to a turn that names none, even if one is installed", async () => {
+    const { runner, driver, profiles } = createRunner();
+    profiles.install(configurationMessage({ java: "skill" }));
+    runner.start(FIRST);
+    await settle();
+    expect(driver.runs[0]?.turn).not.toHaveProperty("profile");
   });
 
   it("sends the events in order, the driver's final one last", async () => {

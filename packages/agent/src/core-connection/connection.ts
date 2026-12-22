@@ -2,6 +2,7 @@ import {
   AUTHORIZATION_HEADER,
   BEARER_PREFIX,
   CloseCode,
+  type ConfigurationMessage,
   type ConnectionState,
   ConnectionStatus,
   CoreMessageSchema,
@@ -9,6 +10,7 @@ import {
   HttpStatus,
   log,
   MessageType,
+  MISSING_CONFIGURATION_CLOSE_CODE,
   StandardCloseCode,
   type TurnEvent,
   type TurnStart,
@@ -17,6 +19,7 @@ import {
 import WebSocket from "ws";
 
 import { AgentSecretEnv } from "../config/secrets.ts";
+import type { ProfileStore } from "../profile/profile-store.ts";
 
 /** First delay before reconnecting, doubled after each failed attempt. */
 const MIN_RETRY_DELAY_MS = 1_000;
@@ -26,6 +29,9 @@ const MAX_RETRY_DELAY_MS = 30_000;
 
 /** Factor applied to the delay after each failed attempt. */
 const RETRY_DELAY_FACTOR = 2;
+
+/** Why the agent closes the connection when a turn names a configuration it did not receive. */
+const NO_CONFIGURATION_REASON = "the core did not send the configuration of a turn";
 
 /** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
@@ -38,6 +44,8 @@ export type CoreConnectionOptions = {
   onMessage: (message: TurnStart | TurnStop) => void;
   /** Called once when a welcomed connection closes, by either side: the core has failed its turns. */
   onLost: () => void;
+  /** Installs the configurations received, and tells the core which contents it need not send. */
+  profiles: ProfileStore;
 };
 
 /** The agent's WebSocket to the core, reopened with a growing delay whenever it closes. */
@@ -104,7 +112,9 @@ export class CoreConnection {
       let errorBeforeClose: string | undefined;
 
       ws.on("open", () => {
-        ws.send(JSON.stringify(this.#options.hello()));
+        const { hello, profiles } = this.#options;
+        const message: Hello = { ...hello(), knownContents: profiles.digests };
+        ws.send(JSON.stringify(message));
       });
 
       ws.on("message", (data) => {
@@ -155,7 +165,7 @@ export class CoreConnection {
       log("warn", "invalid message from the core ignored");
     } else if (message.data.type !== MessageType.welcome) {
       if (isWelcomed) {
-        this.#options.onMessage(message.data);
+        this.#handle(ws, message.data);
       } else {
         log("warn", "turn message before the core's welcome ignored");
       }
@@ -164,6 +174,30 @@ export class CoreConnection {
       this.#retryDelay = MIN_RETRY_DELAY_MS;
       this.#setState(ConnectionStatus.connected, undefined);
       log("info", "connected to the core", { url: this.#options.url });
+    }
+  }
+
+  /** Installs a configuration or passes a turn on; closes the connection when something lacks to do it. */
+  #handle(ws: WebSocket, message: ConfigurationMessage | TurnStart | TurnStop): void {
+    const { profiles, onMessage } = this.#options;
+    if (message.type === MessageType.configuration) {
+      try {
+        profiles.install(message);
+      } catch (error: unknown) {
+        ws.close(MISSING_CONFIGURATION_CLOSE_CODE, String(error));
+      }
+    } else {
+      let configurationId: string | undefined;
+      if (message.type === MessageType.turnStart) {
+        configurationId = message.configurationId;
+      }
+      // With another configuration, the turn could lack a restriction.
+      const isReady = configurationId === undefined || profiles.has(configurationId);
+      if (isReady) {
+        onMessage(message);
+      } else {
+        ws.close(MISSING_CONFIGURATION_CLOSE_CODE, NO_CONFIGURATION_REASON);
+      }
     }
   }
 

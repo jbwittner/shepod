@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -14,9 +16,12 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
+  type AgentSettings,
   type AgentStatus,
+  type ConfigurationMessage,
   type Hello,
   MessageType,
+  type ProfileFile,
   PROTOCOL_VERSION,
   type TurnEvent,
   TurnEventSchema,
@@ -30,6 +35,7 @@ import { WebSocketServer } from "ws";
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
+import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
@@ -61,7 +67,8 @@ export async function startAgent(
     abortOnError: false,
   });
   prepareApp(app);
-  await app.listen(0, "127.0.0.1");
+  // On every address, like the servers of the other modules: on one alone, it could take their port.
+  await app.listen(0);
   const url = await app.getUrl();
   return { url, app, close: (): Promise<void> => app.close() };
 }
@@ -119,7 +126,7 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    server.listen(0, resolve);
   });
   const { port } = server.address() as AddressInfo;
 
@@ -159,6 +166,7 @@ export const DEMO_HELLO: Hello = {
   protocolVersion: PROTOCOL_VERSION,
   agentVersion: "0.0.0",
   instanceId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  knownContents: [],
 };
 
 /** A connection of the agent "demo" to this address, with the given options replaced. */
@@ -172,6 +180,7 @@ export function connectionTo(
     readToken: () => "t",
     onMessage: () => {},
     onLost: () => {},
+    profiles: new ProfileStore(temporaryHome()),
     ...overrides,
   });
 }
@@ -267,22 +276,33 @@ export type TestRunner = {
   runner: TurnRunner;
   driver: FakeDriver;
   home: string;
+  profiles: ProfileStore;
   sent: TurnEvent[];
   /** The events sent for this turn, in order. */
   eventsOf(turn: TurnStart): AgentEvent[];
 };
 
+/** An empty folder that lasts one test. */
+export function temporaryHome(): string {
+  const home = mkdtempSync(join(tmpdir(), "shepod-home-"));
+  onTestFinished(() => {
+    // A test may leave folders that cannot be written, as a command of an agent does.
+    execFileSync("chmod", ["-R", "u+w", home]);
+    rmSync(home, { recursive: true, force: true });
+  });
+  return home;
+}
+
 /** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
-  const home = mkdtempSync(join(tmpdir(), "shepod-home-"));
-  onTestFinished(() => {
-    rmSync(home, { recursive: true, force: true });
-  });
+  const home = temporaryHome();
+  const profiles = new ProfileStore(home);
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,
     home,
+    profiles,
     missing: () => [],
     send: (event) => {
       // Every event must be one the core accepts, whatever the test is about.
@@ -296,7 +316,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     return sent.filter((message) => message.turnId === turn.turnId).map((message) => message.event);
   }
 
-  return { runner, driver, home, sent, eventsOf };
+  return { runner, driver, home, profiles, sent, eventsOf };
 }
 
 /** Lets everything that waits for no delay happen; needs fake timers. */
@@ -505,3 +525,49 @@ export class FakeClaudeSdk {
     }) as unknown as Query;
   }
 }
+
+/** The digest of the content of a file that holds this text. */
+export function digestOf(text: string): string {
+  return createHash("sha256").update(Buffer.from(text).toString("base64")).digest("hex");
+}
+
+/** A file of a profile with this content. */
+export function profileFile(
+  path: string,
+  content: string | Buffer,
+  isExecutable = false,
+): ProfileFile {
+  return { path, content: Buffer.from(content).toString("base64"), isExecutable };
+}
+
+/** A configuration as the core sends it, with these skills by name; those listed come without their content. */
+export function configurationMessage(
+  skills: Record<string, string>,
+  known: string[] = [],
+): ConfigurationMessage {
+  const files = Object.entries(skills).map(([name, text]) => {
+    const file: ConfigurationMessage["files"][number] = {
+      path: `skills/${name}/SKILL.md`,
+      isExecutable: false,
+      digest: digestOf(text),
+    };
+    if (!known.includes(name)) {
+      file.content = Buffer.from(text).toString("base64");
+    }
+    return file;
+  });
+  return {
+    type: MessageType.configuration,
+    id: digestOf(JSON.stringify(skills)),
+    settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
+    files,
+  };
+}
+
+/** The settings of a profile that says only what it must. */
+export const SETTINGS: AgentSettings = {
+  provider: "claude",
+  model: "claude-opus-5-6",
+  effort: "high",
+  permissions: "all",
+};
