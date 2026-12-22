@@ -1,6 +1,6 @@
 {
   "name": "@jbwittner/shepod-agent",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Shepod agent: runs conversations with the Claude and Codex SDKs.",
   "repository": {
     "type": "git",

@@ -19,7 +19,7 @@ One person maintains this project in their free time, so no response time is gua
 
 ## What is expected behavior
 
-An agent runs every command it wants in its container, and can read all the secrets of that container: the container is the only boundary. The [installation guide](docs/installation.md#what-claude-may-do-without-asking) explains what that means and lists the known limits.
+An agent runs every command it wants in its container, and can read all the secrets of that container: the container is the only boundary. The [installation guide](docs/installation.md#what-an-agent-can-do) explains what that means and lists the known limits.
 
 These, for example, are vulnerabilities:
 

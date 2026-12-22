@@ -12,6 +12,7 @@ import { AgentModule, prepareApp } from "./agent.module.ts";
 import { readConfig } from "./config/config.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
 import { AgentSecretEnv, readClaudeToken, readCoreToken } from "./config/secrets.ts";
+import { announcedVersion } from "./config/version.ts";
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
 import { ClaudeDriver } from "./drivers/claude.ts";
@@ -40,7 +41,8 @@ const claudeToken = readClaudeToken(process.env);
 // Read once, then removed: child processes inherit the environment, never these variables.
 delete process.env[AgentSecretEnv.coreToken];
 delete process.env[AgentSecretEnv.claudeToken];
-const { version } = JSON.parse(readFileSync(PACKAGE_FILE, "utf8")) as { version: string };
+const agentPackage = JSON.parse(readFileSync(PACKAGE_FILE, "utf8")) as { version: string };
+const version = announcedVersion(agentPackage.version, import.meta.url);
 const instanceId = randomUUID();
 const startedAt = new Date().toISOString();
 

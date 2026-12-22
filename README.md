@@ -1,46 +1,112 @@
 # Shepod
 
-A self-hosted harness for coding agents: fixed Claude and Codex agents, each in its own environment with its own secrets, driven from a single web screen. Deployed on Kubernetes or with Docker Compose; an agent can also run in your own image or on a VM. In V1, one installation serves one person.
+**Your coding agents, on your own machines, in one web screen.**
 
-_Shepod_: from _shepherd_ and _pod_, the shepherd of pods.
+Shepod runs each agent in its own container, with its own role and its own secrets. You talk to all of them from your browser, and they keep working when you close the tab.
 
-![V1 architecture](docs/images/v1-architecture.png)
+_Shepod_ = _shepherd_ + _pod_: the shepherd of pods.
 
-## Quick start
+## Why
 
-With Docker, from a clone of this repository:
+A coding agent on your laptop is great, until you want several of them, all the time.
+
+| Without Shepod                                                       | With Shepod                                                          |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| You approve commands all day, or let the agent loose on your machine | It runs freely, **inside its own container**                         |
+| You close the laptop, the work stops                                 | It runs on **your server**; come back later, the answer is there     |
+| One terminal per agent                                               | **One screen** for every agent and conversation                      |
+| Every agent sees the same tokens                                     | **Each agent only holds its own secrets**                            |
+| Prompts and skills copied from machine to machine                    | Roles and skills **versioned in Git**, applied from the next message |
+
+It uses your own Claude subscription, and your conversations are stored in your own Postgres.
+
+## How it works
+
+```mermaid
+flowchart LR
+    you["Your browser"] --> core
+    git[("Your Git repository<br/>roles and skills")] --> core
+    subgraph home["Your server"]
+        core["<b>Core</b><br/>web screen, conversations"] --- db[("Postgres")]
+        core <--> a1["<b>developer</b><br/>container"]
+        core <--> a2["<b>researcher</b><br/>container"]
+    end
+    a1 --> claude["Claude"]
+    a2 --> claude
+```
+
+- The **core** serves the web screen and keeps the conversations. It never holds a Claude token.
+- An **agent** is a container that runs Claude Code. It connects to the core by itself.
+- A **Git repository** says who each agent is. It is optional.
+
+## Try it
+
+You need Docker, a Claude subscription, and Claude Code to create a token.
 
 ```bash
-cd deploy/compose
-./init-secrets.sh demo
+git clone https://github.com/jbwittner/shepod.git
+cd shepod/deploy/compose
+./init-secrets.sh demo          # writes the secrets into .env
+claude setup-token              # prints your Claude token
+```
+
+Add the token to `.env`, as `SHEPOD_CLAUDE_OAUTH_TOKEN=<the token>`, then:
+
+```bash
 docker compose up -d --build
 ```
 
-Then open <http://127.0.0.1:8080>. The [installation guide](docs/installation.md) explains each step, and how to [run the published images](docs/installation.md#run-the-published-images) with only the example `compose.yaml`, without a clone.
+Open <http://127.0.0.1:8080>, sign in with the `SHEPOD_FRONT_TOKEN` of `.env`, and say hello to `demo`.
+
+## Give an agent a role
+
+Two short files in a Git repository turn an agent into a specialist:
+
+```yaml
+# profiles/researcher/profile.yaml
+description: Compares options and cites its sources
+provider: claude
+model: claude-sonnet-5-6
+effort: medium
+permissions: read-only # no command, no written file
+```
+
+```markdown
+<!-- profiles/researcher/SOUL.md -->
+
+You research technical questions and help the user decide.
+
+- Start with the answer, then the reasons.
+- Say what you could not verify. Never fill a gap with a guess.
+```
+
+Copy [the example repository](examples/agents-config/) to start: two agents, a sub-agent and four skills.
+
+## Where it stands
+
+Shepod is young, and has no released version yet. One installation serves one person.
+
+| Works today                                       | Planned                                     |
+| ------------------------------------------------- | ------------------------------------------- |
+| Conversations with Claude, streamed, in parallel  | Codex agents                                |
+| Roles, skills, sub-agents and limits from Git     | GitHub access: branches and pull requests   |
+| Docker Compose; your own image based on the agent | Projects, whose tasks go to the right agent |
+|                                                   | Kubernetes manifests                        |
 
 ## Documentation
 
-| Guide                                             | Read it to                                                             |
-| ------------------------------------------------- | ---------------------------------------------------------------------- |
-| [Installation](docs/installation.md)              | run Shepod with Docker Compose, add an agent, extend the agent image   |
-| [Configuration](docs/configuration.md)            | set the environment variables and secrets, and know the endpoints      |
-| [Profiles and skills](docs/profiles.md)           | give each agent its role and its skills, from a Git repository         |
-| [Getting started to develop](docs/development.md) | set up your machine, run the modules from sources, open a pull request |
-| [Architecture](docs/architecture.md)              | understand the modules, their boundaries, the lint and the versions    |
-| [Tips](docs/tips.md)                              | find a shortcut or a fix for a common problem                          |
+| I want to…                       | Read                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------ |
+| install, update or add an agent  | [Installation](docs/installation.md)                                                 |
+| give my agents a role and skills | [Profiles and skills](docs/profiles.md)                                              |
+| look up a variable               | [Configuration](docs/configuration.md)                                               |
+| fix a problem                    | [Troubleshooting](docs/tips.md)                                                      |
+| call the API                     | [HTTP API](docs/api.md)                                                              |
+| understand the code              | [Architecture](docs/architecture.md)                                                 |
+| contribute                       | [Development](docs/development.md)                                                   |
+| know why it is built this way    | [Designs](docs/specs/), starting with [V1](docs/specs/2026-12-18-v1-scope-design.md) |
 
-Design documents:
-
-- [V1 design](docs/specs/2026-12-18-v1-scope-design.md): intent, stack, design and milestone order.
-- [Agent profiles and skills](docs/specs/2026-12-22-profiles-design.md), whose proposals by the agents are not built yet: specialize the agents from a Git repository.
-- [Projects](docs/specs/2026-12-22-projects-design.md), not built yet: describe a project and give its tasks to specialized agents.
-- [Release workflow, deferred design](docs/specs/2026-12-20-release-workflow-design.md): how versions will be released when needed.
-- [Milestone 1 plan: `codex app-server` prototype](docs/plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md).
-- [Agent profiles, first step: plan](docs/plans/2026-12-22-profiles-read-and-push.md).
-- [CI plan](docs/plans/2026-12-20-ci.md).
-- [Migration of the core and the agent to NestJS and TypeORM](docs/specs/2026-12-21-nestjs-migration-design.md), and its [plan](docs/plans/2026-12-21-nestjs-migration.md).
-
-Coding agents working on this repository follow [AGENTS.md](AGENTS.md).
+Coding agents that work on this repository follow [AGENTS.md](AGENTS.md).
 
 ## Security
 

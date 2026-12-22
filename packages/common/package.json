@@ -1,6 +1,6 @@
 {
   "name": "@jbwittner/shepod-common",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "What the core, the agent and the front end share: the core ↔ agent and core ↔ front contracts, JSON logs, HTTP status codes.",
   "repository": {
     "type": "git",
