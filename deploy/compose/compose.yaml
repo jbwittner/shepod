@@ -8,6 +8,8 @@ name: shepod
 x-agent: &agent
   image: ${SHEPOD_IMAGE_PREFIX:-ghcr.io/jbwittner}/shepod-agent:${SHEPOD_VERSION:-dev}
   restart: unless-stopped
+  # Docker's init is process 1 instead of Node, which would not reap the commands Claude leaves behind.
+  init: true
   stop_grace_period: 30s
   # The agent keeps sudo (see the spec), so no no-new-privileges here.
   healthcheck:

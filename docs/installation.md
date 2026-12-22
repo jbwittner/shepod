@@ -67,7 +67,7 @@ Claude runs **every command it wants in the agent's container, without asking yo
 
 ### Known limits
 
-- Claude can write its own settings files: the `.claude/settings.json` of any conversation's folder, since all are on the same disk, and those of the whole container, with `sudo`. They can affect **every conversation of that agent**: change the account or the settings of later turns, or send the token and the requests to another address, despite the variables Shepod removes. Treat the agent's container and its token as one trust zone: when in doubt, remove the container, delete its volume and revoke the token.
+- Claude can write its own settings files: the `.claude/settings.json` of any conversation's folder, since all are on the same disk, and those of the whole container, with `sudo`. They can affect **every conversation of that agent**: change the account or the settings of later turns, or send the token and the requests to another address, despite the variables Shepod removes. Treat the agent's container and its token as one trust zone: when in doubt, remove the container, delete its volume, revoke the Claude token, and replace the agent's core token, which Claude can read too: delete the `SHEPOD_CORE_TOKEN_<NAME>` line from `.env` (`SHEPOD_CORE_TOKEN_DEMO` for `demo`) and `secrets/core_token_<name>` if an older version left it, run `./init-secrets.sh <name>`, which creates a new one, then `docker compose up -d`, which recreates the core and the agent with it.
 - Do not count on `/clear` to make Claude forget: each message resumes the conversation's session. Start a new conversation instead.
 - Over HTTP/1.1, keep at most five conversations open at once in a browser, one per tab. It allows six connections to the core, and each open conversation holds one: with six, everything else waits, so the lists do not load, and sending or stopping seems to hang. A reverse proxy that serves HTTP/2 removes this limit.
 - A turn does not survive a restart of the agent or of the core: it ends as failed, and you send the message again.
@@ -99,7 +99,7 @@ Without a clone, Docker Compose pulls the images that the CI publishes on ghcr.i
 3. Check that Postgres and the core turn `healthy` (`docker compose ps`), then open <http://127.0.0.1:8080>.
 4. [Give the agent its Claude token](#give-the-agent-its-claude-token), in this same folder.
 
-To update, choose a newer tag, download both files again from its commit, replace `SHEPOD_VERSION` in `.env`, then run `./init-secrets.sh demo` (it keeps the existing secrets and adds the missing ones) and `docker compose up -d`. To add an agent, follow the next section without `--build`.
+To update, choose a newer tag, download both files again from its commit, replace `SHEPOD_VERSION` in `.env`, then run `./init-secrets.sh demo` (it keeps the existing secrets and adds the missing ones), `docker compose up -d core`, and `docker compose up -d` once the core is `healthy`. [The core goes first](#stop-update-remove). To add an agent, follow the next section without `--build`.
 
 Only the tags published since this guide reached `main` work this way: the `compose.yaml` of an older commit names other images, and its images read the secrets from files.
 
@@ -116,9 +116,18 @@ The core knows its agents from `SHEPOD_CORE_TOKENS`, read at startup: an agent m
 
 ```bash
 docker compose down              # stop; the agents' disks are kept
-git pull && docker compose up -d --build   # rebuild from the latest sources
 docker compose down -v           # stop and delete the database and the agents' disks: everything is lost
 ```
+
+To update from the latest sources, rebuild the core, then the agents once it is `healthy` (`docker compose ps`):
+
+```bash
+git pull
+docker compose up -d --build core
+docker compose up -d --build
+```
+
+Update the core before the agents: it accepts agents of its own contract version and of the previous one, but refuses a newer agent.
 
 The database lives in the `postgres-data` volume. Its backups are your responsibility, for example with `docker compose exec postgres pg_dump --username=shepod shepod > shepod.sql`.
 
