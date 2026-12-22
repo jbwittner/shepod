@@ -12,6 +12,11 @@ Paste the access token of your installation: the `SHEPOD_FRONT_TOKEN` of the cor
 
 Choose an agent, describe the task, then press "Start". Each card says what the agent is for, which model it uses, and why it cannot answer when it cannot. The model can be changed for a message.
 
+The agents and their conversations stay in the sidebar:
+
+- click an agent there to write to it at once: it is already chosen, and the cursor is in the message;
+- the arrow next to an agent hides or shows its conversations, and "Collapse all" leaves only the agents. The browser remembers it.
+
 ![New conversation screen: four agents, developer selected, and a task written](images/interface/new-conversation.png)
 
 ## Follow the work
