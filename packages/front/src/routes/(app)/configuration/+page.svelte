@@ -172,7 +172,7 @@
                   <th scope="col" class="px-4 py-3 font-semibold">Agent</th>
                   <th scope="col" class="px-4 py-3 font-semibold">Profile</th>
                   {#each folders as folder (folder)}
-                    <th scope="col" class="px-4 py-3 font-mono font-semibold wrap-anywhere">
+                    <th scope="col" class="px-4 py-3 font-mono font-semibold wrap-break-word">
                       {folder}
                     </th>
                   {/each}
@@ -206,7 +206,7 @@
                         </p>
                       {/if}
                     </th>
-                    <td class="px-4 py-3 font-mono text-[13px] wrap-anywhere">
+                    <td class="px-4 py-3 font-mono text-[13px] wrap-break-word">
                       {#if agent.profile !== undefined}
                         {agent.profile}
                       {:else if agent.error === undefined}
