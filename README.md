@@ -6,6 +6,8 @@ Shepod runs each agent in its own container, with its own role and its own secre
 
 _Shepod_ = _shepherd_ + _pod_: the shepherd of pods.
 
+![A conversation: the tools the agent used, then its answer with code](docs/images/interface/conversation.png)
+
 ## Why
 
 A coding agent on your laptop is great, until you want several of them, all the time.
@@ -38,6 +40,10 @@ flowchart LR
 - The **core** serves the web screen and keeps the conversations. It never holds a Claude token.
 - An **agent** is a container that runs Claude Code. It connects to the core by itself.
 - A **Git repository** says who each agent is. It is optional.
+
+![Starting a conversation: choose an agent, describe the task](docs/images/interface/new-conversation.png)
+
+See [every screen](docs/interface.md), on a phone too.
 
 ## Try it
 
@@ -95,6 +101,10 @@ You research technical questions and help the user decide.
 
 Copy [the example repository](examples/agents-config/) to start: two agents, a sub-agent and four skills.
 
+The "Configuration" page shows what each agent receives:
+
+![Configuration page: the agents of the repository, with their profile and skills](docs/images/interface/configuration.png)
+
 ## Where it stands
 
 Shepod is young, and has no released version yet. One installation serves one person.
@@ -111,6 +121,7 @@ Shepod is young, and has no released version yet. One installation serves one pe
 | I want to…                       | Read                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------ |
 | install, update or add an agent  | [Installation](docs/installation.md)                                                 |
+| see what it looks like           | [The interface](docs/interface.md)                                                   |
 | give my agents a role and skills | [Profiles and skills](docs/profiles.md)                                              |
 | look up a variable               | [Configuration](docs/configuration.md)                                               |
 | fix a problem                    | [Troubleshooting](docs/tips.md)                                                      |
