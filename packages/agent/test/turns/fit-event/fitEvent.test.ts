@@ -10,6 +10,7 @@ describe("fitEvent", () => {
       { kind: "tool_started", toolUseId: "1", name: "Bash", summary: "" },
       { kind: "tool_finished", toolUseId: "1", isError: true },
       { kind: "context_lost" },
+      { kind: "model_used", model: "claude-sonnet-5-5" },
       { kind: "completed" },
       { kind: "stopped" },
       { kind: "failed", message: "No." },
@@ -23,6 +24,12 @@ describe("fitEvent", () => {
       (event) => event.kind === "text_delta" && event.text,
     );
     expect(texts).toEqual(["a".repeat(15_999), `😀${"b".repeat(15_998)}`, "bb"]);
+  });
+
+  it("cuts a model's long name", () => {
+    expect(fitEvent({ kind: "model_used", model: "m".repeat(200) })).toEqual([
+      { kind: "model_used", model: "m".repeat(128) },
+    ]);
   });
 
   it("gives nothing for an empty text", () => {

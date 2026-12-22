@@ -25,7 +25,7 @@ export function eventContentOf(event: AgentEvent): EventContent {
   } else if (event.kind === AgentEventKind.failed) {
     content = { kind: ConversationEventKind.turnFailed, message: event.message };
   } else {
-    // The tools' events and context_lost are the same in both contracts.
+    // The tools' events, context_lost and model_used are the same in both contracts.
     content = event;
   }
   return content;

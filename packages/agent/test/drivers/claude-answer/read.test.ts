@@ -8,6 +8,7 @@ import {
   CLAUDE_TOKEN,
   claudeMessage,
   MESSAGE_START,
+  messageStart,
   readRecording,
   type RecordingName,
   resultMessage,
@@ -145,5 +146,55 @@ describe("ClaudeAnswer.read", () => {
       { kind: "text_delta", text: "s" },
       { kind: "tool_started", toolUseId: "tool-1", name: "Bash", summary: "ls" },
     ]);
+  });
+
+  it.each<RecordingName>(["text", "resumed", "tool"])(
+    "names the model of %s once, first",
+    (name) => {
+      const events = readAll(readRecording(name));
+      const model = { kind: "model_used", model: "claude-sonnet-5-5" };
+      expect(events[0]).toEqual(model);
+      expect(events.filter((event) => event.kind === "model_used")).toEqual([model]);
+    },
+  );
+
+  it("names each model when Claude changes it during the answer", () => {
+    const messages = [messageStart("one"), messageStart("one"), messageStart("two")];
+    expect(readAll(messages)).toEqual([
+      { kind: "model_used", model: "one" },
+      { kind: "model_used", model: "two" },
+    ]);
+  });
+
+  it("names the model of an answer that was not streamed", () => {
+    const message = { model: "one", content: [{ type: "text", text: "Hello" }] };
+    expect(readAll([claudeMessage({ type: "assistant", message })])).toEqual([
+      { kind: "model_used", model: "one" },
+      { kind: "text_delta", text: "Hello" },
+    ]);
+  });
+
+  it("names neither a sub-agent's model nor the one Claude Code gives to its own messages", () => {
+    const own = { model: "<synthetic>", content: [] };
+    const messages = [
+      messageStart("small", "tool-1"),
+      claudeMessage({ type: "assistant", message: own }),
+    ];
+    expect(readAll(messages)).toEqual([]);
+  });
+
+  it("removes the token from the name of a model", () => {
+    expect(readAll([messageStart(CLAUDE_TOKEN)])).toEqual([
+      { kind: "model_used", model: "<token>" },
+    ]);
+  });
+
+  it("still removes a token cut around the start of a message", () => {
+    const messages = [
+      textDelta(CLAUDE_TOKEN.slice(0, 30)),
+      messageStart("one"),
+      textDelta(CLAUDE_TOKEN.slice(30)),
+    ];
+    expect(textOf(messages)).toBe("<token>");
   });
 });

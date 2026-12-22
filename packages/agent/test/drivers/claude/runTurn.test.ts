@@ -260,7 +260,12 @@ describe("ClaudeDriver.runTurn", () => {
     await settle();
     expect(claude.calls[0]?.interruptCount).toBe(1);
     expect(claude.calls[0]?.options.abortController?.signal.aborted).toBe(false);
-    expect(events.map((event) => event.kind)).toEqual(["tool_started", "tool_finished", "stopped"]);
+    expect(events.map((event) => event.kind)).toEqual([
+      "model_used",
+      "tool_started",
+      "tool_finished",
+      "stopped",
+    ]);
     expect(JSON.stringify(events)).not.toContain("doesn't want to proceed");
     expect(isOver()).toBe(true);
   });
@@ -279,7 +284,7 @@ describe("ClaudeDriver.runTurn", () => {
       expect(claude.calls[0]?.options.abortController?.signal.aborted).toBe(false);
       expect(isOver()).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(events.map((event) => event.kind)).toEqual(["tool_started", "stopped"]);
+      expect(events.map((event) => event.kind)).toEqual(["model_used", "tool_started", "stopped"]);
       expect(isOver()).toBe(true);
     },
   );

@@ -325,8 +325,14 @@ export function claudeMessage(fields: Record<string, unknown>): SDKMessage {
 /** The start of a streamed answer. */
 export const MESSAGE_START: SDKMessage = claudeMessage({
   type: "stream_event",
-  event: { type: "message_start" },
+  event: { type: "message_start", message: { model: "" } },
 });
+
+/** The start of an answer streamed by this model; MESSAGE_START names none. */
+export function messageStart(model: string, parentToolUseId: string | null = null): SDKMessage {
+  const event = { type: "message_start", message: { model } };
+  return claudeMessage({ type: "stream_event", event, parent_tool_use_id: parentToolUseId });
+}
 
 /** A piece of streamed text. */
 export function textDelta(text: string): SDKMessage {
@@ -339,7 +345,7 @@ export function assistantMessage(
   content: Record<string, unknown>[],
   overrides: Record<string, unknown> = {},
 ): SDKMessage {
-  return claudeMessage({ type: "assistant", message: { content }, ...overrides });
+  return claudeMessage({ type: "assistant", message: { content, model: "" }, ...overrides });
 }
 
 /** The successful result of a turn, with the given fields replaced. */

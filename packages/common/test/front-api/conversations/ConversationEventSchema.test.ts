@@ -21,6 +21,7 @@ const events: ConversationEvent[] = [
   { ...base, kind: "tool_started", toolUseId: "toolu_1", name: "Bash", summary: "echo hello" },
   { ...base, kind: "tool_finished", toolUseId: "toolu_1", isError: false },
   { ...base, kind: "context_lost" },
+  { ...base, kind: "model_used", model: "claude-sonnet-5-5" },
   { ...base, kind: "turn_started" },
   { ...base, kind: "turn_completed" },
   { ...base, kind: "turn_stopped" },

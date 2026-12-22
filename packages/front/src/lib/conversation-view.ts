@@ -39,6 +39,8 @@ export type TurnView = {
   message: string;
   state: TurnStateValue;
   error?: string;
+  /** The exact names of the models that answered, each once, in order. */
+  models: string[];
   blocks: TurnBlock[];
 };
 
@@ -60,6 +62,7 @@ export function applyEvent(view: ConversationView, event: ConversationEvent): Co
       turnId: event.turnId,
       message: event.text,
       state: TurnState.waiting,
+      models: [],
       blocks: [],
     };
     next = { lastNumber: event.number, turns: [...view.turns, turn] };
@@ -103,6 +106,10 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
     updated = { ...turn, blocks: finishTools(turn.blocks, state, event.toolUseId) };
   } else if (event.kind === ConversationEventKind.contextLost) {
     updated = { ...turn, blocks: [...turn.blocks, { kind: BlockKind.contextLost }] };
+  } else if (event.kind === ConversationEventKind.modelUsed) {
+    if (!turn.models.includes(event.model)) {
+      updated = { ...turn, models: [...turn.models, event.model] };
+    }
   } else if (event.kind === ConversationEventKind.turnCompleted) {
     updated = endTurn(turn, TurnState.completed);
   } else if (event.kind === ConversationEventKind.turnStopped) {
