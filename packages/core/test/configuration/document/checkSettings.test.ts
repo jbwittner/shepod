@@ -15,6 +15,7 @@ describe("checkSettings", () => {
   });
 
   it.each([
+    [{ provider: "SECRET" }, "`provider` must be claude"],
     [{ effort: "SECRET" }, "`effort` must be low, medium, high, xhigh or max"],
     [{ permission: "read-only" }, "unknown setting `permission`"],
     [{ maxTurns: 5000 }, "`maxTurns` must be at most 1000"],

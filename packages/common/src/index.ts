@@ -42,6 +42,7 @@ export {
   ProfileFileSchema,
   ProfileFolder,
   ProfileSettingsSchema,
+  Provider,
   SOUL_MAX_LENGTH,
   type TurnConfiguration,
   TurnConfigurationSchema,

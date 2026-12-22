@@ -48,6 +48,9 @@ const MODEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._:/@[\]-]*$/i;
 /** A commit: SHA-1 or SHA-256, in full. */
 const COMMIT_PATTERN = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 
+/** Whose agent runs the turns: one for each driver of the agent. */
+export const Provider = { claude: "claude" } as const;
+
 /** How much the model thinks. */
 export const Effort = {
   low: "low",
@@ -72,6 +75,8 @@ export const MaxTurnsSchema = z.number().int().min(1).max(MAX_TURNS_LIMIT);
 /** The settings of profile.yaml. Strict: a typo must never disable a limit. */
 export const ProfileSettingsSchema = z.strictObject({
   description: z.string().max(PROFILE_DESCRIPTION_MAX_LENGTH).optional(),
+  /** Claude when absent. */
+  provider: z.enum(Provider).optional(),
   model: ModelNameSchema.optional(),
   effort: z.enum(Effort).optional(),
   maxTurns: MaxTurnsSchema.optional(),

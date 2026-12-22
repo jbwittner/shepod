@@ -65,6 +65,7 @@ agents:
 ```yaml
 # profiles/auditor/profile.yaml
 description: Reviews the Java code
+provider: claude
 model: opus
 effort: high
 maxTurns: 40
@@ -74,6 +75,7 @@ permissions: read-only
 | Setting       | Values                                             | When absent           |
 | ------------- | -------------------------------------------------- | --------------------- |
 | `description` | shown on the agent's card, 200 characters          | none                  |
+| `provider`    | `claude`, the only one for now                     | `claude`              |
 | `model`       | a model name or alias of Claude Code               | Claude Code's default |
 | `effort`      | `low`, `medium`, `high`, `xhigh` or `max`          | Claude Code's default |
 | `maxTurns`    | 1 to 1,000: the model's steps for one message      | no limit              |

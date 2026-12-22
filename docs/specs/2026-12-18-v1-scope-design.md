@@ -225,7 +225,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 **Profiles.** _Replaced by the [profiles design](2026-12-22-profiles-design.md): the core reads them from a Git repository, whose `shepod.yaml` says which profile and which skills each agent uses._
 
 - One folder per agent: `profiles/<agent>/` with `profile.yaml`, `SOUL.md` (identity, at the top of the instructions), `skills/` and `agents/` (Claude Code plugin format).
-- `profile.yaml`: `description`, `sdk` (`claude` or `codex`), `model`, `effort`, `permissions` (`all` or `read-only`), `maxTurns`, `github` (see point 5).
+- `profile.yaml`: `description`, `provider` (`claude` or `codex`), `model`, `effort`, `permissions` (`all` or `read-only`), `maxTurns`, `github` (see point 5).
 - The core rereads and validates the profiles on each turn, and sends each agent its own profile with the turn. Symbolic links are never followed, and the total size is bounded.
 
 ### 3. The front end (`front`)

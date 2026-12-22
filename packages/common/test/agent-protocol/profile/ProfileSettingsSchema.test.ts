@@ -33,6 +33,11 @@ describe("ProfileSettingsSchema", () => {
     expect(isAccepted({ description: "a".repeat(201) })).toBe(false);
   });
 
+  it("accepts the only provider there is a driver for", () => {
+    expect(isAccepted({ provider: "claude" })).toBe(true);
+    expect(isAccepted({ provider: "codex" })).toBe(false);
+  });
+
   it.each([0, 1001, 1.5, "10", null])("refuses maxTurns %j", (maxTurns) => {
     expect(isAccepted({ maxTurns })).toBe(false);
   });

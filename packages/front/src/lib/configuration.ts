@@ -9,6 +9,7 @@ import {
   type ConfiguredAgent,
   CorePath,
   HttpStatus,
+  Provider,
 } from "@jbwittner/shepod-common";
 
 import type { Fetcher } from "./session.ts";
@@ -151,12 +152,14 @@ export function configurationWarning(
 
 /** The settings of an agent in words, those left to the SDK included. */
 export function describeSettings(settings: AgentProfile["settings"]): SettingLine[] {
-  const { model = DEFAULT_VALUE, effort = DEFAULT_VALUE, maxTurns, permissions } = settings;
+  const { provider = Provider.claude, model = DEFAULT_VALUE, effort = DEFAULT_VALUE } = settings;
+  const { maxTurns, permissions } = settings;
   let steps = "no limit";
   if (maxTurns !== undefined) {
     steps = `${COUNT_FORMAT.format(maxTurns)} at most`;
   }
   return [
+    { label: "Provider", value: provider },
     { label: "Model", value: model },
     { label: "Effort", value: effort },
     { label: "Steps per message", value: steps },

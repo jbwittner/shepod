@@ -110,12 +110,13 @@ agents:
 | Setting       | Values                                        | When absent   |
 | ------------- | --------------------------------------------- | ------------- |
 | `description` | what the agent is for, 200 characters         | none shown    |
+| `provider`    | `claude`; `codex` comes with its driver       | `claude`      |
 | `model`       | a model name or alias of the SDK              | SDK's default |
 | `effort`      | `low`, `medium`, `high`, `xhigh`, `max`       | SDK's default |
 | `maxTurns`    | 1 to 1,000: steps of the model in one message | no limit      |
 | `permissions` | `all` or `read-only`                          | `all`         |
 
-- **An unknown setting is an error,** so that a typo does not disable a limit. `sdk` and `github` come with Codex and GitHub access.
+- **An unknown setting is an error,** so that a typo does not disable a limit. `github` comes with GitHub access. `provider` is the V1 design's `sdk`, renamed by the user's decision.
 - **Skills are checked leniently,** so that existing ones work as they are: a readable `SKILL.md` with a usable name and description; its other fields are left to Claude Code _(my call)_.
 - **Sub-agents are checked strictly,** since a misspelled limit would give them every tool: only `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns` and `skills` are accepted. Hooks, MCP servers, a permission mode or any other field are errors _(my call)_.
 - **A model name** is only checked for its format: a wrong name fails the turn, with the SDK's message.
