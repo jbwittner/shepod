@@ -204,6 +204,27 @@ describe("readConfiguration", () => {
     expect(content.skills).toMatchObject([{ name: "java", folder: "java" }]);
   });
 
+  it("lists the skills, and lets no wrong one that is unused stop an agent", async () => {
+    const files = {
+      ...BASE_PROFILE,
+      "shepod.yaml": "version: 1\nagents:\n  demo: { profile: base, skills: [skills/java] }\n",
+      "skills/java/SKILL.md": skillDocument("java"),
+      "skills/wrong/SKILL.md": "Nothing",
+    };
+    const { error, agents, skills, isSkillListCut } = await readConfiguration(
+      treeOf(files),
+      COMMIT,
+    );
+
+    expect(error).toBeUndefined();
+    expect(agents[0]?.result.kind).toBe("ready");
+    expect(skills.map(({ folder, users }) => [folder, users])).toEqual([
+      ["skills/java", ["demo"]],
+      ["skills/wrong", []],
+    ]);
+    expect(isSkillListCut).toBeUndefined();
+  });
+
   it("accepts a blank SOUL.md and an empty folder of skills", async () => {
     const content = await contentOf("{ profile: p }", {
       "p/profile.yaml": PROFILE_TEXT,
@@ -235,6 +256,7 @@ describe("readConfiguration", () => {
       commit: COMMIT,
       error,
       agents: [],
+      skills: [],
     });
   });
 

@@ -6,9 +6,9 @@ import {
   ConfigurationCheckSchema,
   ConfigurationPath,
   ConfigurationSchema,
-  type ConfiguredAgent,
   CorePath,
   HttpStatus,
+  SkillDocumentSchema,
 } from "@jbwittner/shepod-common";
 
 import type { Fetcher } from "./session.ts";
@@ -90,15 +90,32 @@ export async function readAgentProfile(
   return profile;
 }
 
-/** The skill folders that these agents use, each once: the columns of the matrix. */
-export function skillFoldersOf(agents: ConfiguredAgent[]): string[] {
-  const folders = new Set<string>();
-  for (const agent of agents) {
-    for (const folder of agent.skillFolders) {
-      folders.add(folder);
+/** The SKILL.md of the skill of this folder; undefined when there is none, or the core does not answer. */
+export async function readSkillDocument(
+  folder: string,
+  fetcher: Fetcher,
+): Promise<string | undefined> {
+  let document: string | undefined;
+  try {
+    const response = await fetcher(ConfigurationPath.skill(folder));
+    if (response.status === HttpStatus.ok) {
+      document = SkillDocumentSchema.safeParse(await response.json()).data?.document;
     }
+  } catch {
+    // The core could not be reached, or did not answer JSON: there is no document to show.
   }
-  return [...folders];
+  return document;
+}
+
+/** Why the repository gives nothing at all to show; undefined when it does, or without a repository. */
+export function versionProblem({ repository, version }: Configuration): string | undefined {
+  let problem: string | undefined;
+  if (repository !== undefined && version === undefined) {
+    problem = "The configuration repository has not been read yet.";
+  } else {
+    problem = version?.error;
+  }
+  return problem;
 }
 
 /** The repository, its branch and the commit in use, on one line; empty without a repository. */

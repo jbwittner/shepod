@@ -12,7 +12,7 @@ describe("GET /api/configuration", () => {
     expect(ConfigurationSchema.parse(await response.json())).toMatchObject({
       repository: { url, branch: "main" },
       version: { commit: expect.stringMatching(/^[0-9a-f]{40}$/) as string },
-      agents: [{ name: "demo" }, { name: "away" }],
+      agents: [{ name: "demo" }],
     });
   });
 
@@ -20,7 +20,7 @@ describe("GET /api/configuration", () => {
     const core = stopAfterTest(await startCore());
     const response = await fetch(`${core.url}/api/configuration`, { headers: await signIn(core) });
 
-    expect(await response.json()).toEqual({ agents: [] });
+    expect(await response.json()).toEqual({ agents: [], skills: [] });
   });
 
   it("answers 401 without a session", async () => {

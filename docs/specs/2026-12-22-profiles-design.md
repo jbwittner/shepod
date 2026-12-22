@@ -243,17 +243,7 @@ type HostRequest = { id: string; url: string; state: RequestState };
 
 ### What the user sees
 
-A read-only "Configuration" page:
-
-```
-Configuration     github.com/me/my-shepod-config · main @ 3f2a91c · checked 20 s ago   [Fetch]
-
-Agent      Profile             skills/java   skills/user-stories
-dev-java   profiles/dev-java        ✓
-po         profiles/po                                ✓
-sre        profiles/sre        ⚠ profiles/sre/profile.yaml: `effort` must be low, medium…
-demo       profiles/dev-java
-```
+A read-only "Configuration" page, in two tabs: what the repository holds, and the agents that the core knows. The [design of the tabs](2026-12-22-configuration-tabs-design.md) replaces the single table first planned here.
 
 - **"Fetch"** runs a check at once, then says whether a new version was found, nothing changed, or why it failed.
 - **Clicking an agent** shows its settings, its `SOUL.md` as sanitized Markdown, and its skills: name, description and `SKILL.md`.

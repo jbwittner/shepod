@@ -20,13 +20,14 @@ import { z } from "zod";
 
 import { ConfigurationError } from "./configuration-error.ts";
 import { checkSettings, readText, readYaml } from "./document.ts";
+import { listSkills } from "./list-skills.ts";
 import {
   type AgentConfiguration,
   type AgentContent,
   AgentResultKind,
   type RepositoryConfiguration,
 } from "./repository-configuration.ts";
-import { type RepositoryTree, type TreeFile, TreeFileKind } from "./repository-tree.ts";
+import { checkIsFile, type RepositoryTree, type TreeFile } from "./repository-tree.ts";
 import { readSkill, SKILL_FILE_NAME } from "./skill.ts";
 import { readSubagent } from "./subagent.ts";
 
@@ -136,9 +137,13 @@ export async function readConfiguration(
     for (const [name, entry] of entries) {
       agents.push(await readAgent(tree, name, entry));
     }
-    configuration = { commit, agents };
+    const { skills, isCut } = await listSkills(tree, agents);
+    configuration = { commit, agents, skills };
+    if (isCut) {
+      configuration.isSkillListCut = true;
+    }
   } catch (error: unknown) {
-    configuration = { commit, error: messageOf(error), agents: [] };
+    configuration = { commit, error: messageOf(error), agents: [], skills: [] };
   }
   return configuration;
 }
@@ -429,16 +434,6 @@ function checkFolder(tree: RepositoryTree, folder: string): void {
     if (isOnTheWay) {
       checkIsFile(file);
     }
-  }
-}
-
-/** Throws ConfigurationError for a link or a submodule, which could show what is not in the commit. */
-function checkIsFile(file: TreeFile): void {
-  if (file.kind === TreeFileKind.link) {
-    throw new ConfigurationError(`\`${file.path}\` is a symbolic link, which is not supported`);
-  }
-  if (file.kind === TreeFileKind.submodule) {
-    throw new ConfigurationError(`\`${file.path}\` is a submodule, which is not supported`);
   }
 }
 

@@ -24,13 +24,13 @@ describe("TypeormConfigurationStore.save", () => {
       ...REPOSITORY,
       readAt,
       failingSince,
-      configuration: { commit: COMMIT, agents: [] },
+      configuration: { commit: COMMIT, agents: [], skills: [] },
     };
     const second = {
       ...first,
       url: "https://other.test/",
       failingSince: undefined,
-      configuration: { commit: NEXT_COMMIT, agents: [] },
+      configuration: { commit: NEXT_COMMIT, agents: [], skills: [] },
     };
 
     await store.save(first);
@@ -49,7 +49,7 @@ describe("TypeormConfigurationStore.save", () => {
       ...REPOSITORY,
       readAt: new Date(),
       failingSince: undefined,
-      configuration: { commit: COMMIT, agents: [] },
+      configuration: { commit: COMMIT, agents: [], skills: [] },
     };
 
     await expect(store.save(version)).rejects.toMatchObject({ code: "not_connected" });

@@ -46,7 +46,7 @@ describe("ConfigurationReader.refresh", () => {
     expect(page.view.configuration).toEqual(configuration);
   });
 
-  it("reads the chosen agent's profile again when the version changes, and only then", async () => {
+  it("reads the open agent's profile again when the version changes, and only then", async () => {
     const core = answeringInTurn([
       { status: 200, body: configurationOf() },
       { status: 200, body: profileOf("demo", "old") },
@@ -56,16 +56,16 @@ describe("ConfigurationReader.refresh", () => {
     ]);
     const { reader, page } = configurationReaderOf(core.fetcher);
     await reader.refresh();
-    await reader.choose("demo");
+    await reader.toggleAgent("demo");
     await reader.refresh();
-    expect(page.view.profile?.soul).toBe("old");
+    expect(page.view.opened).toMatchObject({ profile: { soul: "old" } });
 
     await reader.refresh();
-    expect(page.view.profile?.soul).toBe("new");
+    expect(page.view.opened).toMatchObject({ profile: { soul: "new" } });
     expect(core.sent).toHaveLength(5);
   });
 
-  it("no longer shows an agent whose configuration is now wrong, or gone", async () => {
+  it("closes an agent whose configuration is now wrong, or gone", async () => {
     const wrong = { name: "demo", isKnown: true, skillFolders: [], error: "`p` is missing" };
     for (const agents of [[wrong], []]) {
       const core = answeringInTurn([
@@ -75,11 +75,30 @@ describe("ConfigurationReader.refresh", () => {
       ]);
       const { reader, page } = configurationReaderOf(core.fetcher);
       await reader.refresh();
-      await reader.choose("demo");
+      await reader.toggleAgent("demo");
       await reader.refresh();
 
-      expect(page.view.chosenName).toBeUndefined();
-      expect(page.view.profile).toBeUndefined();
+      expect(page.view.opened).toBeUndefined();
     }
+  });
+
+  it("reads the open skill again when the version changes, and closes one that is wrong or gone", async () => {
+    const document = { folder: "skills/java", document: "# Java" };
+    const wrong = { folder: "skills/java", name: "java", error: "wrong", users: [] };
+    const core = answeringInTurn([
+      { status: 200, body: configurationOf() },
+      { status: 200, body: document },
+      { status: 200, body: laterConfigurationOf() },
+      { status: 200, body: { ...document, document: "# Java 25" } },
+      { status: 200, body: configurationOf({ skills: [wrong] }) },
+    ]);
+    const { reader, page } = configurationReaderOf(core.fetcher);
+    await reader.refresh();
+    await reader.toggleSkill("skills/java");
+    await reader.refresh();
+    expect(page.view.opened).toMatchObject({ document: "# Java 25" });
+
+    await reader.refresh();
+    expect(page.view.opened).toBeUndefined();
   });
 });

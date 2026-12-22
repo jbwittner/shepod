@@ -27,6 +27,9 @@
   let menu = $state<HTMLDialogElement | null>(null);
   let isMenuOpen = $state(false);
 
+  /** The page has several tabs, each at its own address. */
+  const isInConfiguration = $derived(page.url.pathname.startsWith(resolve("/(app)/configuration")));
+
   const actorName = $derived.by(() => {
     let name: string | undefined;
     if (data.session.status === SessionStatus.signedIn) {
@@ -91,7 +94,7 @@
 {#snippet account()}
   <a
     href={resolve("/(app)/configuration")}
-    aria-current={page.url.pathname === resolve("/(app)/configuration") ? "page" : undefined}
+    aria-current={isInConfiguration ? "page" : undefined}
     class="rounded-md px-2.5 py-2 text-[13px] text-muted no-underline hover:text-ink aria-[current=page]:bg-selected aria-[current=page]:font-semibold aria-[current=page]:text-ink"
   >
     Configuration

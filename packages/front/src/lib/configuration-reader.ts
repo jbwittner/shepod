@@ -1,7 +1,21 @@
 import type { AgentProfile, Configuration } from "@jbwittner/shepod-common";
 
-import { checkRepository, readAgentProfile, readConfiguration } from "./configuration.ts";
+import {
+  checkRepository,
+  readAgentProfile,
+  readConfiguration,
+  readSkillDocument,
+} from "./configuration.ts";
 import type { Fetcher } from "./session.ts";
+
+/** The two lists whose rows open. */
+export const RowKind = { agent: "agent", skill: "skill" } as const;
+
+/** The row that is open, and its detail; undefined while it is read, isUnread when it could not be. */
+export type OpenedRow = { key: string; isUnread: boolean } & (
+  | { kind: typeof RowKind.agent; profile?: AgentProfile }
+  | { kind: typeof RowKind.skill; document?: string }
+);
 
 /** What the "Configuration" page shows. */
 export type ConfigurationView = {
@@ -12,10 +26,8 @@ export type ConfigurationView = {
   isChecking: boolean;
   /** What the last check asked for by the visitor gave; empty before the first one. */
   checkMessage: string;
-  chosenName: string | undefined;
-  /** What the chosen agent receives; undefined while it is read. */
-  profile: AgentProfile | undefined;
-  isProfileUnread: boolean;
+  /** One row at a time, of either list. */
+  opened: OpenedRow | undefined;
 };
 
 /** The page before the first read. */
@@ -24,9 +36,7 @@ export const UNREAD_CONFIGURATION: ConfigurationView = {
   isUnread: false,
   isChecking: false,
   checkMessage: "",
-  chosenName: undefined,
-  profile: undefined,
-  isProfileUnread: false,
+  opened: undefined,
 };
 
 /** What a reader needs, and whom it tells what to show. */
@@ -35,15 +45,15 @@ export type ConfigurationReaderOptions = {
   onChange: (view: ConfigurationView) => void;
 };
 
-/** Reads the configuration and the chosen agent's profile, whatever the order of the answers. */
+/** Reads the configuration and the detail of the open row, whatever the order of the answers. */
 export class ConfigurationReader {
   private readonly options: ConfigurationReaderOptions;
   private view: ConfigurationView = UNREAD_CONFIGURATION;
   /** Numbers of the last read asked for, and of the last one shown. */
   private askedRead = 0;
   private shownRead = 0;
-  /** Number of the last profile asked for: only its answer is shown. */
-  private askedProfile = 0;
+  /** Number of the last detail asked for: only its answer is shown. */
+  private askedDetail = 0;
 
   /** A reader that has read nothing yet. */
   constructor(options: ConfigurationReaderOptions) {
@@ -85,34 +95,67 @@ export class ConfigurationReader {
     return isAnswered;
   }
 
-  /** Shows this agent as chosen, then what it receives. Never throws. */
-  async choose(name: string): Promise<void> {
-    this.askedProfile += 1;
-    const number = this.askedProfile;
-    let shown: AgentProfile | undefined;
-    if (this.view.chosenName === name) {
-      shown = this.view.profile;
-    }
-    this.change({ chosenName: name, profile: shown, isProfileUnread: false });
-    const profile = await readAgentProfile(name, this.options.fetcher);
-    if (number === this.askedProfile) {
-      this.change({ profile, isProfileUnread: profile === undefined });
+  /** Opens this agent and reads what it receives, or closes it. Never throws. */
+  async toggleAgent(name: string): Promise<void> {
+    await this.toggle({ kind: RowKind.agent, key: name, isUnread: false });
+  }
+
+  /** Opens the skill of this folder and reads its document, or closes it. Never throws. */
+  async toggleSkill(folder: string): Promise<void> {
+    await this.toggle({ kind: RowKind.skill, key: folder, isUnread: false });
+  }
+
+  /** Opens this row in place of the one that is open, or closes it when it is this one. */
+  private async toggle(row: OpenedRow): Promise<void> {
+    const { opened } = this.view;
+    const isOpen = opened?.kind === row.kind && opened.key === row.key;
+    if (isOpen) {
+      this.close();
+    } else {
+      this.change({ opened: row });
+      await this.readDetail(row);
     }
   }
 
-  /** Shows this configuration; a new version changes the chosen profile, or leaves none to show. */
+  /** Closes the open row, whose detail may still be on its way. */
+  private close(): void {
+    this.askedDetail += 1;
+    this.change({ opened: undefined });
+  }
+
+  /** Reads the detail of this open row, then shows it unless another one was asked for meanwhile. */
+  private async readDetail({ kind, key }: OpenedRow): Promise<void> {
+    this.askedDetail += 1;
+    const number = this.askedDetail;
+    let opened: OpenedRow;
+    if (kind === RowKind.agent) {
+      const profile = await readAgentProfile(key, this.options.fetcher);
+      opened = { kind, key, isUnread: profile === undefined };
+      if (profile !== undefined) {
+        opened.profile = profile;
+      }
+    } else {
+      const document = await readSkillDocument(key, this.options.fetcher);
+      opened = { kind, key, isUnread: document === undefined };
+      if (document !== undefined) {
+        opened.document = document;
+      }
+    }
+    if (number === this.askedDetail) {
+      this.change({ opened });
+    }
+  }
+
+  /** Shows this configuration; a new version changes the detail of the open row, or closes it. */
   private async show(configuration: Configuration): Promise<void> {
     const isNewVersion = configuration.version?.readAt !== this.view.configuration?.version?.readAt;
-    const { chosenName } = this.view;
+    const { opened } = this.view;
     this.change({ configuration });
-    if (isNewVersion && chosenName !== undefined) {
-      const chosen = configuration.agents.find((agent) => agent.name === chosenName);
-      const hasProfile = chosen !== undefined && chosen.error === undefined;
-      if (hasProfile) {
-        await this.choose(chosenName);
+    if (isNewVersion && opened !== undefined) {
+      if (canOpen(opened, configuration)) {
+        await this.readDetail(opened);
       } else {
-        this.askedProfile += 1;
-        this.change({ chosenName: undefined, profile: undefined, isProfileUnread: false });
+        this.close();
       }
     }
   }
@@ -122,4 +165,15 @@ export class ConfigurationReader {
     this.view = { ...this.view, ...parts };
     this.options.onChange(this.view);
   }
+}
+
+/** Whether this row is still in the configuration, without an error. */
+function canOpen({ kind, key }: OpenedRow, { agents, skills }: Configuration): boolean {
+  let row: { error?: string | undefined } | undefined;
+  if (kind === RowKind.agent) {
+    row = agents.find((agent) => agent.name === key);
+  } else {
+    row = skills.find((skill) => skill.folder === key);
+  }
+  return row !== undefined && row.error === undefined;
 }

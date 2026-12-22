@@ -41,7 +41,10 @@ docker compose up -d
 - **Another branch** than `main`: `SHEPOD_CONFIG_REPOSITORY_BRANCH`.
 - **An older installation:** [update it](installation.md#stop-update-remove) first. An agent that is too old shows "needs updating".
 
-The "Configuration" page shows the version in use, and the errors to fix. "Fetch" reads the repository at once.
+The "Configuration" page has two tabs:
+
+- **Repository:** the version in use, the agents of `shepod.yaml`, and the skills with the agents that use them. A skill of `skills/` that no agent uses is marked "unused". "Fetch" reads the repository at once.
+- **Connected agents:** every agent that the core knows, with its state, and what is wrong between it and the repository.
 
 ## `shepod.yaml`
 

@@ -4,7 +4,7 @@ import { ConfigurationCheckSchema } from "../../../src/index.ts";
 
 describe("ConfigurationCheckSchema", () => {
   it.each(["new_version", "unchanged", "failed"])("accepts the outcome %s", (outcome) => {
-    const check = { outcome, configuration: { agents: [] } };
+    const check = { outcome, configuration: { agents: [], skills: [] } };
 
     expect(ConfigurationCheckSchema.parse(check)).toEqual(check);
   });
