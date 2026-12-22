@@ -50,6 +50,27 @@ afterEach(() => {
 });
 
 describe("ConversationsService.addTurn", () => {
+  it("fails a waiting turn with the error of a configuration that became wrong, then goes on", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two");
+    await tested.service.addTurn(id, "Three");
+    await settle();
+    tested.gateway.configuration = { kind: "refused", message: "`p/profile.yaml` is missing" };
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.given).toHaveLength(1);
+    const failures = tested.store
+      .storedEvents(id)
+      .filter((event) => event.kind === "turn_failed")
+      .map((event) => event.message);
+    const failure = "The agent cannot be used: `p/profile.yaml` is missing";
+    expect(failures).toEqual([failure, failure]);
+    tested.gateway.configuration = { kind: "default" };
+    await tested.service.addTurn(id, "Four");
+    await settle();
+    expect(tested.gateway.turnAt(1).turn.text).toBe("Four");
+  });
+
   it("makes a second message wait, and starts it when the first turn ends", async () => {
     const { id } = await tested.service.create("demo", "One");
     await tested.service.addTurn(id, "Two");

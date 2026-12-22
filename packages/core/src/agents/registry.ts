@@ -3,7 +3,6 @@ import { timingSafeEqual } from "node:crypto";
 import {
   AgentState,
   type AgentSummary,
-  PROTOCOL_VERSION,
   StandardCloseCode,
   type TurnStart,
   type TurnStop,
@@ -109,8 +108,11 @@ export class AgentRegistry {
     return this.#online.get(agent)?.connection;
   }
 
-  /** Every known agent for the front end: online with its version, or offline and since when. */
-  list(): AgentSummary[] {
+  /**
+   * Every known agent for the front end: online with its version, or offline and since when. One
+   * that speaks a contract older than this version needs an update.
+   */
+  list(requiredProtocolVersion: number): AgentSummary[] {
     const summaries: AgentSummary[] = [];
     for (const name of this.knownAgents()) {
       const online = this.#online.get(name);
@@ -120,7 +122,7 @@ export class AgentRegistry {
           state: AgentState.online,
           since: online.since.toISOString(),
           agentVersion: online.connection.agentVersion,
-          needsUpdate: online.connection.protocolVersion !== PROTOCOL_VERSION,
+          needsUpdate: online.connection.protocolVersion < requiredProtocolVersion,
           missing: online.connection.missing,
         });
       } else {

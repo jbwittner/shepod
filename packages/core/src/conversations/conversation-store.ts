@@ -57,8 +57,11 @@ export abstract class ConversationStore {
     text: string,
   ): Promise<ConversationEvent>;
 
-  /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
-  abstract startNextTurn(conversationId: string): Promise<StartedTurn | undefined>;
+  /**
+   * Marks the oldest queued turn running, with the commit of its configuration if it has one;
+   * undefined when one runs already or none waits.
+   */
+  abstract startNextTurn(conversationId: string, commit?: string): Promise<StartedTurn | undefined>;
 
   /** Stores an event; a final one also ends its turn. Undefined when the turn is not running. */
   abstract append(

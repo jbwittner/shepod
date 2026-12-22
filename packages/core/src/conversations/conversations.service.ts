@@ -7,6 +7,7 @@ import {
   type Conversation,
   type ConversationEvent,
   cutText,
+  FAILURE_MESSAGE_MAX_LENGTH,
   isFinalEvent,
   log,
   MessageType,
@@ -14,6 +15,10 @@ import {
   type TurnStart,
 } from "@jbwittner/shepod-common";
 
+import {
+  ResolutionKind,
+  type ResolvedConfiguration,
+} from "../configuration/configuration.service.ts";
 import {
   ConversationStore,
   type StartedTurn,
@@ -34,6 +39,8 @@ export type TurnListener = {
 export interface TurnGateway {
   /** Why this agent cannot take a turn, or undefined when it can. */
   refusal(agent: string): ApiError | undefined;
+  /** What this agent uses for a turn that starts now, or why it can use nothing. */
+  configurationOf(agent: string): ResolvedConfiguration;
   /** Gives the turn to the agent's connection; the listener is bound to that connection. False when it cannot. */
   start(agent: string, turn: TurnStart, listener: TurnListener): boolean;
   /** Asks the agent to stop this turn; does nothing when the agent does not run it. */
@@ -64,6 +71,9 @@ export class UnknownConversationError extends Error {
 
 /** Why the turns of a lost connection failed. */
 const AGENT_LOST_MESSAGE = "The agent disconnected, turn lost.";
+
+/** Starts the failure of a turn whose agent has no usable configuration. */
+const NOT_CONFIGURED_PREFIX = "The agent cannot be used: ";
 
 /** Why the turns failed that the database could not follow. */
 const STORE_FAILED_MESSAGE = "The database was unavailable, turn lost.";
@@ -281,10 +291,16 @@ export class ConversationsService {
       await this.#recordFailure(work);
       if (work.running === undefined) {
         work.isStarting = true;
-        const next = await this.#store.startNextTurn(work.id);
+        // Read once: what the turn receives is what its first event names.
+        const configuration = this.#gateway.configurationOf(work.agent);
+        let commit: string | undefined;
+        if (configuration.kind === ResolutionKind.ready) {
+          commit = configuration.configuration.commit;
+        }
+        const next = await this.#store.startNextTurn(work.id, commit);
         if (next !== undefined && !this.#isClosed) {
           this.#publish(work, next.event);
-          this.#giveTurn(work, next);
+          this.#giveTurn(work, next, configuration);
         }
       }
     } catch (error: unknown) {
@@ -299,8 +315,11 @@ export class ConversationsService {
     }
   }
 
-  /** Gives a turn that the store marked running to its agent; it is lost when the agent does not take it. */
-  #giveTurn(work: ConversationWork, next: StartedTurn): void {
+  /**
+   * Gives a turn that the store marked running to its agent, with its configuration; it fails when
+   * there is none to use, and is lost when the agent does not take it.
+   */
+  #giveTurn(work: ConversationWork, next: StartedTurn, configuration: ResolvedConfiguration): void {
     const { turnId, text, hasHistory } = next;
     const batcher = new TextBatcher((joined) => {
       this.#record(work, turn, { kind: AgentEventKind.textDelta, text: joined });
@@ -308,27 +327,47 @@ export class ConversationsService {
     const turn: RunningTurn = { turnId, batcher, hasEnded: false, waitingWrites: 0 };
     // Set before start(), which may already report events or a lost connection.
     work.running = turn;
+    if (configuration.kind === ResolutionKind.refused) {
+      const message = `${NOT_CONFIGURED_PREFIX}${configuration.message}`;
+      this.#record(work, turn, {
+        kind: AgentEventKind.failed,
+        message: cutText(message, FAILURE_MESSAGE_MAX_LENGTH),
+      });
+    } else {
+      const start: TurnStart = {
+        type: MessageType.turnStart,
+        conversationId: work.id,
+        turnId,
+        text,
+        hasHistory,
+      };
+      // Absent without a repository: an agent of the previous version would refuse the message.
+      if (configuration.kind === ResolutionKind.ready) {
+        start.configuration = configuration.configuration;
+      }
+      this.#sendTurn(work, turn, start);
+    }
+  }
+
+  /** Sends this running turn to its agent, then the stop that was asked meanwhile, if any. */
+  #sendTurn(work: ConversationWork, turn: RunningTurn, start: TurnStart): void {
     let isTaken = false;
     try {
-      isTaken = this.#gateway.start(
-        work.agent,
-        { type: MessageType.turnStart, conversationId: work.id, turnId, text, hasHistory },
-        {
-          onEvent: (event) => {
-            this.#onEvent(work, turn, event);
-          },
-          onLost: () => {
-            this.#onLost(work, turn);
-          },
+      isTaken = this.#gateway.start(work.agent, start, {
+        onEvent: (event) => {
+          this.#onEvent(work, turn, event);
         },
-      );
+        onLost: () => {
+          this.#onLost(work, turn);
+        },
+      });
     } catch (error: unknown) {
       log("error", "a turn could not be given to its agent", { error: errorName(error) });
     }
     if (!isTaken) {
       this.#onLost(work, turn);
-    } else if (work.stopsWhileStarting.has(turnId) && !turn.hasEnded) {
-      this.#gateway.stop(work.agent, turnId);
+    } else if (work.stopsWhileStarting.has(turn.turnId) && !turn.hasEnded) {
+      this.#gateway.stop(work.agent, turn.turnId);
     }
   }
 

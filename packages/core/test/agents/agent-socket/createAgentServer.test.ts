@@ -1,6 +1,11 @@
 import { connect } from "node:net";
 
-import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@jbwittner/shepod-common";
+import {
+  CloseCode,
+  PROTOCOL_VERSION,
+  TURNS_PROTOCOL_VERSION,
+  WelcomeSchema,
+} from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
@@ -48,7 +53,9 @@ describe("createAgentServer", () => {
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
     });
-    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
+    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
+      { name: "demo", state: "online" },
+    ]);
   });
 
   it("refuses an unknown token with 401", async () => {
@@ -91,7 +98,9 @@ describe("createAgentServer", () => {
     const secondPing = nextPingOrClose(agent);
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
     expect(await secondPing).toBe("ping");
-    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
+    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
+      { name: "demo", state: "online" },
+    ]);
   });
 
   it("cuts an agent that did not answer the previous ping", async () => {

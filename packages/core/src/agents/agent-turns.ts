@@ -7,15 +7,22 @@ import {
   log,
   MessageType,
   type TurnEvent,
-  TURNS_PROTOCOL_VERSION,
   type TurnStart,
 } from "@jbwittner/shepod-common";
 
+import {
+  type ConfigurationService,
+  ResolutionKind,
+  type ResolvedConfiguration,
+} from "../configuration/configuration.service.ts";
 import type { TurnGateway, TurnListener } from "../conversations/conversations.service.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
 /** A turn that runs: the connection it was given to, and who follows it. */
 type GivenTurn = { connection: AgentConnection; listener: TurnListener };
+
+/** What the turns need of the configuration. */
+type AgentsConfiguration = Pick<ConfigurationService, "resolve" | "requiredProtocolVersion">;
 
 /**
  * The turns the agents run over their WebSocket, each bound to the connection it was given to:
@@ -23,20 +30,41 @@ type GivenTurn = { connection: AgentConnection; listener: TurnListener };
  */
 export class AgentTurns implements TurnGateway {
   readonly #registry: AgentRegistry;
+  readonly #configuration: AgentsConfiguration;
   readonly #turns = new Map<string, GivenTurn>();
 
-  /** The turns of the agents of this registry. */
-  constructor(registry: AgentRegistry) {
+  /** The turns of the agents of this registry, configured by this. */
+  constructor(registry: AgentRegistry, configuration: AgentsConfiguration) {
     this.#registry = registry;
+    this.#configuration = configuration;
   }
 
-  /** Why this agent cannot take a turn: offline, too old or not ready; undefined when it can. */
+  /** Why this agent cannot take a turn: offline, too old, not ready or not configured; undefined when it can. */
   refusal(agent: string): ApiError | undefined {
+    let refusal = this.#connectionRefusal(agent);
+    const configuration = this.configurationOf(agent);
+    if (refusal === undefined && configuration.kind === ResolutionKind.refused) {
+      const message = `The agent "${agent}" cannot be used: ${configuration.message}`;
+      refusal = {
+        code: ApiErrorCode.agentNotConfigured,
+        message: cutText(message, API_ERROR_MESSAGE_MAX_LENGTH),
+      };
+    }
+    return refusal;
+  }
+
+  /** What the repository gives this agent now, or why it gives nothing usable. */
+  configurationOf(agent: string): ResolvedConfiguration {
+    return this.#configuration.resolve(agent);
+  }
+
+  /** Why the agent's connection cannot take a turn, whatever its configuration. */
+  #connectionRefusal(agent: string): ApiError | undefined {
     let refusal: ApiError | undefined;
     const connection = this.#registry.find(agent);
     if (connection === undefined) {
       refusal = { code: ApiErrorCode.agentOffline, message: `The agent "${agent}" is offline.` };
-    } else if (connection.protocolVersion < TURNS_PROTOCOL_VERSION) {
+    } else if (connection.protocolVersion < this.#configuration.requiredProtocolVersion) {
       const message = `The agent "${agent}" needs an update to run turns.`;
       refusal = { code: ApiErrorCode.agentNeedsUpdate, message };
     } else if (connection.missing.length > 0) {
@@ -54,7 +82,7 @@ export class AgentTurns implements TurnGateway {
   start(agent: string, turn: TurnStart, listener: TurnListener): boolean {
     let isTaken = false;
     const connection = this.#registry.find(agent);
-    if (connection !== undefined && this.refusal(agent) === undefined) {
+    if (connection !== undefined && this.#connectionRefusal(agent) === undefined) {
       this.#turns.set(turn.turnId, { connection, listener });
       try {
         connection.send(turn);

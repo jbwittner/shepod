@@ -13,6 +13,17 @@ type OmitFromEach<Union, Key extends PropertyKey> = Union extends unknown
 /** What a conversation's event says, without its number, its date and its turn. */
 export type EventContent = OmitFromEach<ConversationEvent, "number" | "at" | "turnId">;
 
+/** The content of the start of a turn, with the commit of its agent's configuration if it has one. */
+export function turnStartedContent(commit: string | undefined): EventContent {
+  const content: Extract<EventContent, { kind: typeof ConversationEventKind.turnStarted }> = {
+    kind: ConversationEventKind.turnStarted,
+  };
+  if (commit !== undefined) {
+    content.commit = commit;
+  }
+  return content;
+}
+
 /** Translates an event of the agents' contract into the front end's. */
 export function eventContentOf(event: AgentEvent): EventContent {
   let content: EventContent;

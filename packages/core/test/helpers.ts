@@ -35,6 +35,7 @@ import { type CoreConfig, readConfig } from "../src/config/config.ts";
 import {
   ConfigurationService,
   type ConfigurationSource,
+  type ResolvedConfiguration,
 } from "../src/configuration/configuration.service.ts";
 import {
   ConfigurationStore,
@@ -54,7 +55,11 @@ import {
   type TurnGateway,
   type TurnListener,
 } from "../src/conversations/conversations.service.ts";
-import { type EventContent, eventContentOf } from "../src/conversations/event-content.ts";
+import {
+  type EventContent,
+  eventContentOf,
+  turnStartedContent,
+} from "../src/conversations/event-content.ts";
 import { EventStream } from "../src/conversations/event-stream.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
 import { databaseOptions } from "../src/database/database-options.ts";
@@ -332,12 +337,20 @@ export type TurnsUnderTest = {
   connection: AgentConnection;
 };
 
+/** A service without a repository: every agent has the default settings. */
+export function defaultConfiguration(): ConfigurationService {
+  return new ConfigurationService(undefined, new InMemoryConfigurationStore());
+}
+
 /** Builds the turns of an online agent whose connection has these fields replaced. */
-export function turnsUnderTest(overrides: Partial<AgentConnection> = {}): TurnsUnderTest {
+export function turnsUnderTest(
+  overrides: Partial<AgentConnection> = {},
+  configuration = defaultConfiguration(),
+): TurnsUnderTest {
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
   const connection = fakeConnection("i1", overrides);
   registry.accept("demo", connection);
-  return { registry, turns: new AgentTurns(registry), connection };
+  return { registry, turns: new AgentTurns(registry, configuration), connection };
 }
 
 /** A running agents' server for the agent "demo" (token "token-demo"), on a free local port. */
@@ -351,7 +364,7 @@ export type RunningAgentServer = {
 /** Starts the agents' server on a free port; the caller closes it with agents.close(). */
 export async function startAgentServer(): Promise<RunningAgentServer> {
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
-  const turns = new AgentTurns(registry);
+  const turns = new AgentTurns(registry, defaultConfiguration());
   const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, "127.0.0.1", resolve);
@@ -555,7 +568,7 @@ export class InMemoryConversationStore extends ConversationStore {
   }
 
   /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
-  override startNextTurn(id: string): Promise<StartedTurn | undefined> {
+  override startNextTurn(id: string, commit?: string): Promise<StartedTurn | undefined> {
     return this.#write(() => {
       let started: StartedTurn | undefined;
       const stored = this.#conversations.get(id);
@@ -564,7 +577,7 @@ export class InMemoryConversationStore extends ConversationStore {
       if (stored !== undefined && next !== undefined && !isRunning) {
         next.state = "running";
         const hasHistory = stored.turns.some((turn) => turn.state === "completed");
-        const event = storeInMemory(stored, next.id, { kind: "turn_started" });
+        const event = storeInMemory(stored, next.id, turnStartedContent(commit));
         started = { turnId: next.id, text: next.text, hasHistory, event };
       }
       return started;
@@ -685,6 +698,8 @@ export type GivenTurn = { agent: string; turn: TurnStart; listener: TurnListener
 export class FakeTurnGateway implements TurnGateway {
   /** The refusal it answers; undefined when the agent can take a turn. */
   refused: ApiError | undefined;
+  /** What it says of every agent's configuration. */
+  configuration: ResolvedConfiguration = { kind: "default" };
   /** What start() answers. */
   isTakingTurns = true;
   /** Called by start() before it answers, for what happens meanwhile. */
@@ -695,6 +710,11 @@ export class FakeTurnGateway implements TurnGateway {
   /** The refusal the test chose. */
   refusal(_agent: string): ApiError | undefined {
     return this.refused;
+  }
+
+  /** The configuration the test chose. */
+  configurationOf(_agent: string): ResolvedConfiguration {
+    return this.configuration;
   }
 
   /** Records the turn. */
@@ -1154,4 +1174,35 @@ export function configurationUnderTest(
     service.onModuleDestroy();
   });
   return { service, source, store };
+}
+
+/** Closes this core when the test ends, and gives it back. */
+export function stopAfterTest(core: RunningCore): RunningCore {
+  onTestFinished(() => core.close());
+  return core;
+}
+
+/** A core that follows a repository of its own, already read, with a signed-in browser. */
+export type ConfiguredCore = {
+  core: RunningCore;
+  host: GitHost;
+  /** The address of the repository. */
+  url: string;
+  headers: Record<string, string>;
+};
+
+/** Starts a core with the agents "demo" and "away", whose repository holds this shepod.yaml and these files. */
+export async function startConfiguredCore(
+  agents: string,
+  files: Record<string, TestFile> = {},
+): Promise<ConfiguredCore> {
+  const host = await startGitHost();
+  host.commit({ "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files }, "main");
+  const configurationRepository = { url: host.url, branch: "main" };
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
+  const config = testConfig({ configurationRepository });
+  const core = stopAfterTest(await startCore({ registry, config }));
+  // The check of the startup, or one more right after it: read either way.
+  await core.app.get(ConfigurationService).check();
+  return { core, host, url: host.url, headers: await signIn(core) };
 }

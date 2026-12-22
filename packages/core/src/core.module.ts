@@ -12,6 +12,7 @@ import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
 import { AgentsController } from "./api/agents.controller.ts";
 import { ApiNotFoundController } from "./api/api-not-found.controller.ts";
 import { BadRequestFilter } from "./api/bad-request.filter.ts";
+import { ConfigurationController } from "./api/configuration.controller.ts";
 import { ConversationEventsController } from "./api/conversation-events.controller.ts";
 import { ConversationsController } from "./api/conversations.controller.ts";
 import { HealthController } from "./api/health.controller.ts";
@@ -111,8 +112,9 @@ export class CoreModule {
       },
       {
         provide: AgentTurns,
-        useFactory: (registry: AgentRegistry): AgentTurns => new AgentTurns(registry),
-        inject: [AGENT_REGISTRY],
+        useFactory: (registry: AgentRegistry, configuration: ConfigurationService): AgentTurns =>
+          new AgentTurns(registry, configuration),
+        inject: [AGENT_REGISTRY, ConfigurationService],
       },
       {
         provide: ConversationsService,
@@ -151,6 +153,7 @@ export class CoreModule {
         HealthController,
         SessionController,
         AgentsController,
+        ConfigurationController,
         ConversationsController,
         ConversationEventsController,
         ApiNotFoundController,

@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
 import { TurnRefusedError } from "../../../src/conversations/conversations.service.ts";
-import { followed, type ServiceUnderTest, serviceUnderTest, settle } from "../../helpers.ts";
+import {
+  COMMIT,
+  followed,
+  type ServiceUnderTest,
+  serviceUnderTest,
+  settle,
+} from "../../helpers.ts";
 
 let tested: ServiceUnderTest;
 
@@ -37,6 +43,24 @@ describe("ConversationsService.create", () => {
         },
       },
     ]);
+  });
+
+  it("gives the turn the configuration of that moment, and records its commit", async () => {
+    const configuration = { commit: COMMIT, settings: { permissions: "all" as const }, files: [] };
+    tested.gateway.configuration = { kind: "ready", configuration };
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    expect(tested.gateway.turnAt(0).turn.configuration).toEqual(configuration);
+    expect(tested.store.storedEvents(id)[1]).toMatchObject({
+      kind: "turn_started",
+      commit: COMMIT,
+    });
+  });
+
+  it("adds nothing to the turn without a repository, which an older agent would refuse", async () => {
+    await tested.service.create("demo", "Hello");
+    await settle();
+    expect(tested.gateway.turnAt(0).turn).not.toHaveProperty("configuration");
   });
 
   it("titles the conversation with the first line that is not blank, cut at 80 characters", async () => {
