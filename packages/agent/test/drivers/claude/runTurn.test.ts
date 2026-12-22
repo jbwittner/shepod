@@ -85,7 +85,7 @@ describe("ClaudeDriver.runTurn", () => {
       allowDangerouslySkipPermissions: true,
       settingSources: ["project"],
       systemPrompt: { type: "preset", preset: "claude_code" },
-      disallowedTools: ["AskUserQuestion"],
+      disallowedTools: ["AskUserQuestion", "Monitor", "Workflow", "CronCreate", "ScheduleWakeup"],
       includePartialMessages: true,
       cwd: TURN.folder,
     });
@@ -118,6 +118,7 @@ describe("ClaudeDriver.runTurn", () => {
       PATH: "/bin",
       CLAUDE_CONFIG_DIR: "/config",
       CLAUDE_CODE_OAUTH_TOKEN: CLAUDE_TOKEN,
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     });
   });
 

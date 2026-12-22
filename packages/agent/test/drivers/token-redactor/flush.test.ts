@@ -11,6 +11,16 @@ describe("TokenRedactor.flush", () => {
     expect(redactor.flush()).toBe("");
   });
 
+  it("does not give again what was released", () => {
+    const redactor = new TokenRedactor(CLAUDE_TOKEN);
+    redactor.push("s");
+    redactor.release();
+    expect(redactor.push("k")).toBe("");
+    expect(redactor.flush()).toBe("k");
+    expect(redactor.push("yes")).toBe("ye");
+    expect(redactor.flush()).toBe("s");
+  });
+
   it("replaces the start of a token that never ended", () => {
     const redactor = new TokenRedactor(CLAUDE_TOKEN);
     expect(redactor.push(`it is ${CLAUDE_TOKEN.slice(0, -1)}`)).toBe("it is ");

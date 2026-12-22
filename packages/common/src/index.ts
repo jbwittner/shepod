@@ -13,6 +13,7 @@ export {
   AgentNameSchema,
   type Hello,
   HelloSchema,
+  HelloVersionSchema,
   MISSING_ITEM_MAX_LENGTH,
   MISSING_ITEMS_MAX,
   VERSION_MAX_LENGTH,

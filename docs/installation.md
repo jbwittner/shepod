@@ -7,6 +7,7 @@ Shepod runs as one **core** (the API, the front end and the agents' WebSocket), 
 - Docker with the Compose plugin (`docker compose version`).
 - `openssl`, used to generate the agents' tokens.
 - To build the images from sources, a clone of this repository: the Compose files live in `deploy/compose/`. To run the published images, nothing else: see [Run the published images](#run-the-published-images).
+- For the agent to answer: a Claude subscription, and Claude Code on a machine of yours, to run `claude setup-token` once.
 
 ## Start the core and a first agent
 
@@ -42,14 +43,16 @@ The front end is on <http://127.0.0.1:8080>. Sign in with the value of `SHEPOD_F
 
 An agent calls Claude with your own subscription. Without a token, the front end shows it as "not ready", names the missing variable, and the core refuses its messages.
 
+The commands below run in the folder of your `compose.yaml` and `.env`: `deploy/compose/` in a clone, or the folder you created for the [published images](#run-the-published-images).
+
 1. On your machine, with Claude Code installed, run `claude setup-token` and follow its steps. It prints a token.
-2. Add the token to `deploy/compose/.env`, on its own line:
+2. Add the token to `.env`, on its own line:
 
    ```bash
    SHEPOD_CLAUDE_OAUTH_TOKEN=<the token>
    ```
 
-3. Run `docker compose up -d` in `deploy/compose/`. It recreates the agent with its token; `docker compose restart` would keep the old value.
+3. Run `docker compose up -d`. It recreates the agent with its token; `docker compose restart` would keep the old value.
 4. When the agent is no longer "not ready", choose it on <http://127.0.0.1:8080>, write a message and press "Start".
 
 The token gives access to your Claude account: keep `.env` to yourself, and never commit it. One agent uses one account. Anthropic reserves these tokens for a person's own use, and Shepod does not support API keys.
@@ -60,13 +63,14 @@ Claude runs **every command it wants in the agent's container, without asking yo
 
 - no folder of your machine that matters, and never the Docker socket;
 - no password, key or token in its environment or its files, beyond the ones it needs. Claude can read them all, its own token and the agent's core token included;
-- no network where it could reach something private. On Docker Compose, the agent can reach what your machine reaches, local network included.
+- no network where it could reach something private. With the `compose.yaml` of this repository, the agent can reach your local network. Compose alone does not prevent it: the `egress` network is the agent's only way out, so an agent without it cannot call Claude either. Blocking the local network takes firewall rules on the machine.
 
 ### Known limits
 
-- Claude can write a `.claude/settings.json` in a conversation's folder, which may change the account or the settings of the later turns of that conversation.
-- `/clear` does not make Claude forget: the next message brings the context back. Start a new conversation instead.
-- Over HTTP/1.1, a browser follows six conversations at once at most, one per tab; a reverse proxy that serves HTTP/2 removes this limit.
+- Claude can write its own settings files: the `.claude/settings.json` of any conversation's folder, since all are on the same disk, and those of the whole container, with `sudo`. They can affect **every conversation of that agent**: change the account or the settings of later turns, or send the token and the requests to another address, despite the variables Shepod removes. Treat the agent's container and its token as one trust zone: when in doubt, remove the container, delete its volume, revoke the Claude token, and replace the agent's core token, which Claude can read too: delete the `SHEPOD_CORE_TOKEN_<NAME>` line from `.env` (`SHEPOD_CORE_TOKEN_DEMO` for `demo`) and `secrets/core_token_<name>` if an older version left it, run `./init-secrets.sh <name>`, which creates a new one, then `docker compose up -d`, which recreates the core and the agent with it.
+- Do not count on `/clear` to make Claude forget: each message resumes the conversation's session. Start a new conversation instead.
+- Over HTTP/1.1, keep at most five conversations open at once in a browser, one per tab. It allows six connections to the core, and each open conversation holds one: with six, everything else waits, so the lists do not load, and sending or stopping seems to hang. A reverse proxy that serves HTTP/2 removes this limit.
+- Claude cannot leave work running and come back to it after its answer; a command that exceeds its time limit (2 minutes by default, 10 at most) is stopped.
 - A turn does not survive a restart of the agent or of the core: it ends as failed, and you send the message again.
 - When the agent's disk is deleted, Claude forgets its conversations; the front end still shows them.
 
@@ -94,16 +98,16 @@ Without a clone, Docker Compose pulls the images that the CI publishes on ghcr.i
    `${tag##*-}` is the commit of the tag, its last part. Without `compose.override.yaml`, which only the repository holds, `docker compose up` pulls the images instead of building them.
 
 3. Check that Postgres and the core turn `healthy` (`docker compose ps`), then open <http://127.0.0.1:8080>.
-4. [Give the agent its Claude token](#give-the-agent-its-claude-token), in the `.env` of this folder.
+4. [Give the agent its Claude token](#give-the-agent-its-claude-token), in this same folder.
 
-To update, choose a newer tag, download both files again from its commit, replace `SHEPOD_VERSION` in `.env`, then run `./init-secrets.sh demo` (it keeps the existing secrets and adds the missing ones) and `docker compose up -d`. To add an agent, follow the next section without `--build`.
+To update, choose a newer tag, download both files again from its commit, replace `SHEPOD_VERSION` in `.env`, then run `./init-secrets.sh demo` (it keeps the existing secrets and adds the missing ones), `docker compose up -d core`, and `docker compose up -d` once the core is `healthy`. [The core goes first](#stop-update-remove). To add an agent, follow the next section without `--build`.
 
 Only the tags published since this guide reached `main` work this way: the `compose.yaml` of an older commit names other images, and its images read the secrets from files.
 
 ## Add an agent
 
 1. Create its token: `./init-secrets.sh <name>`.
-2. In `compose.yaml`, copy the `agent-demo` service and its `agent-demo-home` volume, and rename them after the new agent. Set `SHEPOD_AGENT_NAME` to the new name, and its `SHEPOD_CORE_TOKEN` to `${SHEPOD_CORE_TOKEN_<NAME>}` (upper case, dashes as underscores). The copy uses the same Claude token as `demo`; for another account, read another variable of `.env`, such as `SHEPOD_CLAUDE_OAUTH_TOKEN: ${SHEPOD_CLAUDE_OAUTH_TOKEN_<NAME>:-}`.
+2. In `compose.yaml`, copy the `agent-demo` service and its `agent-demo-home` volume, and rename them after the new agent. Set `SHEPOD_AGENT_NAME` to the new name, and its `SHEPOD_CORE_TOKEN` to `${SHEPOD_CORE_TOKEN_<NAME>}` (upper case, dashes as underscores). The copy uses the same Claude token as `demo`; for another account, read another variable of `.env`, such as `SHEPOD_CLAUDE_OAUTH_TOKEN: ${SHEPOD_CLAUDE_OAUTH_TOKEN_<NAME>:-}`. `init-secrets.sh` only looks for `SHEPOD_CLAUDE_OAUTH_TOKEN`: ignore its message if every agent reads a variable of its own.
 3. In the `core` service, add `,<name>=${SHEPOD_CORE_TOKEN_<NAME>}` to `SHEPOD_CORE_TOKENS`.
 4. Apply: `docker compose up -d --build`.
 
@@ -113,9 +117,18 @@ The core knows its agents from `SHEPOD_CORE_TOKENS`, read at startup: an agent m
 
 ```bash
 docker compose down              # stop; the agents' disks are kept
-git pull && docker compose up -d --build   # rebuild from the latest sources
 docker compose down -v           # stop and delete the database and the agents' disks: everything is lost
 ```
+
+To update from the latest sources, rebuild the core, then the agents once it is `healthy` (`docker compose ps`):
+
+```bash
+git pull
+docker compose up -d --build core
+docker compose up -d --build
+```
+
+Update the core before the agents: it accepts agents of its own contract version and of the previous one, but refuses a newer agent.
 
 The database lives in the `postgres-data` volume. Its backups are your responsibility, for example with `docker compose exec postgres pg_dump --username=shepod shepod > shepod.sql`.
 

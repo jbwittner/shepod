@@ -91,8 +91,9 @@ Errors: 400 invalid body or id, 404 unknown conversation or agent, 409 with a co
 - **When the connection to the core drops,** the agent stops its turns: the core has already failed them.
 - **Claude driver:**
   - permissions bypassed (the container is the boundary, as the V1 design accepts), Claude Code's system prompt, `settingSources: ["project"]`;
-  - `AskUserQuestion` disabled until milestone 2b, since nobody could answer;
+  - `AskUserQuestion` disabled until milestone 2b, since nobody could answer; `Monitor`, `Workflow`, `CronCreate` and `ScheduleWakeup` disabled too, since they promise work after the turn, which Shepod cannot run yet;
   - the Claude session has the conversation's id, so nobody stores a second identifier. If the session is gone (lost disk) although the conversation has history, Claude starts over and the conversation says "Context lost: the agent starts over.";
+  - sub-agents and commands stay in the foreground (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, whatever the agent's environment says): the turn ends with Claude's first result and its process soon after, so background work would be lost;
   - sub-agents' messages are not shown;
   - stopping asks Claude to interrupt, and kills the process if it has not ended after 5 s.
 - **Token:** `SHEPOD_CLAUDE_OAUTH_TOKEN`, read at startup, removed from the process's environment, given only to the SDK's process. An inherited `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is not passed on, so that it cannot silently replace the token. Commands Claude runs may see the token, as the V1 design accepts.

@@ -120,6 +120,23 @@ describe("ClaudeAnswer.read", () => {
     ]);
   });
 
+  it("gives the last letters of a text once its whole block arrives, without waiting for a tool", () => {
+    const text = "Here are the files";
+    expect(readAll([MESSAGE_START, textDelta(text), wholeText(text)])).toEqual([
+      { kind: "text_delta", text: "Here are the file" },
+      { kind: "text_delta", text: "s" },
+    ]);
+  });
+
+  it("removes a token cut between the end of a block and the pieces of the next one", () => {
+    const start = `It is ${CLAUDE_TOKEN.slice(0, 10)}`;
+    const end = CLAUDE_TOKEN.slice(10);
+    // One character at a time: no piece is long enough to be recognized by itself.
+    const pieces = Array.from(end, (character) => textDelta(character));
+    const messages = [MESSAGE_START, textDelta(start), wholeText(start), ...pieces, wholeText(end)];
+    expect(textOf(messages)).toBe(`${start}<token>`);
+  });
+
   it("gives what it held back before the next event", () => {
     const tool = { type: "tool_use", id: "tool-1", name: "Bash", input: { command: "ls" } };
     const messages = [MESSAGE_START, textDelta("yes"), assistantMessage([tool])];

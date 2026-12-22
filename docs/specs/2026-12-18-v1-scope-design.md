@@ -637,7 +637,7 @@ Each milestone delivers a harness that works end to end.
      - a single instance per agent, accepted contract versions, a single agent per environment;
      - graceful shutdown, and turns that resume after a core restart;
      - the agent's questions, including those that wait during a restart.
-3. **Codex driver,** depending on the prototype, with the import of the ChatGPT session onto the agent's disk.
+3. **Codex driver:** the prototype of milestone 1 first, then the driver it settles, with the import of the ChatGPT session onto the agent's disk.
 4. **GitHub, then projects,** in two steps:
    - **4a. GitHub:** secret in the agent's container (PAT or App), credential helper, `gh` wrapper, commit identity, private repositories;
    - **4b. Projects:** the "Projects" tab, tasks given to an agent, and the project's instructions sent with each turn ([projects design](2026-12-22-projects-design.md)).

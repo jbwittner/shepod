@@ -74,9 +74,9 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
 - **Claude driver** (`packages/agent/src/drivers/`):
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;
-  - `claudeEnvironment()` chooses the variables passed on to Claude. One that could change the account, or send the token to another address, is removed there;
+  - `claudeEnvironment()` chooses the variables passed on to Claude. It removes those that would change the account or send the token elsewhere, but the proxy and certificate variables are passed on (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`);
   - **tests never call the SDK:** they give the driver a fake `query` and `getSessionInfo`, and replay the exchanges of `test/recordings/`. The owner supplies the token for a new recording, which goes through a redaction function; the SDK's version in the catalog is the one that was recorded;
-  - a driver may fail in any way: the `TurnRunner` gives the single final event and bounds the time.
+  - a driver may fail in any way: the `TurnRunner` gives the single final event. It bounds the driver's time only after a stop or a final event: a turn itself has no time limit.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**
   - one `Dockerfile` with `core` and `agent` targets, which share a build stage that runs `pnpm deploy`;

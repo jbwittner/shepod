@@ -13,6 +13,8 @@ export class TokenRedactor {
   readonly #minLength: number;
   /** The end of the pieces so far, held back since it may be the start of the token. */
   #held = "";
+  /** How many letters at the start of #held were released: already shown, they may still start the token. */
+  #releasedLength = 0;
 
   /** A redactor that holds nothing back yet. */
   constructor(token: string) {
@@ -45,8 +47,10 @@ export class TokenRedactor {
 
   /** What can be shown of the text once this piece is added; its end waits if it may start the token. */
   push(piece: string): string {
+    const released = this.#held.slice(0, this.#releasedLength);
     let text = this.#held + piece;
     this.#held = "";
+    this.#releasedLength = 0;
     if (this.#token !== "") {
       text = text.replaceAll(this.#token, PLACEHOLDER);
       let heldLength = Math.min(text.length, this.#token.length - 1);
@@ -55,15 +59,42 @@ export class TokenRedactor {
       }
       const shownLength = text.length - heldLength;
       this.#held = text.slice(shownLength);
+      if (text.startsWith(released)) {
+        this.#releasedLength = Math.max(0, released.length - shownLength);
+      }
       text = text.slice(0, shownLength);
     }
-    return this.redact(text);
+    return withoutReleased(this.redact(text), released);
   }
 
-  /** What was held back, once the text has ended. */
-  flush(): string {
-    const text = this.redact(this.#held);
-    this.#held = "";
+  /**
+   * What is held back, when too short to be a piece of the token; the text may go on, so these
+   * letters still count as the start of a token that the next pieces would complete.
+   */
+  release(): string {
+    let text = "";
+    if (this.#held.length < this.#minLength) {
+      text = this.#held.slice(this.#releasedLength);
+      this.#releasedLength = this.#held.length;
+    }
     return text;
   }
+
+  /** What was held back and not released, once the text has ended. */
+  flush(): string {
+    const released = this.#held.slice(0, this.#releasedLength);
+    const text = withoutReleased(this.redact(this.#held), released);
+    this.#held = "";
+    this.#releasedLength = 0;
+    return text;
+  }
+}
+
+/** This redacted text without the start that was released; a placeholder that replaces it stays. */
+function withoutReleased(text: string, released: string): string {
+  let sameLength = 0;
+  while (sameLength < released.length && text.charAt(sameLength) === released.charAt(sameLength)) {
+    sameLength += 1;
+  }
+  return text.slice(sameLength);
 }

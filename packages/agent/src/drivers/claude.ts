@@ -16,6 +16,18 @@ const CLAUDE_END_TIMEOUT_MS = 5_000;
 /** What the user reads when Claude Code ends without a result nor an error. */
 const NO_RESULT_MESSAGE = "Claude Code ended without finishing its answer.";
 
+/**
+ * Tools whose use would come to nothing: nobody can answer Claude's questions yet, and the others
+ * promise work after the turn, when Claude's process has ended.
+ */
+const DISALLOWED_TOOLS: string[] = [
+  "AskUserQuestion",
+  "Monitor",
+  "Workflow",
+  "CronCreate",
+  "ScheduleWakeup",
+];
+
 /** What the driver needs: the owner's token, the environment to pass on, and the SDK. */
 export type ClaudeDriverOptions = {
   token: string;
@@ -79,8 +91,7 @@ export class ClaudeDriver implements AgentDriver {
           // The agent's container is the boundary: nobody could answer a permission request.
           permissionMode: "bypassPermissions",
           allowDangerouslySkipPermissions: true,
-          // Nobody can answer its questions yet.
-          disallowedTools: ["AskUserQuestion"],
+          disallowedTools: DISALLOWED_TOOLS,
           includePartialMessages: true,
           cwd: turn.folder,
           env: claudeEnvironment(environment, token),
