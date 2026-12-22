@@ -1,6 +1,6 @@
 # Agent profiles and skills, from a Git repository
 
-December 22, 2026 · design · approved by the project owner in the conversation. Points marked _(my call)_ are the builder's proposals. Reading the repository and pushing it to the agents is built (first step of "Delivery"); the agents' proposals are not yet. It comes right after the first conversation with Claude, and before GitHub access. It details the profiles of milestone 2a of the [V1 design](2026-12-18-v1-scope-design.md), and amends that design where the last section says so.
+December 22, 2026 · design · approved by the project owner in the conversation. Points marked _(my call)_ are the builder's proposals. Reading the repository and pushing it to the agents is built (first step of "Delivery"); the agents' proposals are on hold. It comes right after the first conversation with Claude, and before GitHub access. It details the profiles of milestone 2a of the [V1 design](2026-12-18-v1-scope-design.md), and amends that design where the last section says so.
 
 ## Intent
 
@@ -18,7 +18,7 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 ## Non-goals
 
 - Editing a profile, a skill or the matrix in the front end.
-- Several configuration repositories, or skills fetched from another repository, a marketplace or a plugin.
+- Several configuration repositories, or skills fetched from a marketplace or a plugin. Skills of other public repositories come later, see "Delivery".
 - Webhooks: the core may not be reachable from the Git host.
 - Codex profiles (milestone 3), GitHub access of the agents (next step), MCP servers in a profile.
 - Choosing a profile per conversation: a profile belongs to an agent.
@@ -276,7 +276,8 @@ The core now reaches the Internet, which the V1 design avoided. On Kubernetes, i
 ## Delivery
 
 1. **Read and push:** fetching, `shepod.yaml`, profiles and skills (a profile's own included), the "Configuration" page.
-2. **Propose:** `propose_change`, the provider interface with GitHub, and the display of the proposals. It needs nothing from the agents' own GitHub access (milestone 4a).
+2. **Skills of other public repositories** (user's decision): the core will download them too, and push them like the others. To be designed.
+3. **Propose, on hold** (user's decision): for now the core only reads the repository, and nothing changes it from Shepod. Git stays in the core for this step too: an agent that held a write access could rewrite its own rights. It covers `propose_change`, the provider interface with GitHub, and the display of the proposals. It needs nothing from the agents' own GitHub access (milestone 4a).
 
 Each step is a pull request of its own, useful alone.
 
@@ -286,7 +287,7 @@ Each step is a pull request of its own, useful alone.
 - A profile's `skills/` folder holds only its own skills; `shepod.yaml` assigns the shared ones.
 - The core reaches the Git host, and holds an access to the configuration repository only: to read, and to write when proposals are wanted.
 - `propose_change` joins the harness tools `show_file` and `ask_user`. It is a request from an agent to the core, so it brings that part of the request → response layer of milestone 2b.
-- The agent does not keep its last profile on its disk. Its `/readyz` still requires `SHEPOD_CLAUDE_OAUTH_TOKEN`, until a second SDK exists.
+- The agent keeps its profile on its disk, in `~/profile/`. Its `/readyz` still requires `SHEPOD_CLAUDE_OAUTH_TOKEN`, until a second SDK exists.
 
 ## Left to the builder
 
