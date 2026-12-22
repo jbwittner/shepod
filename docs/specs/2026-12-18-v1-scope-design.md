@@ -1,6 +1,6 @@
 # Shepod V1, in a new repository
 
-December 18, 2026 · design · validated in the conversation. Rewritten after the decision to **start over from a new repository, all in TypeScript**. Completed on December 20, 2026: **code-first OpenAPI documents** for the front end and for the agents, and an **HTTP status API for agents** with their health probes; **public project**, worker installable in three ways, **a single agent per environment**, and a V1 that prepares the **V2 multi-user support**; everything in English. Amended on December 21, 2026 by the [NestJS migration design](2026-12-21-nestjs-migration-design.md): **NestJS** for the core and the agent, **TypeORM** for Postgres. Amended on December 22, 2026 by the [projects design](2026-12-22-projects-design.md): **projects**, from which tasks are given to agents.
+December 18, 2026 · design · validated in the conversation. Rewritten after the decision to **start over from a new repository, all in TypeScript**. Completed on December 20, 2026: **code-first OpenAPI documents** for the front end and for the agents, and an **HTTP status API for agents** with their health probes; **public project**, worker installable in three ways, **a single agent per environment**, and a V1 that prepares the **V2 multi-user support**; everything in English. Amended on December 21, 2026 by the [NestJS migration design](2026-12-21-nestjs-migration-design.md): **NestJS** for the core and the agent, **TypeORM** for Postgres. Amended on December 22, 2026 by the [projects design](2026-12-22-projects-design.md): **projects**, from which tasks are given to agents. Amended the same day by the [profiles design](2026-12-22-profiles-design.md): **profiles and skills read by the core from a Git repository**.
 
 > Architecture diagram: [`docs/images/v1-architecture.png`](../images/v1-architecture.png) (editable source: `v1-architecture.svg`).
 >
@@ -220,7 +220,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - **not ready**, with the missing secrets, by name;
   - **unreachable**, if `/status` does not respond.
 
-**Profiles.**
+**Profiles.** _Replaced by the [profiles design](2026-12-22-profiles-design.md): the core reads them from a Git repository, whose `shepod.yaml` says which profile and which skills each agent uses._
 
 - One folder per agent: `profiles/<agent>/` with `profile.yaml`, `SOUL.md` (identity, at the top of the instructions), `skills/` and `agents/` (Claude Code plugin format).
 - `profile.yaml`: `description`, `sdk` (`claude` or `codex`), `model`, `effort`, `permissions` (`all` or `read-only`), `maxTurns`, `github` (see point 5).
