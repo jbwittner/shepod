@@ -20,7 +20,12 @@ RUN pnpm install --frozen-lockfile
 
 COPY tsconfig.base.json ./
 COPY packages ./packages
-RUN pnpm build \
+RUN pnpm build
+# The version an agent shows in the front end: the CI gives the one it publishes. Without it, the image
+# is a local one, and its version ends with -dev.
+ARG VERSION=
+RUN version="${VERSION:-$(node -p "require('./packages/agent/package.json').version")-dev}" \
+ && pnpm --recursive --filter "./packages/*" exec npm pkg set "version=${version}" \
  && pnpm --filter @jbwittner/shepod-core deploy --prod /out/core \
  && pnpm --filter @jbwittner/shepod-agent deploy --prod /out/agent
 

@@ -100,8 +100,8 @@ jobs:
       - name: Build the images (dry run)
         if: github.event_name == 'pull_request'
         run: |
-          docker build --target core --tag shepod-core:dry-run .
-          docker build --target agent --tag shepod-agent:dry-run .
+          docker build --target core --build-arg "VERSION=${VERSION}" --tag shepod-core:dry-run .
+          docker build --target agent --build-arg "VERSION=${VERSION}" --tag shepod-agent:dry-run .
       - name: Pack the npm packages (dry run)
         if: github.event_name == 'pull_request'
         run: |
@@ -133,6 +133,7 @@ jobs:
             --driver-opt "image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
           for target in core agent; do
             docker buildx build --platform linux/amd64,linux/arm64 --target "${target}" \
+              --build-arg "VERSION=${VERSION}" \
               --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
               --tag "ghcr.io/${owner}/shepod-${target}:${tag}" --push .
           done
