@@ -1,4 +1,5 @@
 import { errorMonitor } from "node:events";
+import { writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 
@@ -15,6 +16,8 @@ import WebSocket from "ws";
 
 import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
 import { ConfigurationSender } from "../../../src/agents/configuration-sender.ts";
+import { AgentRegistry } from "../../../src/agents/registry.ts";
+import { readCoreTokens } from "../../../src/config/secrets.ts";
 import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
 import { EventStream } from "../../../src/conversations/event-stream.ts";
 import {
@@ -34,6 +37,7 @@ import {
   skillDocument,
   spyListener,
   startAgentServer,
+  tokensFile,
   turnStartOf,
 } from "../../helpers.ts";
 
@@ -75,6 +79,25 @@ describe("createAgentServer", () => {
   it("refuses an unknown token with 401", async () => {
     running = await startAgentServer();
     expect(await exchange(running.url, "wrong", helloOf())).toEqual({ status: 401 });
+  });
+
+  it("welcomes an agent added to the tokens' file while it runs, without cutting the others", async () => {
+    const file = tokensFile("demo=token-demo");
+    const readTokens = (): Map<string, string> => readCoreTokens({ SHEPOD_CORE_TOKENS_FILE: file });
+    const registry = new AgentRegistry(readTokens(), readTokens);
+    running = await startAgentServer(undefined, registry);
+    const demo = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const other = helloOf({ agent: "other" });
+    expect(await exchange(running.url, "token-other", other)).toEqual({ status: 401 });
+
+    writeFileSync(file, "demo=token-demo,other=token-other");
+    const result = await exchange(running.url, "token-other", other);
+    expect(WelcomeSchema.parse(result.welcome).type).toBe("welcome");
+    await roundTrip(demo);
+    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
+      { name: "demo", state: "online" },
+      { name: "other", state: "online" },
+    ]);
   });
 
   it("refuses a hello that names another agent than the token", async () => {

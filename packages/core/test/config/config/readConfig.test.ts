@@ -8,6 +8,7 @@ describe("readConfig", () => {
       httpPort: 8080,
       agentPort: 8081,
       staticDir: undefined,
+      coreTokensFile: undefined,
       configurationRepository: undefined,
     });
   });
@@ -17,11 +18,13 @@ describe("readConfig", () => {
       SHEPOD_HTTP_PORT: "9080",
       SHEPOD_AGENT_PORT: "9081",
       SHEPOD_STATIC_DIR: "/app/front",
+      SHEPOD_CORE_TOKENS_FILE: "/run/shepod/tokens",
     };
     expect(readConfig(env)).toEqual({
       httpPort: 9080,
       agentPort: 9081,
       staticDir: "/app/front",
+      coreTokensFile: "/run/shepod/tokens",
       configurationRepository: undefined,
     });
   });

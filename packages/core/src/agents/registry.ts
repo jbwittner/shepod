@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import {
   AgentState,
   type AgentSummary,
+  log,
   StandardCloseCode,
   type TurnConfiguration,
   type TurnStop,
@@ -34,21 +35,22 @@ type Online = { connection: AgentConnection; since: Date };
 export type AcceptResult = { ok: true } | { ok: false; reason: string };
 
 /**
- * The agents the core knows (one token per agent, from SHEPOD_CORE_TOKENS) and those online.
- * The tokens are read at startup: adding an agent or rotating a token needs a restart of the core.
+ * The agents the core knows (one token per agent) and those online. With a way to read the tokens
+ * again, an agent can be added, or its token changed, without a restart of the core.
  */
 export class AgentRegistry {
-  readonly #tokens: ReadonlyMap<string, Buffer>;
+  #tokens: ReadonlyMap<string, Buffer>;
+  readonly #rereadTokens: (() => ReadonlyMap<string, string>) | undefined;
   readonly #online = new Map<string, Online>();
   readonly #offlineSince = new Map<string, Date>();
 
-  /** A registry of the agents of these tokens, by agent name. */
-  constructor(tokens: ReadonlyMap<string, string>) {
-    const bytes = new Map<string, Buffer>();
-    for (const [agent, token] of tokens) {
-      bytes.set(agent, Buffer.from(token));
-    }
-    this.#tokens = bytes;
+  /** A registry of the agents of these tokens, by agent name, read again at each connection when it can be. */
+  constructor(
+    tokens: ReadonlyMap<string, string>,
+    rereadTokens?: () => ReadonlyMap<string, string>,
+  ) {
+    this.#tokens = toBytes(tokens);
+    this.#rereadTokens = rereadTokens;
   }
 
   /** Names of the agents that have a token, sorted. */
@@ -57,13 +59,14 @@ export class AgentRegistry {
   }
 
   /**
-   * Finds the agent that owns this core token; undefined when it is missing, empty or unknown.
-   * Every token is compared in constant time, even after a match, so that timing reveals nothing.
+   * Finds the agent that owns this core token, among the tokens read again; undefined when it is missing,
+   * empty or unknown. Compares every token in constant time, even after a match: timing reveals nothing.
    */
   authenticate(token: string | undefined): string | undefined {
     let owner: string | undefined;
     const hasToken = token !== undefined && token !== "";
     if (hasToken) {
+      this.#refreshTokens();
       const given = Buffer.from(token);
       for (const [agent, expected] of this.#tokens) {
         if (isSameToken(expected, given)) {
@@ -72,6 +75,17 @@ export class AgentRegistry {
       }
     }
     return owner;
+  }
+
+  /** Reads the tokens again; keeps the last ones when they cannot be read, and never throws. */
+  #refreshTokens(): void {
+    if (this.#rereadTokens !== undefined) {
+      try {
+        this.#tokens = toBytes(this.#rereadTokens());
+      } catch (error: unknown) {
+        log("error", "agents' tokens not read again, the last ones stay", { error: String(error) });
+      }
+    }
   }
 
   /**
@@ -141,6 +155,15 @@ export class AgentRegistry {
     }
     return summaries;
   }
+}
+
+/** The tokens as bytes, by agent, ready to be compared. */
+function toBytes(tokens: ReadonlyMap<string, string>): Map<string, Buffer> {
+  const bytes = new Map<string, Buffer>();
+  for (const [agent, token] of tokens) {
+    bytes.set(agent, Buffer.from(token));
+  }
+  return bytes;
 }
 
 /** Compares two tokens in constant time; tokens of different lengths are never the same. */

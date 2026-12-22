@@ -57,7 +57,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 - **Contracts are code-first zod:** a schema is the single source of truth. Each schema has bounds (`.max()`) and is a strict object, and types are inferred from it. The design plans to generate OpenAPI documents from these schemas with zod-openapi, as `openapi.yaml` files committed and checked by `pnpm check`; that is not implemented yet.
 - **Core ↔ agent connection:**
   - the agent opens the WebSocket with `Authorization: Bearer <SHEPOD_CORE_TOKEN>`, then sends a `hello`;
-  - the core finds the agent from the token: it compares the token in constant time against every token of `SHEPOD_CORE_TOKENS`;
+  - the core finds the agent from the token: it compares the token in constant time against every token it knows;
   - the core rejects the agent with the close codes of `CloseCode`: wrong agent name, contract version other than the current or the previous one (`isSupportedProtocolVersion`), or a second live instance of the same agent (`instanceId`);
   - the agent's `/status` is authenticated with the same token, and reports the last rejection reason.
 - **Folders in `core` and `agent`:** `main.ts`, `index.ts` and the root module (`core.module.ts`, `agent.module.ts`) stay at the root of `src/`; the rest goes in a folder by role:
@@ -71,9 +71,9 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `turns/` (agent): the `AgentDriver` interface and the `TurnRunner`, common to every SDK; `drivers/` (agent): one driver per SDK, only Claude's today;
   - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
-  - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**;
+  - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**, with one exception: the agents' tokens, below;
   - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
-  - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
+  - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries) or from the file that `SHEPOD_CORE_TOKENS_FILE` names, never both. The file is read again at each connection of an agent (`AgentRegistry.authenticate`), so that adding an agent does not restart the core, which would lose the turns in progress; when it cannot be read, the last tokens stay. Any other change of a secret needs a restart.
 - **Profiles and skills** ([docs/profiles.md](docs/profiles.md)):
   - `examples/agents-config/` is the repository that users copy: a test of `readConfiguration` checks it, and a change of the format updates it;
   - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in a `configuration` message, when it connects and when they change, and nothing about the others; a `turn_start` only names the configuration;
