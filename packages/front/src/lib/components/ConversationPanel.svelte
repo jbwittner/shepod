@@ -200,6 +200,7 @@
   </div>
 
   <!-- Focusable, so that the keyboard scrolls it in every browser. -->
+  <!-- Relative, so that the hidden sr-only texts scroll in it instead of making the page longer. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     bind:this={scroller}
@@ -210,7 +211,7 @@
       follows = isFollowing(follows, lastTop, event.currentTarget);
       lastTop = event.currentTarget.scrollTop;
     }}
-    class="min-h-0 flex-1 overflow-y-auto -outline-offset-2"
+    class="relative min-h-0 flex-1 overflow-y-auto -outline-offset-2"
   >
     <div {@attach followContent} class="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-6 py-5">
       {#each view.turns as turn (turn.turnId)}
