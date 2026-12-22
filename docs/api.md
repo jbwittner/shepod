@@ -1,0 +1,65 @@
+# HTTP API
+
+| Port | Server | Serves                                  | Protected by                                 |
+| ---- | ------ | --------------------------------------- | -------------------------------------------- |
+| 8080 | core   | web screen, `/api`, `/livez`, `/readyz` | session cookie, on `/api` except the sign-in |
+| 8081 | core   | the agents' WebSocket                   | `Authorization: Bearer <core token>`         |
+| 8082 | agent  | `/livez`, `/readyz`, `/status`          | the same token, on `/status`                 |
+
+## Example
+
+Sign in, then list the agents. With the token of `pnpm dev`:
+
+```bash
+curl -c cookies.txt -H "Origin: http://localhost:8080" -H "Content-Type: application/json" \
+  -d '{"token":"dev-front-token-demo"}' http://localhost:8080/api/session
+```
+
+```bash
+curl -b cookies.txt http://localhost:8080/api/agents
+```
+
+**Every write needs an `Origin` header** that names the host it is sent to; otherwise, 403.
+
+## Routes
+
+| Route                                  | Does                                                          |
+| -------------------------------------- | ------------------------------------------------------------- |
+| `POST`, `GET`, `DELETE /api/session`   | signs in with `token`, checks the session, signs out          |
+| `GET /api/agents`                      | the agents and their state                                    |
+| `GET /api/conversations`               | the 500 most recently active                                  |
+| `POST /api/conversations`              | starts one: `agent`, `text` → 201                             |
+| `GET /api/conversations/<id>`          | one conversation                                              |
+| `POST /api/conversations/<id>/turns`   | sends a message: `text` → 202; it waits for those before it   |
+| `POST /api/conversations/<id>/stop`    | stops a turn: `turnId` → 202, even if it is not running       |
+| `GET /api/conversations/<id>/events`   | its events, as server-sent events                             |
+| `GET /api/configuration`               | the profiles' repository: version, last check, agents, errors |
+| `POST /api/configuration/check`        | reads it now → `new_version`, `unchanged` or `failed`         |
+| `GET /api/configuration/agents/<name>` | an agent's settings, `SOUL.md`, skills and sub-agents         |
+
+## Errors
+
+| Status | When                                                                                                       |
+| ------ | ---------------------------------------------------------------------------------------------------------- |
+| 400    | invalid body or id                                                                                         |
+| 401    | no session                                                                                                 |
+| 403    | a write without the right `Origin`                                                                         |
+| 404    | unknown conversation or agent, or an agent without a usable configuration                                  |
+| 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured` |
+| 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere                                               |
+| 503    | Postgres is unavailable                                                                                    |
+
+A message answered with 400, 404 or 409 is not stored.
+
+## Events
+
+- **Reconnect** with `Last-Event-ID`: the stream replays what follows, then goes on.
+- **A comment every 15 seconds** keeps proxies from closing it.
+- **The core closes it** at shutdown, when Postgres fails during the replay, or for a browser more than 1 MiB late.
+
+## Health
+
+| Route     | 200 when      | 503 when                                                                         |
+| --------- | ------------- | -------------------------------------------------------------------------------- |
+| `/livez`  | process alive | never; an agent's does not depend on the core                                    |
+| `/readyz` | ready to work | core: `shutting_down`, `database_unavailable`; agent: the list of what it misses |

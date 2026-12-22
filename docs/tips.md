@@ -1,53 +1,67 @@
-# Tips
+# Troubleshooting
 
-## pnpm
+Start with the logs, one JSON object per line:
 
-- **`pnpm: command not found`**: run `corepack enable pnpm`. If Node comes from a read-only location (Nix, for example), corepack cannot write next to it: give it a folder on your `PATH`, `corepack enable pnpm --install-directory ~/.local/bin`, or install pnpm with your package manager.
-- **Wrong pnpm version**: `pnpm --version`, run from the repository, must print the version of `packageManager` in `package.json`. A pnpm installed by another package manager can be older: recent pnpm versions switch to the pinned version by themselves, otherwise use corepack.
-- **Add a library**: add its version to the catalog in `pnpm-workspace.yaml`, then write `"<name>": "catalog:"` in the module's `package.json` and run `pnpm install`.
+```bash
+docker compose logs -f core agent-demo
+```
 
-## Tests
+## An agent does not answer
 
-- **Run one test file, or one test**: `pnpm --filter <package> exec vitest run <file> -t "<test name>"`.
-- **Watch mode**: `pnpm --filter <package> exec vitest` reruns the tests on each change.
-- **Where a test goes**: `src/agents/registry.ts` → `test/agents/registry/<method>.test.ts`; an HTTP route counts as a method (`test/app/get-livez.test.ts`). Shared test code goes in the module's `test/helpers.ts`.
+| You see                        | Do this                                                                                                        |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| "not ready"                    | add the missing variable it names, usually the [Claude token](installation.md#give-the-agent-its-claude-token) |
+| "offline"                      | check its name and token (below), and that only one instance runs                                              |
+| "needs updating"               | [update the agent](installation.md#stop-update-remove)                                                         |
+| "This agent cannot be used: …" | open the "Configuration" page, and fix the [repository](profiles.md#when-something-is-wrong)                   |
+| a new token is ignored         | `docker compose up -d`: a `restart` keeps the old value                                                        |
 
-- **`pnpm check` fails on the Postgres tests**: they start a real Postgres with Docker (Testcontainers). Start Docker and run the check again.
+The name and the token must match on both sides:
 
-## Lint and formatting
+```yaml
+SHEPOD_CORE_TOKENS: demo=abc123 # core
+SHEPOD_AGENT_NAME: demo # agent
+SHEPOD_CORE_TOKEN: abc123 # agent
+```
 
-- **`pnpm lint` fails on a Markdown table or a compose file**: Prettier formats Markdown and YAML too. Run `pnpm format`.
-- **Nest cannot resolve a dependency (`Nest can't resolve dependencies of …`)**: the injected class is imported with `import type`, which erases it at runtime. Import it as a value; `consistent-type-imports` is off in `core` and `agent` for that reason.
-- **ESLint asks for a type you find obvious**: types are explicit on every return type (`explicit-function-return-type`), and `any` is forbidden; use `unknown` and check the value with a zod schema.
-- **ESLint reports a floating promise**: await it, or mark it `void` with a comment when nothing is left to wait for (the promise catches its own failures).
+The agent's status gives the last reason the core refused it. From sources, with its token in `SHEPOD_CORE_TOKEN`:
 
-## Running locally
+```bash
+curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
+```
 
-- **Check that an agent is connected**: `curl http://localhost:8080/api/agents` lists the agents and their state.
-- **Read an agent's status**, with its token in `SHEPOD_CORE_TOKEN` (from `packages/agent/dev.env` with `pnpm dev`):
+## The core does not start
 
-  ```bash
-  curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
-  ```
+| You see                                         | Do this                                                                     |
+| ----------------------------------------------- | --------------------------------------------------------------------------- |
+| `core cannot start`                             | fix the variable that the log names                                         |
+| `/readyz` answers `database_unavailable`        | start Postgres: `docker compose ps postgres`, or `pnpm dev:db` from sources |
+| `database connection failed`, with code `28P01` | wrong password: restore the previous `POSTGRES_PASSWORD`                    |
 
-  It reports the last reason the core refused the agent, if any.
+Postgres reads its password only when its volume is created. If the old one is lost, `docker compose down -v` starts again, and **deletes everything**.
 
-- **An agent is refused**: its `SHEPOD_CORE_TOKEN` must be the token of its own entry in the core's `SHEPOD_CORE_TOKENS`, and its `SHEPOD_AGENT_NAME` the name of that entry. Only one instance of an agent may be connected at a time.
-- **A new token or a new agent is not taken into account**: secrets are read once at startup. Restart the core, and the agent whose token changed (`docker compose up -d` recreates the containers whose variables changed).
-- **The core stops at once with `core cannot start`**: `SHEPOD_DATABASE_URL` is missing or not a `postgres://` URL, or an entry of `SHEPOD_CORE_TOKENS` is malformed. The log line names the variable, and the entry by its position.
-- **`/readyz` answers `database_unavailable`**: Postgres is stopped or unreachable, or `SHEPOD_DATABASE_URL` holds a wrong password or database name (the core logs `"database connection failed"` with the error code, `28P01` for a wrong password). From sources, run `pnpm dev:db`. With Compose, check `docker compose ps postgres`.
-- **The core cannot log in to Postgres after the secrets were regenerated**: Postgres reads its password only when its volume is created. Restore the previous `POSTGRES_PASSWORD` in `.env`, or delete the volume to start an empty database: `docker compose down -v`, or `docker compose --file compose.dev.yaml down -v` from sources.
-- **The front end shows no data**: the core must be running on port 8080, since the Vite server proxies `/api` to it.
+## In the browser
 
-## Docker Compose
+| You see                               | Do this                                                                             |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| the sign-in does not last             | use HTTPS, `localhost` or `127.0.0.1`                                               |
+| sending fails with 403 behind a proxy | [keep the `Host` header](configuration.md#behind-a-reverse-proxy)                   |
+| everything hangs with many tabs       | keep five open conversations at most, or use [HTTP/2](installation.md#known-limits) |
+| no data, from sources                 | start the core on port 8080                                                         |
 
-- **Follow the logs**: `docker compose logs -f core agent-demo`. Each line is one JSON object.
-- **Rebuild after a change in the sources**: `docker compose up -d --build`.
-- **Start over**: `docker compose down -v` also deletes the database and the agents' disks (worktrees and sessions).
-- **Open a SQL shell**: `docker compose exec postgres psql --username=shepod shepod`.
-- **Build one image only**: `docker build --target core -t ghcr.io/jbwittner/shepod-core:dev .` (or `--target agent`), from the repository's root.
+## In development
 
-## Secrets
+| You see                                | Do this                                                                                    |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm: command not found`              | `corepack enable pnpm`; if Node is read-only (Nix), add `--install-directory ~/.local/bin` |
+| the wrong pnpm version                 | use corepack: it reads `packageManager` in `package.json`                                  |
+| the Postgres tests fail                | start Docker                                                                               |
+| `pnpm lint` fails on Markdown or YAML  | `pnpm format`                                                                              |
+| `Nest can't resolve dependencies of …` | import the class as a value, not with `import type`                                        |
+| ESLint reports a floating promise      | await it, or mark it `void` if nothing waits for it                                        |
 
-- Never commit a token, an `auth.json`, a `.env` or a `dev.env` file; git ignores them (only `dev.env.example` is committed). Before a commit, `git status --short` must list none. The `.dev/` and `deploy/compose/secrets/` folders of older versions held secret files: they are no longer read, and can be deleted.
-- The CI runs gitleaks on every pull request.
+## Look into the database
+
+```bash
+docker compose exec postgres psql --username=shepod shepod
+```
