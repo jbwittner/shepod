@@ -36,6 +36,12 @@ describe("ConversationSchema", () => {
     expect(isAccepted({ updatedAt: "yesterday" })).toBe(false);
   });
 
+  it("accepts a chosen model, even one that has left the list", () => {
+    expect(isAccepted({ model: "claude-sonnet-5-6" })).toBe(true);
+    expect(isAccepted({ model: "claude-retired-1" })).toBe(true);
+    expect(isAccepted({ model: "" })).toBe(false);
+  });
+
   it("rejects an unknown field", () => {
     expect(isAccepted({ extra: true })).toBe(false);
   });

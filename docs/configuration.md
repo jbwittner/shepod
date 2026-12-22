@@ -1,6 +1,6 @@
 # Configuration
 
-Everything is an environment variable, read **once at startup**: after a change, recreate the containers.
+Everything is an environment variable, read **once at startup**: after a change, recreate the containers. Only the [file of the agents' tokens](#add-an-agent-without-a-restart) is read again.
 
 | You run with                         | Where to set them                                    |
 | ------------------------------------ | ---------------------------------------------------- |
@@ -9,17 +9,27 @@ Everything is an environment variable, read **once at startup**: after a change,
 
 ## Core
 
-| Variable                          | Secret | Default                   | Meaning                                                       |
-| --------------------------------- | ------ | ------------------------- | ------------------------------------------------------------- |
-| `SHEPOD_DATABASE_URL`             | yes    | required                  | Postgres: `postgres://user:password@host:5432/name`           |
-| `SHEPOD_FRONT_TOKEN`              | yes    | required                  | password of the sign-in page, 16 to 1024 characters           |
-| `SHEPOD_CORE_TOKENS`              | yes    | no agent                  | the agents: `demo=<token>,researcher=<token>`                 |
-| `SHEPOD_CONFIG_REPOSITORY_URL`    | no     | none                      | `https://` address of the [profiles' repository](profiles.md) |
-| `SHEPOD_CONFIG_REPOSITORY_BRANCH` | no     | `main`                    | its branch                                                    |
-| `SHEPOD_CONFIG_REPOSITORY_TOKEN`  | yes    | none                      | reads it, when it is private                                  |
-| `SHEPOD_HTTP_PORT`                | no     | `8080`                    | web screen and API                                            |
-| `SHEPOD_AGENT_PORT`               | no     | `8081`                    | the agents' WebSocket                                         |
-| `SHEPOD_STATIC_DIR`               | no     | `/app/front` in the image | built front end; without it, only the API is served           |
+| Variable                          | Secret | Default                   | Meaning                                                                                                |
+| --------------------------------- | ------ | ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `SHEPOD_DATABASE_URL`             | yes    | required                  | Postgres: `postgres://user:password@host:5432/name`                                                    |
+| `SHEPOD_FRONT_TOKEN`              | yes    | required                  | password of the sign-in page, 16 to 1024 characters                                                    |
+| `SHEPOD_CORE_TOKENS`              | yes    | no agent                  | the agents: `demo=<token>,researcher=<token>`                                                          |
+| `SHEPOD_CORE_TOKENS_FILE`         | no     | none                      | path of a [file](#add-an-agent-without-a-restart) of the same entries, instead of `SHEPOD_CORE_TOKENS` |
+| `SHEPOD_CONFIG_REPOSITORY_URL`    | no     | none                      | `https://` address of the [profiles' repository](profiles.md)                                          |
+| `SHEPOD_CONFIG_REPOSITORY_BRANCH` | no     | `main`                    | its branch                                                                                             |
+| `SHEPOD_CONFIG_REPOSITORY_TOKEN`  | yes    | none                      | reads it, when it is private                                                                           |
+| `SHEPOD_HTTP_PORT`                | no     | `8080`                    | web screen and API                                                                                     |
+| `SHEPOD_AGENT_PORT`               | no     | `8081`                    | the agents' WebSocket                                                                                  |
+| `SHEPOD_STATIC_DIR`               | no     | `/app/front` in the image | built front end; without it, only the API is served                                                    |
+
+### Add an agent without a restart
+
+A restart of the core loses the turns in progress. To avoid it, put the entries of `SHEPOD_CORE_TOKENS` in a file, and give its path in `SHEPOD_CORE_TOKENS_FILE`. Set one or the other, not both.
+
+- **Read again each time an agent connects.** A refused agent tries again by itself, at most 30 seconds later: add it to the file, and it comes online.
+- **An agent already connected is never cut.** A removed agent, or a replaced token, is refused at the next connection: stop the agent too.
+- **A file that is missing or malformed** stops the core at startup. Later, the core keeps the last tokens and logs the error.
+- **On Kubernetes**, mount the Secret as a volume, **without `subPath`**: a file mounted with it never changes.
 
 ## Agent
 
@@ -57,6 +67,7 @@ environment:
 
 - **Removed from the process** after startup, so that no child process inherits them. Only Claude's process gets the Claude token: the commands it runs may see it.
 - **Never quoted** in a log or an error, which name the variable only. The agent also removes the Claude token from what it sends.
+- **In a file**, the agents' tokens stay readable by the core's user: mount it read-only.
 - **Still visible** to whoever can run `docker inspect`: protect access to Docker.
 - **The repository's token** goes to `git` only, and only to the host of the address.
 

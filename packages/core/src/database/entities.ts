@@ -38,6 +38,10 @@ export class ConversationEntity {
   @Column("timestamptz", { name: "updated_at" })
   updatedAt!: Date;
 
+  /** The model chosen with its last message; null for the profile's. */
+  @Column("text", { nullable: true })
+  model!: string | null;
+
   /** Not a column: the turn that runs, when a query maps it. */
   runningTurn?: TurnEntity | null;
 }
@@ -61,6 +65,10 @@ export class TurnEntity {
 
   @Column("text")
   state!: TurnStateValue;
+
+  /** The model chosen for this message; null for the profile's. */
+  @Column("text", { nullable: true })
+  model!: string | null;
 }
 
 /** One numbered event of a conversation, never changed once written. */

@@ -4,6 +4,7 @@ import {
   type AgentEvent,
   AgentEventKind,
   type ApiError,
+  ApiErrorCode,
   type Conversation,
   type ConversationEvent,
   cutText,
@@ -22,6 +23,7 @@ import {
 } from "../configuration/configuration.service.ts";
 import {
   ConversationStore,
+  type NewConversation,
   type StartedTurn,
   StoreUnavailableError,
 } from "./conversation-store.ts";
@@ -74,6 +76,9 @@ export class UnknownConversationError extends Error {
     this.name = "UnknownConversationError";
   }
 }
+
+/** Why a chosen model is refused without a repository: the agent would answer with its own. */
+const NO_PROFILE_MESSAGE = "This agent has no profile, so its model cannot be chosen.";
 
 /** Why the turns of a lost connection failed. */
 const AGENT_LOST_MESSAGE = "The agent disconnected, turn lost.";
@@ -150,21 +155,33 @@ export class ConversationsService {
     this.#events = events;
   }
 
-  /** Creates a conversation with its first message; throws TurnRefusedError if the agent cannot take it. */
-  async create(agent: string, text: string): Promise<Conversation> {
-    this.#checkAgent(agent);
+  /**
+   * Creates a conversation with its first message, answered by this model or by the profile's.
+   * Throws TurnRefusedError if the agent cannot take it.
+   */
+  async create(agent: string, text: string, model?: string): Promise<Conversation> {
+    this.#checkAgent(agent, model);
     const id = randomUUID();
     const work = this.#addWork(id, agent, 0);
-    const input = { id, agent, title: titleOf(text), turnId: randomUUID(), text };
+    const input: NewConversation = {
+      id,
+      agent,
+      title: titleOf(text),
+      turnId: randomUUID(),
+      text,
+    };
+    if (model !== undefined) {
+      input.model = model;
+    }
     const { conversation } = await this.#storeMessage(work, () => this.#store.create(input));
     return conversation;
   }
 
   /**
-   * Adds a message, which waits for the end of the turns before it. Throws UnknownConversationError,
-   * or TurnRefusedError if the agent cannot take it.
+   * Adds a message, which waits for the turns before it, answered by this model or by the profile's.
+   * Throws UnknownConversationError, or TurnRefusedError if the agent cannot take it.
    */
-  async addTurn(id: string, text: string): Promise<void> {
+  async addTurn(id: string, text: string, model?: string): Promise<void> {
     const conversation = await this.#store.find(id);
     if (conversation === undefined) {
       throw new UnknownConversationError();
@@ -175,9 +192,9 @@ export class ConversationsService {
       // Another message may have come meanwhile: its work goes on, and this number is outdated.
       work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
     }
-    this.#checkAgent(conversation.agent);
+    this.#checkAgent(conversation.agent, model);
     await this.#storeMessage(work, async () => ({
-      event: await this.#store.addTurn(id, randomUUID(), text),
+      event: await this.#store.addTurn(id, randomUUID(), text, model),
     }));
   }
 
@@ -225,9 +242,13 @@ export class ConversationsService {
     }
   }
 
-  /** Throws TurnRefusedError when this agent cannot take a turn now. */
-  #checkAgent(agent: string): void {
-    const refusal = this.#gateway.refusal(agent);
+  /** Throws TurnRefusedError when this agent cannot take a turn now, or not with this chosen model. */
+  #checkAgent(agent: string, model: string | undefined): void {
+    let refusal = this.#gateway.refusal(agent);
+    const hasNoProfile = this.#gateway.configurationOf(agent).kind === ResolutionKind.default;
+    if (refusal === undefined && model !== undefined && hasNoProfile) {
+      refusal = { code: ApiErrorCode.agentNotConfigured, message: NO_PROFILE_MESSAGE };
+    }
     if (refusal !== undefined) {
       throw new TurnRefusedError(refusal);
     }
@@ -326,7 +347,7 @@ export class ConversationsService {
    * there is none to use, and is lost when the agent does not take it.
    */
   #giveTurn(work: ConversationWork, next: StartedTurn, configuration: ResolvedConfiguration): void {
-    const { turnId, text, hasHistory } = next;
+    const { turnId, text, hasHistory, model } = next;
     const batcher = new TextBatcher((joined) => {
       this.#record(work, turn, { kind: AgentEventKind.textDelta, text: joined });
     });
@@ -349,7 +370,7 @@ export class ConversationsService {
       };
       // Absent without a repository: an agent of the previous version would refuse the message.
       if (configuration.kind === ResolutionKind.ready) {
-        start.configuration = configuration.configuration;
+        start.configuration = withModel(configuration.configuration, model);
       }
       this.#sendTurn(work, turn, start);
     }
@@ -528,4 +549,14 @@ function errorName(error: unknown): string {
     name = error.name;
   }
   return name;
+}
+
+/** This configuration with the chosen model in place of the profile's; the same one when none is chosen. */
+function withModel(configuration: TurnConfiguration, model: string | undefined): TurnConfiguration {
+  let changed = configuration;
+  if (model !== undefined) {
+    // A copy: the other turns of the agent share this configuration.
+    changed = { ...configuration, settings: { ...configuration.settings, model } };
+  }
+  return changed;
 }

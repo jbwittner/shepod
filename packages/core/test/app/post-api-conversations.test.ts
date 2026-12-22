@@ -1,7 +1,14 @@
 import { ApiErrorSchema, ConversationSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { postJson, type RunningCore, startConversationCore } from "../helpers.ts";
+import { AGENT_REGISTRY, type AgentRegistry } from "../../src/agents/registry.ts";
+import {
+  fakeConnection,
+  postJson,
+  type RunningCore,
+  startConfiguredCore,
+  startConversationCore,
+} from "../helpers.ts";
 
 let core: RunningCore | undefined;
 
@@ -31,12 +38,41 @@ describe("POST /api/conversations", () => {
     ["without a text", { agent: "demo" }],
     ["with a blank text", { agent: "demo", text: " \n" }],
     ["with a text of 20,001 characters", { agent: "demo", text: "a".repeat(20_001) }],
-    ["with an unknown field", { agent: "demo", text: "Hi", model: "x" }],
+    ["with an unknown field", { agent: "demo", text: "Hi", extra: true }],
+    ["with an unknown model", { agent: "demo", text: "Hi", model: "sonnet" }],
   ])("answers 400 to a body %s, and stores nothing", async (_case, body) => {
     const { store, headers, ...started } = await startConversationCore();
     core = started.core;
     const response = await postJson(`${core.url}/api/conversations`, headers, body);
     expect(response.status).toBe(400);
+    expect(store.storedIds()).toEqual([]);
+  });
+
+  it("answers with the chosen model, and gives it to the turn", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const configured = await startConfiguredCore("{ demo: { profile: base } }");
+    const connection = fakeConnection("i1");
+    configured.core.app.get<AgentRegistry>(AGENT_REGISTRY).accept("demo", connection);
+    const url = `${configured.core.url}/api/conversations`;
+    const body = { agent: "demo", text: "Hi", model: "claude-haiku-5-5" };
+    const response = await postJson(url, configured.headers, body);
+    expect(response.status).toBe(201);
+    const conversation = ConversationSchema.parse(await response.json());
+    expect(conversation.model).toBe("claude-haiku-5-5");
+    await vi.waitFor(() => {
+      expect(vi.mocked(connection.send).mock.calls[0]?.[0]).toMatchObject({
+        configuration: { settings: { model: "claude-haiku-5-5" } },
+      });
+    });
+  });
+
+  it("answers 409 to a chosen model without a repository, and stores nothing", async () => {
+    const { store, headers, ...started } = await startConversationCore();
+    core = started.core;
+    const body = { agent: "demo", text: "Hi", model: "claude-haiku-5-5" };
+    const response = await postJson(`${core.url}/api/conversations`, headers, body);
+    expect(response.status).toBe(409);
+    expect(ApiErrorSchema.parse(await response.json()).code).toBe("agent_not_configured");
     expect(store.storedIds()).toEqual([]);
   });
 

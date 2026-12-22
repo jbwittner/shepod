@@ -142,6 +142,11 @@ export {
 } from "./front-api/conversations.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
 export {
+  SELECTABLE_MODELS,
+  type SelectableModel,
+  SelectableModelSchema,
+} from "./front-api/models.ts";
+export {
   ConfigurationPath,
   ConversationPath,
   CorePath,

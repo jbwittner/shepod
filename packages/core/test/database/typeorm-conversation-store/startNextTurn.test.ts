@@ -45,6 +45,18 @@ describe("TypeormConversationStore.startNextTurn", () => {
     expect((await running.store.eventsAfter(input.id, 1, 1))[0]).toEqual(started?.event);
   });
 
+  it("gives each turn the model of its own message", async () => {
+    const input = newConversation({ model: "claude-sonnet-5-6" });
+    await running.store.create(input);
+    const secondTurn = randomUUID();
+    await running.store.addTurn(input.id, secondTurn, "Second");
+    expect((await running.store.startNextTurn(input.id))?.model).toBe("claude-sonnet-5-6");
+    await running.store.append(input.id, input.turnId, { kind: "completed" });
+    const second = await running.store.startNextTurn(input.id);
+    expect(second?.turnId).toBe(secondTurn);
+    expect(second).not.toHaveProperty("model");
+  });
+
   it("starts one turn when called twice at once", async () => {
     const input = newConversation();
     await running.store.create(input);

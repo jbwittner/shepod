@@ -211,7 +211,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **Agent state, without the WebSocket.**
 
-- The core knows its agents through `SHEPOD_CORE_TOKENS`, one `<agent>=<token>` entry per agent, read at startup: adding an agent needs a restart of the core. It finds the address of their HTTP API through a URL template in its configuration, `AGENT_URL_TEMPLATE`, for example `http://agent.shepod-agent-{agent}.svc:8082` on Kubernetes or `http://agent-{agent}:8082` in Compose. This URL is not a secret. _(My call.)_ An agent that runs outside the core's private network is reached over `https://`, just as its WebSocket then switches to `wss://`.
+- The core knows its agents through `SHEPOD_CORE_TOKENS`, one `<agent>=<token>` entry per agent, read at startup: adding an agent needs a restart of the core, unless the entries are in the file of `SHEPOD_CORE_TOKENS_FILE` (exception of 2026-12-22, see "The secrets"). It finds the address of their HTTP API through a URL template in its configuration, `AGENT_URL_TEMPLATE`, for example `http://agent.shepod-agent-{agent}.svc:8082` on Kubernetes or `http://agent-{agent}:8082` in Compose. This URL is not a secret. _(My call.)_ An agent that runs outside the core's private network is reached over `https://`, just as its WebSocket then switches to `wss://`.
 - **The core only calls the agents it knows.** The `{agent}` name received from the front end is validated by the agent name schema, then looked up among the agents of `SHEPOD_CORE_TOKENS`. An unknown name gets a 404, and only a known name is put into the URL template. The front end therefore cannot make the core call an address of its choosing.
 - It calls `GET /status` on the agent with that agent's core token (`Authorization: Bearer`), with a short delay, and validates the response with the contract schema.
 - It calls it in two cases:
@@ -379,6 +379,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 | `SHEPOD_GITHUB_APP_KEY`     | the agent | `github.auth: app` profile                                                                 |
 
 - **Environment variables, never files** (user's decision of 2026-12-21, which replaces files under `/run/secrets/`): from `secretKeyRef` or `envFrom` on Kubernetes, from the `.env` file that `init-secrets.sh` writes with Compose, from the systemd unit's `EnvironmentFile` on a VM. Only `SHEPOD_CORE_TOKEN`, `SHEPOD_CORE_TOKENS` and `SHEPOD_DATABASE_URL` exist today; the names of the others are planned.
+- **One exception, the agents' tokens** (user's decision of 2026-12-22): `SHEPOD_CORE_TOKENS_FILE` may name a file of the same entries as `SHEPOD_CORE_TOKENS`, which the core reads again each time an agent connects. Adding an agent then loses no turn in progress. The variable stays, for Compose.
 - **Read at startup.** The core and the worker read their secrets once, then remove them from their own environment, so that no child process (an SDK's shell, a tool) inherits them. Accepted cost: adding an agent, or changing a token, a password or a credential, needs a restart of the process (the pod on Kubernetes, the container with Compose).
 - An agent's secrets are given to it alone: in its namespace on Kubernetes, declared for its service only in Compose.
 - The core never sees the model credentials or the GitHub access.
@@ -464,7 +465,7 @@ Manifests in `deploy/k8s/` (Kustomize base, images pinned by Kustomize's `images
 - `terminationGracePeriodSeconds` long enough for the graceful shutdown.
 - A PriorityClass higher than the agents'.
 - Requests and limits.
-- Secrets passed as environment variables (`secretKeyRef`): `SHEPOD_DATABASE_URL`, `SHEPOD_CORE_TOKENS`, `SHEPOD_FRONT_TOKEN`. A changed Secret takes effect when the pod restarts.
+- Secrets passed as environment variables (`secretKeyRef`): `SHEPOD_DATABASE_URL`, `SHEPOD_CORE_TOKENS`, `SHEPOD_FRONT_TOKEN`. A changed Secret takes effect when the pod restarts. The agents' tokens may be mounted as a volume instead (`SHEPOD_CORE_TOKENS_FILE`), to add an agent without a restart.
 - `/livez` as liveness, `/readyz` as readiness.
 - JSON logs on stdout.
 

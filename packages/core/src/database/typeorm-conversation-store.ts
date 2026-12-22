@@ -92,7 +92,7 @@ export class TypeormConversationStore extends ConversationStore {
         createdAt: now,
         updatedAt: now,
       });
-      const event = await addMessage(manager, input.id, input.turnId, input.text);
+      const event = await addMessage(manager, input.id, input.turnId, input.text, input.model);
       const conversation: Conversation = {
         id: input.id,
         agent: input.agent,
@@ -101,6 +101,9 @@ export class TypeormConversationStore extends ConversationStore {
         createdAt: now.toISOString(),
         updatedAt: event.at,
       };
+      if (input.model !== undefined) {
+        conversation.model = input.model;
+      }
       return { conversation, event };
     });
   }
@@ -131,11 +134,16 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
-  /** Adds a message to an existing conversation, as a turn that waits. */
-  addTurn(conversationId: string, turnId: string, text: string): Promise<ConversationEvent> {
+  /** Adds a message, as a turn that waits; its model, or none, becomes the conversation's. */
+  addTurn(
+    conversationId: string,
+    turnId: string,
+    text: string,
+    model?: string,
+  ): Promise<ConversationEvent> {
     return this.#whenOpen(async (manager) => {
       await lockConversation(manager, conversationId);
-      return addMessage(manager, conversationId, turnId, text);
+      return addMessage(manager, conversationId, turnId, text, model);
     });
   }
 
@@ -162,6 +170,9 @@ export class TypeormConversationStore extends ConversationStore {
         const content = turnStartedContent(commit);
         const event = await changeTurn(manager, next, TurnState.running, content);
         started = { turnId: next.id, text: textOf(message.content), hasHistory, event };
+        if (next.model !== null) {
+          started.model = next.model;
+        }
       }
       return started;
     });
@@ -311,21 +322,26 @@ async function nextEventNumber(
   return row.last_event_number;
 }
 
-/** Stores a message of the user, as a turn that waits; the message's number orders the turns. */
+/** Stores a user's message and its model, as a turn that waits; the message's number orders the turns. */
 async function addMessage(
   manager: EntityManager,
   conversationId: string,
   turnId: string,
   text: string,
+  chosenModel: string | undefined,
 ): Promise<ConversationEvent> {
   const at = new Date();
+  // null and not undefined, which TypeORM would skip: the previous choice would stay.
+  const model = chosenModel ?? null;
   const number = await nextEventNumber(manager, conversationId, at);
   await manager.insert(TurnEntity, {
     id: turnId,
     conversationId,
     messageNumber: number,
     state: TurnState.queued,
+    model,
   });
+  await manager.update(ConversationEntity, { id: conversationId }, { model });
   const content: EventContent = { kind: ConversationEventKind.userMessage, text };
   const event: EventEntity = { conversationId, number, turnId, at, content };
   await manager.insert(EventEntity, event);
@@ -407,7 +423,7 @@ function textOf(content: EventContent): string {
 /** The front end's view of a stored conversation. */
 function toConversation(entity: ConversationEntity): Conversation {
   const isRunning = entity.runningTurn !== undefined && entity.runningTurn !== null;
-  return {
+  const conversation: Conversation = {
     id: entity.id,
     agent: entity.agent,
     title: entity.title,
@@ -415,6 +431,10 @@ function toConversation(entity: ConversationEntity): Conversation {
     createdAt: entity.createdAt.toISOString(),
     updatedAt: entity.updatedAt.toISOString(),
   };
+  if (entity.model !== null) {
+    conversation.model = entity.model;
+  }
+  return conversation;
 }
 
 /** The front end's view of a stored event. */

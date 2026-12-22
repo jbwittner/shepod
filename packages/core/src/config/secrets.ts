@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+
 import { AGENT_LIST_MAX, AgentNameSchema, LOGIN_TOKEN_MAX_LENGTH } from "@jbwittner/shepod-common";
 
+import { errorCode } from "../database/error-code.ts";
 import { CoreEnv } from "./config.ts";
 
 /** Environment variables that hold the core's secrets; main.ts removes them once read. */
@@ -16,7 +19,7 @@ export const FRONT_TOKEN_MIN_LENGTH = 16;
 /** URL schemes of a Postgres connection, as URL.protocol gives them. */
 const POSTGRES_SCHEMES = ["postgres:", "postgresql:"];
 
-/** What separates the entries of SHEPOD_CORE_TOKENS: commas, spaces or line breaks. */
+/** What separates the entries of the agents' tokens: commas, spaces or line breaks. */
 const TOKEN_ENTRY_SEPARATOR = /[\s,]+/;
 
 /** A token that fits in an HTTP header. */
@@ -82,13 +85,43 @@ export function readRepositoryToken(env: NodeJS.ProcessEnv): string | undefined 
 }
 
 /**
- * The token of each agent from SHEPOD_CORE_TOKENS, as `<agent>=<token>` entries; empty when it is
- * not set. Throws on a malformed entry, an invalid name or a name given twice, naming the entry by position only.
+ * The token of each agent, from SHEPOD_CORE_TOKENS or the file of SHEPOD_CORE_TOKENS_FILE, read on each call;
+ * empty when neither is set. Throws when both are, or on invalid content, which the message never quotes.
  */
 export function readCoreTokens(env: NodeJS.ProcessEnv): Map<string, string> {
-  const name = CoreSecretEnv.coreTokens;
+  let name: string = CoreSecretEnv.coreTokens;
+  let text = env[name] ?? "";
+  const file = env[CoreEnv.coreTokensFile] ?? "";
+  if (file !== "") {
+    if (text !== "") {
+      throw new Error(`set either ${name} or ${CoreEnv.coreTokensFile}, not both`);
+    }
+    name = CoreEnv.coreTokensFile;
+    text = readTokensFile(file);
+  }
+  return parseCoreTokens(name, text);
+}
+
+/** The content of the file of SHEPOD_CORE_TOKENS_FILE; throws an error that names the variable. */
+function readTokensFile(file: string): string {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error: unknown) {
+    throw new Error(`${CoreEnv.coreTokensFile}: cannot read the file (${errorCode(error)})`, {
+      cause: error,
+    });
+  }
+  return text;
+}
+
+/**
+ * The `<agent>=<token>` entries of this text, by agent. Throws on a malformed entry, an invalid name or a
+ * name given twice, naming the variable it comes from and the entry's position only.
+ */
+function parseCoreTokens(name: string, text: string): Map<string, string> {
   const tokens = new Map<string, string>();
-  const entries = (env[name] ?? "").split(TOKEN_ENTRY_SEPARATOR).filter((entry) => entry !== "");
+  const entries = text.split(TOKEN_ENTRY_SEPARATOR).filter((entry) => entry !== "");
   if (entries.length > AGENT_LIST_MAX) {
     throw new Error(`${name}: more than ${AGENT_LIST_MAX} agents`);
   }

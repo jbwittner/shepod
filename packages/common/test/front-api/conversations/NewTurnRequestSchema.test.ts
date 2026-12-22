@@ -24,6 +24,12 @@ describe("NewTurnRequestSchema", () => {
     expect(isAccepted(" \n\t")).toBe(false);
   });
 
+  it("accepts a model of the list, and no other", () => {
+    const chosen = { ...request, model: "claude-sonnet-5-6" };
+    expect(NewTurnRequestSchema.parse(chosen)).toEqual(chosen);
+    expect(NewTurnRequestSchema.safeParse({ ...request, model: "sonnet" }).success).toBe(false);
+  });
+
   it("rejects an unknown field", () => {
     expect(NewTurnRequestSchema.safeParse({ ...request, extra: true }).success).toBe(false);
   });

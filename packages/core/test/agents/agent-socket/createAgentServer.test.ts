@@ -1,4 +1,5 @@
 import { errorMonitor } from "node:events";
+import { writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 
@@ -15,6 +16,10 @@ import WebSocket from "ws";
 
 import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
 import { ConfigurationSender } from "../../../src/agents/configuration-sender.ts";
+import { AgentRegistry } from "../../../src/agents/registry.ts";
+import { readCoreTokens } from "../../../src/config/secrets.ts";
+import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
+import { EventStream } from "../../../src/conversations/event-stream.ts";
 import {
   collectMessages,
   configurationUnderTest,
@@ -22,6 +27,7 @@ import {
   contentsOf,
   exchange,
   helloOf,
+  InMemoryConversationStore,
   NEXT_COMMIT,
   nextMessage,
   nextPingOrClose,
@@ -31,6 +37,7 @@ import {
   skillDocument,
   spyListener,
   startAgentServer,
+  tokensFile,
   turnStartOf,
 } from "../../helpers.ts";
 
@@ -72,6 +79,25 @@ describe("createAgentServer", () => {
   it("refuses an unknown token with 401", async () => {
     running = await startAgentServer();
     expect(await exchange(running.url, "wrong", helloOf())).toEqual({ status: 401 });
+  });
+
+  it("welcomes an agent added to the tokens' file while it runs, without cutting the others", async () => {
+    const file = tokensFile("demo=token-demo");
+    const readTokens = (): Map<string, string> => readCoreTokens({ SHEPOD_CORE_TOKENS_FILE: file });
+    const registry = new AgentRegistry(readTokens(), readTokens);
+    running = await startAgentServer(undefined, registry);
+    const demo = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const other = helloOf({ agent: "other" });
+    expect(await exchange(running.url, "token-other", other)).toEqual({ status: 401 });
+
+    writeFileSync(file, "demo=token-demo,other=token-other");
+    const result = await exchange(running.url, "token-other", other);
+    expect(WelcomeSchema.parse(result.welcome).type).toBe("welcome");
+    await roundTrip(demo);
+    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
+      { name: "demo", state: "online" },
+      { name: "other", state: "online" },
+    ]);
   });
 
   it("refuses a hello that names another agent than the token", async () => {
@@ -457,6 +483,51 @@ describe("createAgentServer", () => {
     expect(contentsOf(first)).toEqual([skillDocument("s")]);
     expect(turn.configurationId).toBe(first.id);
     expect(contentsOf(changed)).toEqual([skillDocument("s", "Changed")]);
+  });
+
+  it("gives each turn a configuration with its own model, for two conversations at once", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { service } = configurationUnderTest("{ demo: { profile: base } }");
+    await service.check();
+    running = await startAgentServer(service);
+    const conversations = new ConversationsService(
+      new InMemoryConversationStore(),
+      running.turns,
+      new EventStream(),
+    );
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    const messages = collectMessages(agent);
+    agent.once("open", () => {
+      agent.send(JSON.stringify(helloOf()));
+    });
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(2);
+    });
+    await conversations.create("demo", "One", "claude-haiku-5-5");
+    await conversations.create("demo", "Two", "claude-sonnet-5-6");
+    await conversations.create("demo", "Three");
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(8);
+    });
+    conversations.close();
+
+    // As the agent does: a turn runs with the last configuration received, which it must name.
+    const models: Record<string, string> = {};
+    let installed = ConfigurationMessageSchema.parse(messages[1]);
+    for (const message of messages.slice(2)) {
+      const turn = TurnStartSchema.safeParse(message);
+      if (turn.success) {
+        expect(turn.data.configurationId).toBe(installed.id);
+        models[turn.data.text] = installed.settings.model;
+      } else {
+        installed = ConfigurationMessageSchema.parse(message);
+      }
+    }
+    expect(models).toEqual({
+      One: "claude-haiku-5-5",
+      Two: "claude-sonnet-5-6",
+      Three: "claude-opus-5-6",
+    });
   });
 
   it("sends no content that the agent kept on its disk", async () => {

@@ -5,6 +5,7 @@ export const CoreEnv = {
   httpPort: "SHEPOD_HTTP_PORT",
   agentPort: "SHEPOD_AGENT_PORT",
   staticDir: "SHEPOD_STATIC_DIR",
+  coreTokensFile: "SHEPOD_CORE_TOKENS_FILE",
   repositoryUrl: "SHEPOD_CONFIG_REPOSITORY_URL",
   repositoryBranch: "SHEPOD_CONFIG_REPOSITORY_BRANCH",
 } as const;
@@ -41,6 +42,8 @@ export type CoreConfig = {
   agentPort: number;
   /** Folder of the built front end; when absent, the core serves the API only. */
   staticDir: string | undefined;
+  /** File of the agents' tokens, read again when an agent connects; when absent, they come from a variable. */
+  coreTokensFile: string | undefined;
   /** Where the agents' configuration comes from; when absent, every agent has the default settings. */
   configurationRepository: RepositoryConfig | undefined;
 };
@@ -51,6 +54,7 @@ export function readConfig(env: NodeJS.ProcessEnv): CoreConfig {
     httpPort: readPort(env, CoreEnv.httpPort, DEFAULT_HTTP_PORT),
     agentPort: readPort(env, CoreEnv.agentPort, DEFAULT_AGENT_PORT),
     staticDir: readText(env, CoreEnv.staticDir),
+    coreTokensFile: readText(env, CoreEnv.coreTokensFile),
     configurationRepository: readRepository(env),
   };
   return config;
