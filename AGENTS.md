@@ -74,7 +74,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
   - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
 - **Profiles and skills** ([docs/profiles.md](docs/profiles.md)):
-  - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in `turn_start`, and nothing about the others;
+  - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in `turn_start`, and nothing about the others; `SentContents` (core) leaves out the contents that `KnownContents` (agent) holds, and both keep those of the last configuration only;
   - an agent whose configuration is wrong takes no message: never fall back to the default settings, which would give a `read-only` agent every right.
 - **Claude driver** (`packages/agent/src/drivers/`):
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;

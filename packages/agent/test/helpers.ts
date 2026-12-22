@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -19,6 +20,7 @@ import {
   type Hello,
   MessageType,
   PROTOCOL_VERSION,
+  type SentTurnStart,
   type TurnEvent,
   TurnEventSchema,
   type TurnStart,
@@ -160,6 +162,7 @@ export const DEMO_HELLO: Hello = {
   protocolVersion: PROTOCOL_VERSION,
   agentVersion: "0.0.0",
   instanceId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  knownContents: [],
 };
 
 /** A connection of the agent "demo" to this address, with the given options replaced. */
@@ -507,4 +510,21 @@ export class FakeClaudeSdk {
       },
     }) as unknown as Query;
   }
+}
+
+/** A digest that stands for this text, in the format of the contract. */
+export function digestOf(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/** A turn as the core sends it, whose configuration holds these files. */
+export function sentTurn(
+  ...files: NonNullable<SentTurnStart["configuration"]>["files"]
+): SentTurnStart {
+  const configuration = {
+    commit: "a".repeat(40),
+    settings: { permissions: "all" as const },
+    files,
+  };
+  return { ...turnStart(), configuration };
 }

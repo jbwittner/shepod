@@ -5,7 +5,9 @@ import type { CoreConnection } from "../../../src/core-connection/connection.ts"
 import {
   connectionTo,
   DEMO_HELLO,
+  digestOf,
   type FakeCore,
+  sentTurn,
   startFakeCore,
   turnStart,
   WELCOME_TEXT,
@@ -170,5 +172,61 @@ describe("CoreConnection.start", () => {
       { ...DEMO_HELLO, missing: ["writable home /data"] },
       { ...DEMO_HELLO, missing: [] },
     ]);
+  });
+
+  it("keeps the contents over a reconnection, and tells the core which ones", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    connection = connectionTo(core.url, { onMessage });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    const known = { path: "skills/a/SKILL.md", isExecutable: false, digest: digestOf("a") };
+    core.send(JSON.stringify(sentTurn({ ...known, content: "YQ==" })));
+    await vi.waitFor(() => {
+      expect(onMessage).toHaveBeenCalledTimes(1);
+    });
+    core.disconnect();
+    await vi.waitFor(
+      () => {
+        expect(connection?.state.state).toBe("connected");
+        expect(core?.received).toHaveLength(2);
+      },
+      { timeout: 3_000 },
+    );
+    core.send(JSON.stringify(sentTurn(known)));
+    await vi.waitFor(() => {
+      expect(onMessage).toHaveBeenCalledTimes(2);
+    });
+
+    expect(core.received).toEqual([
+      { ...DEMO_HELLO },
+      { ...DEMO_HELLO, knownContents: [digestOf("a")] },
+    ]);
+    expect(onMessage.mock.calls[1]).toEqual(onMessage.mock.calls[0]);
+  });
+
+  it("closes the connection when it lacks a content, so that its next hello tells the core", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    const onLost = vi.fn<() => void>();
+    connection = connectionTo(core.url, { onMessage, onLost });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    core.send(
+      JSON.stringify(
+        sentTurn({ path: "skills/a/SKILL.md", isExecutable: false, digest: digestOf("a") }),
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(onLost).toHaveBeenCalledTimes(1);
+    });
+
+    expect(onMessage).not.toHaveBeenCalled();
+    expect(connection.state.lastError).toContain("the core did not send a content of the profile");
   });
 });

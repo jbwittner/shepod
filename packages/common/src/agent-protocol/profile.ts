@@ -108,6 +108,27 @@ export const TurnConfigurationSchema = z.strictObject({
   files: z.array(ProfileFileSchema).max(PROFILE_FILES_MAX),
 });
 
+/** How the digest of a content is computed, on its base64 text. */
+export const DIGEST_ALGORITHM = "sha256";
+
+/** The digest of a content, in hexadecimal. */
+export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** The contents an agent holds: those of the last configuration it received. */
+export const KnownContentsSchema = z.array(DigestSchema).max(PROFILE_FILES_MAX);
+
+/** A file as it is sent: without its content when the agent holds it already. */
+const SentFileSchema = ProfileFileSchema.extend({
+  digest: DigestSchema,
+  content: ProfileFileSchema.shape.content.optional(),
+});
+
+/** What an agent uses for one turn, as it is sent. */
+export const SentConfigurationSchema = TurnConfigurationSchema.extend({
+  files: z.array(SentFileSchema).max(PROFILE_FILES_MAX),
+});
+
+export type SentConfiguration = z.infer<typeof SentConfigurationSchema>;
 export type EffortValue = (typeof Effort)[keyof typeof Effort];
 export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
 export type ProfileFile = z.infer<typeof ProfileFileSchema>;

@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { MESSAGE_TEXT_MAX_LENGTH, type TurnStart, TurnStartSchema } from "../../../src/index.ts";
+import {
+  MESSAGE_TEXT_MAX_LENGTH,
+  type SentTurnStart,
+  SentTurnStartSchema,
+} from "../../../src/index.ts";
 
-const turnStart: TurnStart = {
+const turnStart: SentTurnStart = {
   type: "turn_start",
   conversationId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   turnId: "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11",
@@ -12,12 +16,12 @@ const turnStart: TurnStart = {
 
 /** Tells whether the schema accepts the valid turn with these fields changed. */
 function isAccepted(changes: Record<string, unknown>): boolean {
-  return TurnStartSchema.safeParse({ ...turnStart, ...changes }).success;
+  return SentTurnStartSchema.safeParse({ ...turnStart, ...changes }).success;
 }
 
-describe("TurnStartSchema", () => {
+describe("SentTurnStartSchema", () => {
   it("accepts a valid message and leaves its text untouched", () => {
-    expect(TurnStartSchema.parse(turnStart)).toEqual(turnStart);
+    expect(SentTurnStartSchema.parse(turnStart)).toEqual(turnStart);
   });
 
   it("bounds the text", () => {
@@ -48,5 +52,17 @@ describe("TurnStartSchema", () => {
 
   it("rejects an unknown field", () => {
     expect(isAccepted({ extra: true })).toBe(false);
+  });
+
+  it("accepts a file with or without its content, but never without its digest", () => {
+    const file = { path: "skills/a/SKILL.md", isExecutable: false, digest: "a".repeat(64) };
+    const configurationWith = (one: object): Record<string, unknown> => ({
+      configuration: { commit: "a".repeat(40), settings: { permissions: "all" }, files: [one] },
+    });
+
+    expect(isAccepted(configurationWith(file))).toBe(true);
+    expect(isAccepted(configurationWith({ ...file, content: "YQ==" }))).toBe(true);
+    expect(isAccepted(configurationWith({ ...file, digest: "a" }))).toBe(false);
+    expect(isAccepted(configurationWith({ ...file, digest: undefined }))).toBe(false);
   });
 });

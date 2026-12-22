@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import {
   CloseCode,
   PROTOCOL_VERSION,
+  SentTurnStartSchema,
   TURNS_PROTOCOL_VERSION,
   WelcomeSchema,
 } from "@jbwittner/shepod-common";
@@ -14,6 +15,7 @@ import WebSocket from "ws";
 import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
 import {
   connectAgent,
+  contentsOf,
   exchange,
   helloOf,
   nextMessage,
@@ -23,6 +25,7 @@ import {
   spyListener,
   startAgentServer,
   turnStartOf,
+  turnWithFiles,
 } from "../../helpers.ts";
 
 /** An upgrade request as a peer without a token sends it. */
@@ -412,5 +415,28 @@ describe("createAgentServer", () => {
     running = undefined;
     expect(Date.now() - startedAt).toBeLessThan(FORCED_EXIT_DELAY_MS / 2);
     silent.terminate();
+  });
+
+  it("sends a content once, even over two connections when the agent still holds it", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const first = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const received = nextMessage(first);
+    running.turns.start("demo", turnWithFiles("one"), spyListener());
+    const sent = SentTurnStartSchema.parse(await received);
+    const repeated = nextMessage(first);
+    running.turns.start("demo", turnWithFiles("one"), spyListener());
+    const knownContents = sent.configuration?.files.map((file) => file.digest) ?? [];
+
+    const second = await connectAgent(running.url, "token-demo", helloOf({ knownContents }), true);
+    const afterReconnection = nextMessage(second);
+    running.turns.start("demo", turnWithFiles("one", "two"), spyListener());
+
+    expect(contentsOf(sent)).toEqual(["one"]);
+    expect(contentsOf(SentTurnStartSchema.parse(await repeated))).toEqual([undefined]);
+    expect(contentsOf(SentTurnStartSchema.parse(await afterReconnection))).toEqual([
+      undefined,
+      "two",
+    ]);
   });
 });

@@ -19,6 +19,7 @@ import {
   type Hello,
   isFinalEvent,
   PROTOCOL_VERSION,
+  type SentTurnStart,
   type TurnStart,
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
@@ -1238,4 +1239,28 @@ export function sharingConfiguration(): RepositoryConfiguration {
       { name: "c", skillFolders: [], result: { kind: "refused", message: "wrong" } },
     ],
   };
+}
+
+/** A turn whose configuration holds one file for each of these texts. */
+export function turnWithFiles(...texts: string[]): TurnStart {
+  const files = texts.map((text, index) => ({
+    path: `skills/s${index}/SKILL.md`,
+    content: Buffer.from(text).toString("base64"),
+    isExecutable: false,
+  }));
+  return turnStartOf({
+    configuration: { commit: COMMIT, settings: { permissions: "all" }, files },
+  });
+}
+
+/** The texts that a turn sent to an agent carries, undefined for a file known by its digest only. */
+export function contentsOf(turn: SentTurnStart): (string | undefined)[] {
+  const contents = turn.configuration?.files.map((file) => file.content) ?? [];
+  return contents.map((content) => {
+    let text: string | undefined;
+    if (content !== undefined) {
+      text = Buffer.from(content, "base64").toString();
+    }
+    return text;
+  });
 }

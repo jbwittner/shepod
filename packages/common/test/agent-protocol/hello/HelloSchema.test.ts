@@ -51,4 +51,21 @@ describe("HelloSchema", () => {
     expect(HelloSchema.safeParse({ ...hello, missing: [...full, "a"] }).success).toBe(false);
     expect(HelloSchema.safeParse({ ...hello, missing: [`${longest}a`] }).success).toBe(false);
   });
+
+  it("accepts the contents the agent holds, as digests, no more than a profile has files", () => {
+    const hello = {
+      type: "hello",
+      agent: "demo",
+      protocolVersion: 3,
+      agentVersion: "0.0.0",
+      instanceId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    };
+    const digest = "a".repeat(64);
+    const accepts = (knownContents: string[]): boolean =>
+      HelloSchema.safeParse({ ...hello, knownContents }).success;
+
+    expect(accepts(Array<string>(200).fill(digest))).toBe(true);
+    expect(accepts(Array<string>(201).fill(digest))).toBe(false);
+    expect(accepts(["a"])).toBe(false);
+  });
 });

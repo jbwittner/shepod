@@ -11,6 +11,7 @@ import {
   MessageType,
   PROTOCOL_VERSION,
   readBearerToken,
+  type SentTurnStart,
   StandardCloseCode,
   TurnEventSchema,
   type TurnStart,
@@ -22,6 +23,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { errorCode } from "../database/error-code.ts";
 import type { AgentTurns } from "./agent-turns.ts";
 import type { AgentConnection, AgentRegistry } from "./registry.ts";
+import { SentContents } from "./sent-contents.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */
 const HELLO_TIMEOUT_MS = 5_000;
@@ -201,6 +203,7 @@ function answerHello(
     log("warn", "agent rejected: hello names another agent", { agent, named: hello.data.agent });
     ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
   } else {
+    const contents = new SentContents(hello.data.knownContents ?? []);
     const candidate: AgentConnection = {
       instanceId: hello.data.instanceId,
       agentVersion: hello.data.agentVersion,
@@ -212,7 +215,13 @@ function answerHello(
         if (ws.readyState !== WebSocket.OPEN) {
           throw new Error("socket not open");
         }
-        ws.send(JSON.stringify(message));
+        let sent: SentTurnStart | TurnStop;
+        if (message.type === MessageType.turnStart) {
+          sent = contents.reduce(message);
+        } else {
+          sent = message;
+        }
+        ws.send(JSON.stringify(sent));
       },
       close: (code: number, reason: string): void => {
         ws.close(code, reason);

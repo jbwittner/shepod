@@ -9,14 +9,17 @@ import {
   HttpStatus,
   log,
   MessageType,
+  type SentTurnStart,
   StandardCloseCode,
   type TurnEvent,
   type TurnStart,
   type TurnStop,
+  UNKNOWN_CONTENT_CLOSE_CODE,
 } from "@jbwittner/shepod-common";
 import WebSocket from "ws";
 
 import { AgentSecretEnv } from "../config/secrets.ts";
+import { KnownContents } from "./known-contents.ts";
 
 /** First delay before reconnecting, doubled after each failed attempt. */
 const MIN_RETRY_DELAY_MS = 1_000;
@@ -43,6 +46,8 @@ export type CoreConnectionOptions = {
 /** The agent's WebSocket to the core, reopened with a growing delay whenever it closes. */
 export class CoreConnection {
   readonly #options: CoreConnectionOptions;
+  /** Kept over the reconnections, so that an unstable network does not carry them again. */
+  readonly #contents = new KnownContents();
   #state: ConnectionState = {
     state: ConnectionStatus.disconnected,
     since: new Date().toISOString(),
@@ -104,7 +109,8 @@ export class CoreConnection {
       let errorBeforeClose: string | undefined;
 
       ws.on("open", () => {
-        ws.send(JSON.stringify(this.#options.hello()));
+        const hello: Hello = { ...this.#options.hello(), knownContents: this.#contents.digests };
+        ws.send(JSON.stringify(hello));
       });
 
       ws.on("message", (data) => {
@@ -155,7 +161,7 @@ export class CoreConnection {
       log("warn", "invalid message from the core ignored");
     } else if (message.data.type !== MessageType.welcome) {
       if (isWelcomed) {
-        this.#options.onMessage(message.data);
+        this.#give(ws, message.data);
       } else {
         log("warn", "turn message before the core's welcome ignored");
       }
@@ -164,6 +170,23 @@ export class CoreConnection {
       this.#retryDelay = MIN_RETRY_DELAY_MS;
       this.#setState(ConnectionStatus.connected, undefined);
       log("info", "connected to the core", { url: this.#options.url });
+    }
+  }
+
+  /** Gives a turn with all its contents; closes the connection when one lacks, which the next hello settles. */
+  #give(ws: WebSocket, message: SentTurnStart | TurnStop): void {
+    let complete: TurnStart | TurnStop | undefined;
+    if (message.type === MessageType.turnStart) {
+      try {
+        complete = this.#contents.complete(message);
+      } catch (error: unknown) {
+        ws.close(UNKNOWN_CONTENT_CLOSE_CODE, String(error));
+      }
+    } else {
+      complete = message;
+    }
+    if (complete !== undefined) {
+      this.#options.onMessage(complete);
     }
   }
 
