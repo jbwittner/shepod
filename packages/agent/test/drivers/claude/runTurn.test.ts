@@ -103,7 +103,7 @@ describe("ClaudeDriver.runTurn", () => {
     const profile = {
       settings: { ...SETTINGS, permissions: "read-only" as const },
       soul: "Be kind.",
-      folder: "/home/node/profile",
+      folder: "/home/node/.shepod/profile",
     };
     const { claude } = run({ messages: readRecording("text") }, { turn: { ...TURN, profile } });
     await settle();

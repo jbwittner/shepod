@@ -12,7 +12,7 @@ import {
 } from "@jbwittner/shepod-common";
 
 import type { ProfileStore } from "../profile/profile-store.ts";
-import type { AgentDriver, DriverTurn } from "./agent-driver.ts";
+import type { AgentDriver, DriverRules, DriverTurn } from "./agent-driver.ts";
 import { fitEvent } from "./fit-event.ts";
 
 /** Folder of the agent's home that holds one folder per conversation. */
@@ -46,6 +46,8 @@ export type TurnRunnerOptions = {
 /** A turn the core gave, until its driver has ended or was given up. */
 type Turn = {
   start: TurnStart;
+  /** The rules of the configuration the turn names, kept while it waits; undefined when it names none. */
+  rules: DriverRules | undefined;
   /** Aborted to ask the driver to stop. */
   controller: AbortController;
   /** False while the turn waits for the previous one of its conversation. */
@@ -76,12 +78,18 @@ export class TurnRunner {
 
   /** Runs this turn once the previous driver of its conversation has ended; ignored if already given. */
   start(start: TurnStart): void {
-    const { conversationId, turnId } = start;
+    const { conversationId, turnId, configurationId } = start;
     if (this.#turns.has(turnId)) {
       log("warn", "a turn given twice is ignored", { turnId });
     } else {
+      // Now: a newer configuration may come while the turn waits, and lift a restriction.
+      let rules: DriverRules | undefined;
+      if (configurationId !== undefined) {
+        rules = this.#options.profiles.rules;
+      }
       const turn: Turn = {
         start,
+        rules,
         controller: new AbortController(),
         isDriverStarted: false,
         hasEnded: false,
@@ -159,7 +167,10 @@ export class TurnRunner {
         mkdirSync(folder, { recursive: true });
         const driverTurn: DriverTurn = { conversationId, text, hasHistory, folder };
         if (configurationId !== undefined) {
-          driverTurn.profile = profiles.prepare();
+          if (turn.rules === undefined) {
+            throw new Error("The agent has received no configuration.");
+          }
+          driverTurn.profile = { ...turn.rules, folder: profiles.prepare() };
         }
         for await (const event of this.#options.driver.runTurn(driverTurn, signal)) {
           if (turn.isGivenUp) {

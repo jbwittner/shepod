@@ -22,13 +22,16 @@ import {
   ProfileFolder,
 } from "@jbwittner/shepod-common";
 
-/** Folder of the agent's home that holds its profile. Claude names the skills after it, as in "profile:java". */
+/** Folder of the agent's home that belongs to Shepod: what the owner of the disk keeps elsewhere is never touched. */
+const SHEPOD_FOLDER = ".shepod";
+
+/** Folder of Shepod's that holds the profile. Claude names the skills after it, as in "profile:java". */
 const PROFILE_FOLDER = "profile";
 
 /** The file that says who the agent is: it can read it there, but Claude receives it as instructions. */
 const SOUL_FILE = "SOUL.md";
 
-/** Start of the name of an old profile that is being removed. */
+/** Start of the name of what is to be removed: an old profile, or a file that was not put in its place. */
 const REMOVED_PREFIX = "removed-profile-";
 
 /** Permissions of the files, whatever the umask of the process. */
@@ -61,15 +64,23 @@ export function updateProfileFolder(
     const mode = isExecutable ? EXECUTABLE_MODE : FILE_MODE;
     wanted.set(path, { content: Buffer.from(content, "base64"), mode });
   }
-  const folder = join(home, PROFILE_FOLDER);
+  const shepodFolder = join(home, SHEPOD_FOLDER);
+  if (!isFolder(shepodFolder)) {
+    // A link would have Shepod write and delete elsewhere: only the link itself is removed.
+    rmSync(shepodFolder, { force: true });
+    mkdirSync(shepodFolder, { recursive: true });
+  }
+  const folder = join(shepodFolder, PROFILE_FOLDER);
   try {
     writeFolder(folder, wanted);
   } catch {
     // A command may have left what cannot be changed nor deleted: moved, it is no longer in the way.
-    const aside = join(home, `${REMOVED_PREFIX}${randomUUID()}`);
-    renameSync(folder, aside);
-    writeFolder(folder, wanted);
-    clearRemovedFolders(home);
+    renameSync(folder, join(shepodFolder, `${REMOVED_PREFIX}${randomUUID()}`));
+    try {
+      writeFolder(folder, wanted);
+    } finally {
+      clearRemovedFolders(home);
+    }
   }
   return folder;
 }
@@ -80,7 +91,7 @@ export function readProfileFolder(home: string): string[] {
   let size = 0;
   try {
     for (const name of Object.values(ProfileFolder)) {
-      for (const path of listFiles(join(home, PROFILE_FOLDER, name))) {
+      for (const path of listFiles(join(home, SHEPOD_FOLDER, PROFILE_FOLDER, name))) {
         const fileSize = lstatSync(path).size;
         const fits = contents.length < PROFILE_FILES_MAX && size + fileSize <= PROFILE_BYTES_MAX;
         if (fits) {
@@ -98,14 +109,28 @@ export function readProfileFolder(home: string): string[] {
 
 /** Removes the old profiles that could not be deleted before; what still cannot be is left. Never throws. */
 export function clearRemovedFolders(home: string): void {
+  const shepodFolder = join(home, SHEPOD_FOLDER);
+  let old: string[] = [];
   try {
-    const old = readdirSync(home).filter((name) => name.startsWith(REMOVED_PREFIX));
-    for (const name of old) {
-      rmSync(join(home, name), { recursive: true, force: true });
+    if (isFolder(shepodFolder)) {
+      old = readdirSync(shepodFolder).filter((name) => name.startsWith(REMOVED_PREFIX));
     }
   } catch (error: unknown) {
-    log("warn", "an old profile was not removed", { reason: String(error) });
+    log("warn", "the old profiles were not listed", { reason: String(error) });
   }
+  for (const name of old) {
+    // One at a time: what cannot be deleted does not keep the next ones.
+    try {
+      rmSync(join(shepodFolder, name), { recursive: true, force: true });
+    } catch (error: unknown) {
+      log("warn", "an old profile was not removed", { reason: String(error) });
+    }
+  }
+}
+
+/** Whether this path is a folder, and not a link to one; false when nothing is there. */
+function isFolder(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 }
 
 /** Removes what this folder holds in excess, then writes the files that are missing or different. */
@@ -117,12 +142,12 @@ function writeFolder(folder: string, wanted: ReadonlyMap<string, WantedFile>): v
     }
   }
   mkdirSync(folder, { recursive: true });
-  if (!lstatSync(folder).isDirectory()) {
+  if (!isFolder(folder)) {
     throw new Error("the profile is not a folder");
   }
   removeExcess(folder, "", folders, wanted);
   for (const [path, file] of wanted) {
-    writeFile(join(folder, path), file);
+    writeFile(folder, path, file);
   }
 }
 
@@ -145,27 +170,32 @@ function removeExcess(
   }
 }
 
-/** Writes this file unless it is already right; replaced in one step, since a turn may be reading it. */
-function writeFile(path: string, { content, mode }: WantedFile): void {
+/** Writes this file of the folder unless it is already right; replaced in one step, since a turn may be reading it. */
+function writeFile(folder: string, name: string, { content, mode }: WantedFile): void {
+  const path = join(folder, name);
   const stats: Stats | undefined = lstatSync(path, { throwIfNoEntry: false });
   const isRight =
     stats?.size === content.length &&
     (stats.mode & PERMISSION_BITS) === mode &&
     readFileSync(path).equals(content);
   if (!isRight) {
-    const temporary = `${path}.${randomUUID()}`;
+    // Beside the profile: a longer name than the file's own could be refused by the disk.
+    const temporary = join(dirname(folder), `${REMOVED_PREFIX}${randomUUID()}`);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(temporary, content);
-    chmodSync(temporary, mode);
-    renameSync(temporary, path);
+    try {
+      writeFileSync(temporary, content);
+      chmodSync(temporary, mode);
+      renameSync(temporary, path);
+    } finally {
+      rmSync(temporary, { force: true });
+    }
   }
 }
 
 /** The files of this folder at any depth, without following a link; none when it is not a folder. */
 function listFiles(folder: string): string[] {
   const files: string[] = [];
-  const stats = lstatSync(folder, { throwIfNoEntry: false });
-  if (stats?.isDirectory() === true) {
+  if (isFolder(folder)) {
     const entries: Dirent[] = readdirSync(folder, { withFileTypes: true });
     for (const entry of entries) {
       const path = join(folder, entry.name);

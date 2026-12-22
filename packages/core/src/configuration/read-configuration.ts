@@ -49,6 +49,9 @@ const ROOT_FOLDER = ".";
 /** What separates the folders of a path in Git. */
 const SEPARATOR = "/";
 
+/** The characters that Claude Code replaces by a dash in the name of a skill: two names may become one. */
+const REPLACED_CHARACTERS = /[^a-z0-9_-]/gi;
+
 /** The start of a path that leaves the folder it is relative to. */
 const PARENT_FOLDER = "..";
 
@@ -329,7 +332,8 @@ async function readContent(tree: KnownTree, files: AgentFiles): Promise<AgentCon
     const document = skillFiles.files.filter((file) => file.path === documentPath);
     const [buffer] = await tree.read(document);
     const skill = readSkill(skillFiles.folder, readText(documentPath, buffer ?? Buffer.alloc(0)));
-    claimName(skillFolders, skill.name, skillFiles.folder, "skill");
+    const claudeName = skill.name.replace(REPLACED_CHARACTERS, "-");
+    claimName(skillFolders, claudeName, skillFiles.folder, "skill");
     content.skills.push(skill);
     for (const file of skillFiles.files) {
       content.files.push(toProfileFile(skill, file, tree.base64(file)));

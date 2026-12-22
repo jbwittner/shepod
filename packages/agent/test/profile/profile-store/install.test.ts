@@ -15,7 +15,7 @@ describe("ProfileStore.install", () => {
     const home = temporaryHome();
     new ProfileStore(home).install(configurationMessage({ java: "Java" }));
 
-    expect(readFileSync(join(home, "profile/skills/java/SKILL.md"), "utf8")).toBe("Java");
+    expect(readFileSync(join(home, ".shepod/profile/skills/java/SKILL.md"), "utf8")).toBe("Java");
   });
 
   it("completes a file known by its digest, from the previous configuration or from the disk", () => {
@@ -23,11 +23,11 @@ describe("ProfileStore.install", () => {
     const store = new ProfileStore(home);
     store.install(configurationMessage({ java: "Java", old: "Old" }));
     store.install(configurationMessage({ java: "Java" }, ["java"]));
-    expect(existsSync(join(home, "profile/skills/old"))).toBe(false);
+    expect(existsSync(join(home, ".shepod/profile/skills/old"))).toBe(false);
 
     const restarted = new ProfileStore(home);
     restarted.install(configurationMessage({ java: "Java", copy: "Java" }, ["java", "copy"]));
-    expect(readFileSync(join(home, "profile/skills/copy/SKILL.md"), "utf8")).toBe("Java");
+    expect(readFileSync(join(home, ".shepod/profile/skills/copy/SKILL.md"), "utf8")).toBe("Java");
   });
 
   it("throws for a content it does not hold, and keeps the configuration it had", () => {

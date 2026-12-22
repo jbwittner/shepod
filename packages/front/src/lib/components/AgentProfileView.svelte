@@ -4,7 +4,7 @@
   import AgentMarkdown from "#lib/components/AgentMarkdown.svelte";
   import { describeSettings } from "#lib/configuration.ts";
 
-  /** What an agent receives with each message. */
+  /** What an agent receives. */
   let { profile }: { profile: AgentProfile } = $props();
 
   const settings = $derived(describeSettings(profile.settings));

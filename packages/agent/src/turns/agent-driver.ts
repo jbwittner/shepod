@@ -1,10 +1,14 @@
 import type { AgentEvent, AgentSettings } from "@jbwittner/shepod-common";
 
-/** What an agent's profile asks for during a turn. */
-export type DriverProfile = {
+/** What a configuration imposes on a turn. */
+export type DriverRules = {
   settings: AgentSettings;
   /** The content of SOUL.md; undefined when there is none. */
   soul: string | undefined;
+};
+
+/** What an agent's profile asks for during a turn. */
+export type DriverProfile = DriverRules & {
   /** Holds the skills and the sub-agents, on the agent's disk. */
   folder: string;
 };

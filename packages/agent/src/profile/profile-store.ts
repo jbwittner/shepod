@@ -7,7 +7,7 @@ import {
   type ProfileFile,
 } from "@jbwittner/shepod-common";
 
-import type { DriverProfile } from "../turns/agent-driver.ts";
+import type { DriverRules } from "../turns/agent-driver.ts";
 import { readProfileFolder, updateProfileFolder } from "./profile-folder.ts";
 
 /** The last configuration received, with all its contents. */
@@ -37,6 +37,16 @@ export class ProfileStore {
   /** What the agent holds, for its hello: the core does not send these contents again. */
   get digests(): string[] {
     return [...this.#contents.keys()];
+  }
+
+  /** The settings and SOUL.md of the last configuration received; undefined before the first. */
+  get rules(): DriverRules | undefined {
+    let rules: DriverRules | undefined;
+    if (this.#installed !== undefined) {
+      const { settings, soul } = this.#installed;
+      rules = { settings, soul };
+    }
+    return rules;
   }
 
   /** True when this configuration is the last one received. */
@@ -70,12 +80,12 @@ export class ProfileStore {
     }
   }
 
-  /** The profile for a turn that starts now, its files put back as they were received; throws when that fails. */
-  prepare(): DriverProfile {
+  /** The profile's folder for a turn that starts now, its files put back as received; throws when that fails. */
+  prepare(): string {
     if (this.#installed === undefined) {
       throw new Error("The agent has received no configuration.");
     }
-    const { settings, soul, files } = this.#installed;
-    return { settings, soul, folder: updateProfileFolder(this.#home, soul, files) };
+    const { soul, files } = this.#installed;
+    return updateProfileFolder(this.#home, soul, files);
   }
 }

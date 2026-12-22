@@ -29,6 +29,10 @@ describe("listComponents", () => {
     ]);
 
     expect(listComponents(folder)).toEqual(["skill profile:b"]);
+    // An invisible mark that some editors write first.
+    const marked = "\uFEFF---\nname: c\nuser-invocable: false\n---\n";
+    const other = [profileFile("skills/c/SKILL.md", marked)];
+    expect(listComponents(updateProfileFolder(temporaryHome(), undefined, other))).toEqual([]);
   });
 
   it("gives nothing for a profile without skills, or a folder that is not there", () => {

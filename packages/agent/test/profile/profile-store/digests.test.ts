@@ -19,7 +19,7 @@ describe("ProfileStore.digests", () => {
   it("finds the contents again on the disk after a restart, except those that were changed", () => {
     const home = temporaryHome();
     new ProfileStore(home).install(configurationMessage({ a: "a", b: "b" }));
-    writeFileSync(join(home, "profile/skills/b/SKILL.md"), "changed");
+    writeFileSync(join(home, ".shepod/profile/skills/b/SKILL.md"), "changed");
 
     const { digests } = new ProfileStore(home);
     expect(digests).toContain(digestOf("a"));

@@ -22,7 +22,7 @@ describe("profileOptions", () => {
       maxTurns: 12,
       description: "Java",
     };
-    const profile = { settings, soul: "Be kind.", folder: "/home/node/profile" };
+    const profile = { settings, soul: "Be kind.", folder: "/home/node/.shepod/profile" };
 
     expect(profileOptions(profile, FOLDER)).toStrictEqual({
       settingSources: ["project"],
@@ -32,7 +32,7 @@ describe("profileOptions", () => {
         append: "Be kind.",
         snapshot: false,
       },
-      plugins: [{ type: "local", path: "/home/node/profile" }],
+      plugins: [{ type: "local", path: "/home/node/.shepod/profile" }],
       model: "claude-opus-5-6",
       effort: "high",
       maxTurns: 12,

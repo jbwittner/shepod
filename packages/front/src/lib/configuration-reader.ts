@@ -85,7 +85,7 @@ export class ConfigurationReader {
     return isAnswered;
   }
 
-  /** Shows this agent as chosen, then what it receives with each message. Never throws. */
+  /** Shows this agent as chosen, then what it receives. Never throws. */
   async choose(name: string): Promise<void> {
     this.askedProfile += 1;
     const number = this.askedProfile;

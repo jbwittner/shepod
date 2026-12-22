@@ -96,7 +96,7 @@ export const ConfigurationCheckSchema = z.strictObject({
   configuration: ConfigurationSchema,
 });
 
-/** Response of GET /api/configuration/agents/<name>: what this agent receives with each turn. */
+/** Response of GET /api/configuration/agents/<name>: what this agent receives. */
 export const AgentProfileSchema = z.strictObject({
   /** Any text, as in ConfiguredAgentSchema. */
   name: z.string().max(CONFIGURED_NAME_MAX_LENGTH),

@@ -166,7 +166,7 @@ A turn already running keeps its settings and its `SOUL.md`, but its skill files
 ### What the agent receives
 
 - **The core pushes the profile and its skills apart from the turns:** when the agent connects, then each time a new version changes something for this agent. A turn only names the configuration it must run with. Everything travels on the WebSocket the agent already keeps open; the agent never contacts the repository.
-- **The agent installs them on its disk, where they stay,** like Claude Code's own folder: `~/profile/` holds `SOUL.md`, `skills/` and `agents/`. They are found again after a restart of the agent, if its disk is kept.
+- **The agent installs them on its disk, where they stay,** like Claude Code's own folder: `~/.shepod/profile/` holds `SOUL.md`, `skills/` and `agents/`. They are found again after a restart of the agent, if its disk is kept. Nothing else belongs in `~/.shepod/`, and each agent needs a home folder of its own.
 - **A content travels only when the agent does not hold it,** since an agent may run on a VPS with a slow or unstable connection. Each file comes with the digest of its content, and the agent's `hello` gives the digests of what is on its disk. The settings and `SOUL.md`, which are small, come with each configuration message _(my call)_. An agent that lacks a content or a configuration closes the connection, and its next `hello` settles it.
 - **The protocol gets a new version.** Once a repository is configured, an agent of an older version gets no turn and shows as "needs updating": it would ignore the restrictions.
 - **Before each turn, the agent puts its files back as Git has them** _(my call)_: Git stays the source of truth, and a change made by an agent lasts until the next turn at most. The turns that run in parallel share these files.
@@ -290,7 +290,7 @@ Each step is a pull request of its own, useful alone.
 - A profile's `skills/` folder holds only its own skills; `shepod.yaml` assigns the shared ones.
 - The core reaches the Git host, and holds an access to the configuration repository only: to read, and to write when proposals are wanted.
 - `propose_change` joins the harness tools `show_file` and `ask_user`. It is a request from an agent to the core, so it brings that part of the request → response layer of milestone 2b.
-- The agent keeps its profile on its disk, in `~/profile/`. Its `/readyz` still requires `SHEPOD_CLAUDE_OAUTH_TOKEN`, until a second SDK exists.
+- The agent keeps its profile on its disk, in `~/.shepod/profile/`. Its `/readyz` still requires `SHEPOD_CLAUDE_OAUTH_TOKEN`, until a second SDK exists.
 
 ## Left to the builder
 

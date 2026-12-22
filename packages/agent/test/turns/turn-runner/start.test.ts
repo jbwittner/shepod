@@ -10,6 +10,7 @@ import {
   FIRST,
   OTHER,
   SECOND,
+  SETTINGS,
   settle,
   THIRD,
   turnStart,
@@ -59,7 +60,7 @@ describe("TurnRunner.start", () => {
     const { runner, driver, home, profiles } = createRunner();
     const configuration = { ...configurationMessage({ java: "skill" }), soul: "Be kind." };
     profiles.install(configuration);
-    const skill = join(home, "profile/skills/java/SKILL.md");
+    const skill = join(home, ".shepod/profile/skills/java/SKILL.md");
     writeFileSync(skill, "changed by an earlier turn");
 
     runner.start(turnStart({ configurationId: configuration.id }));
@@ -73,12 +74,33 @@ describe("TurnRunner.start", () => {
         permissions: "all",
       },
       soul: "Be kind.",
-      folder: join(home, "profile"),
+      folder: join(home, ".shepod/profile"),
     });
     expect(readFileSync(skill, "utf8")).toBe("skill");
     driver.runs[0]?.end();
     await settle();
     expect(readFileSync(skill, "utf8")).toBe("skill");
+  });
+
+  it("keeps the rules of the configuration a turn names, when another comes while it waits", async () => {
+    const { runner, driver, profiles } = createRunner();
+    const restricted = {
+      ...configurationMessage({ java: "old" }),
+      settings: { ...SETTINGS, permissions: "read-only" as const },
+      soul: "Be careful.",
+    };
+    profiles.install(restricted);
+    runner.start(FIRST);
+    runner.start({ ...SECOND, configurationId: restricted.id });
+    await settle();
+    profiles.install({ ...configurationMessage({ java: "new" }), soul: "Be bold." });
+    driver.runs[0]?.end();
+    await settle();
+
+    expect(driver.runs[1]?.turn.profile).toMatchObject({
+      settings: { permissions: "read-only" },
+      soul: "Be careful.",
+    });
   });
 
   it("gives no profile to a turn that names none, even if one is installed", async () => {

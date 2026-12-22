@@ -21,13 +21,14 @@ describe("readProfileFolder", () => {
   it("gives nothing without a profile, or when its folder is not one", () => {
     const home = temporaryHome();
     expect(readProfileFolder(home)).toEqual([]);
-    writeFileSync(join(home, "profile"), "a file");
+    mkdirSync(join(home, ".shepod"));
+    writeFileSync(join(home, ".shepod/profile"), "a file");
     expect(readProfileFolder(home)).toEqual([]);
   });
 
   it("follows no link, and stops at the bounds of a profile", () => {
     const home = temporaryHome();
-    const skills = join(home, "profile", "skills");
+    const skills = join(home, ".shepod/profile", "skills");
     mkdirSync(skills, { recursive: true });
     writeFileSync(join(home, "secret"), "secret");
     symlinkSync(join(home, "secret"), join(skills, "link"));

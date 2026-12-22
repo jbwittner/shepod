@@ -14,7 +14,7 @@ export const AgentResultKind = { ready: "ready", refused: "refused" } as const;
 /** An explanation for the user. */
 const MessageSchema = z.string().max(API_ERROR_MESSAGE_MAX_LENGTH);
 
-/** What an agent receives with each turn, and what the front end shows of it. */
+/** What an agent receives, and what the front end shows of it. */
 const AgentContentSchema = z.strictObject({
   settings: AgentSettingsSchema,
   soul: z.string().max(SOUL_MAX_LENGTH).optional(),

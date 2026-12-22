@@ -286,6 +286,13 @@ describe("readConfiguration", () => {
         "b/SKILL.md": skillDocument("Java"),
       }),
     ).rejects.toThrow("`a` and `b` both hold a skill named `Java`");
+    // Claude Code writes both names in the same way.
+    await expect(
+      contentOf("{ profile: base, skills: [a, b] }", {
+        "a/SKILL.md": skillDocument("java.web"),
+        "b/SKILL.md": skillDocument("java-web"),
+      }),
+    ).rejects.toThrow("`a` and `b` both hold a skill named `java-web`");
   });
 
   it("refuses two sub-agents of the same name", async () => {

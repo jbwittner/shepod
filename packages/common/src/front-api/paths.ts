@@ -37,7 +37,7 @@ export const ConversationPath = {
 
 /** Paths of one agent's configuration; given ":name", they are the core's route patterns. */
 export const ConfigurationPath = {
-  /** Path that reads what the agent receives with each turn (GET). */
+  /** Path that reads what the agent receives (GET). */
   agentProfile(name: string): string {
     return `${CorePath.configuration}/agents/${name}`;
   },

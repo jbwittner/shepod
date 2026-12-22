@@ -32,7 +32,7 @@ describe("updateProfileFolder", () => {
       profileFile("skills/java/logo.png", image),
     ]);
 
-    expect(folder).toBe(join(home, "profile"));
+    expect(folder).toBe(join(home, ".shepod/profile"));
     expect(readFileSync(join(folder, "SOUL.md"), "utf8")).toBe("Be kind.");
     expect(readFileSync(join(folder, SKILL), "utf8")).toBe("# é");
     expect(readFileSync(join(folder, "skills/java/logo.png"))).toEqual(image);
@@ -97,9 +97,54 @@ describe("updateProfileFolder", () => {
     expect(existsSync(join(folder, "cache"))).toBe(false);
 
     const other = temporaryHome();
-    writeFileSync(join(other, "profile"), "a file");
+    mkdirSync(join(other, ".shepod"));
+    writeFileSync(join(other, ".shepod/profile"), "a file");
     updateProfileFolder(other, undefined, files);
-    expect(readFileSync(join(other, "profile", SKILL), "utf8")).toBe("new");
+    expect(readFileSync(join(other, ".shepod/profile", SKILL), "utf8")).toBe("new");
+  });
+
+  it("leaves alone what the owner of the disk keeps in a folder of the same name", () => {
+    const home = temporaryHome();
+    mkdirSync(join(home, "profile"));
+    writeFileSync(join(home, "profile/mine.txt"), "mine");
+
+    updateProfileFolder(home, "Be kind.", []);
+
+    expect(readFileSync(join(home, "profile/mine.txt"), "utf8")).toBe("mine");
+  });
+
+  it("does not follow a link in place of its own folder", () => {
+    const home = temporaryHome();
+    const outside = join(home, "outside");
+    mkdirSync(join(outside, "profile"), { recursive: true });
+    writeFileSync(join(outside, "profile/mine.txt"), "mine");
+    symlinkSync(outside, join(home, ".shepod"));
+
+    const folder = updateProfileFolder(home, "Be kind.", []);
+
+    expect(readFileSync(join(folder, "SOUL.md"), "utf8")).toBe("Be kind.");
+    expect(readdirSync(join(outside, "profile"))).toEqual(["mine.txt"]);
+  });
+
+  it("writes a file whose name is as long as the disk accepts", () => {
+    const home = temporaryHome();
+    const path = `skills/java/${"n".repeat(250)}.md`;
+
+    const folder = updateProfileFolder(home, undefined, [profileFile(path, "x")]);
+
+    expect(readFileSync(join(folder, path), "utf8")).toBe("x");
+  });
+
+  it("leaves no old folder behind when the disk goes on refusing", () => {
+    const home = temporaryHome();
+    const files = [profileFile(`skills/java/${"n".repeat(300)}`, "x")];
+    updateProfileFolder(home, "Be kind.", []);
+
+    expect(() => updateProfileFolder(home, undefined, files)).toThrow("ENAMETOOLONG");
+    expect(() => updateProfileFolder(home, undefined, files)).toThrow("ENAMETOOLONG");
+
+    const names = readdirSync(join(home, ".shepod"));
+    expect(names.filter((name) => name !== "profile")).toEqual([]);
   });
 
   it("refuses a path that leaves the folder, and writes nothing", () => {
@@ -109,6 +154,6 @@ describe("updateProfileFolder", () => {
     expect(() => updateProfileFolder(home, undefined, files)).toThrow(
       "a file of the profile is misplaced",
     );
-    expect(existsSync(join(home, "profile"))).toBe(false);
+    expect(existsSync(join(home, ".shepod/profile"))).toBe(false);
   });
 });

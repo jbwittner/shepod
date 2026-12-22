@@ -26,12 +26,18 @@ describe("ProfileSettingsSchema", () => {
     },
   );
 
-  it.each(["opus", "sonnet", "opus[1m]", "default", "claude-opus", "gpt-5", "claude-opus-5 --x"])(
-    "refuses %s, which is not the full name of a model",
-    (model) => {
-      expect(isAccepted({ model })).toBe(false);
-    },
-  );
+  it.each([
+    "opus",
+    "claude-3-5-sonnet-latest",
+    "sonnet",
+    "opus[1m]",
+    "default",
+    "claude-opus",
+    "gpt-5",
+    "claude-opus-5 --x",
+  ])("refuses %s, which is not the full name of a model", (model) => {
+    expect(isAccepted({ model })).toBe(false);
+  });
 
   it("keeps every setting", () => {
     const settings = {

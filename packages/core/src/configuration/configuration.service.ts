@@ -196,7 +196,7 @@ export class ConfigurationService {
     return view;
   }
 
-  /** What this agent receives with each turn, in detail; undefined when it has nothing usable. */
+  /** What this agent receives, in detail; undefined when it has nothing usable. */
   profileOf(agent: string): AgentProfile | undefined {
     let profile: AgentProfile | undefined;
     const result = this.#find(agent)?.result;

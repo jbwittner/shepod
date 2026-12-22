@@ -1,6 +1,6 @@
 # Profiles and skills
 
-A Git repository of yours can give each agent a **profile** (who it is, its model, its limits) and **skills** (what it knows how to do). The core reads it and sends each agent its own part, when it connects and when it changes. The agent installs it on its disk, in `~/profile/`: `SOUL.md`, `skills/` and `agents/`. Do not edit these files there: the agent puts them back as Git has them before each message. A pushed change applies from the next message, in existing conversations too, without a restart. The reasons are in the [design](specs/2026-12-22-profiles-design.md).
+A Git repository of yours can give each agent a **profile** (who it is, its model, its limits) and **skills** (what it knows how to do). The core reads it and sends each agent its own part, when it connects and when it changes. The agent installs it on its disk, in `~/.shepod/profile/`: `SOUL.md`, `skills/` and `agents/`. Do not edit these files there: the agent puts them back as Git has them before each message. A pushed change applies from the next message, in existing conversations too, without a restart. The reasons are in the [design](specs/2026-12-22-profiles-design.md).
 
 Without a repository, every agent keeps the default settings.
 
@@ -52,7 +52,7 @@ agents:
 - **Every agent must be listed.** One that is not takes no message. Its `profile` is required, `skills` is optional.
 - **A skill folder** is one skill, when it holds a `SKILL.md`, or a group: each direct subfolder that holds a `SKILL.md` is then a skill.
 - **Skills in the profile's own `skills/` folder** are given without being listed.
-- Two different skills with the same name for one agent are an error.
+- Two different skills with the same name for one agent are an error. So are `java.web` and `java-web`, which Claude Code names in the same way.
 
 ### A profile
 

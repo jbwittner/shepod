@@ -73,7 +73,7 @@ export async function checkRepository(fetcher: Fetcher): Promise<CheckResult> {
   return result;
 }
 
-/** What this agent receives with each message; undefined when it has nothing usable, or the core does not answer. */
+/** What this agent receives; undefined when it has nothing usable, or the core does not answer. */
 export async function readAgentProfile(
   name: string,
   fetcher: Fetcher,

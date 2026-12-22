@@ -14,8 +14,8 @@ const SUBAGENT_LABEL = "sub-agent";
 /** The file that makes a folder a skill. */
 const SKILL_FILE = "SKILL.md";
 
-/** The header of a Markdown file. */
-const HEADER = /^---\r?\n[\s\S]*?\n---/;
+/** The header of a Markdown file, after the invisible mark that some editors write first. */
+const HEADER = /^\uFEFF?---\r?\n[\s\S]*?\n---/;
 
 /** A skill that only the model may call: Claude Code loads it, but does not announce it. */
 const HIDDEN_FROM_USER = /^["']?user-invocable["']?\s*:(?!\s*["']?true\b)/im;
