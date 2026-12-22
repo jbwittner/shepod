@@ -41,11 +41,19 @@ With Docker Compose, `compose.yaml` also reads `SHEPOD_HTTP_PORT` (the core's ho
 
 ## Endpoints
 
-| Port | Server | Endpoints                                                                                                                                   |
-| ---- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 8080 | core   | `GET /livez`, `GET /readyz`, `POST`, `GET` and `DELETE /api/session`, `GET /api/agents`, the conversations' routes below, and the front end |
-| 8081 | core   | the agents' WebSocket, authenticated by `Authorization: Bearer <core token>`, then a `hello` message                                        |
-| 8082 | agent  | `GET /livez`, `GET /readyz`, and `GET /status` with the agent's core token; `/status` reports the last refusal                              |
+| Port | Server | Endpoints                                                                                                                                                           |
+| ---- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8080 | core   | `GET /livez`, `GET /readyz`, `POST`, `GET` and `DELETE /api/session`, `GET /api/agents`, the configuration's and the conversations' routes below, and the front end |
+| 8081 | core   | the agents' WebSocket, authenticated by `Authorization: Bearer <core token>`, then a `hello` message                                                                |
+| 8082 | agent  | `GET /livez`, `GET /readyz`, and `GET /status` with the agent's core token; `/status` reports the last refusal                                                      |
+
+The configuration's routes, on port 8080, all read-only:
+
+| Route                                  | Answer                                                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/configuration`               | the repository, the version in use, the last check, and each agent with its profile, skill folders and error        |
+| `POST /api/configuration/check`        | checks the repository now, and answers once done: `new_version`, `unchanged` or `failed`, with the configuration    |
+| `GET /api/configuration/agents/<name>` | what this agent receives with each message: settings, `SOUL.md`, skills, sub-agents; 404 when it has nothing usable |
 
 The conversations' routes, on port 8080:
 
@@ -58,7 +66,7 @@ The conversations' routes, on port 8080:
 | `POST /api/conversations/<id>/stop`  | 202, even when that turn is not running; body: `turnId`                                  |
 | `GET /api/conversations/<id>/events` | the events as server-sent events: the past ones after `Last-Event-ID`, then the new ones |
 
-- They answer 400 to an invalid body or id, 404 for an unknown conversation or agent, 409 with a `code` when the agent cannot take the message (`agent_offline`, `agent_not_ready`, `agent_needs_update`), and 503 while Postgres is unavailable. A message answered with 400, 404 or 409 is not stored.
+- They answer 400 to an invalid body or id, 404 for an unknown conversation or agent, 409 with a `code` when the agent cannot take the message (`agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured`), and 503 while Postgres is unavailable. A message answered with 400, 404 or 409 is not stored.
 - The body of a request to `/api/conversations*` is limited to about 121 kB, enough for a message of 20,000 characters however JSON writes them; a longer body is answered 413. The other routes accept 100 kB.
 - The event stream sends a comment every 15 seconds, so that no proxy closes it, and asks nginx not to buffer it (`X-Accel-Buffering: no`). The core ends it at shutdown, when Postgres fails during the replay, and for a browser more than 1 MiB late: the browser reconnects from the last event it received.
 - `/livez`, `/readyz`, the front end's files and the sign-in (`POST /api/session`) need no session; every other `/api` route answers 401 without the session cookie. Every write (`POST`, `DELETE`…) answers 403 unless its `Origin` header names the host it was sent to.

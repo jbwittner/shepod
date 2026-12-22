@@ -82,7 +82,7 @@ const EXPLANATIONS: readonly (readonly [RegExp, string])[] = [
   ],
   [/returned error: \d+/i, "The Git host answered with an error."],
   [
-    /could not resolve|failed to connect|couldn't connect|connection (refused|reset)/i,
+    /could not resolve|failed to connect|couldn't connect|connection (refused|reset|was non-properly)|empty reply|syscall/i,
     "The Git host cannot be reached.",
   ],
   [/certificate|ssl/i, "The certificate of the Git host is not trusted."],

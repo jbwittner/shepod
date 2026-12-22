@@ -1,0 +1,115 @@
+# Profiles and skills
+
+A Git repository of yours can give each agent a **profile** (who it is, its model, its limits) and **skills** (what it knows how to do). The core reads it and sends each agent its own part with every message. A pushed change applies from the next message, in existing conversations too, without a restart. The reasons are in the [design](specs/2026-12-22-profiles-design.md).
+
+Without a repository, every agent keeps the default settings.
+
+## Protect the repository first
+
+**Whoever can push to the followed branch controls the agents,** and what they run with their secrets. Before you connect the repository:
+
+- protect its branch on your Git host: a pull request and an approval for every change;
+- never write a secret in it: its content is stored in Postgres and sent to the model;
+- give no agent write access to it.
+
+## Write the repository
+
+```
+my-shepod-config/
+├── shepod.yaml
+├── profiles/
+│   ├── dev-java/
+│   │   ├── profile.yaml
+│   │   ├── SOUL.md
+│   │   ├── agents/reviewer.md
+│   │   └── skills/release-notes/SKILL.md
+│   └── auditor/
+│       ├── profile.yaml
+│       └── SOUL.md
+└── skills/
+    ├── java/
+    │   ├── conventions/SKILL.md
+    │   └── migrations/SKILL.md
+    └── user-stories/SKILL.md
+```
+
+Only `shepod.yaml` has a fixed place, at the root. It says which folders each agent uses, and one folder can serve several agents:
+
+```yaml
+version: 1
+agents:
+  dev-java:
+    profile: profiles/dev-java
+    skills: [skills/java]
+  auditor:
+    profile: profiles/auditor
+    skills: [skills/java, skills/user-stories]
+  demo: {} # default settings, no skill
+```
+
+- **The names** are those of `SHEPOD_CORE_TOKENS`. The file creates no agent: [add it](installation.md#add-an-agent) first.
+- **Every agent must be listed.** One that is not takes no message; `demo: {}` gives the default settings.
+- **A skill folder** is one skill, when it holds a `SKILL.md`, or a group: each direct subfolder that holds a `SKILL.md` is then a skill.
+- **Skills in the profile's own `skills/` folder** are given without being listed.
+- Two different skills with the same name for one agent are an error.
+
+### A profile
+
+| File           | Content                                                                  |
+| -------------- | ------------------------------------------------------------------------ |
+| `profile.yaml` | the settings below; required, even empty                                 |
+| `SOUL.md`      | who the agent is, added to Claude Code's instructions; 20,000 characters |
+| `agents/*.md`  | sub-agents, in Claude Code's format                                      |
+| `skills/`      | skills of this profile only                                              |
+
+```yaml
+# profiles/auditor/profile.yaml
+description: Reviews the Java code
+model: opus
+effort: high
+maxTurns: 40
+permissions: read-only
+```
+
+| Setting       | Values                                             | When absent           |
+| ------------- | -------------------------------------------------- | --------------------- |
+| `description` | shown on the agent's card, 200 characters          | none                  |
+| `model`       | a model name or alias of Claude Code               | Claude Code's default |
+| `effort`      | `low`, `medium`, `high`, `xhigh` or `max`          | Claude Code's default |
+| `maxTurns`    | 1 to 1,000: the model's steps for one message      | no limit              |
+| `permissions` | `all`, or `read-only`: no command, no written file | `all`                 |
+
+- **An unknown setting is an error,** so that a typo never disables a limit.
+- **A `read-only` agent** reads files and the web, and nothing else: no command, no written file, no hook, neither by itself nor through a sub-agent or a skill. A skill that runs a script does not work with it.
+- **A sub-agent** accepts only `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns` and `skills`.
+- **Limits:** 1 MiB and 200 files of profile and skills per agent. A symbolic link or a submodule in a folder in use is an error.
+
+## Connect it to Shepod
+
+With Docker Compose, add these lines to `.env`:
+
+```bash
+SHEPOD_CONFIG_REPOSITORY_URL=https://github.com/me/my-shepod-config.git
+SHEPOD_CONFIG_REPOSITORY_TOKEN=<the token>
+```
+
+- **The token** is needed only for a private repository. On GitHub, create a fine-grained personal access token limited to this repository, with "Contents: Read-only". It stays in the core, and never reaches an agent.
+- **Another branch** than `main` goes in `SHEPOD_CONFIG_REPOSITORY_BRANCH`.
+- Any Git host works, over HTTPS only. For a host with its own certificate authority, mount its certificate in the core and give its path in `GIT_SSL_CAINFO`.
+
+Then run `docker compose up -d`. If your `compose.yaml` is older than this guide, first [update it](installation.md#run-the-published-images). Update the agents too: once a repository is set, an agent too old to apply a profile takes no message and shows "needs updating".
+
+## Check it in the application
+
+The "Configuration" page shows what the core read: the commit, each agent with its folders, and the errors to fix. Choose an agent to read its settings, its `SOUL.md` and its skills. Nothing is changed there: change it in Git.
+
+The core checks the repository every minute. "Fetch" checks it at once.
+
+| Case                                               | Effect                                                          |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| `shepod.yaml` is missing or wrong                  | no agent takes a message                                        |
+| an agent's profile or skill is wrong or missing    | this agent only takes no message; the page and its card say why |
+| the Git host does not answer, or refuses the token | the last version read stays in use, after a restart too         |
+| the repository was never read                      | no agent takes a message until it is                            |
+
+A wrong agent stops rather than running with the default settings: a typo would otherwise give a `read-only` agent every right. A message already being answered goes on with the version it started with.

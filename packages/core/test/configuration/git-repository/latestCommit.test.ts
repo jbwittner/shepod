@@ -53,6 +53,25 @@ describe("GitRepository.latestCommit", () => {
     expect(given).not.toContain(Buffer.from(`x-access-token:${TOKEN}`).toString("base64"));
   });
 
+  it.each([
+    ["GnuTLS recv error (-110): The TLS connection was non-properly terminated."],
+    ["Empty reply from server"],
+    ["OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to git.example.test:443"],
+    ["Recv failure: Connection reset by peer"],
+  ])("says that the host cannot be reached when Git says: %s", async (words) => {
+    const folder = mkdtempSync(join(tmpdir(), "shepod-fake-git-"));
+    const program = join(folder, "git");
+    writeFileSync(program, `#!/bin/sh\necho "fatal: unable to access: ${words}" >&2\nexit 128\n`);
+    chmodSync(program, 0o755);
+    vi.stubEnv("PATH", `${folder}:${process.env["PATH"] ?? ""}`);
+    const url = "https://git.example.test/config.git";
+    const repository = new GitRepository({ url, branch: "main", token: undefined });
+
+    await expect(repository.latestCommit(NO_LIMIT)).rejects.toThrow(
+      "The Git host cannot be reached.",
+    );
+  });
+
   it("explains a refused token, without quoting it", async () => {
     const host = await startGitHost({ token: "another" });
     const repository = new GitRepository({ url: host.url, branch: "main", token: TOKEN });

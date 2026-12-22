@@ -65,6 +65,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `config/`: environment variables, secrets and what is read from them;
   - `database/` (core): the TypeORM module, the connector and the Postgres health check;
   - `agents/` (core): the agents' registry, their WebSocket server and the turns given to them; `core-connection/` (agent): the WebSocket to the core and the `hello`;
+  - `configuration/` (core): the Git repository of the profiles and skills, its validation, and the version in use; its TypeORM store is in `database/`;
   - `conversations/` (core): the rules of the conversations, the store's interface and the event stream; the TypeORM store is in `database/`;
   - `turns/` (agent): the `AgentDriver` interface and the `TurnRunner`, common to every SDK; `drivers/` (agent): one driver per SDK, only Claude's today;
   - logs and HTTP status codes come from the `common` module.
@@ -72,10 +73,14 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**;
   - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
   - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
+- **Profiles and skills** ([docs/profiles.md](docs/profiles.md)):
+  - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in `turn_start`, and nothing about the others;
+  - an agent whose configuration is wrong takes no message: never fall back to the default settings, which would give a `read-only` agent every right.
 - **Claude driver** (`packages/agent/src/drivers/`):
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;
   - `claudeEnvironment()` chooses the variables passed on to Claude. It removes those that would change the account or send the token elsewhere, but the proxy and certificate variables are passed on (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`);
   - **tests never call the SDK:** they give the driver a fake `query` and `getSessionInfo`, and replay the exchanges of `test/recordings/`. The owner supplies the token for a new recording, which goes through a redaction function; the SDK's version in the catalog is the one that was recorded;
+  - a `read-only` profile must run no command and write no file, by any route. No unit test can prove it: after a change of the SDK's version or of `claude-profile.ts`, run `pnpm --filter @jbwittner/shepod-agent check:read-only`, which tries each route with the real Claude Code against a fake API, without a token;
   - a driver may fail in any way: the `TurnRunner` gives the single final event. It bounds the driver's time only after a stop or a final event: a turn itself has no time limit.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**

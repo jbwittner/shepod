@@ -1,6 +1,6 @@
 # Agent profiles and skills, from a Git repository
 
-December 22, 2026 · design · approved by the project owner in the conversation. Points marked _(my call)_ are the builder's proposals. Not built yet: it comes right after the first conversation with Claude, and before GitHub access. It details the profiles of milestone 2a of the [V1 design](2026-12-18-v1-scope-design.md), and amends that design where the last section says so.
+December 22, 2026 · design · approved by the project owner in the conversation. Points marked _(my call)_ are the builder's proposals. Reading the repository and pushing it to the agents is built (first step of "Delivery"); the agents' proposals are not yet. It comes right after the first conversation with Claude, and before GitHub access. It details the profiles of milestone 2a of the [V1 design](2026-12-18-v1-scope-design.md), and amends that design where the last section says so.
 
 ## Intent
 
