@@ -75,6 +75,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
   - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries); adding an agent or changing a secret needs a restart.
 - **Profiles and skills** ([docs/profiles.md](docs/profiles.md)):
+  - `examples/agents-config/` is the repository that users copy: a test of `readConfiguration` checks it, and a change of the format updates it;
   - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in a `configuration` message, when it connects and when they change, and nothing about the others; a `turn_start` only names the configuration;
   - the agent installs them in `~/.shepod/profile/`, where they stay; `ConfigurationSender` (core) leaves out the contents that `ProfileStore` (agent) holds, and both keep those of the last configuration only;
   - a turn fails when Claude Code does not announce an installed skill or sub-agent (`claude-components.ts`);

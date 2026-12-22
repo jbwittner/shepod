@@ -1,3 +1,7 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { readConfiguration } from "../../../src/configuration/read-configuration.ts";
@@ -39,7 +43,57 @@ function pathsOf(content: AgentContent): string[] {
   return content.files.map((file) => file.path);
 }
 
+/** The configuration repository that users copy, at the root of this one. */
+const EXAMPLE_FOLDER = fileURLToPath(
+  new URL("../../../../../examples/agents-config", import.meta.url),
+);
+
+/** The files of the example, by path from its root. */
+async function readExample(): Promise<Record<string, TestFile>> {
+  const files: Record<string, TestFile> = {};
+  const entries = await readdir(EXAMPLE_FOLDER, { recursive: true, withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isFile()) {
+      const path = join(entry.parentPath, entry.name);
+      files[relative(EXAMPLE_FOLDER, path)] = await readFile(path);
+    }
+  }
+  return files;
+}
+
 describe("readConfiguration", () => {
+  it("accepts every agent of the example repository", async () => {
+    const configuration = await readConfiguration(treeOf(await readExample()), COMMIT);
+
+    expect(configuration.error).toBeUndefined();
+    const summaries = configuration.agents.map(({ name, result }) => {
+      if (result.kind !== "ready") {
+        throw new Error(`${name}: ${result.message}`);
+      }
+      const { settings, skills, subagents } = result.content;
+      return {
+        name,
+        permissions: settings.permissions,
+        skills: skills.map((skill) => skill.name).sort(),
+        subagents: subagents.map((subagent) => subagent.name),
+      };
+    });
+    expect(summaries).toEqual([
+      {
+        name: "demo",
+        permissions: "all",
+        skills: ["bug-fixing", "commit-messages", "new-project"],
+        subagents: ["code-reviewer"],
+      },
+      {
+        name: "researcher",
+        permissions: "read-only",
+        skills: ["decision-note"],
+        subagents: [],
+      },
+    ]);
+  });
+
   it("gives each agent its profile and its skills, and nothing of the others", async () => {
     const agents = await agentsOf({
       "shepod.yaml": [
