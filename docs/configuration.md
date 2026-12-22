@@ -16,17 +16,20 @@ With Docker Compose, `compose.yaml` also reads `SHEPOD_HTTP_PORT` (the core's ho
 
 ## Secrets
 
-| Variable              | Read by | Content                                                                               |
-| --------------------- | ------- | ------------------------------------------------------------------------------------- |
-| `SHEPOD_DATABASE_URL` | core    | the Postgres connection URL, password included: `postgres://` or `postgresql://`      |
-| `SHEPOD_CORE_TOKENS`  | core    | each agent's token, as `<agent>=<token>` entries separated by commas, spaces or lines |
-| `SHEPOD_CORE_TOKEN`   | agent   | this agent's token, the same value as its entry in the core's `SHEPOD_CORE_TOKENS`    |
-| `SHEPOD_FRONT_TOKEN`  | core    | the access token of the sign-in page, from 16 to 1024 characters                      |
+| Variable                    | Read by | Content                                                                               |
+| --------------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `SHEPOD_DATABASE_URL`       | core    | the Postgres connection URL, password included: `postgres://` or `postgresql://`      |
+| `SHEPOD_CORE_TOKENS`        | core    | each agent's token, as `<agent>=<token>` entries separated by commas, spaces or lines |
+| `SHEPOD_CORE_TOKEN`         | agent   | this agent's token, the same value as its entry in the core's `SHEPOD_CORE_TOKENS`    |
+| `SHEPOD_CLAUDE_OAUTH_TOKEN` | agent   | the owner's Claude token, created by `claude setup-token`                             |
+| `SHEPOD_FRONT_TOKEN`        | core    | the access token of the sign-in page, from 16 to 1024 characters                      |
 
 - **Read once at startup**, then removed from the process's environment, so that no child process (an SDK's shell, a tool) inherits them. Changing a secret or adding an agent needs a restart.
 - The core stops at once, with an error that names the variable and never quotes its value, when `SHEPOD_DATABASE_URL` is missing or not a Postgres URL, when `SHEPOD_FRONT_TOKEN` is missing, shorter than 16 or longer than 1024 characters (the core never runs without a sign-in), or when an entry of `SHEPOD_CORE_TOKENS` is malformed (named by its position), has an invalid agent name, or repeats an agent. Without `SHEPOD_CORE_TOKENS`, it knows no agent.
 - An unreachable Postgres does not stop the core: it retries every 5 seconds and logs only the error code.
-- Without `SHEPOD_CORE_TOKEN`, the agent starts but stays not ready: `/readyz` answers 503 and names the variable.
+- Without `SHEPOD_CORE_TOKEN` or `SHEPOD_CLAUDE_OAUTH_TOKEN`, the agent starts but stays not ready: `/readyz` answers 503 and names the variable.
+- **The Claude token** is given only to Claude's process, as `CLAUDE_CODE_OAUTH_TOKEN`: the commands that Claude runs may see it. The agent removes it from the answers, tool lines and errors it sends.
+- **The agent's other variables** are passed on to Claude, except Shepod's own and those that would change the account or send the token elsewhere: every `ANTHROPIC_*` but the choice of a model (`ANTHROPIC_MODEL`…), `CLAUDE_CODE_USE_*` (Bedrock, Vertex…), `CLAUDE_CODE_OAUTH_*`, `CLAUDE_CODE_HOST_*` and a few more, listed in `packages/agent/src/drivers/claude-environment.ts`. `CLAUDE_CONFIG_DIR`, if set, is where Claude keeps the sessions.
 - The core compares the token in constant time against every token of `SHEPOD_CORE_TOKENS`. It refuses an agent with a wrong name, a contract version other than the current or the previous one, or a second live instance of the same agent.
 - **The sign-in page** exchanges `SHEPOD_FRONT_TOKEN` for a session cookie, valid 30 days, signed with the token: no session is stored, so a restart of the core signs nobody out, and changing the token signs everybody out. The cookie is `HttpOnly`, `SameSite=Strict` and `Secure`: browsers keep it only over HTTPS, or over HTTP on `localhost` and `127.0.0.1`. Behind a reverse proxy, keep the `Host` header of the request (nginx: `proxy_set_header Host $host;`), since the core refuses a write whose `Origin` names another host.
 - The values remain visible to whoever can inspect the container (`docker inspect`, the pod's spec, `/proc/1/environ`): protect access to Docker or to the cluster.

@@ -1,0 +1,143 @@
+import type {
+  SDKAssistantMessage,
+  SDKMessage,
+  SDKResultMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import { type AgentEvent, AgentEventKind, HttpStatus } from "@jbwittner/shepod-common";
+
+import { AgentSecretEnv } from "../config/secrets.ts";
+
+/** Starts the failure of a turn that Claude Code could not even begin. */
+export const START_FAILURE_PREFIX = "Claude Code could not start: ";
+
+/** What the user reads when the API refuses the token, whose own words name no variable. */
+const REFUSED_TOKEN_MESSAGE = `Claude refused the token of ${AgentSecretEnv.claudeToken}: create one with \`claude setup-token\`, then restart the agent.`;
+
+/** The status of the API's answer once a usage limit is reached. */
+const TOO_MANY_REQUESTS = 429;
+
+/** Why a turn ended, for one that was interrupted: during the answer, or during a tool. */
+const INTERRUPTED_REASONS: readonly (string | undefined)[] = ["aborted_streaming", "aborted_tools"];
+
+/** The field that tells best what each usual tool was asked to do; other tools have no summary. */
+const TELLING_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["Bash", "command"],
+  ["Read", "file_path"],
+  ["Edit", "file_path"],
+  ["Write", "file_path"],
+  ["NotebookEdit", "notebook_path"],
+  ["Glob", "pattern"],
+  ["Grep", "pattern"],
+  ["WebFetch", "url"],
+  ["WebSearch", "query"],
+  ["ToolSearch", "query"],
+  ["Skill", "skill"],
+  // The same tool, whose name changed between versions of Claude Code.
+  ["Agent", "description"],
+  ["Task", "description"],
+  ["Monitor", "description"],
+]);
+
+/** What a one-line summary cannot hold: line breaks, repeated spaces and control characters. */
+const BLANKS = /[\s\p{Cc}]+/gu;
+
+/**
+ * The events that a message of the Claude SDK gives, none for a sub-agent's. The text comes from
+ * the streamed pieces only: the whole message, which repeats it, gives just the tools it uses.
+ */
+export function translate(message: SDKMessage): AgentEvent[] {
+  let events: AgentEvent[] = [];
+  const isFromSubagent = "parent_tool_use_id" in message && message.parent_tool_use_id !== null;
+  if (isFromSubagent) {
+    events = [];
+  } else if (message.type === "stream_event") {
+    const { event } = message;
+    if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+      events = [{ kind: AgentEventKind.textDelta, text: event.delta.text }];
+    }
+  } else if (message.type === "assistant") {
+    events = translateToolUses(message);
+  } else if (message.type === "user") {
+    const { content } = message.message;
+    // A list of blocks holds the tools' results; what a person wrote may be a plain text.
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        if (block.type === "tool_result") {
+          // Without its content: an interrupted tool's is a long text written for Claude.
+          const isError = block.is_error === true;
+          events.push({ kind: AgentEventKind.toolFinished, toolUseId: block.tool_use_id, isError });
+        }
+      }
+    }
+  } else if (message.type === "result") {
+    events = [translateResult(message)];
+  }
+  return events;
+}
+
+/** The start of each tool that this message uses. */
+function translateToolUses(message: SDKAssistantMessage): AgentEvent[] {
+  const events: AgentEvent[] = [];
+  for (const block of message.message.content) {
+    if (block.type === "tool_use") {
+      const summary = summarizeTool(block.name, block.input);
+      const { id: toolUseId, name } = block;
+      events.push({ kind: AgentEventKind.toolStarted, toolUseId, name, summary });
+    }
+  }
+  return events;
+}
+
+/** What a tool was asked to do, on one line; empty for a tool or an input that is not known. */
+function summarizeTool(name: string, input: unknown): string {
+  let summary = "";
+  const field = TELLING_FIELDS.get(name);
+  const canBeRead = field !== undefined && typeof input === "object" && input !== null;
+  if (canBeRead) {
+    const value = (input as Record<string, unknown>)[field];
+    if (typeof value === "string") {
+      summary = value.replace(BLANKS, " ").trim();
+    }
+  }
+  return summary;
+}
+
+/** The final event of a turn: a result can be an error although its subtype is "success". */
+function translateResult(result: SDKResultMessage): AgentEvent {
+  let event: AgentEvent;
+  if (INTERRUPTED_REASONS.includes(result.terminal_reason)) {
+    event = { kind: AgentEventKind.stopped };
+  } else if (result.subtype === "success" && !result.is_error) {
+    event = { kind: AgentEventKind.completed };
+  } else {
+    event = { kind: AgentEventKind.failed, message: describeFailure(result) };
+  }
+  return event;
+}
+
+/** Why a turn failed, in words useful to the agent's owner; the SDK's own when there is no better. */
+function describeFailure(result: SDKResultMessage): string {
+  let words: string;
+  let status: number | null | undefined;
+  let hasStarted = true;
+  if (result.subtype === "success") {
+    words = result.result;
+    status = result.api_error_status;
+  } else {
+    words = result.errors.join("\n");
+    hasStarted = result.startup_failure_reason === undefined;
+  }
+  if (words.trim() === "") {
+    words = `Claude ended the turn with an error (${result.subtype}).`;
+  }
+
+  let description = words;
+  if (status === HttpStatus.unauthorized) {
+    description = REFUSED_TOKEN_MESSAGE;
+  } else if (status === TOO_MANY_REQUESTS) {
+    description = `Claude's usage limit is reached: ${words}`;
+  } else if (!hasStarted) {
+    description = `${START_FAILURE_PREFIX}${words}`;
+  }
+  return description;
+}

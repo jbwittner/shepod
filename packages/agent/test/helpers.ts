@@ -1,10 +1,17 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
+import type {
+  Options,
+  Query,
+  SDKMessage,
+  SDKSessionInfo,
+  SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
   type AgentStatus,
@@ -22,6 +29,7 @@ import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
+import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
@@ -294,4 +302,200 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
 /** Lets everything that waits for no delay happen; needs fake timers. */
 export async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
+}
+
+/** A made-up token, shaped like those of `claude setup-token`. */
+export const CLAUDE_TOKEN = "sk-ant-oat01-made-up-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGH";
+
+/** The names of the exchanges recorded with the real Claude SDK. */
+export type RecordingName = "invalid-token" | "resumed" | "stopped" | "text" | "tool";
+
+/** The messages of a recorded exchange, in order. */
+export function readRecording(name: RecordingName): SDKMessage[] {
+  const file = new URL(`recordings/${name}.jsonl`, import.meta.url);
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  return lines.map((line) => JSON.parse(line) as SDKMessage);
+}
+
+/** A message of the Claude SDK reduced to the fields that matter to a test. */
+export function claudeMessage(fields: Record<string, unknown>): SDKMessage {
+  return { parent_tool_use_id: null, ...fields } as unknown as SDKMessage;
+}
+
+/** The start of a streamed answer. */
+export const MESSAGE_START: SDKMessage = claudeMessage({
+  type: "stream_event",
+  event: { type: "message_start" },
+});
+
+/** A piece of streamed text. */
+export function textDelta(text: string): SDKMessage {
+  const event = { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } };
+  return claudeMessage({ type: "stream_event", event });
+}
+
+/** A whole message of Claude with these blocks, with the given fields replaced. */
+export function assistantMessage(
+  content: Record<string, unknown>[],
+  overrides: Record<string, unknown> = {},
+): SDKMessage {
+  return claudeMessage({ type: "assistant", message: { content }, ...overrides });
+}
+
+/** The successful result of a turn, with the given fields replaced. */
+export function resultMessage(overrides: Record<string, unknown> = {}): SDKMessage {
+  return claudeMessage({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "",
+    ...overrides,
+  });
+}
+
+/** What the fake Claude SDK does during a query. */
+export type ClaudeScript = {
+  messages: SDKMessage[];
+  /** Waits for interrupt() or an abort before the message at this position. */
+  holdBefore?: number;
+  /** What interrupt() does; by default it lets the held messages go on. */
+  interrupt?: "works" | "hangs" | "rejects";
+  /** Thrown after the messages; by default an error result makes the SDK throw, as the real one. */
+  thrown?: Error;
+  /** The process ends after the messages, although its input is open. */
+  endsEarly?: boolean;
+  /** The process goes on after its input is closed, until it is aborted. */
+  staysAlive?: boolean;
+};
+
+/** One call of the fake SDK's query(). */
+export type ClaudeCall = {
+  options: Options;
+  /** What was written to Claude's input. */
+  prompts: SDKUserMessage[];
+  /** Whether the input is still open. */
+  isInputOpen: boolean;
+  /** Whether the input was open at the result, as interrupt() needs until then. */
+  wasInputOpenAtResult: boolean | undefined;
+  interruptCount: number;
+  /** Whether the query ended by itself, was closed or was left. */
+  hasEnded: boolean;
+};
+
+/** The error of the real SDK once aborted. */
+const ABORTED_MESSAGE = "Claude Code process aborted by user";
+
+/** A Claude SDK that replays messages and starts no process. */
+export class FakeClaudeSdk {
+  readonly calls: ClaudeCall[] = [];
+  /** The folder given with each session id asked to getSessionInfo(). */
+  readonly askedSessions: { id: string; dir: string | undefined }[] = [];
+  /** Whether the conversation's session exists. */
+  hasSession = false;
+  readonly #script: ClaudeScript;
+
+  /** An SDK whose every query follows this script. */
+  constructor(script: ClaudeScript) {
+    this.#script = script;
+  }
+
+  /** The two functions the driver uses. */
+  get sdk(): ClaudeDriverOptions["sdk"] {
+    return {
+      getSessionInfo: (id, options) => {
+        this.askedSessions.push({ id, dir: options?.dir });
+        let info: SDKSessionInfo | undefined;
+        if (this.hasSession) {
+          info = { sessionId: id, summary: "", lastModified: 0 };
+        }
+        return Promise.resolve(info);
+      },
+      query: ({ prompt, options }) => this.#query(prompt, options ?? {}),
+    };
+  }
+
+  /** Starts replaying the script. */
+  #query(prompt: string | AsyncIterable<SDKUserMessage>, options: Options): Query {
+    const script = this.#script;
+    const call: ClaudeCall = {
+      options,
+      prompts: [],
+      isInputOpen: true,
+      wasInputOpenAtResult: undefined,
+      interruptCount: 0,
+      hasEnded: false,
+    };
+    this.calls.push(call);
+    const inputEnd = Promise.withResolvers<undefined>();
+    const interrupted = Promise.withResolvers<undefined>();
+    const aborted = Promise.withResolvers<undefined>();
+    const signal = options.abortController?.signal;
+    signal?.addEventListener("abort", () => {
+      aborted.resolve(undefined);
+    });
+
+    /** Reads the input until the driver closes it. */
+    async function readInput(): Promise<void> {
+      for await (const message of prompt as AsyncIterable<SDKUserMessage>) {
+        call.prompts.push(message);
+      }
+      call.isInputOpen = false;
+      inputEnd.resolve(undefined);
+    }
+
+    /** Gives the messages, then ends as the real SDK does. */
+    async function* replay(): AsyncGenerator<SDKMessage> {
+      try {
+        let thrown = script.thrown;
+        for (const [index, message] of script.messages.entries()) {
+          if (index === script.holdBefore) {
+            await Promise.race([interrupted.promise, aborted.promise]);
+          }
+          if (signal?.aborted === true) {
+            throw new Error(ABORTED_MESSAGE);
+          }
+          if (message.type === "result") {
+            call.wasInputOpenAtResult = call.isInputOpen;
+            if (message.is_error && thrown === undefined) {
+              thrown = new Error("Claude Code returned an error result: again");
+            }
+          }
+          yield message;
+        }
+        if (script.staysAlive === true) {
+          await aborted.promise;
+        } else if (script.thrown === undefined && script.endsEarly !== true) {
+          await Promise.race([inputEnd.promise, aborted.promise]);
+        }
+        if (signal?.aborted === true) {
+          throw new Error(ABORTED_MESSAGE);
+        }
+        if (thrown !== undefined) {
+          throw thrown;
+        }
+      } finally {
+        call.hasEnded = true;
+      }
+    }
+
+    /** Counts the call, then answers as the script says. */
+    async function interrupt(): Promise<undefined> {
+      call.interruptCount += 1;
+      if (script.interrupt === "rejects") {
+        throw new Error("no answer");
+      } else if (script.interrupt === "hangs") {
+        await aborted.promise;
+      } else {
+        interrupted.resolve(undefined);
+      }
+    }
+
+    void readInput();
+    return Object.assign(replay(), {
+      interrupt,
+      close: () => {
+        call.hasEnded = true;
+      },
+    }) as unknown as Query;
+  }
 }
