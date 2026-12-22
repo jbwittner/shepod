@@ -13,7 +13,12 @@ import {
 import { ConfigurationError } from "./configuration-error.ts";
 import { readText } from "./document.ts";
 import type { AgentConfiguration, ListedSkill } from "./repository-configuration.ts";
-import { checkIsFile, type RepositoryTree, type TreeFile } from "./repository-tree.ts";
+import {
+  checkIsFile,
+  type RepositoryTree,
+  type TreeFile,
+  TreeFileKind,
+} from "./repository-tree.ts";
 import { readSkill, SKILL_FILE_NAME } from "./skill.ts";
 
 /** The folder at the root of the repository whose skills are listed even when no agent uses them. */
@@ -37,7 +42,10 @@ export async function listSkills(
   agents: AgentConfiguration[],
 ): Promise<SkillList> {
   const { skills: found, isCut } = keepWithinBounds(findSkills(tree, agents));
-  const readable = found.filter(({ file }) => file.size <= PROFILE_BYTES_MAX);
+  // Git may not have the content of a submodule: reading it would fail the whole check.
+  const readable = found.filter(
+    ({ file }) => file.kind === TreeFileKind.file && file.size <= PROFILE_BYTES_MAX,
+  );
   const contents = await tree.read(readable.map(({ file }) => file));
   const contentOf = new Map(readable.map(({ folder }, index) => [folder, contents[index]]));
   const skills = found.map((skill) => toListedSkill(skill, contentOf.get(skill.folder)));

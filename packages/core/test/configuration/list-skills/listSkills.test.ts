@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { listSkills, type SkillList } from "../../../src/configuration/list-skills.ts";
 import type { AgentConfiguration } from "../../../src/configuration/repository-configuration.ts";
+import type { RepositoryTree } from "../../../src/configuration/repository-tree.ts";
 import { skillDocument, type TestFile, treeOf } from "../../helpers.ts";
 
 /** An agent with these folders; whether its configuration is right does not matter here. */
@@ -123,6 +124,26 @@ describe("listSkills", () => {
         name: "link",
         error: "`skills/link/SKILL.md` is a symbolic link, which is not supported",
         users: [],
+      },
+    ]);
+  });
+
+  it("never reads what is not a file, whose content Git may not have", async () => {
+    const tree = treeOf({ "skills/sub/SKILL.md": { submodule: true } });
+    const strict: RepositoryTree = {
+      ...tree,
+      read: (files) => {
+        if (files.some((file) => file.kind !== "file")) {
+          throw new Error("missing object");
+        }
+        return tree.read(files);
+      },
+    };
+
+    expect((await listSkills(strict, [])).skills).toMatchObject([
+      {
+        folder: "skills/sub",
+        error: "`skills/sub/SKILL.md` is a submodule, which is not supported",
       },
     ]);
   });
