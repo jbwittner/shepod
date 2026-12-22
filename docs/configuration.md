@@ -4,7 +4,7 @@ Everything is an environment variable, read **once at startup**: after a change,
 
 | You run with                         | Where to set them                                    |
 | ------------------------------------ | ---------------------------------------------------- |
-| Docker Compose                       | `deploy/compose/.env`, and `compose.yaml`            |
+| Docker Compose                       | `.env`, next to `compose.yaml`, and `compose.yaml`   |
 | [sources](development.md), with Node | `packages/core/dev.env` and `packages/agent/dev.env` |
 
 ## Core
@@ -46,12 +46,12 @@ environment:
 
 ## Docker Compose only
 
-| Variable              | Default             | Meaning                                       |
-| --------------------- | ------------------- | --------------------------------------------- |
-| `POSTGRES_PASSWORD`   | required            | goes into `SHEPOD_DATABASE_URL`               |
-| `SHEPOD_HTTP_PORT`    | `8080`              | port on your machine, on `127.0.0.1`          |
-| `SHEPOD_VERSION`      | `dev`               | tag of the images; `dev` = built from sources |
-| `SHEPOD_IMAGE_PREFIX` | `ghcr.io/jbwittner` | registry and owner of the images              |
+| Variable              | Default             | Meaning                                                                                                    |
+| --------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`   | required            | goes into `SHEPOD_DATABASE_URL`                                                                            |
+| `SHEPOD_HTTP_PORT`    | `8080`              | port on your machine, on `127.0.0.1`                                                                       |
+| `SHEPOD_VERSION`      | `dev`               | tag of the images: a published one, or `dev` for a [local build](installation.md#build-the-images-locally) |
+| `SHEPOD_IMAGE_PREFIX` | `ghcr.io/jbwittner` | registry and owner of the images                                                                           |
 
 ## How secrets are protected
 
