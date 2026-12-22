@@ -5,6 +5,7 @@ import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
 import { ClaudeAnswer } from "./claude-answer.ts";
 import { claudeEnvironment } from "./claude-environment.ts";
 import { START_FAILURE_PREFIX } from "./claude-messages.ts";
+import { profileOptions } from "./claude-profile.ts";
 
 /**
  * Longest wait for Claude to end by itself, once interrupted or once it gave its result, before its
@@ -74,11 +75,10 @@ export class ClaudeDriver implements AgentDriver {
       }
       if (!signal.aborted) {
         const options: ClaudeSdk.Options = {
+          ...profileOptions(turn.profile, turn.folder),
           // The agent's container is the boundary: nobody could answer a permission request.
           permissionMode: "bypassPermissions",
           allowDangerouslySkipPermissions: true,
-          settingSources: ["project"],
-          systemPrompt: { type: "preset", preset: "claude_code" },
           // Nobody can answer its questions yet.
           disallowedTools: ["AskUserQuestion"],
           includePartialMessages: true,

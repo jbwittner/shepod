@@ -115,9 +115,29 @@ describe("translate", () => {
   });
 
   it("names the kind of an error result without any word", () => {
-    const message = resultMessage({ subtype: "error_max_turns", is_error: true, errors: [] });
+    const message = resultMessage({
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: [],
+    });
     expect(translate(message)).toEqual([
-      { kind: "failed", message: "Claude ended the turn with an error (error_max_turns)." },
+      { kind: "failed", message: "Claude ended the turn with an error (error_during_execution)." },
+    ]);
+  });
+
+  it("says that the limit of the profile is reached, and that the conversation can go on", () => {
+    const message = resultMessage({
+      subtype: "error_max_turns",
+      is_error: true,
+      errors: ["Reached maximum number of turns (1)"],
+      terminal_reason: "max_turns",
+    });
+    expect(translate(message)).toEqual([
+      {
+        kind: "failed",
+        message:
+          "The agent reached the limit of steps of its profile (maxTurns). Send a message to go on.",
+      },
     ]);
   });
 

@@ -13,6 +13,10 @@ export const START_FAILURE_PREFIX = "Claude Code could not start: ";
 /** What the user reads when the API refuses the token, whose own words name no variable. */
 const REFUSED_TOKEN_MESSAGE = `Claude refused the token of ${AgentSecretEnv.claudeToken}: create one with \`claude setup-token\`, then restart the agent.`;
 
+/** What the user reads when the turn took as many steps as its profile allows. */
+const TURNS_LIMIT_MESSAGE =
+  "The agent reached the limit of steps of its profile (maxTurns). Send a message to go on.";
+
 /** The status of the API's answer once a usage limit is reached. */
 const TOO_MANY_REQUESTS = 429;
 
@@ -132,7 +136,9 @@ function describeFailure(result: SDKResultMessage): string {
   }
 
   let description = words;
-  if (status === HttpStatus.unauthorized) {
+  if (result.subtype === "error_max_turns") {
+    description = TURNS_LIMIT_MESSAGE;
+  } else if (status === HttpStatus.unauthorized) {
     description = REFUSED_TOKEN_MESSAGE;
   } else if (status === TOO_MANY_REQUESTS) {
     description = `Claude's usage limit is reached: ${words}`;

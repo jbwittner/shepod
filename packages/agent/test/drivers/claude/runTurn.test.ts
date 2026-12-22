@@ -94,6 +94,23 @@ describe("ClaudeDriver.runTurn", () => {
     ]);
   });
 
+  it("applies the profile of the turn", async () => {
+    const profile = {
+      settings: { permissions: "read-only" as const, model: "opus" },
+      soul: "Be kind.",
+      folder: "/home/node/profiles/one/profile",
+    };
+    const { claude } = run({ messages: readRecording("text") }, { turn: { ...TURN, profile } });
+    await settle();
+    expect(claude.calls[0]?.options).toMatchObject({
+      model: "opus",
+      settingSources: [],
+      systemPrompt: { append: "Be kind." },
+      plugins: [{ type: "local", path: profile.folder }],
+      cwd: TURN.folder,
+    });
+  });
+
   it("gives Claude the token, and no other credential nor Shepod's variables", async () => {
     const { claude } = run({ messages: readRecording("text") });
     await settle();

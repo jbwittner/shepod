@@ -1,4 +1,13 @@
-import type { AgentEvent } from "@jbwittner/shepod-common";
+import type { AgentEvent, AgentSettings } from "@jbwittner/shepod-common";
+
+/** What an agent's profile asks for during a turn. */
+export type DriverProfile = {
+  settings: AgentSettings;
+  /** The content of SOUL.md; undefined when there is none. */
+  soul: string | undefined;
+  /** Holds the skills and the sub-agents, until the end of the turn. */
+  folder: string;
+};
 
 /** What a driver needs to run one turn. */
 export type DriverTurn = {
@@ -9,6 +18,8 @@ export type DriverTurn = {
   hasHistory: boolean;
   /** The conversation's own folder, which exists already. */
   folder: string;
+  /** Absent when no repository configures the agents: the SDK's own settings apply. */
+  profile?: DriverProfile;
 };
 
 /** Runs turns with one SDK. Provisional until the Codex driver exists. */

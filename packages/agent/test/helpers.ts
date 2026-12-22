@@ -272,13 +272,19 @@ export type TestRunner = {
   eventsOf(turn: TurnStart): AgentEvent[];
 };
 
-/** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
-export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
-  const driver = new FakeDriver();
+/** An empty folder that lasts one test. */
+export function temporaryHome(): string {
   const home = mkdtempSync(join(tmpdir(), "shepod-home-"));
   onTestFinished(() => {
     rmSync(home, { recursive: true, force: true });
   });
+  return home;
+}
+
+/** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
+export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
+  const driver = new FakeDriver();
+  const home = temporaryHome();
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,

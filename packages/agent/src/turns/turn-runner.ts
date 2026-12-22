@@ -11,8 +11,9 @@ import {
   type TurnStart,
 } from "@jbwittner/shepod-common";
 
-import type { AgentDriver } from "./agent-driver.ts";
+import type { AgentDriver, DriverTurn } from "./agent-driver.ts";
 import { fitEvent } from "./fit-event.ts";
+import { removeProfileFolder, writeProfileFolder } from "./profile-folder.ts";
 
 /** Folder of the agent's home that holds one folder per conversation. */
 const SESSIONS_FOLDER = "sessions";
@@ -143,7 +144,8 @@ export class TurnRunner {
 
   /** Follows the driver until it ends, then ends the turn if the driver did not. */
   async #drive(turn: Turn): Promise<void> {
-    const { conversationId, turnId, text, hasHistory } = turn.start;
+    const { conversationId, turnId, text, hasHistory, configuration } = turn.start;
+    const { home } = this.#options;
     const { signal } = turn.controller;
     let failure = NO_FINAL_EVENT_MESSAGE;
     try {
@@ -151,9 +153,14 @@ export class TurnRunner {
       if (missing.length > 0) {
         failure = `The agent is not ready, it misses: ${missing.join(", ")}.`;
       } else {
-        const folder = join(this.#options.home, SESSIONS_FOLDER, conversationId);
+        const folder = join(home, SESSIONS_FOLDER, conversationId);
         mkdirSync(folder, { recursive: true });
-        const driverTurn = { conversationId, text, hasHistory, folder };
+        const driverTurn: DriverTurn = { conversationId, text, hasHistory, folder };
+        if (configuration !== undefined) {
+          const { settings, soul, files } = configuration;
+          const profileFolder = writeProfileFolder(home, conversationId, files);
+          driverTurn.profile = { settings, soul, folder: profileFolder };
+        }
         for await (const event of this.#options.driver.runTurn(driverTurn, signal)) {
           if (turn.isGivenUp) {
             // Leaving the loop closes the driver's iterator.
@@ -172,7 +179,21 @@ export class TurnRunner {
         log("error", "a driver failed", { turnId, error: name });
       }
     }
+    // Once given up, the folder belongs to the next turn of the conversation.
+    if (configuration !== undefined && !turn.isGivenUp) {
+      this.#removeProfile(turn);
+    }
     this.#end(turn, failure);
+  }
+
+  /** Removes the profile of a turn that is over; a failure is only logged, since the next turn removes it too. */
+  #removeProfile(turn: Turn): void {
+    const { conversationId, turnId } = turn.start;
+    try {
+      removeProfileFolder(this.#options.home, conversationId);
+    } catch (error: unknown) {
+      log("warn", "a profile was not removed", { turnId, error: describeError(error).name });
+    }
   }
 
   /** Reports what the driver gave; something malformed ends the turn and stops the driver. */
