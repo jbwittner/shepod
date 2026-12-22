@@ -9,6 +9,7 @@ import {
   readCoreTokens,
   readDatabaseUrl,
   readFrontToken,
+  readRepositoryToken,
 } from "./config/secrets.ts";
 import { CoreModule, prepareApp } from "./core.module.ts";
 
@@ -29,10 +30,12 @@ const config = readConfig(process.env);
 let databaseUrl = "";
 let coreTokens = new Map<string, string>();
 let frontToken = "";
+let repositoryToken: string | undefined;
 try {
   databaseUrl = readDatabaseUrl(process.env);
   coreTokens = readCoreTokens(process.env);
   frontToken = readFrontToken(process.env);
+  repositoryToken = readRepositoryToken(process.env);
 } catch (error: unknown) {
   // The message names the variable, never the value it holds.
   log("error", "core cannot start", { error: String(error) });
@@ -42,11 +45,12 @@ try {
 delete process.env[CoreSecretEnv.databaseUrl];
 delete process.env[CoreSecretEnv.coreTokens];
 delete process.env[CoreSecretEnv.frontToken];
+delete process.env[CoreSecretEnv.repositoryToken];
 const registry = new AgentRegistry(coreTokens);
 let isShuttingDown = false;
 
 const app: NestExpressApplication = await NestFactory.create<NestExpressApplication>(
-  CoreModule.register({ config, registry, databaseUrl, frontToken }),
+  CoreModule.register({ config, registry, databaseUrl, frontToken, repositoryToken }),
   { logger: new JsonLogger() },
 );
 prepareApp(app);

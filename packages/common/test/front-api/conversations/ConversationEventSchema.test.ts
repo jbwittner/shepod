@@ -22,6 +22,7 @@ const events: ConversationEvent[] = [
   { ...base, kind: "tool_finished", toolUseId: "toolu_1", isError: false },
   { ...base, kind: "context_lost" },
   { ...base, kind: "turn_started" },
+  { ...base, kind: "turn_started", commit: "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3" },
   { ...base, kind: "turn_completed" },
   { ...base, kind: "turn_stopped" },
   { ...base, kind: "turn_failed", message: "The agent disconnected, turn lost." },

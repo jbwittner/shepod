@@ -2,7 +2,7 @@ import {
   API_ERROR_MESSAGE_MAX_LENGTH,
   MISSING_ITEM_MAX_LENGTH,
   MISSING_ITEMS_MAX,
-  PROTOCOL_VERSION,
+  TURNS_PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
@@ -26,7 +26,7 @@ describe("AgentTurns.refusal", () => {
 
   it("refuses an agent that speaks a version without turns, even if it misses something", () => {
     const { turns } = turnsUnderTest({
-      protocolVersion: PROTOCOL_VERSION - 1,
+      protocolVersion: TURNS_PROTOCOL_VERSION - 1,
       missing: ["SHEPOD_CLAUDE_OAUTH_TOKEN"],
     });
     expect(turns.refusal("demo")).toEqual({

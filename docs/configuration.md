@@ -4,28 +4,32 @@
 
 Everything is an environment variable, secrets included: Shepod reads no secret file. In development, the core and the agent load them from `packages/core/dev.env` and `packages/agent/dev.env`, created from the `dev.env.example` next to them (see [Getting started to develop](development.md#the-devenv-files)).
 
-| Variable            | Module | Default                          | Meaning                                                  |
-| ------------------- | ------ | -------------------------------- | -------------------------------------------------------- |
-| `SHEPOD_HTTP_PORT`  | both   | `8080` / `8082`                  | front end and API (core), status API (agent)             |
-| `SHEPOD_AGENT_PORT` | core   | `8081`                           | agents' WebSocket                                        |
-| `SHEPOD_STATIC_DIR` | core   | none (`/app/front` in the image) | built front end; without it the core serves the API only |
-| `SHEPOD_AGENT_NAME` | agent  | required                         | the agent's name, the same as its token file in the core |
-| `SHEPOD_CORE_URL`   | agent  | `ws://localhost:8081`            | the core's WebSocket                                     |
+| Variable                          | Module | Default                          | Meaning                                                                                                                               |
+| --------------------------------- | ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHEPOD_HTTP_PORT`                | both   | `8080` / `8082`                  | front end and API (core), status API (agent)                                                                                          |
+| `SHEPOD_AGENT_PORT`               | core   | `8081`                           | agents' WebSocket                                                                                                                     |
+| `SHEPOD_STATIC_DIR`               | core   | none (`/app/front` in the image) | built front end; without it the core serves the API only                                                                              |
+| `SHEPOD_CONFIG_REPOSITORY_URL`    | core   | none                             | `https://` address of the Git repository that holds the agents' profiles and skills; without it, every agent has the default settings |
+| `SHEPOD_CONFIG_REPOSITORY_BRANCH` | core   | `main`                           | the branch to follow                                                                                                                  |
+| `SHEPOD_AGENT_NAME`               | agent  | required                         | the agent's name, the same as its token file in the core                                                                              |
+| `SHEPOD_CORE_URL`                 | agent  | `ws://localhost:8081`            | the core's WebSocket                                                                                                                  |
 
 With Docker Compose, `compose.yaml` also reads `SHEPOD_HTTP_PORT` (the core's host port), `SHEPOD_IMAGE_PREFIX` (the registry and owner of the images, `ghcr.io/jbwittner` by default: the images are `<prefix>/shepod-core` and `<prefix>/shepod-agent`) and `SHEPOD_VERSION` (their tag, `dev` by default, the tag of the images built from sources).
 
 ## Secrets
 
-| Variable                    | Read by | Content                                                                               |
-| --------------------------- | ------- | ------------------------------------------------------------------------------------- |
-| `SHEPOD_DATABASE_URL`       | core    | the Postgres connection URL, password included: `postgres://` or `postgresql://`      |
-| `SHEPOD_CORE_TOKENS`        | core    | each agent's token, as `<agent>=<token>` entries separated by commas, spaces or lines |
-| `SHEPOD_CORE_TOKEN`         | agent   | this agent's token, the same value as its entry in the core's `SHEPOD_CORE_TOKENS`    |
-| `SHEPOD_CLAUDE_OAUTH_TOKEN` | agent   | the owner's Claude token, created by `claude setup-token`                             |
-| `SHEPOD_FRONT_TOKEN`        | core    | the access token of the sign-in page, from 16 to 1024 characters                      |
+| Variable                         | Read by | Content                                                                                            |
+| -------------------------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `SHEPOD_DATABASE_URL`            | core    | the Postgres connection URL, password included: `postgres://` or `postgresql://`                   |
+| `SHEPOD_CORE_TOKENS`             | core    | each agent's token, as `<agent>=<token>` entries separated by commas, spaces or lines              |
+| `SHEPOD_CORE_TOKEN`              | agent   | this agent's token, the same value as its entry in the core's `SHEPOD_CORE_TOKENS`                 |
+| `SHEPOD_CLAUDE_OAUTH_TOKEN`      | agent   | the owner's Claude token, created by `claude setup-token`                                          |
+| `SHEPOD_FRONT_TOKEN`             | core    | the access token of the sign-in page, from 16 to 1024 characters                                   |
+| `SHEPOD_CONFIG_REPOSITORY_TOKEN` | core    | what reads the configuration repository, with read access to it only; none for a public repository |
 
 - **Read once at startup**, then removed from the process's environment, so that no child process (an SDK's shell, a tool) inherits them. Changing a secret or adding an agent needs a restart.
 - The core stops at once, with an error that names the variable and never quotes its value, when `SHEPOD_DATABASE_URL` is missing or not a Postgres URL, when `SHEPOD_FRONT_TOKEN` is missing, shorter than 16 or longer than 1024 characters (the core never runs without a sign-in), or when an entry of `SHEPOD_CORE_TOKENS` is malformed (named by its position), has an invalid agent name, or repeats an agent. Without `SHEPOD_CORE_TOKENS`, it knows no agent.
+- **The configuration repository:** the core stops at startup when its address is not `https://` or holds credentials or parameters, when the branch is not a valid name, and when the branch or the token is given without the address. The token goes only to the `git` program, in its environment, and only to the host of the address: a redirection is refused. It never goes to an agent, a log or an error.
 - An unreachable Postgres does not stop the core: it retries every 5 seconds and logs only the error code.
 - Without `SHEPOD_CORE_TOKEN` or `SHEPOD_CLAUDE_OAUTH_TOKEN`, the agent starts but stays not ready: `/readyz` answers 503 and names the variable.
 - **The Claude token** is given only to Claude's process, as `CLAUDE_CODE_OAUTH_TOKEN`: the commands that Claude runs may see it. The agent removes it from the answers, tool lines and errors it sends.

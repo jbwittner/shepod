@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@jbwittner/shepod-common";
+import { TURNS_PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentTurns } from "../../../src/agents/agent-turns.ts";
@@ -23,7 +23,7 @@ describe("AgentTurns.start", () => {
   });
 
   it("does not take a turn that refusal() would refuse", () => {
-    const { turns, connection } = turnsUnderTest({ protocolVersion: PROTOCOL_VERSION - 1 });
+    const { turns, connection } = turnsUnderTest({ protocolVersion: TURNS_PROTOCOL_VERSION - 1 });
     expect(turns.start("demo", turnStartOf(), spyListener())).toBe(false);
     expect(connection.send).not.toHaveBeenCalled();
   });

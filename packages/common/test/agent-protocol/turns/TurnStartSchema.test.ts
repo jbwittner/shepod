@@ -35,6 +35,17 @@ describe("TurnStartSchema", () => {
     expect(isAccepted({ turnId: "1" })).toBe(false);
   });
 
+  it("accepts the agent's configuration, and refuses a wrong one", () => {
+    const configuration = {
+      commit: "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3",
+      settings: { permissions: "read-only" },
+      files: [],
+    };
+
+    expect(isAccepted({ configuration })).toBe(true);
+    expect(isAccepted({ configuration: { ...configuration, commit: "main" } })).toBe(false);
+  });
+
   it("rejects an unknown field", () => {
     expect(isAccepted({ extra: true })).toBe(false);
   });

@@ -19,6 +19,29 @@ export {
 } from "./agent-protocol/hello.ts";
 export { MessageType } from "./agent-protocol/message-type.ts";
 export {
+  type AgentSettings,
+  AgentSettingsSchema,
+  CommitSchema,
+  Effort,
+  type EffortValue,
+  isProfileFilePath,
+  MaxTurnsSchema,
+  MODEL_NAME_MAX_LENGTH,
+  ModelNameSchema,
+  Permissions,
+  PROFILE_BYTES_MAX,
+  PROFILE_DESCRIPTION_MAX_LENGTH,
+  PROFILE_FILES_MAX,
+  PROFILE_PATH_MAX_LENGTH,
+  type ProfileFile,
+  ProfileFileSchema,
+  ProfileFolder,
+  ProfileSettingsSchema,
+  SOUL_MAX_LENGTH,
+  type TurnConfiguration,
+  TurnConfigurationSchema,
+} from "./agent-protocol/profile.ts";
+export {
   type AgentLive,
   AgentLiveSchema,
   AgentPath,
@@ -53,6 +76,7 @@ export {
 } from "./agent-protocol/turns.ts";
 export {
   isSupportedProtocolVersion,
+  PROFILES_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "./agent-protocol/version.ts";
@@ -65,6 +89,24 @@ export {
   type AgentSummary,
   AgentSummarySchema,
 } from "./front-api/agents.ts";
+export {
+  type AgentProfile,
+  AgentProfileSchema,
+  BRANCH_MAX_LENGTH,
+  CheckOutcome,
+  type Configuration,
+  type ConfigurationCheck,
+  ConfigurationCheckSchema,
+  ConfigurationSchema,
+  CONFIGURED_AGENTS_MAX,
+  CONFIGURED_NAME_MAX_LENGTH,
+  type ConfiguredAgent,
+  ConfiguredAgentSchema,
+  REPOSITORY_URL_MAX_LENGTH,
+  SKILL_DESCRIPTION_MAX_LENGTH,
+  SKILL_FOLDERS_MAX,
+  SKILL_NAME_MAX_LENGTH,
+} from "./front-api/configuration.ts";
 export {
   API_ERROR_MESSAGE_MAX_LENGTH,
   type ApiError,
@@ -88,7 +130,7 @@ export {
   TITLE_MAX_LENGTH,
 } from "./front-api/conversations.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
-export { ConversationPath, CorePath } from "./front-api/paths.ts";
+export { ConfigurationPath, ConversationPath, CorePath } from "./front-api/paths.ts";
 export {
   type Actor,
   ACTOR_NAME_MAX_LENGTH,

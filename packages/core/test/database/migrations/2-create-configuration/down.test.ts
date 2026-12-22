@@ -1,0 +1,33 @@
+import { DataSource } from "typeorm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { databaseOptions } from "../../../../src/database/database-options.ts";
+import { startPostgres } from "../../../helpers.ts";
+
+/** Longest wait for a real Postgres: starting a container takes a few seconds. */
+const POSTGRES_TEST_TIMEOUT_MS = 120_000;
+
+let postgres: Awaited<ReturnType<typeof startPostgres>>;
+let dataSource: DataSource;
+
+beforeAll(async () => {
+  postgres = await startPostgres();
+  dataSource = new DataSource(databaseOptions(postgres.getConnectionUri()));
+  await dataSource.initialize();
+}, POSTGRES_TEST_TIMEOUT_MS);
+
+afterAll(async () => {
+  await dataSource.destroy();
+  await postgres.stop();
+});
+
+describe("CreateConfiguration.down", () => {
+  it("drops the table, which up can create again", async () => {
+    await dataSource.undoLastMigration();
+    await expect(dataSource.query("SELECT 1 FROM configuration")).rejects.toMatchObject({
+      code: "42P01",
+    });
+    await dataSource.runMigrations();
+    expect(await dataSource.query("SELECT 1 FROM configuration")).toEqual([]);
+  });
+});

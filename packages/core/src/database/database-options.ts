@@ -1,7 +1,8 @@
 import { AbstractLogger, type DataSourceOptions } from "typeorm";
 
-import { ConversationEntity, EventEntity, TurnEntity } from "./entities.ts";
+import { ConfigurationEntity, ConversationEntity, EventEntity, TurnEntity } from "./entities.ts";
 import { CreateConversations } from "./migrations/1-create-conversations.ts";
+import { CreateConfiguration } from "./migrations/2-create-configuration.ts";
 import { DATABASE_CHECK_TIMEOUT_MS } from "./terminus-database-health.ts";
 
 /**
@@ -37,8 +38,8 @@ export function databaseOptions(url: string): DataSourceOptions {
     // Schema changes come from migrations, never from synchronize.
     synchronize: false,
     // Classes and not file patterns: the same list works from src/ and from dist/.
-    entities: [ConversationEntity, TurnEntity, EventEntity],
-    migrations: [CreateConversations],
+    entities: [ConversationEntity, TurnEntity, EventEntity, ConfigurationEntity],
+    migrations: [CreateConversations, CreateConfiguration],
     migrationsRun: true,
     logger: new SilentLogger(),
     // A connection attempt that hangs fails in time, so that retries and shutdown go on.

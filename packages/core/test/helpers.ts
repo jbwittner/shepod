@@ -1,5 +1,11 @@
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,13 +25,23 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { DataSource } from "typeorm";
-import { vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
 
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
 import { AgentTurns } from "../src/agents/agent-turns.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
+import {
+  ConfigurationService,
+  type ConfigurationSource,
+} from "../src/configuration/configuration.service.ts";
+import {
+  ConfigurationStore,
+  type StoredConfiguration,
+} from "../src/configuration/configuration-store.ts";
+import { RepositoryError } from "../src/configuration/git-repository.ts";
+import type { RepositoryTree, TreeFile } from "../src/configuration/repository-tree.ts";
 import {
   ConversationStore,
   type CreatedConversation,
@@ -254,6 +270,7 @@ export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Pro
     registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     conversationStore: new InMemoryConversationStore(),
+    configurationStore: new InMemoryConfigurationStore(),
     databaseUrl: UNUSED_DATABASE_URL,
     frontToken: TEST_FRONT_TOKEN,
     ...overrides,
@@ -859,4 +876,282 @@ export function numbersOf(events: ConversationEvent[]): number[] {
 /** The whole numbers from the first to the last, both included. */
 export function range(first: number, last: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+}
+
+/** What a test puts in a repository: a text, bytes, an executable script, a link or a submodule. */
+export type TestFile =
+  string | Buffer | { script: string } | { link: string } | { submodule: true };
+
+/** The tree of a commit that holds these files, by path. */
+export function treeOf(contents: Record<string, TestFile>): RepositoryTree {
+  const files: TreeFile[] = [];
+  const buffers = new Map<string, Buffer>();
+  for (const [path, content] of Object.entries(contents)) {
+    let kind: TreeFile["kind"] = "file";
+    let bytes = Buffer.alloc(0);
+    if (typeof content === "object" && "submodule" in content) {
+      kind = "submodule";
+    } else if (typeof content === "string" || Buffer.isBuffer(content)) {
+      bytes = Buffer.from(content);
+    } else if ("link" in content) {
+      kind = "link";
+      bytes = Buffer.from(content.link);
+    } else {
+      bytes = Buffer.from(content.script);
+    }
+    const isExecutable = typeof content === "object" && "script" in content;
+    files.push({ path, kind, isExecutable, size: bytes.length, objectId: path });
+    buffers.set(path, bytes);
+  }
+  return {
+    files,
+    read: (wanted) => Promise.resolve(wanted.map((file) => buffers.get(file.path) ?? Buffer.of())),
+  };
+}
+
+/** The commit that the tests read. */
+export const COMMIT = "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3";
+
+/** A SKILL.md with this name and this description. */
+export function skillDocument(name: string, description = `How to ${name}`): string {
+  return `---\nname: ${name}\ndescription: ${description}\n---\nDo it well.\n`;
+}
+
+/** What the test's Git host does with a request, before Git answers it. */
+export type GitHostBehavior = {
+  /** The password it asks for; none when absent. */
+  token?: string;
+  /** Answers every request with this status. */
+  status?: number;
+  /** Never answers. */
+  isSilent?: boolean;
+};
+
+/** A Git host on a free local port, which serves one repository at <url>. */
+export type GitHost = {
+  /** The address of the repository. */
+  url: string;
+  /** Changed by a test between two requests. */
+  behavior: GitHostBehavior;
+  /** The Authorization header of every request, undefined when it had none. */
+  authorizations: (string | undefined)[];
+  /** Commits exactly these files on this branch, and gives the commit. */
+  commit(files: Record<string, TestFile>, branch?: string): string;
+  close(): Promise<void>;
+};
+
+/** Git's environment for the tests: no configuration of the machine, and always the same author. */
+const TEST_GIT_ENVIRONMENT: NodeJS.ProcessEnv = {
+  PATH: process.env["PATH"],
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "test",
+  GIT_AUTHOR_EMAIL: "test@example.test",
+  GIT_COMMITTER_NAME: "test",
+  GIT_COMMITTER_EMAIL: "test@example.test",
+};
+
+/** Starts a Git host, whose repository has no commit yet; it stops at the end of the test. */
+export async function startGitHost(behavior: GitHostBehavior = {}): Promise<GitHost> {
+  const root = mkdtempSync(join(tmpdir(), "shepod-git-host-"));
+  const bare = join(root, "config.git");
+  execFileSync("git", ["init", "--quiet", "--bare", bare], { env: TEST_GIT_ENVIRONMENT });
+  const host: GitHost = {
+    url: "",
+    behavior,
+    authorizations: [],
+    commit: (files, branch = "main") => commitFiles(bare, files, branch),
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => {
+          rmSync(root, { recursive: true, force: true });
+          resolve();
+        });
+      }),
+  };
+  const server = createHttpServer((request, response) => {
+    host.authorizations.push(request.headers.authorization);
+    const { token, status, isSilent } = host.behavior;
+    const password = Buffer.from(request.headers.authorization?.split(" ")[1] ?? "", "base64")
+      .toString()
+      .split(":")[1];
+    if (status !== undefined) {
+      response.writeHead(status, { location: "http://elsewhere.test/" }).end();
+    } else if (token !== undefined && password !== token) {
+      response.writeHead(401, { "www-authenticate": "Basic" }).end();
+    } else if (isSilent !== true) {
+      serveGit(root, request, response);
+    }
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  host.url = `http://127.0.0.1:${port}/config.git`;
+  onTestFinished(() => host.close());
+  return host;
+}
+
+/** Commits these files, and only them, on this branch of a bare repository, without a checkout. */
+function commitFiles(bare: string, files: Record<string, TestFile>, branch: string): string {
+  const index = join(bare, "test-index");
+  const env = { ...TEST_GIT_ENVIRONMENT, GIT_DIR: bare, GIT_INDEX_FILE: index };
+
+  /** Runs Git in the bare repository and gives its answer. */
+  function git(args: string[], input: string | Buffer = ""): string {
+    return execFileSync("git", args, { env, input }).toString().trim();
+  }
+
+  rmSync(index, { force: true });
+  for (const [path, content] of Object.entries(files)) {
+    let mode = "100644";
+    let objectId = COMMIT;
+    if (typeof content === "string" || Buffer.isBuffer(content)) {
+      objectId = git(["hash-object", "-w", "--stdin"], content);
+    } else if ("script" in content) {
+      mode = "100755";
+      objectId = git(["hash-object", "-w", "--stdin"], content.script);
+    } else if ("link" in content) {
+      mode = "120000";
+      objectId = git(["hash-object", "-w", "--stdin"], content.link);
+    } else {
+      mode = "160000";
+    }
+    git(["update-index", "--add", "--cacheinfo", `${mode},${objectId},${path}`]);
+  }
+  const commit = git(["commit-tree", git(["write-tree"]), "-m", `Change ${randomUUID()}`]);
+  git(["update-ref", `refs/heads/${branch}`, commit]);
+  return commit;
+}
+
+/** Answers a request with Git's own CGI program, for the repositories of this folder. */
+function serveGit(root: string, request: IncomingMessage, response: ServerResponse): void {
+  const url = new URL(request.url ?? "/", "http://localhost");
+  const backend = spawn("git", ["http-backend"], {
+    env: {
+      ...TEST_GIT_ENVIRONMENT,
+      GIT_PROJECT_ROOT: root,
+      GIT_HTTP_EXPORT_ALL: "1",
+      REQUEST_METHOD: request.method,
+      PATH_INFO: url.pathname,
+      QUERY_STRING: url.search.slice(1),
+      CONTENT_TYPE: request.headers["content-type"] ?? "",
+      HTTP_CONTENT_ENCODING: request.headers["content-encoding"] ?? "",
+      HTTP_GIT_PROTOCOL: String(request.headers["git-protocol"] ?? ""),
+    },
+  });
+  request.pipe(backend.stdin);
+  const chunks: Buffer[] = [];
+  backend.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+  backend.on("close", () => {
+    const answer = Buffer.concat(chunks);
+    const end = answer.indexOf("\r\n\r\n");
+    let status = 200;
+    for (const line of answer.subarray(0, end).toString().split("\r\n")) {
+      const [name = "", value = ""] = line.split(": ");
+      if (name === "Status") {
+        status = Number(value.split(" ")[0]);
+      } else {
+        response.setHeader(name, value);
+      }
+    }
+    response.writeHead(status).end(answer.subarray(end + 4));
+  });
+}
+
+/** The configuration store of the tests, in memory; it fails while the test says so. */
+export class InMemoryConfigurationStore extends ConfigurationStore {
+  stored: StoredConfiguration | undefined;
+  isFailing = false;
+
+  /** What was saved last, if it comes from this branch of this repository. */
+  override load(url: string, branch: string): Promise<StoredConfiguration | undefined> {
+    this.#check();
+    let found: StoredConfiguration | undefined;
+    if (this.stored?.url === url && this.stored.branch === branch) {
+      found = this.stored;
+    }
+    return Promise.resolve(found);
+  }
+
+  /** Replaces what was saved. */
+  override save(configuration: StoredConfiguration): Promise<void> {
+    this.#check();
+    this.stored = configuration;
+    return Promise.resolve();
+  }
+
+  /** Throws while the store fails. */
+  #check(): void {
+    if (this.isFailing) {
+      throw new StoreUnavailableError("ECONNREFUSED", false);
+    }
+  }
+}
+
+/** A repository of the tests, in memory: its commits are given by the test. */
+export class FakeSource implements ConfigurationSource {
+  commit = COMMIT;
+  files: Record<string, TestFile> = {};
+  /** Why every call fails; undefined when they work. */
+  failure: string | undefined;
+  /** What each call waits for before it answers. */
+  gate: Promise<unknown> = Promise.resolve();
+  /** The number of checks, and of downloads. */
+  checks = 0;
+  downloads = 0;
+
+  /** The current commit. */
+  async latestCommit(): Promise<string> {
+    this.checks += 1;
+    await this.gate;
+    this.#check();
+    return this.commit;
+  }
+
+  /** The current files. */
+  async readTree<Result>(
+    _signal: AbortSignal,
+    work: (commit: string, tree: RepositoryTree) => Promise<Result>,
+  ): Promise<Result> {
+    this.downloads += 1;
+    this.#check();
+    return work(this.commit, treeOf(this.files));
+  }
+
+  /** Throws while the source fails. */
+  #check(): void {
+    if (this.failure !== undefined) {
+      throw new RepositoryError(this.failure);
+    }
+  }
+}
+
+/** A second commit, after COMMIT. */
+export const NEXT_COMMIT = "a".repeat(40);
+
+/** The repository that the tests follow. */
+export const REPOSITORY = { url: "https://git.example.test/config.git", branch: "main" };
+
+/** A configuration's service, on a source and a store that the test controls. */
+export type ConfigurationUnderTest = {
+  service: ConfigurationService;
+  source: FakeSource;
+  store: InMemoryConfigurationStore;
+};
+
+/** Builds a service whose repository holds this shepod.yaml and these files; nothing is read yet. */
+export function configurationUnderTest(
+  agents: string,
+  files: Record<string, TestFile> = {},
+  store = new InMemoryConfigurationStore(),
+): ConfigurationUnderTest {
+  const source = new FakeSource();
+  source.files = { "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files };
+  const service = new ConfigurationService({ ...REPOSITORY, source }, store);
+  onTestFinished(() => {
+    service.onModuleDestroy();
+  });
+  return { service, source, store };
 }

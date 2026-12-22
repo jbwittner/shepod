@@ -1,0 +1,419 @@
+import { posix } from "node:path";
+
+import {
+  type AgentSettings,
+  API_ERROR_MESSAGE_MAX_LENGTH,
+  CONFIGURED_AGENTS_MAX,
+  CONFIGURED_NAME_MAX_LENGTH,
+  cutText,
+  isProfileFilePath,
+  Permissions,
+  PROFILE_BYTES_MAX,
+  PROFILE_FILES_MAX,
+  PROFILE_PATH_MAX_LENGTH,
+  type ProfileFile,
+  ProfileFolder,
+  ProfileSettingsSchema,
+  SKILL_FOLDERS_MAX,
+  SOUL_MAX_LENGTH,
+} from "@jbwittner/shepod-common";
+import { z } from "zod";
+
+import { ConfigurationError } from "./configuration-error.ts";
+import { checkSettings, readText, readYaml } from "./document.ts";
+import {
+  type AgentConfiguration,
+  type AgentContent,
+  AgentResultKind,
+  type RepositoryConfiguration,
+} from "./repository-configuration.ts";
+import { type RepositoryTree, type TreeFile, TreeFileKind } from "./repository-tree.ts";
+import { readSkill, SKILL_FILE_NAME } from "./skill.ts";
+import { readSubagent } from "./subagent.ts";
+
+/** The file at the root of the repository that gives each agent its folders. */
+export const ROOT_FILE_NAME = "shepod.yaml";
+
+/** The files of a profile's folder. */
+const PROFILE_FILE_NAME = "profile.yaml";
+const SOUL_FILE_NAME = "SOUL.md";
+
+/** The end of the name of a sub-agent's file. */
+const SUBAGENT_EXTENSION = ".md";
+
+/** The version of shepod.yaml that this core reads. */
+const ROOT_FILE_VERSION = 1;
+
+/** The root of the repository, as normalize() writes it. */
+const ROOT_FOLDER = ".";
+
+/** What separates the folders of a path in Git. */
+const SEPARATOR = "/";
+
+/** The start of a path that leaves the folder it is relative to. */
+const PARENT_FOLDER = "..";
+
+/** shepod.yaml, whose agents are checked one by one: a wrong entry only concerns its own. */
+const RootFileSchema = z.strictObject({
+  version: z.literal(ROOT_FILE_VERSION),
+  agents: z.record(z.string(), z.unknown()),
+});
+
+/** The entry of an agent in shepod.yaml. */
+const AgentEntrySchema = z.strictObject({
+  profile: z.string().min(1).max(PROFILE_PATH_MAX_LENGTH).optional(),
+  skills: z
+    .array(z.string().min(1).max(PROFILE_PATH_MAX_LENGTH))
+    .max(SKILL_FOLDERS_MAX)
+    .default([]),
+});
+
+/** The folders that shepod.yaml gives an agent, relative to the root. */
+type AgentFolders = { profile: string | undefined; skillFolders: string[] };
+
+/** The files of one skill, with its folder. */
+type SkillFiles = { folder: string; files: TreeFile[] };
+
+/** The files of an agent, found but not read yet. */
+type AgentFiles = {
+  profile: TreeFile | undefined;
+  soul: TreeFile | undefined;
+  subagents: TreeFile[];
+  skills: SkillFiles[];
+};
+
+/**
+ * What this commit says for each agent of shepod.yaml, errors included: they are part of the
+ * result. Rejects only when the repository itself can no longer be read.
+ */
+export async function readConfiguration(
+  tree: RepositoryTree,
+  commit: string,
+): Promise<RepositoryConfiguration> {
+  let configuration: RepositoryConfiguration;
+  try {
+    const entries = await readRootFile(tree);
+    const agents: AgentConfiguration[] = [];
+    for (const [name, entry] of entries) {
+      agents.push(await readAgent(tree, name, entry));
+    }
+    configuration = { commit, agents };
+  } catch (error: unknown) {
+    configuration = { commit, error: messageOf(error), agents: [] };
+  }
+  return configuration;
+}
+
+/** The entries of shepod.yaml, by agent; throws ConfigurationError when it is unusable as a whole. */
+async function readRootFile(tree: RepositoryTree): Promise<[string, unknown][]> {
+  const file = findFile(tree, ROOT_FILE_NAME);
+  if (file === undefined) {
+    throw new ConfigurationError(`\`${ROOT_FILE_NAME}\` is missing`);
+  }
+  const text = await readFileText(tree, file);
+  const root = checkSettings(ROOT_FILE_NAME, RootFileSchema, readYaml(ROOT_FILE_NAME, text));
+  const entries = Object.entries(root.agents);
+  if (entries.length > CONFIGURED_AGENTS_MAX) {
+    throw new ConfigurationError(
+      `\`${ROOT_FILE_NAME}\`: \`agents\` must hold at most ${CONFIGURED_AGENTS_MAX} agents`,
+    );
+  }
+  return entries;
+}
+
+/** One agent of shepod.yaml, with its content or what is wrong with it. */
+async function readAgent(
+  tree: RepositoryTree,
+  fullName: string,
+  entry: unknown,
+): Promise<AgentConfiguration> {
+  const name = cutText(fullName, CONFIGURED_NAME_MAX_LENGTH);
+  const agent: AgentConfiguration = {
+    name,
+    skillFolders: [],
+    result: { kind: AgentResultKind.refused, message: "" },
+  };
+  try {
+    const folders = readFolders(name, entry);
+    if (folders.profile !== undefined) {
+      agent.profile = folders.profile;
+    }
+    agent.skillFolders = folders.skillFolders;
+    const files = findAgentFiles(tree, folders);
+    checkBounds(files);
+    agent.result = { kind: AgentResultKind.ready, content: await readContent(tree, files) };
+  } catch (error: unknown) {
+    agent.result = { kind: AgentResultKind.refused, message: messageOf(error) };
+  }
+  return agent;
+}
+
+/** The folders of an entry of shepod.yaml, each once; throws ConfigurationError if one is outside. */
+function readFolders(name: string, entry: unknown): AgentFolders {
+  const parent = `agents.${name}`;
+  const { profile, skills } = checkSettings(ROOT_FILE_NAME, AgentEntrySchema, entry, parent);
+  const folders: AgentFolders = { profile: undefined, skillFolders: [] };
+  if (profile !== undefined) {
+    folders.profile = normalizeFolder(`${parent}.profile`, profile);
+  }
+  for (const skill of skills) {
+    const folder = normalizeFolder(`${parent}.skills`, skill);
+    if (!folders.skillFolders.includes(folder)) {
+      folders.skillFolders.push(folder);
+    }
+  }
+  return folders;
+}
+
+/** A folder written in one way only, without a final separator; throws when it leaves the repository. */
+function normalizeFolder(setting: string, folder: string): string {
+  const normalized = posix.normalize(folder);
+  const isOutside =
+    posix.isAbsolute(normalized) || normalized.split(SEPARATOR)[0] === PARENT_FOLDER;
+  if (isOutside) {
+    throw new ConfigurationError(`\`${ROOT_FILE_NAME}\`: \`${setting}\` leaves the repository`);
+  }
+  // join() keeps the final separator, which resolving against the root removes.
+  return posix.relative(SEPARATOR, posix.resolve(SEPARATOR, normalized)) || ROOT_FOLDER;
+}
+
+/** Every file that an agent uses, without reading any; throws when one is missing or unsupported. */
+function findAgentFiles(tree: RepositoryTree, folders: AgentFolders): AgentFiles {
+  const files: AgentFiles = { profile: undefined, soul: undefined, subagents: [], skills: [] };
+  const skills = new Map<string, SkillFiles>();
+  if (folders.profile !== undefined) {
+    checkFolder(tree, folders.profile);
+    files.profile = findFile(tree, posix.join(folders.profile, PROFILE_FILE_NAME));
+    if (files.profile === undefined) {
+      const path = posix.join(folders.profile, PROFILE_FILE_NAME);
+      throw new ConfigurationError(`\`${path}\` is missing`);
+    }
+    files.soul = findFile(tree, posix.join(folders.profile, SOUL_FILE_NAME));
+    const subagentsFolder = posix.join(folders.profile, ProfileFolder.subagents);
+    checkFolder(tree, subagentsFolder);
+    files.subagents = filesOf(tree, subagentsFolder).filter(
+      (file) => isDirectChild(subagentsFolder, file.path) && file.path.endsWith(SUBAGENT_EXTENSION),
+    );
+    files.subagents.forEach(checkIsFile);
+    for (const skill of findSkills(tree, posix.join(folders.profile, ProfileFolder.skills))) {
+      skills.set(skill.folder, skill);
+    }
+  }
+  for (const folder of folders.skillFolders) {
+    const found = findSkills(tree, folder);
+    if (found.length === 0) {
+      throw new ConfigurationError(
+        `\`${folder}\` holds no skill: \`${SKILL_FILE_NAME}\` is missing`,
+      );
+    }
+    for (const skill of found) {
+      skills.set(skill.folder, skill);
+    }
+  }
+  files.skills = [...skills.values()];
+  return files;
+}
+
+/** The skill of this folder, or those of its direct subfolders when it is a group; maybe none. */
+function findSkills(tree: RepositoryTree, folder: string): SkillFiles[] {
+  checkFolder(tree, folder);
+  const files = filesOf(tree, folder);
+  const skillFolders: string[] = [];
+  const isSkill = files.some((file) => file.path === posix.join(folder, SKILL_FILE_NAME));
+  if (isSkill) {
+    skillFolders.push(folder);
+  } else {
+    for (const file of files) {
+      const parent = posix.dirname(file.path);
+      const isSkillOfGroup =
+        posix.basename(file.path) === SKILL_FILE_NAME && isDirectChild(folder, parent);
+      if (isSkillOfGroup) {
+        skillFolders.push(parent);
+      } else if (isDirectChild(folder, file.path)) {
+        // A link or a submodule may stand for a skill, which must not go missing in silence.
+        checkIsFile(file);
+      }
+    }
+  }
+  return skillFolders.map((skillFolder) => {
+    const skillFiles = filesOf(tree, skillFolder);
+    skillFiles.forEach(checkIsFile);
+    return { folder: skillFolder, files: skillFiles };
+  });
+}
+
+/** Throws ConfigurationError when an agent uses too many files, or files that are too large. */
+function checkBounds(files: AgentFiles): void {
+  const all = [...files.subagents, ...files.skills.flatMap((skill) => skill.files)];
+  if (files.soul !== undefined) {
+    all.push(files.soul);
+  }
+  const size = all.reduce((total, file) => total + file.size, 0);
+  if (all.length > PROFILE_FILES_MAX) {
+    throw new ConfigurationError(
+      `its profile and its skills hold more than ${PROFILE_FILES_MAX} files`,
+    );
+  }
+  if (size > PROFILE_BYTES_MAX) {
+    throw new ConfigurationError("its profile and its skills hold more than 1 MiB");
+  }
+}
+
+/** Reads and checks the files of an agent; throws ConfigurationError for the first wrong one. */
+async function readContent(tree: RepositoryTree, files: AgentFiles): Promise<AgentContent> {
+  const content: AgentContent = {
+    settings: await readSettings(tree, files.profile),
+    skills: [],
+    subagents: [],
+    files: [],
+  };
+  const soul = await readSoul(tree, files.soul);
+  if (soul !== undefined) {
+    content.soul = soul;
+  }
+  const subagentPaths = new Map<string, string>();
+  for (const file of files.subagents) {
+    const text = await readFileText(tree, file);
+    const { name, description, document } = readSubagent(file.path, text);
+    claimName(subagentPaths, name, file.path, "sub-agent");
+    content.subagents.push({ name, description });
+    content.files.push({
+      path: posix.join(ProfileFolder.subagents, `${name}${SUBAGENT_EXTENSION}`),
+      content: Buffer.from(document).toString("base64"),
+      isExecutable: false,
+    });
+  }
+  const skillFolders = new Map<string, string>();
+  for (const skillFiles of files.skills) {
+    const buffers = await tree.read(skillFiles.files);
+    const documentPath = posix.join(skillFiles.folder, SKILL_FILE_NAME);
+    const documentIndex = skillFiles.files.findIndex((file) => file.path === documentPath);
+    const text = readText(documentPath, buffers[documentIndex] ?? Buffer.alloc(0));
+    const skill = readSkill(skillFiles.folder, text);
+    claimName(skillFolders, skill.name, skillFiles.folder, "skill");
+    content.skills.push(skill);
+    skillFiles.files.forEach((file, index) => {
+      content.files.push(toProfileFile(skill, file, buffers[index] ?? Buffer.alloc(0)));
+    });
+  }
+  return content;
+}
+
+/** The settings of a profile.yaml, which may be empty; the default ones without a profile. */
+async function readSettings(
+  tree: RepositoryTree,
+  file: TreeFile | undefined,
+): Promise<AgentSettings> {
+  let settings: AgentSettings = { permissions: Permissions.all };
+  if (file !== undefined) {
+    const value = readYaml(file.path, await readFileText(tree, file)) ?? {};
+    settings = checkSettings(file.path, ProfileSettingsSchema, value);
+  }
+  return settings;
+}
+
+/** The text of a SOUL.md; undefined when there is none or when it is blank. */
+async function readSoul(
+  tree: RepositoryTree,
+  file: TreeFile | undefined,
+): Promise<string | undefined> {
+  let soul: string | undefined;
+  if (file !== undefined) {
+    const text = await readFileText(tree, file);
+    if (text.length > SOUL_MAX_LENGTH) {
+      throw new ConfigurationError(
+        `\`${file.path}\` must hold at most ${SOUL_MAX_LENGTH} characters`,
+      );
+    }
+    if (text.trim() !== "") {
+      soul = text;
+    }
+  }
+  return soul;
+}
+
+/** A file of a skill at the path the agent writes, in a folder that has the name of the skill. */
+function toProfileFile(
+  skill: AgentContent["skills"][number],
+  file: TreeFile,
+  content: Buffer,
+): ProfileFile {
+  const relativePath = posix.relative(skill.folder, file.path);
+  const path = `${ProfileFolder.skills}/${skill.name}/${relativePath}`;
+  if (!isProfileFilePath(path)) {
+    throw new ConfigurationError(`\`${skill.folder}\` holds a file whose name is not supported`);
+  }
+  return { path, content: content.toString("base64"), isExecutable: file.isExecutable };
+}
+
+/** Records who has this name; throws when another one does, since a folder may ignore the case. */
+function claimName(owners: Map<string, string>, name: string, path: string, kind: string): void {
+  const key = name.toLowerCase();
+  const owner = owners.get(key);
+  if (owner !== undefined) {
+    throw new ConfigurationError(
+      `\`${owner}\` and \`${path}\` both hold a ${kind} named \`${name}\``,
+    );
+  }
+  owners.set(key, path);
+}
+
+/** The text of a small file; throws ConfigurationError when it is too large or not a text. */
+async function readFileText(tree: RepositoryTree, file: TreeFile): Promise<string> {
+  if (file.size > PROFILE_BYTES_MAX) {
+    throw new ConfigurationError(`\`${file.path}\` is larger than 1 MiB`);
+  }
+  const [content] = await tree.read([file]);
+  return readText(file.path, content ?? Buffer.alloc(0));
+}
+
+/** The file at this path; undefined when there is none, an error when it is a link or a submodule. */
+function findFile(tree: RepositoryTree, path: string): TreeFile | undefined {
+  const file = tree.files.find((one) => one.path === path);
+  if (file !== undefined) {
+    checkIsFile(file);
+  }
+  return file;
+}
+
+/** Every entry under this folder, at any depth. */
+function filesOf(tree: RepositoryTree, folder: string): TreeFile[] {
+  let files = [...tree.files];
+  if (folder !== ROOT_FOLDER) {
+    files = files.filter((file) => file.path.startsWith(`${folder}${SEPARATOR}`));
+  }
+  return files;
+}
+
+/** Throws when this folder, or one that holds it, is in fact a link or a submodule. */
+function checkFolder(tree: RepositoryTree, folder: string): void {
+  for (const file of tree.files) {
+    const isOnTheWay = folder === file.path || folder.startsWith(`${file.path}${SEPARATOR}`);
+    if (isOnTheWay) {
+      checkIsFile(file);
+    }
+  }
+}
+
+/** Throws ConfigurationError for a link or a submodule, which could show what is not in the commit. */
+function checkIsFile(file: TreeFile): void {
+  if (file.kind === TreeFileKind.link) {
+    throw new ConfigurationError(`\`${file.path}\` is a symbolic link, which is not supported`);
+  }
+  if (file.kind === TreeFileKind.submodule) {
+    throw new ConfigurationError(`\`${file.path}\` is a submodule, which is not supported`);
+  }
+}
+
+/** Whether this path is directly in this folder. */
+function isDirectChild(folder: string, path: string): boolean {
+  return path !== folder && posix.dirname(path) === folder;
+}
+
+/** The message of an error in the files; any other error is thrown again. */
+function messageOf(error: unknown): string {
+  if (!(error instanceof ConfigurationError)) {
+    throw error;
+  }
+  return cutText(error.message, API_ERROR_MESSAGE_MAX_LENGTH);
+}

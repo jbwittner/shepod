@@ -8,6 +8,7 @@ describe("readConfig", () => {
       httpPort: 8080,
       agentPort: 8081,
       staticDir: undefined,
+      configurationRepository: undefined,
     });
   });
 
@@ -21,7 +22,64 @@ describe("readConfig", () => {
       httpPort: 9080,
       agentPort: 9081,
       staticDir: "/app/front",
+      configurationRepository: undefined,
     });
+  });
+
+  it("reads the configuration repository, whose branch is main by default", () => {
+    const url = "https://github.com/me/my-shepod-config.git";
+    expect(readConfig({ SHEPOD_CONFIG_REPOSITORY_URL: url })).toMatchObject({
+      configurationRepository: { url, branch: "main" },
+    });
+    expect(
+      readConfig({
+        SHEPOD_CONFIG_REPOSITORY_URL: url,
+        SHEPOD_CONFIG_REPOSITORY_BRANCH: "release/1.0",
+      }),
+    ).toMatchObject({ configurationRepository: { url, branch: "release/1.0" } });
+  });
+
+  it.each([
+    "http://github.com/me/config",
+    "git@github.com:me/config.git",
+    "https://me:SECRET@github.com/me/config",
+    "https://SECRET@github.com/me/config",
+    "https://github.com/me/config?token=SECRET",
+    "https://github.com/me/config#SECRET",
+    "SECRET",
+  ])("refuses the repository's address %s, without quoting it", (url) => {
+    const message =
+      "SHEPOD_CONFIG_REPOSITORY_URL must be an https:// address without credentials nor parameters";
+    expect(() => readConfig({ SHEPOD_CONFIG_REPOSITORY_URL: url })).toThrow(new Error(message));
+  });
+
+  it.each([
+    "-main",
+    "a..b",
+    "a b",
+    "a:b",
+    "a*",
+    "a~1",
+    "a^",
+    "/a",
+    "a/",
+    "a//b",
+    "a@{1}",
+    "a.lock",
+  ])("refuses the branch %j", (branch) => {
+    const env = {
+      SHEPOD_CONFIG_REPOSITORY_URL: "https://github.com/me/config",
+      SHEPOD_CONFIG_REPOSITORY_BRANCH: branch,
+    };
+    expect(() => readConfig(env)).toThrow(
+      "SHEPOD_CONFIG_REPOSITORY_BRANCH holds no name of a branch",
+    );
+  });
+
+  it("refuses a branch without a repository", () => {
+    expect(() => readConfig({ SHEPOD_CONFIG_REPOSITORY_BRANCH: "main" })).toThrow(
+      "SHEPOD_CONFIG_REPOSITORY_BRANCH needs SHEPOD_CONFIG_REPOSITORY_URL",
+    );
   });
 
   it("keeps the secrets out of the configuration", () => {

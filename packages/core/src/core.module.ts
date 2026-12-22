@@ -21,6 +21,12 @@ import { SessionCookies } from "./api/session-cookies.ts";
 import { ShutdownState } from "./api/shutdown-state.ts";
 import type { CoreConfig } from "./config/config.ts";
 import { CORE_CONFIG } from "./config/core-config.ts";
+import {
+  ConfigurationService,
+  type FollowedRepository,
+} from "./configuration/configuration.service.ts";
+import { ConfigurationStore } from "./configuration/configuration-store.ts";
+import { GitRepository } from "./configuration/git-repository.ts";
 import { ConversationStore } from "./conversations/conversation-store.ts";
 import { ConversationsService } from "./conversations/conversations.service.ts";
 import { EventStream } from "./conversations/event-stream.ts";
@@ -63,12 +69,15 @@ export type CoreModuleOptions = {
   frontToken: string;
   /** The Postgres URL, read from SHEPOD_DATABASE_URL. */
   databaseUrl: string;
+  /** The token that reads the configuration repository; none for a public one. */
+  repositoryToken?: string | undefined;
   /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
   databaseRetryDelayMs?: number | undefined;
-  /** Tests only: a fake health, which replaces Postgres entirely; it needs a conversationStore too. */
+  /** Tests only: a fake health, which replaces Postgres entirely; it needs both stores too. */
   databaseHealth?: DatabaseHealth | undefined;
-  /** Tests only: a store to use instead of Postgres. */
+  /** Tests only: the stores to use instead of Postgres. */
   conversationStore?: ConversationStore | undefined;
+  configurationStore?: ConfigurationStore | undefined;
 };
 
 /** The core's root module: health probes, the session gate, the agents' API and WebSocket, Postgres and, when built, the front end. */
@@ -83,10 +92,23 @@ export class CoreModule {
         ServeStaticModule.forRoot({ rootPath: options.config.staticDir, exclude: [API_PATHS] }),
       );
     }
+    const { configurationRepository } = options.config;
+    let repository: FollowedRepository | undefined;
+    if (configurationRepository !== undefined) {
+      const token = options.repositoryToken;
+      const source = new GitRepository({ ...configurationRepository, token });
+      repository = { ...configurationRepository, source };
+    }
     const providers: Provider[] = [
       ShutdownState,
       AgentSocketService,
       EventStream,
+      {
+        provide: ConfigurationService,
+        useFactory: (store: ConfigurationStore): ConfigurationService =>
+          new ConfigurationService(repository, store),
+        inject: [ConfigurationStore],
+      },
       {
         provide: AgentTurns,
         useFactory: (registry: AgentRegistry): AgentTurns => new AgentTurns(registry),
@@ -117,6 +139,9 @@ export class CoreModule {
     }
     if (options.conversationStore !== undefined) {
       providers.push({ provide: ConversationStore, useValue: options.conversationStore });
+    }
+    if (options.configurationStore !== undefined) {
+      providers.push({ provide: ConfigurationStore, useValue: options.configurationStore });
     }
     return {
       module: CoreModule,

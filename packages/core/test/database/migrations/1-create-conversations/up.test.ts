@@ -31,6 +31,7 @@ async function tables(): Promise<unknown> {
 describe("CreateConversations.up", () => {
   it("creates the tables", async () => {
     expect(await tables()).toEqual([
+      { tablename: "configuration" },
       { tablename: "conversations" },
       { tablename: "events" },
       { tablename: "turns" },

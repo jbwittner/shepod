@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
+import { TurnConfigurationSchema } from "./profile.ts";
 
 /** Longest message a user writes. */
 export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
@@ -87,6 +88,8 @@ export const TurnStartSchema = z.strictObject({
   text: MessageTextSchema,
   /** True when an earlier turn completed, so the agent should still remember it. */
   hasHistory: z.boolean(),
+  /** Set when the core has a configuration repository; an older agent refuses this field. */
+  configuration: TurnConfigurationSchema.optional(),
 });
 
 /** The core asks an agent to stop a turn. */

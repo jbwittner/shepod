@@ -5,6 +5,8 @@ import {
   MissingItemsSchema,
   VERSION_MAX_LENGTH,
 } from "../agent-protocol/hello.ts";
+import { ModelNameSchema, PROFILE_DESCRIPTION_MAX_LENGTH } from "../agent-protocol/profile.ts";
+import { FailureMessageSchema } from "../agent-protocol/turns.ts";
 
 /** Most agents the list may hold. */
 export const AGENT_LIST_MAX = 256;
@@ -20,10 +22,16 @@ export const AgentSummarySchema = z.strictObject({
   since: z.iso.datetime().optional(),
   /** Set while online. */
   agentVersion: z.string().max(VERSION_MAX_LENGTH).optional(),
-  /** Set while online: true when the agent speaks the previous contract version. */
+  /** Set while online: true when the agent is too old to take a turn. */
   needsUpdate: z.boolean().optional(),
   /** Set while online: what the agent lacks to work. */
   missing: MissingItemsSchema.optional(),
+  /** What the agent is for, from its profile. */
+  description: z.string().max(PROFILE_DESCRIPTION_MAX_LENGTH).optional(),
+  /** The model its profile chooses. */
+  model: ModelNameSchema.optional(),
+  /** Why the configuration repository keeps this agent from taking a message. */
+  configurationError: FailureMessageSchema.optional(),
 });
 
 /** Response of GET /api/agents: every agent the core knows, online or not. */
