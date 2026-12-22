@@ -21,6 +21,7 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 - Webhooks: the core may not be reachable from the Git host.
 - Codex profiles (milestone 3), GitHub access of the agents (next step), MCP servers in a profile.
 - Choosing a profile per conversation: a profile belongs to an agent.
+- Agents that propose changes to their own profile and skills: planned for later, see "Later".
 
 ## Anti-goals
 
@@ -170,6 +171,19 @@ demo       default settings
 **Whoever can push to the followed branch controls the agents,** and what they run with their secrets. The documentation says to protect this branch, above all when an agent can write to this repository: otherwise it could change its own profile.
 
 The core now reaches the Internet, which the V1 design avoided. On Kubernetes, its network rule opens HTTPS to the Git host only, or to the Internet when the network plugin cannot filter by name. The core still sees neither the model credentials nor the agents' GitHub access.
+
+## Later: agents that improve themselves
+
+The owner wants agents to be able, eventually, to propose an improvement of their `SOUL.md` or skills, and to create skills, **through a pull request** on the configuration repository. It comes after GitHub access and gets its own design. What is already known:
+
+- **The path stays the same:** the agent opens a pull request, the user reviews and merges it, the core fetches it, and the next turn uses it. An agent never changes its own configuration directly, and the copy it receives stays disposable.
+- **What this version prepares:** each turn carries the commit, and the core knows the path of every folder it sends. Telling the agent where its files come from will be a small addition.
+- **What will have to be settled:**
+  - the access: the agent will need to write to this repository, so the followed branch must require a review that the agent cannot give;
+  - the identity: GitHub does not let the author of a pull request approve it. With the user's own PAT, the user would be that author; a GitHub App gives the agent its own identity;
+  - what an agent may propose: its own files only, or also shared skills, `permissions` and `shepod.yaml`;
+  - the confidentiality: an agent that clones this repository reads the profiles of the others;
+  - a trap to avoid: text read on the web or in a repository could push an agent to propose a harmful skill. The review is the protection, so the change must be easy to read.
 
 ## Tests
 
