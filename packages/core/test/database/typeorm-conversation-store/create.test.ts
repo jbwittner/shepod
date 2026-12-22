@@ -39,6 +39,23 @@ describe("TypeormConversationStore.create", () => {
     expect(await running.store.eventsAfter(input.id, 0, 10)).toEqual([event]);
   });
 
+  it("records the chosen model, for the conversation and its first turn", async () => {
+    const input = newConversation({ model: "claude-sonnet-5-6" });
+    const { conversation } = await running.store.create(input);
+    expect(ConversationSchema.parse(conversation).model).toBe("claude-sonnet-5-6");
+    expect(await running.store.find(input.id)).toEqual(conversation);
+    const started = await running.store.startNextTurn(input.id);
+    expect(started?.model).toBe("claude-sonnet-5-6");
+  });
+
+  it("names no model when none is chosen", async () => {
+    const input = newConversation();
+    const { conversation } = await running.store.create(input);
+    expect(conversation).not.toHaveProperty("model");
+    expect(await running.store.find(input.id)).not.toHaveProperty("model");
+    expect(await running.store.startNextTurn(input.id)).not.toHaveProperty("model");
+  });
+
   it("keeps a NUL character and a lone surrogate as they are written", async () => {
     const text = "before \u0000 and \ud83d after";
     const input = newConversation({ text });

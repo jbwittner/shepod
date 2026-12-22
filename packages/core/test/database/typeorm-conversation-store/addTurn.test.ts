@@ -29,6 +29,15 @@ describe("TypeormConversationStore.addTurn", () => {
     expect(await running.store.append(input.id, turnId, { kind: "completed" })).toBeUndefined();
   });
 
+  it("gives the conversation the model of its last message, or none again", async () => {
+    const input = newConversation({ model: "claude-sonnet-5-6" });
+    await running.store.create(input);
+    await running.store.addTurn(input.id, randomUUID(), "Cheaper", "claude-haiku-5-5");
+    expect(await running.store.find(input.id)).toMatchObject({ model: "claude-haiku-5-5" });
+    await running.store.addTurn(input.id, randomUUID(), "As the profile says");
+    expect(await running.store.find(input.id)).not.toHaveProperty("model");
+  });
+
   it("numbers concurrent messages without gaps", async () => {
     const input = newConversation();
     await running.store.create(input);

@@ -92,6 +92,8 @@ permissions: read-only
 
 **`read-only`** means files and the web, nothing else: no command, no written file, not even through a sub-agent or a skill. A skill that runs a script does not work with it.
 
+**`model` is a default.** The message bar can choose another one for a conversation, from the next message; choosing "(profile)" follows the profile again. The effort, the permissions and the sub-agents' own models stay those of the profile.
+
 ### A sub-agent
 
 ```markdown

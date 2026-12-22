@@ -10,6 +10,7 @@ import {
   MESSAGE_TEXT_MAX_LENGTH,
   type NewConversationRequest,
   type NewTurnRequest,
+  type SelectableModel,
   type StopTurnRequest,
 } from "@jbwittner/shepod-common";
 
@@ -65,13 +66,17 @@ export function characterCount(text: string): string {
   return `${length} / ${maximum} characters`;
 }
 
-/** Starts a conversation with this agent and this first message. Never throws. */
+/** Starts a conversation with this agent and this first message; no model means the profile's. Never throws. */
 export async function startConversation(
   agent: string,
   text: string,
+  model: SelectableModel | undefined,
   fetcher: Fetcher,
 ): Promise<SendResult<Conversation>> {
   const request: NewConversationRequest = { agent, text };
+  if (model !== undefined) {
+    request.model = model;
+  }
   const posted = await postMessage(CorePath.conversations, request, HttpStatus.created, fetcher);
   let result: SendResult<Conversation>;
   if (posted.ok) {
@@ -88,13 +93,17 @@ export async function startConversation(
   return result;
 }
 
-/** Sends this message to the conversation, where it waits for its turn. Never throws. */
+/** Sends this message, which waits for its turn; no model means the profile's. Never throws. */
 export async function sendMessage(
   id: string,
   text: string,
+  model: SelectableModel | undefined,
   fetcher: Fetcher,
 ): Promise<SendResult<undefined>> {
   const request: NewTurnRequest = { text };
+  if (model !== undefined) {
+    request.model = model;
+  }
   const path = ConversationPath.turns(encodeURIComponent(id));
   const posted = await postMessage(path, request, HttpStatus.accepted, fetcher);
   let result: SendResult<undefined>;

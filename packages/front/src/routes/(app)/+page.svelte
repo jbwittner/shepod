@@ -5,6 +5,7 @@
   import AgentCard from "#lib/components/AgentCard.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
   import { startConversation } from "#lib/conversations.ts";
+  import { modelOptions, requestedModel, selectedModel } from "#lib/model-choice.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -12,10 +13,13 @@
   const workspace = getWorkspace();
 
   let chosenName = $state<string | undefined>(undefined);
+  /** The model picked for the chosen agent; undefined for its profile's. */
+  let pickedModel = $state<string | undefined>(undefined);
   let hasLeft = false;
 
   const agents = $derived(workspace.agents ?? []);
   const chosen = $derived(agents.find((agent) => agent.name === chosenName));
+  const chosenModel = $derived(selectedModel(pickedModel, undefined, chosen?.model));
   /** Why the chosen agent can no longer take a message; undefined while it can. */
   const chosenProblem = $derived.by(() => {
     let problem: string | undefined;
@@ -45,7 +49,7 @@
     } else if (chosenProblem !== undefined) {
       refusal = chosenProblem;
     } else {
-      const result = await startConversation(chosenName, text, fetch);
+      const result = await startConversation(chosenName, text, requestedModel(chosenModel), fetch);
       void workspace.refresh();
       if (!result.ok) {
         refusal = result.message;
@@ -85,6 +89,9 @@
             {agent}
             isChosen={agent.name === chosenName && chosenProblem === undefined}
             onchoose={() => {
+              if (agent.name !== chosenName) {
+                pickedModel = undefined;
+              }
               chosenName = agent.name;
             }}
           />
@@ -103,6 +110,11 @@
       placeholder="Describe the task…"
       rows={4}
       agent={chosenName}
+      models={modelOptions(chosen?.model)}
+      model={chosenModel}
+      onmodel={(value: string) => {
+        pickedModel = value;
+      }}
       sendLabel="Start"
       sendingLabel="Starting…"
       onsend={start}

@@ -10,6 +10,7 @@
     submitDraft,
     writeDraft,
   } from "#lib/message-draft.ts";
+  import type { ModelOption } from "#lib/model-choice.ts";
   import { isSendKey } from "#lib/send-key.ts";
 
   type Props = {
@@ -19,13 +20,29 @@
     rows: number;
     /** Name of the agent the message goes to; undefined until it is known. */
     agent: string | undefined;
+    /** The models to choose from; no selector when empty. */
+    models: ModelOption[];
+    /** The value of the selected one. */
+    model: string;
+    onmodel: (value: string) => void;
     sendLabel: string;
     sendingLabel: string;
     /** Sends the text; gives why it was refused, and the text then stays, or undefined once sent. Never throws. */
     onsend: (text: string) => Promise<string | undefined>;
   };
 
-  let { label, placeholder, rows, agent, sendLabel, sendingLabel, onsend }: Props = $props();
+  let {
+    label,
+    placeholder,
+    rows,
+    agent,
+    models,
+    model,
+    onmodel,
+    sendLabel,
+    sendingLabel,
+    onsend,
+  }: Props = $props();
 
   const id = $props.id();
 
@@ -94,6 +111,17 @@
         <span class="size-2 shrink-0 rounded-full bg-mark" aria-hidden="true"></span>
         <span class="truncate">{agent}</span>
       </span>
+    {/if}
+    {#if models.length > 0}
+      <select
+        aria-label="Model"
+        bind:value={() => model, onmodel}
+        class="min-w-0 cursor-pointer truncate rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+      >
+        {#each models as option (option.value)}
+          <option value={option.value}>{option.label}</option>
+        {/each}
+      </select>
     {/if}
     <!-- Not "disabled": a button that is would lose the focus while the message is sent. -->
     <button

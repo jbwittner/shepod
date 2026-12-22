@@ -525,7 +525,12 @@ export async function startSilentServer(): Promise<SilentServer> {
 }
 
 /** A turn as InMemoryConversationStore keeps it. */
-type MemoryTurn = { id: string; text: string; state: "queued" | "running" | "completed" | "ended" };
+type MemoryTurn = {
+  id: string;
+  text: string;
+  model: string | undefined;
+  state: "queued" | "running" | "completed" | "ended";
+};
 
 /** A conversation as InMemoryConversationStore keeps it. */
 type MemoryConversation = {
@@ -544,10 +549,10 @@ export class InMemoryConversationStore extends ConversationStore {
   override create(input: NewConversation): Promise<CreatedConversation> {
     return this.#write(() => {
       const now = new Date().toISOString();
-      const { id, agent, title, turnId, text } = input;
+      const { id, agent, title, turnId, text, model } = input;
       const stored: MemoryConversation = {
         conversation: { id, agent, title, state: "idle", createdAt: now, updatedAt: now },
-        turns: [{ id: turnId, text, state: "queued" }],
+        turns: [{ id: turnId, text, model, state: "queued" }],
         events: [],
       };
       this.#conversations.set(id, stored);
@@ -577,13 +582,18 @@ export class InMemoryConversationStore extends ConversationStore {
   }
 
   /** Adds a message to an existing conversation, as a turn that waits. */
-  override addTurn(id: string, turnId: string, text: string): Promise<ConversationEvent> {
+  override addTurn(
+    id: string,
+    turnId: string,
+    text: string,
+    model?: string,
+  ): Promise<ConversationEvent> {
     return this.#write(() => {
       const stored = this.#conversations.get(id);
       if (stored === undefined) {
         throw new StoreUnavailableError("unknown", false);
       }
-      stored.turns.push({ id: turnId, text, state: "queued" });
+      stored.turns.push({ id: turnId, text, model, state: "queued" });
       return storeInMemory(stored, turnId, { kind: "user_message", text });
     });
   }
@@ -600,6 +610,9 @@ export class InMemoryConversationStore extends ConversationStore {
         const hasHistory = stored.turns.some((turn) => turn.state === "completed");
         const event = storeInMemory(stored, next.id, turnStartedContent(commit));
         started = { turnId: next.id, text: next.text, hasHistory, event };
+        if (next.model !== undefined) {
+          started.model = next.model;
+        }
       }
       return started;
     });
@@ -709,7 +722,15 @@ function storeInMemory(
 /** The front end's view of a conversation in memory. */
 function viewOf(stored: MemoryConversation): Conversation {
   const isRunning = stored.turns.some((turn) => turn.state === "running");
-  return { ...stored.conversation, state: isRunning ? "running" : "idle" };
+  const view: Conversation = {
+    ...stored.conversation,
+    state: isRunning ? "running" : "idle",
+  };
+  const model = stored.turns.at(-1)?.model;
+  if (model !== undefined) {
+    view.model = model;
+  }
+  return view;
 }
 
 /** A turn the fake gateway received, with the listener that reports about it. */

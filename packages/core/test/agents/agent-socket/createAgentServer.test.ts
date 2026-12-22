@@ -18,6 +18,8 @@ import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
 import { ConfigurationSender } from "../../../src/agents/configuration-sender.ts";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
 import { readCoreTokens } from "../../../src/config/secrets.ts";
+import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
+import { EventStream } from "../../../src/conversations/event-stream.ts";
 import {
   collectMessages,
   configurationUnderTest,
@@ -25,6 +27,7 @@ import {
   contentsOf,
   exchange,
   helloOf,
+  InMemoryConversationStore,
   NEXT_COMMIT,
   nextMessage,
   nextPingOrClose,
@@ -480,6 +483,51 @@ describe("createAgentServer", () => {
     expect(contentsOf(first)).toEqual([skillDocument("s")]);
     expect(turn.configurationId).toBe(first.id);
     expect(contentsOf(changed)).toEqual([skillDocument("s", "Changed")]);
+  });
+
+  it("gives each turn a configuration with its own model, for two conversations at once", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { service } = configurationUnderTest("{ demo: { profile: base } }");
+    await service.check();
+    running = await startAgentServer(service);
+    const conversations = new ConversationsService(
+      new InMemoryConversationStore(),
+      running.turns,
+      new EventStream(),
+    );
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    const messages = collectMessages(agent);
+    agent.once("open", () => {
+      agent.send(JSON.stringify(helloOf()));
+    });
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(2);
+    });
+    await conversations.create("demo", "One", "claude-haiku-5-5");
+    await conversations.create("demo", "Two", "claude-sonnet-5-6");
+    await conversations.create("demo", "Three");
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(8);
+    });
+    conversations.close();
+
+    // As the agent does: a turn runs with the last configuration received, which it must name.
+    const models: Record<string, string> = {};
+    let installed = ConfigurationMessageSchema.parse(messages[1]);
+    for (const message of messages.slice(2)) {
+      const turn = TurnStartSchema.safeParse(message);
+      if (turn.success) {
+        expect(turn.data.configurationId).toBe(installed.id);
+        models[turn.data.text] = installed.settings.model;
+      } else {
+        installed = ConfigurationMessageSchema.parse(message);
+      }
+    }
+    expect(models).toEqual({
+      One: "claude-haiku-5-5",
+      Two: "claude-sonnet-5-6",
+      Three: "claude-opus-5-6",
+    });
   });
 
   it("sends no content that the agent kept on its disk", async () => {

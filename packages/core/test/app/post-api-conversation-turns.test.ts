@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiErrorSchema } from "@jbwittner/shepod-common";
+import { ApiErrorSchema, ConversationSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { AGENT_REGISTRY, type AgentRegistry } from "../../src/agents/registry.ts";
 import {
   type ConversationCore,
+  fakeConnection,
   newConversation,
   postJson,
   type RunningCore,
+  startConfiguredCore,
   startConversationCore,
 } from "../helpers.ts";
 
@@ -33,6 +36,23 @@ describe("POST /api/conversations/<id>/turns", () => {
     const { store, headers, id, url } = await startWithConversation("demo");
     expect((await postJson(url, headers, { text: "Next" })).status).toBe(202);
     expect(store.storedEvents(id)[1]).toMatchObject({ kind: "user_message", text: "Next" });
+  });
+
+  it("changes the model of the conversation, and gives it back to the profile", async () => {
+    const configured = await startConfiguredCore("{ demo: { profile: base } }");
+    const registry = configured.core.app.get<AgentRegistry>(AGENT_REGISTRY);
+    registry.accept("demo", fakeConnection("i1"));
+    const { headers } = configured;
+    const list = `${configured.core.url}/api/conversations`;
+    const created = await postJson(list, headers, { agent: "demo", text: "One" });
+    const { id } = ConversationSchema.parse(await created.json());
+    const chosen = { text: "Two", model: "claude-haiku-5-5" };
+    expect((await postJson(`${list}/${id}/turns`, headers, chosen)).status).toBe(202);
+    const changed = await fetch(`${list}/${id}`, { headers });
+    expect(ConversationSchema.parse(await changed.json()).model).toBe("claude-haiku-5-5");
+    expect((await postJson(`${list}/${id}/turns`, headers, { text: "Three" })).status).toBe(202);
+    const restored = await fetch(`${list}/${id}`, { headers });
+    expect(ConversationSchema.parse(await restored.json())).not.toHaveProperty("model");
   });
 
   it("accepts the longest message, even when JSON escapes it", async () => {

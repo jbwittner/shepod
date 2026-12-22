@@ -18,6 +18,7 @@
   } from "#lib/conversation-view.ts";
   import { readConversation, ReadStatus, sendMessage, stopTurn } from "#lib/conversations.ts";
   import { followEnd, isFollowing } from "#lib/follow-scroll.ts";
+  import { modelOptions, requestedModel, selectedModel } from "#lib/model-choice.ts";
   import {
     answerStop,
     askStop,
@@ -38,6 +39,8 @@
   let read = $state.raw<Conversation | undefined>(undefined);
   let status = $state<StreamStatusValue | undefined>(undefined);
   let isNotFound = $state(false);
+  /** The model picked on this page; undefined until then, so that the recorded one shows. */
+  let pickedModel = $state<string | undefined>(undefined);
   let stopState = $state.raw<StopState>(NO_STOP);
   // Svelte sets both to null when they leave the page, which an answer on its way may outlive.
   let scroller = $state<HTMLElement | null>(null);
@@ -48,6 +51,10 @@
   let lastTop = 0;
 
   const conversation = $derived(workspace.conversations.find((one) => one.id === id) ?? read);
+  const profileModel = $derived(
+    workspace.agents?.find((agent) => agent.name === conversation?.agent)?.model,
+  );
+  const chosenModel = $derived(selectedModel(pickedModel, conversation?.model, profileModel));
   const running = $derived(runningTurn(view));
   const stopStatus = $derived(stopStatusOf(stopState, running?.turnId));
 
@@ -119,13 +126,18 @@
   /** Sends this message, and shows the end of the conversation, where it will appear. */
   async function send(text: string): Promise<string | undefined> {
     let refusal: string | undefined;
-    const result = await sendMessage(id, text, fetch);
-    if (result.ok) {
-      follows = true;
-      scrollToEnd();
-      void workspace.refresh();
+    if (conversation === undefined || workspace.agents === undefined) {
+      // Its model is not known yet: the message would give it back to the profile.
+      refusal = "The conversation is still loading. Try again in a moment.";
     } else {
-      refusal = result.message;
+      const result = await sendMessage(id, text, requestedModel(chosenModel), fetch);
+      if (result.ok) {
+        follows = true;
+        scrollToEnd();
+        void workspace.refresh();
+      } else {
+        refusal = result.message;
+      }
     }
     return refusal;
   }
@@ -249,6 +261,11 @@
       placeholder="Write to {conversation?.agent ?? 'the agent'}…"
       rows={1}
       agent={conversation?.agent}
+      models={modelOptions(profileModel)}
+      model={chosenModel}
+      onmodel={(value: string) => {
+        pickedModel = value;
+      }}
       sendLabel="Send"
       sendingLabel="Sending…"
       onsend={send}
