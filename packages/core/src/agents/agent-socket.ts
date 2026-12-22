@@ -4,6 +4,7 @@ import {
   AUTHORIZATION_HEADER,
   CloseCode,
   HelloSchema,
+  HelloVersionSchema,
   HttpStatus,
   isSupportedProtocolVersion,
   log,
@@ -61,8 +62,8 @@ export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): A
   const answeredLastPing = new WeakMap<WebSocket, boolean>();
 
   server.on("upgrade", (request, socket, head) => {
-    // Node hands the socket over without one: a reset would end the process. Not logged, since
-    // a peer without a token must not be able to write lines at will.
+    // Node hands the socket over without one: a reset would end the process. Not logged: the
+    // refusal of a peer without a token already is, once per attempt.
     socket.on("error", () => {
       socket.destroy();
     });
@@ -70,7 +71,10 @@ export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): A
     const agent = registry.authenticate(token);
     if (agent === undefined) {
       log("warn", "agent rejected: unknown core token", { remote: request.socket.remoteAddress });
-      socket.end(UNAUTHORIZED_RESPONSE);
+      // Destroyed once the answer is written: a peer that never closes its side would keep it open.
+      socket.end(UNAUTHORIZED_RESPONSE, () => {
+        socket.destroy();
+      });
     } else {
       wss.handleUpgrade(request, socket, head, (ws) => {
         // With noServer, ws never emits "connection": the heartbeat is set up here.
@@ -179,20 +183,23 @@ function answerHello(
   text: string,
 ): AgentConnection | undefined {
   let accepted: AgentConnection | undefined;
-  const hello = HelloSchema.safeParse(parseJson(text));
+  const message = parseJson(text);
+  // Read first: the hello of a newer contract may not fit this one's strict schema.
+  const announced = HelloVersionSchema.safeParse(message);
+  const hello = HelloSchema.safeParse(message);
 
-  if (!hello.success) {
+  if (announced.success && !isSupportedProtocolVersion(announced.data.protocolVersion)) {
+    const version = announced.data.protocolVersion;
+    log("warn", "agent rejected: incompatible version", { agent, protocolVersion: version });
+    const reason = `incompatible contract version ${version}, core speaks ${PROTOCOL_VERSION}`;
+    ws.close(CloseCode.incompatibleVersion, reason);
+  } else if (!hello.success) {
     log("warn", "agent rejected: invalid hello", { agent });
     ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
   } else if (hello.data.agent !== agent) {
     // The core answers for the agent of the token, never for a name read from the message.
     log("warn", "agent rejected: hello names another agent", { agent, named: hello.data.agent });
     ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
-  } else if (!isSupportedProtocolVersion(hello.data.protocolVersion)) {
-    const version = hello.data.protocolVersion;
-    log("warn", "agent rejected: incompatible version", { agent, protocolVersion: version });
-    const reason = `incompatible contract version ${version}, core speaks ${PROTOCOL_VERSION}`;
-    ws.close(CloseCode.incompatibleVersion, reason);
   } else {
     const candidate: AgentConnection = {
       instanceId: hello.data.instanceId,

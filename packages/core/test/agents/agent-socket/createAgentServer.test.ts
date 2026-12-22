@@ -1,4 +1,5 @@
 import { connect } from "node:net";
+import type { Duplex } from "node:stream";
 
 import { CloseCode, PROTOCOL_VERSION, WelcomeSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +69,34 @@ describe("createAgentServer", () => {
     const result = await exchange(running.url, "token-demo", hello);
     expect(result).toEqual({ code: CloseCode.incompatibleVersion });
   });
+
+  it("tells a newer agent its version is incompatible, even when its hello has unknown fields", async () => {
+    running = await startAgentServer();
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    agent.on("open", () => {
+      const version = PROTOCOL_VERSION + 1;
+      agent.send(JSON.stringify({ ...helloOf({ protocolVersion: version }), newField: true }));
+    });
+    const refusal = await new Promise((resolve) => {
+      agent.once("close", (code, reason) => {
+        resolve({ code, reason: reason.toString() });
+      });
+    });
+    expect(refusal).toEqual({
+      code: CloseCode.incompatibleVersion,
+      reason: `incompatible contract version ${PROTOCOL_VERSION + 1}, core speaks ${PROTOCOL_VERSION}`,
+    });
+  });
+
+  it.each([PROTOCOL_VERSION, PROTOCOL_VERSION - 1])(
+    "refuses an unknown field in a hello of version %i, which it supports",
+    async (protocolVersion) => {
+      running = await startAgentServer();
+      const hello = { ...helloOf({ protocolVersion }), newField: true };
+      const result = await exchange(running.url, "token-demo", hello);
+      expect(result).toEqual({ code: CloseCode.invalidHello });
+    },
+  );
 
   it("refuses a second instance of a connected agent", async () => {
     running = await startAgentServer();
@@ -216,6 +245,35 @@ describe("createAgentServer", () => {
     const listener = spyListener();
     expect(running.turns.start("demo", turnStartOf(), listener)).toBe(false);
     agent.terminate();
+  });
+
+  it("answers 401 to a peer without token, then frees its socket though the peer keeps it open", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const serverSockets: Duplex[] = [];
+    running.agents.server.on("upgrade", (_request, socket) => {
+      serverSockets.push(socket);
+    });
+    // allowHalfOpen: this peer does not close its side when the core closes its own.
+    const port = Number(new URL(running.url).port);
+    const peer = connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () => {
+      peer.write(UPGRADE_WITHOUT_TOKEN);
+    });
+    try {
+      let answer = "";
+      peer.on("data", (data) => {
+        answer += data.toString();
+      });
+      await new Promise((resolve) => {
+        peer.once("end", resolve);
+      });
+      expect(answer).toMatch(/^HTTP\/1\.1 401 Unauthorized\r\n/);
+      await vi.waitFor(() => {
+        expect(serverSockets.map((socket) => socket.destroyed)).toEqual([true]);
+      });
+    } finally {
+      peer.destroy();
+    }
   });
 
   it("survives a peer without token that resets the connection once refused", async () => {

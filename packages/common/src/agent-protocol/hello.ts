@@ -44,3 +44,12 @@ export const HelloSchema = z.strictObject({
 });
 
 export type Hello = z.infer<typeof HelloSchema>;
+
+/**
+ * The contract version of a hello, read before the rest. Not strict, unlike the other schemas: a
+ * newer agent may send fields that this contract does not know, and must be told its version is refused.
+ */
+export const HelloVersionSchema = z.object({
+  type: HelloSchema.shape.type,
+  protocolVersion: HelloSchema.shape.protocolVersion,
+});
