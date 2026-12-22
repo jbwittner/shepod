@@ -23,7 +23,7 @@ Turn identical agents into specialists: a Java developer, a product owner, an SR
 - Codex profiles (milestone 3), GitHub access of the agents (next step), MCP servers in a profile.
 - Choosing a profile per conversation: a profile belongs to an agent.
 - Merging a proposal from Shepod, or automatically: the review happens on the Git host.
-- Building the proposals for other hosts than GitHub now. The design plans for them (user's decision): GitLab merge requests, Forgejo and Gitea pull requests, and others, each added as a provider. Reading already works on any host.
+- Opening the request automatically on other hosts than GitHub now. The design plans for them (user's decision): GitLab merge requests, Forgejo and Gitea pull requests, and others, each added as a provider. Reading, and pushing the branch of a proposal, already work on any host.
 
 ## Anti-goals
 
@@ -125,18 +125,18 @@ agents:
 
 ### Fetching
 
-| Variable of the core                                  | Content                                                                                                             |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `SHEPOD_CONFIG_REPOSITORY_URL`                        | `https://` address, on any Git host _(my call)_; one holding credentials is refused                                 |
-| `SHEPOD_CONFIG_REPOSITORY_BRANCH`                     | the branch to follow, `main` by default                                                                             |
-| `SHEPOD_CONFIG_REPOSITORY_PROVIDER`                   | who opens the proposals: `github` is the only value for now; deduced for github.com, to set for a host of one's own |
-| `SHEPOD_CONFIG_REPOSITORY_TOKEN`                      | secret, for a private repository or for proposals: a token limited to this repository                               |
-| `SHEPOD_CONFIG_REPOSITORY_GITHUB_APP_ID`              | a GitHub App instead of the token, for github.com                                                                   |
-| `SHEPOD_CONFIG_REPOSITORY_GITHUB_APP_INSTALLATION_ID` | the installation of this App on the repository                                                                      |
-| `SHEPOD_CONFIG_REPOSITORY_GITHUB_APP_KEY`             | secret, the private key of this App                                                                                 |
+| Variable of the core                                  | Content                                                                                                            |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `SHEPOD_CONFIG_REPOSITORY_URL`                        | `https://` address, on any Git host _(my call)_; one holding credentials is refused                                |
+| `SHEPOD_CONFIG_REPOSITORY_BRANCH`                     | the branch to follow, `main` by default                                                                            |
+| `SHEPOD_CONFIG_REPOSITORY_PROVIDER`                   | who opens the requests: `github` is the only value for now; deduced for github.com, to set for a host of one's own |
+| `SHEPOD_CONFIG_REPOSITORY_TOKEN`                      | secret, for a private repository or for proposals: a token limited to this repository                              |
+| `SHEPOD_CONFIG_REPOSITORY_GITHUB_APP_ID`              | a GitHub App instead of the token, for github.com                                                                  |
+| `SHEPOD_CONFIG_REPOSITORY_GITHUB_APP_INSTALLATION_ID` | the installation of this App on the repository                                                                     |
+| `SHEPOD_CONFIG_REPOSITORY_GITHUB_APP_KEY`             | secret, the private key of this App                                                                                |
 
 - **Without a URL,** nothing changes from today: every agent runs with the default settings. Any of the other variables without the URL stops the core at startup.
-- **A token or a GitHub App, not both.** Reading is enough for everything except proposals, which need to write contents and pull requests. Without that access, or on a host without a provider, everything else works and agents are not offered `propose_change`; the "Configuration" page says why.
+- **A token or a GitHub App, not both.** Reading is enough for everything except proposals, which need to push a branch and, on GitHub, to open pull requests. Without write access, everything else works; the first refused proposal says so to the agent, and the "Configuration" page shows it.
 - **On GitHub, the App is recommended for proposals.** GitHub does not let the author of a pull request approve it: with the user's own token, the user would be that author.
 - **The core checks the branch** at startup, every minute, and when the user clicks "Fetch". It does not check again while a check is running.
 - **Everything in one version comes from one commit.** The core reads it, validates it, then replaces the previous version in a single step.
@@ -179,8 +179,8 @@ Git ───fetch───▶ core ──profile + skills──▶ agent
 
 1. The agent calls the harness tool **`propose_change`** with a title, a reason and the files to write or delete. It does so when the user asks, or by itself when it has learned something durable _(my call)_. Its instructions give the paths of its own files in the repository.
 2. The core checks the scope, applies the change to the commit of the turn, and validates the result for every agent it affects, with the same rules as a fetch. If something is wrong, the tool gives the error to the agent, which can correct it.
-3. The core pushes a branch `shepod/<agent>/<id>` and opens the pull request, or the equivalent of the Git host. It names the agent, the conversation's id, the reason and **the other agents that use the changed files**. It never copies the conversation.
-4. The conversation shows the link. The agent goes on with its current configuration.
+3. The core pushes a branch `shepod/<agent>/<id>` with Git, then the provider of the Git host opens the pull request, or its equivalent. It names the agent, the conversation's id, the reason and **the other agents that use the changed files**. It never copies the conversation.
+4. The conversation shows the link of the request or, without a provider, the name of the branch, from which the user opens the request. The agent goes on with its current configuration.
 
 | An agent may propose                                     | It may never propose                                |
 | -------------------------------------------------------- | --------------------------------------------------- |
@@ -197,11 +197,13 @@ Git ───fetch───▶ core ──profile + skills──▶ agent
 - **The core never merges,** and never pushes to the followed branch.
 - **If the Git host fails,** the tool says so, and nothing is retried in the background.
 
-**One provider per kind of Git host.** Fetching, checking the scope, validating and pushing the branch use Git only, the same for every host. A provider holds what differs, and nothing else:
+**Git does almost everything; only opening the request depends on the host** (user's decision). Fetching, checking the scope, validating and pushing the branch are the same everywhere. A provider holds the rest, and nothing else:
 
-- how to authenticate: a token, or a GitHub App;
-- open a proposal, update its title and description, and read its state: open, merged or closed;
-- the address of its page, and what the host calls it ("pull request", "merge request"), for the front end and the agent.
+- open the request, update its title and description, and read its state: open, merged or closed;
+- the address of its page, and what the host calls it ("pull request", "merge request"), for the front end and the agent;
+- a way to authenticate of its own, when there is one: the GitHub App. A token works everywhere.
+
+**Without a provider,** the proposal is still pushed. Its title, reason and affected agents are in the commit message, and the "Configuration" page shows the branch as "to open on your Git host" _(my call)_. The proposal is over when its commit is in the followed branch or when its branch is deleted.
 
 The protocol, the tables and the front API say **"proposal"**, never "pull request", and carry no field of one host. Adding a host is then one provider and its tests, without touching the agents. The interface is checked on paper against the APIs of GitLab and Forgejo before it is frozen, since GitHub alone would not show what is specific to it _(my call)_.
 
@@ -236,7 +238,7 @@ The core now reaches the Internet, which the V1 design avoided. On Kubernetes, i
 ## Tests
 
 - Reading and validating are tested on folders, without a network; fetching, against a local Git repository served by the test; the storage, against a real Postgres.
-- The providers share one conformance suite, run for GitHub against a fake API. Proposals are tested with a fake provider and a local Git repository: each line of the scope table, a new skill, an invalid file, a second proposal, the limit, an access without write permission.
+- The providers share one conformance suite, run for GitHub against a fake API. Proposals are tested with a fake provider and a local Git repository: each line of the scope table, a new skill, an invalid file, a second proposal, the limit, a host without a provider, an access without write permission.
 - `read-only` is tested on each route: tool, sub-agent, repository hook, command embedded in a skill.
 - A real run: two agents with different profiles that share a skill, a change pushed between two turns, an invalid commit then its fix, the Git host cut off then the core restarted, a private repository, a proposal merged then used at the next turn. Then the token and the key are searched for in the logs of every container: none.
 
