@@ -1,3 +1,4 @@
+import { errorMonitor } from "node:events";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 
@@ -274,6 +275,34 @@ describe("createAgentServer", () => {
     } finally {
       peer.destroy();
     }
+  });
+
+  it("survives a peer without token that resets the connection before its refusal is written", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const { server } = running.agents;
+    const port = Number(new URL(running.url).port);
+    const peer = connect(port, "127.0.0.1", () => {
+      peer.write(UPGRADE_WITHOUT_TOKEN);
+    });
+    const errors: Error[] = [];
+    const serverSocketClosed = new Promise<void>((resolve) => {
+      // Before the core's own listener, so that it writes its refusal to a connection already reset.
+      server.prependListener("upgrade", (_request, socket) => {
+        // errorMonitor sees the error without handling it, which would hide the crash.
+        socket.on(errorMonitor, (error: Error) => {
+          errors.push(error);
+        });
+        socket.once("close", () => {
+          resolve();
+        });
+        peer.resetAndDestroy();
+      });
+    });
+    await serverSocketClosed;
+    expect(errors).toHaveLength(1);
+    const result = await exchange(running.url, "token-demo", helloOf());
+    expect(result.welcome).toMatchObject({ type: "welcome" });
   });
 
   it("survives a peer without token that resets the connection once refused", async () => {

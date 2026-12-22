@@ -85,7 +85,7 @@ describe("ClaudeDriver.runTurn", () => {
       allowDangerouslySkipPermissions: true,
       settingSources: ["project"],
       systemPrompt: { type: "preset", preset: "claude_code" },
-      disallowedTools: ["AskUserQuestion"],
+      disallowedTools: ["AskUserQuestion", "Monitor", "Workflow", "CronCreate", "ScheduleWakeup"],
       includePartialMessages: true,
       cwd: TURN.folder,
     });

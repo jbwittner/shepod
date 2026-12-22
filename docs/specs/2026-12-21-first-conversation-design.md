@@ -91,7 +91,7 @@ Errors: 400 invalid body or id, 404 unknown conversation or agent, 409 with a co
 - **When the connection to the core drops,** the agent stops its turns: the core has already failed them.
 - **Claude driver:**
   - permissions bypassed (the container is the boundary, as the V1 design accepts), Claude Code's system prompt, `settingSources: ["project"]`;
-  - `AskUserQuestion` disabled until milestone 2b, since nobody could answer;
+  - `AskUserQuestion` disabled until milestone 2b, since nobody could answer; `Monitor`, `Workflow`, `CronCreate` and `ScheduleWakeup` disabled too, since they promise work after the turn, which Shepod cannot run yet;
   - the Claude session has the conversation's id, so nobody stores a second identifier. If the session is gone (lost disk) although the conversation has history, Claude starts over and the conversation says "Context lost: the agent starts over.";
   - sub-agents and commands stay in the foreground (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, whatever the agent's environment says): the turn ends with Claude's first result and its process soon after, so background work would be lost;
   - sub-agents' messages are not shown;
