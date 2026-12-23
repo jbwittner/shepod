@@ -15,6 +15,7 @@ import {
 import { NO_QUESTION, type QuestionTimeout } from "../config/config.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
 import type { AgentDriver, DriverRules, DriverTurn } from "./agent-driver.ts";
+import { describeError } from "./describe-error.ts";
 import { fitEvent } from "./fit-event.ts";
 import { QuestionDesk } from "./question-desk.ts";
 
@@ -286,26 +287,4 @@ export class TurnRunner {
       }
     }, DRIVER_END_TIMEOUT_MS);
   }
-}
-
-/** The name and message of what a driver threw; an empty message when it gives none that can be read. */
-function describeError(error: unknown): { name: string; message: string } {
-  const description = { name: typeof error as string, message: "" };
-  try {
-    if (error instanceof Error) {
-      // Read as unknown: nothing makes an error's fields texts once running.
-      const fields: { name: unknown; message: unknown } = error;
-      const name = fields.name;
-      if (typeof name === "string") {
-        description.name = name;
-      }
-      const message = fields.message;
-      if (typeof message === "string") {
-        description.message = message;
-      }
-    }
-  } catch {
-    // Reading the error failed too: what was read so far describes it.
-  }
-  return description;
 }

@@ -10,6 +10,7 @@ import {
 } from "@jbwittner/shepod-common";
 
 import { NO_TIME_LIMIT, type QuestionTimeout } from "../config/config.ts";
+import { describeError } from "./describe-error.ts";
 
 /** Milliseconds in the unit of the waiting time. */
 const MS_PER_SECOND = 1_000;
@@ -160,11 +161,8 @@ export class QuestionDesk {
     try {
       this.#report({ kind: AgentEventKind.questionClosed, questionId, ...result });
     } catch (error: unknown) {
-      // Never thrown: a timer or an abort cannot handle it. Only its name: it may quote the conversation.
-      let name: string = typeof error;
-      if (error instanceof Error) {
-        name = error.name;
-      }
+      // Never thrown: a timer or an abort cannot handle it.
+      const { name } = describeError(error);
       log("error", "the end of a question could not be reported", { questionId, error: name });
     }
     this.#settle(open, result);

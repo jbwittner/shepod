@@ -40,10 +40,12 @@ export class ClaudeAnswer {
       events.push(...this.#addText(missingText));
     }
     if (message.type === "assistant") {
-      const isQuestion = message.message.content.some(
+      const hasQuestion = message.message.content.some(
         (block) => block.type === "tool_use" && block.name === QUESTION_TOOL,
       );
-      if (isQuestion) {
+      // Not for a sub-agent's: the main text may go on after it, in the middle of the token.
+      const endsMainText = hasQuestion && message.parent_tool_use_id === null;
+      if (endsMainText) {
         // The question gives no event here, yet the whole text must be shown before it.
         events.push(...toTextEvents(this.#redactor.flush()));
       } else {

@@ -177,6 +177,18 @@ describe("askUser", () => {
     write.mockRestore();
   });
 
+  it("lets Claude go on even when the refusal itself cannot be read", async () => {
+    const write = vi.spyOn(console, "log").mockImplementation(() => {});
+    const unreadable = Object.defineProperty(new Error("x"), "name", {
+      get: () => {
+        throw new Error("unreadable");
+      },
+    });
+    const { answer } = await call(unreadable);
+    expect(answer).toStrictEqual(NOT_ASKED);
+    write.mockRestore();
+  });
+
   it.each(["Bash", "Write", "ExitPlanMode", "mcp__other__AskUserQuestion", "askuserquestion"])(
     "never allows %s, even with the input of a question",
     async (tool) => {

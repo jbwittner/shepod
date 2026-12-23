@@ -148,6 +148,23 @@ describe("ClaudeAnswer.read", () => {
     ]);
   });
 
+  it.each(["AskUserQuestion", "Bash"])(
+    "still removes a token cut around a sub-agent's use of %s",
+    (name) => {
+      const tool = { type: "tool_use", id: "tool-2", name, input: {} };
+      const messages = [
+        MESSAGE_START,
+        textDelta(CLAUDE_TOKEN.slice(0, 10)),
+        assistantMessage([tool], { parent_tool_use_id: "tool-1" }),
+        ...Array.from(CLAUDE_TOKEN.slice(10), (letter) => textDelta(letter)),
+        resultMessage(),
+      ];
+      const shown = textOf(messages);
+      expect(shown).toContain("<token>");
+      expect(shown).not.toContain(CLAUDE_TOKEN.slice(10));
+    },
+  );
+
   it("gives what it held back, however long, before a question", () => {
     const start = CLAUDE_TOKEN.slice(0, 20);
     const question = { type: "tool_use", id: "tool-1", name: "AskUserQuestion", input: {} };

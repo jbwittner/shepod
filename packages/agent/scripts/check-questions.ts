@@ -437,6 +437,18 @@ const CHECKS: Check[] = [
   { name: "dangerous command refused", findProblems: checkDangerousCommand },
 ];
 
+/** Writes one line of the results. */
+function print(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
+
+// The agent's own lines would be mixed with the results; its warnings and errors help on stderr.
+console.log = (line: string): void => {
+  if (!line.includes('"level":"info"')) {
+    console.error(line);
+  }
+};
+
 const waiting = [...CHECKS];
 const results: boolean[] = [];
 
@@ -447,9 +459,9 @@ async function work(): Promise<void> {
     const problems = await check.findProblems();
     const isRight = problems.length === 0;
     if (isRight) {
-      console.log(`ok     ${check.name}`);
+      print(`ok     ${check.name}`);
     } else {
-      console.log(`FAIL   ${check.name}: ${problems.join("; ")}`);
+      print(`FAIL   ${check.name}: ${problems.join("; ")}`);
     }
     results.push(isRight);
     check = waiting.shift();

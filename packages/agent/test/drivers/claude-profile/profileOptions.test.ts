@@ -87,11 +87,14 @@ describe("profileOptions", () => {
     expect(profileOptions(profile, FOLDER, false)).toStrictEqual(silent);
   });
 
-  it("leaves every tool to an agent with every permission, whether it can ask or not", () => {
-    const profile = { settings: SETTINGS, soul: undefined, folder: "/p" };
+  it.each([true, false])(
+    "leaves every tool to an agent with every permission, whether it can ask or not (%s)",
+    (canAsk) => {
+      const profile = { settings: SETTINGS, soul: undefined, folder: "/p" };
 
-    expect(profileOptions(profile, FOLDER, true)).not.toHaveProperty("tools");
-  });
+      expect(profileOptions(profile, FOLDER, canAsk)).not.toHaveProperty("tools");
+    },
+  );
 
   it("gives a read-only agent the CLAUDE.md of its folder, after SOUL.md, since it loads no settings", () => {
     const folder = temporaryHome();

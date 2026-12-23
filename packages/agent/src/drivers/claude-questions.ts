@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 
 import type { DriverTurn } from "../turns/agent-driver.ts";
+import { describeError } from "../turns/describe-error.ts";
 import type { QuestionResult } from "../turns/question-desk.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
@@ -90,11 +91,7 @@ export function askUser(ask: NonNullable<DriverTurn["ask"]>, token: string): Can
           const result = await ask(toQuestions(questions, redactor), signal);
           permission = toPermission(result, questions, input);
         } catch (error: unknown) {
-          // Only its name: it may quote the conversation.
-          let name: string = typeof error;
-          if (error instanceof Error) {
-            name = error.name;
-          }
+          const { name } = describeError(error);
           log("warn", "a question of Claude could not be asked", { error: name });
         }
       }
