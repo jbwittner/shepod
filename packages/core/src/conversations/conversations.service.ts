@@ -3,15 +3,21 @@ import { randomUUID } from "node:crypto";
 import {
   type AgentEvent,
   AgentEventKind,
+  type AnswerRequest,
   type ApiError,
   ApiErrorCode,
   type Conversation,
   type ConversationEvent,
+  ConversationState,
   cutText,
   FAILURE_MESSAGE_MAX_LENGTH,
   isFinalEvent,
   log,
   MessageType,
+  type Question,
+  type QuestionAnswer,
+  QuestionOutcome,
+  ReplyKind,
   TITLE_MAX_LENGTH,
   type TurnConfiguration,
   type TurnStart,
@@ -53,6 +59,8 @@ export interface TurnGateway {
   start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean;
   /** Asks the agent to stop this turn; does nothing when the agent does not run it. */
   stop(agent: string, turnId: string): void;
+  /** Gives the agent the user's reply to its question; false when it cannot be sent. */
+  answer(agent: string, message: QuestionAnswer): boolean;
 }
 
 /** The agent cannot take a message now; nothing was stored. */
@@ -76,6 +84,21 @@ export class UnknownConversationError extends Error {
     this.name = "UnknownConversationError";
   }
 }
+
+/** The choices do not fit the questions that were asked; nothing was sent. */
+export class InvalidAnswerError extends Error {
+  /** An error that quotes neither the questions nor the choices. */
+  constructor() {
+    super("the choices do not fit the questions");
+    this.name = "InvalidAnswerError";
+  }
+}
+
+/** Why an answer is refused whose question is closed, already answered, or lost with its turn. */
+const QUESTION_CLOSED: ApiError = {
+  code: ApiErrorCode.questionClosed,
+  message: "The agent no longer waits for this answer.",
+};
 
 /** Why a chosen model is refused without a repository: the agent would answer with its own. */
 const NO_PROFILE_MESSAGE = "This agent has no profile, so its model cannot be chosen.";
@@ -108,10 +131,19 @@ const LINE_BREAK = /[\r\n]/;
 const NUL_CHARACTER = "\0";
 const REPLACEMENT_CHARACTER = "\uFFFD";
 
+/** The question a turn waits on, as the agent sent it. */
+type OpenQuestion = {
+  questionId: string;
+  questions: Question[];
+  /** The request whose reply is on its way: settled once the agent, or the end of the turn, decides. */
+  delivery: PromiseWithResolvers<void> | undefined;
+};
+
 /** The turn an agent runs now. */
 type RunningTurn = {
   turnId: string;
   batcher: TextBatcher;
+  question: OpenQuestion | undefined;
   /** True once its end is known, even if not stored yet: what comes next about it is ignored. */
   hasEnded: boolean;
   /** Events queued for the store and not written yet. */
@@ -215,14 +247,50 @@ export class ConversationsService {
     }
   }
 
+  /**
+   * Gives the agent the reply to its open question; resolves once it took it and that is stored. Throws
+   * UnknownConversationError, InvalidAnswerError, or TurnRefusedError when the agent does not take it.
+   */
+  async answer(id: string, answer: AnswerRequest): Promise<void> {
+    const { turnId, questionId, reply } = answer;
+    const work = this.#works.get(id);
+    const turn = work?.running;
+    const question = turn?.question;
+    if (turn === undefined && (await this.#store.find(id)) === undefined) {
+      throw new UnknownConversationError();
+    }
+    const isNamed = turn?.turnId === turnId && question?.questionId === questionId;
+    const isAnswerable = isNamed && question.delivery === undefined;
+    if (work === undefined || question === undefined || !isAnswerable) {
+      throw new TurnRefusedError(QUESTION_CLOSED);
+    }
+    if (reply.kind === ReplyKind.choices && !isFitting(reply.choices, question.questions)) {
+      throw new InvalidAnswerError();
+    }
+    const delivery: PromiseWithResolvers<void> = Promise.withResolvers();
+    // Set before answer(), during which the turn may already be lost.
+    question.delivery = delivery;
+    const message: QuestionAnswer = { type: MessageType.questionAnswer, turnId, questionId, reply };
+    if (!this.#gateway.answer(work.agent, message)) {
+      // The question stays open: the user can answer it again.
+      refuseDelivery(question);
+    }
+    await delivery.promise;
+  }
+
   /** The most recently active conversations, newest first. */
-  list(): Promise<Conversation[]> {
-    return this.#store.list();
+  async list(): Promise<Conversation[]> {
+    const conversations = await this.#store.list();
+    return conversations.map((conversation) => this.#withWaiting(conversation));
   }
 
   /** The conversation with this id; undefined when there is none. */
-  find(id: string): Promise<Conversation | undefined> {
-    return this.#store.find(id);
+  async find(id: string): Promise<Conversation | undefined> {
+    let conversation = await this.#store.find(id);
+    if (conversation !== undefined) {
+      conversation = this.#withWaiting(conversation);
+    }
+    return conversation;
   }
 
   /** Nest's first shutdown step: closes before the agents' sockets and the database do, in any module. */
@@ -236,10 +304,28 @@ export class ConversationsService {
     for (const work of this.#works.values()) {
       clearTimeout(work.retryTimer);
       if (work.running !== undefined) {
-        work.running.hasEnded = true;
-        work.running.batcher.discard();
+        this.#endTurn(work.running);
       }
     }
+  }
+
+  /** This conversation as stored, or waiting while its running turn has an open question. */
+  #withWaiting(conversation: Conversation): Conversation {
+    let shown = conversation;
+    const isRunning = conversation.state === ConversationState.running;
+    const hasQuestion = this.#works.get(conversation.id)?.running?.question !== undefined;
+    if (isRunning && hasQuestion) {
+      shown = { ...conversation, state: ConversationState.waiting };
+    }
+    return shown;
+  }
+
+  /** Marks this turn as ended: forgets its waiting text, and refuses the reply on its way to its question. */
+  #endTurn(turn: RunningTurn): void {
+    turn.hasEnded = true;
+    turn.batcher.discard();
+    refuseDelivery(turn.question);
+    turn.question = undefined;
   }
 
   /** Throws TurnRefusedError when this agent cannot take a turn now, or not with this chosen model. */
@@ -351,7 +437,13 @@ export class ConversationsService {
     const batcher = new TextBatcher((joined) => {
       this.#record(work, turn, { kind: AgentEventKind.textDelta, text: joined });
     });
-    const turn: RunningTurn = { turnId, batcher, hasEnded: false, waitingWrites: 0 };
+    const turn: RunningTurn = {
+      turnId,
+      batcher,
+      question: undefined,
+      hasEnded: false,
+      waitingWrites: 0,
+    };
     // Set before start(), which may already report events or a lost connection.
     work.running = turn;
     if (configuration.kind === ResolutionKind.refused) {
@@ -368,7 +460,7 @@ export class ConversationsService {
         text,
         hasHistory,
       };
-      // Absent without a repository: an agent of the previous version would refuse the message.
+      // Absent without a repository: an agent of contract version 2 would refuse the message.
       if (configuration.kind === ResolutionKind.ready) {
         start.configuration = withModel(configuration.configuration, model);
       }
@@ -416,14 +508,46 @@ export class ConversationsService {
       // A final event passes: it is the last one, so nothing more can pile up.
       const isPastBound = turn.waitingWrites >= MAX_WAITING_EVENTS && !isFinalEvent(event);
       if (isPastBound) {
-        turn.hasEnded = true;
-        turn.batcher.discard();
+        this.#endTurn(turn);
         const kind = AgentEventKind.failed;
-        this.#append(work, turn, { kind, message: TOO_MANY_EVENTS_MESSAGE });
+        void this.#append(work, turn, { kind, message: TOO_MANY_EVENTS_MESSAGE });
         this.#gateway.stop(work.agent, turn.turnId);
       } else {
-        turn.hasEnded = isFinalEvent(event);
-        this.#append(work, turn, event);
+        const written = this.#append(work, turn, event);
+        this.#followQuestion(turn, event, written);
+        if (isFinalEvent(event)) {
+          this.#endTurn(turn);
+        }
+      }
+    }
+  }
+
+  /**
+   * Opens or closes the turn's question when this event says so. The reply that the agent took is
+   * confirmed once the event is written: until then, a failure of the store would lose its text.
+   */
+  #followQuestion(turn: RunningTurn, event: AgentEvent, written: Promise<boolean>): void {
+    const open = turn.question;
+    if (event.kind === AgentEventKind.questionAsked) {
+      // Agents ask one question at a time; if one did not, the reply to the first would wait for ever.
+      refuseDelivery(open);
+      const { questionId, questions } = event;
+      turn.question = { questionId, questions, delivery: undefined };
+    } else if (
+      event.kind === AgentEventKind.questionClosed &&
+      open?.questionId === event.questionId
+    ) {
+      turn.question = undefined;
+      if (event.outcome === QuestionOutcome.answered) {
+        void written.then((isWritten) => {
+          if (isWritten) {
+            open.delivery?.resolve();
+          } else {
+            refuseDelivery(open);
+          }
+        });
+      } else {
+        refuseDelivery(open);
       }
     }
   }
@@ -433,7 +557,7 @@ export class ConversationsService {
     // Nothing waits once the turn has ended; the flush itself may end it, past the bound.
     turn.batcher.flush();
     if (!turn.hasEnded) {
-      turn.hasEnded = true;
+      this.#endTurn(turn);
       void this.#enqueue(work, async () => {
         // Otherwise the store failed first: the turn is already abandoned.
         if (work.running === turn) {
@@ -445,16 +569,21 @@ export class ConversationsService {
     }
   }
 
-  /** Queues the write of an event of this turn; a final one makes room for the next turn. */
-  #append(work: ConversationWork, turn: RunningTurn, event: AgentEvent): void {
+  /**
+   * Queues the write of an event of this turn; a final one makes room for the next turn.
+   * Never rejects: false when the event was not written.
+   */
+  #append(work: ConversationWork, turn: RunningTurn, event: AgentEvent): Promise<boolean> {
     turn.waitingWrites += 1;
-    void this.#enqueue(work, async () => {
+    return this.#enqueue(work, async () => {
+      let isWritten = false;
       try {
         // An earlier event could not be stored: the answer would have a hole.
         if (work.running === turn) {
           const stored = await this.#store.append(work.id, turn.turnId, event);
           if (stored !== undefined) {
             this.#publish(work, stored);
+            isWritten = true;
           }
           if (isFinalEvent(event)) {
             work.running = undefined;
@@ -470,6 +599,7 @@ export class ConversationsService {
       } finally {
         turn.waitingWrites -= 1;
       }
+      return isWritten;
     });
   }
 
@@ -480,8 +610,7 @@ export class ConversationsService {
     work.unrecordedFailure = STORE_FAILED_MESSAGE;
     this.#askForNextTurn(work);
     if (running !== undefined) {
-      running.hasEnded = true;
-      running.batcher.discard();
+      this.#endTurn(running);
       this.#gateway.stop(work.agent, running.turnId);
     }
   }
@@ -524,6 +653,29 @@ export class ConversationsService {
       isUpToDate = events.length < EVENTS_PAGE_SIZE;
     }
   }
+}
+
+/** Refuses the reply on its way to this question, if any; the question can then take another one. */
+function refuseDelivery(question: OpenQuestion | undefined): void {
+  if (question?.delivery !== undefined) {
+    question.delivery.reject(new TurnRefusedError(QUESTION_CLOSED));
+    question.delivery = undefined;
+  }
+}
+
+/** True when there is one list of offered labels for each question, with several only where allowed. */
+function isFitting(choices: string[][], questions: Question[]): boolean {
+  let fits = choices.length === questions.length;
+  for (const [index, question] of questions.entries()) {
+    const chosen = choices[index] ?? [];
+    const labels = question.options.map((option) => option.label);
+    const isOffered = chosen.every((label) => labels.includes(label));
+    const isTooMany = chosen.length > 1 && !question.isMultiple;
+    if (!isOffered || isTooMany) {
+      fits = false;
+    }
+  }
+  return fits;
 }
 
 /** The first line of the message that is not blank, trimmed and cut at the longest title. */

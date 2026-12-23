@@ -21,6 +21,8 @@ import {
   type Hello,
   isFinalEvent,
   PROTOCOL_VERSION,
+  type Question,
+  type QuestionAnswer,
   type TurnConfiguration,
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
@@ -338,6 +340,20 @@ export function turnStartOf(overrides: Partial<ConfiguredTurn> = {}): Configured
     turnId: randomUUID(),
     text: "Hello",
     hasHistory: false,
+    ...overrides,
+  };
+}
+
+/** One question with two choices, of which one may be taken, with the given fields replaced. */
+export function questionOf(overrides: Partial<Question> = {}): Question {
+  return {
+    question: "Which color?",
+    header: "Color",
+    isMultiple: false,
+    options: [
+      { label: "Red", description: "Warm" },
+      { label: "Blue", description: "Cold" },
+    ],
     ...overrides,
   };
 }
@@ -748,6 +764,11 @@ export class FakeTurnGateway implements TurnGateway {
   onStart: (given: GivenTurn) => void = () => {};
   readonly given: GivenTurn[] = [];
   readonly stops: { agent: string; turnId: string }[] = [];
+  /** What answer() answers. */
+  isTakingAnswers = true;
+  /** Called by answer() before it answers, for what happens meanwhile. */
+  onAnswer: () => void = () => {};
+  readonly answers: { agent: string; message: QuestionAnswer }[] = [];
 
   /** The refusal the test chose. */
   refusal(_agent: string): ApiError | undefined {
@@ -770,6 +791,13 @@ export class FakeTurnGateway implements TurnGateway {
   /** Records the stop. */
   stop(agent: string, turnId: string): void {
     this.stops.push({ agent, turnId });
+  }
+
+  /** Records the user's answer. */
+  answer(agent: string, message: QuestionAnswer): boolean {
+    this.answers.push({ agent, message });
+    this.onAnswer();
+    return this.isTakingAnswers;
   }
 
   /** The turn given at this position, from 0; throws when there is none. */

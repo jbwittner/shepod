@@ -1,4 +1,5 @@
 import {
+  AnswerRequestSchema,
   type Conversation,
   type ConversationList,
   ConversationPath,
@@ -25,6 +26,7 @@ import {
 import { AGENT_REGISTRY } from "../agents/registry.ts";
 import {
   ConversationsService,
+  InvalidAnswerError,
   TurnRefusedError,
   UnknownConversationError,
 } from "../conversations/conversations.service.ts";
@@ -40,7 +42,7 @@ const ID_PATTERN = `:${ID_PARAMETER}`;
 /** What the conversations' routes need from the registry. */
 export type KnownAgents = { knownAgents(): string[] };
 
-/** The conversations of the front end: list, start, read, send a message, stop a turn. */
+/** The conversations of the front end: list, start, read, send a message, stop a turn, answer a question. */
 @Controller()
 @UseFilters(StoreUnavailableFilter)
 export class ConversationsController {
@@ -121,6 +123,27 @@ export class ConversationsController {
       throw toHttpError(error);
     }
   }
+
+  /** Answers the open question of this turn; 202 once the agent took it, 409 if it no longer waits for it. */
+  @Post(ConversationPath.answer(ID_PATTERN))
+  @HttpCode(HttpStatus.accepted)
+  async answer(@Param(ID_PARAMETER) id: string, @Body() body: unknown): Promise<void> {
+    const conversationId = conversationIdOf(id);
+    const request = AnswerRequestSchema.safeParse(body);
+    if (!request.success) {
+      throw new BadRequestException();
+    }
+    const { turnId, questionId, reply } = request.data;
+    try {
+      await this.#conversations.answer(conversationId, {
+        turnId: turnId.toLowerCase(),
+        questionId: questionId.toLowerCase(),
+        reply,
+      });
+    } catch (error: unknown) {
+      throw toHttpError(error);
+    }
+  }
 }
 
 /** The HTTP error for a refusal of the conversations' rules; any other error stays the same. */
@@ -130,6 +153,8 @@ function toHttpError(error: unknown): unknown {
     httpError = new ConflictException(error.reason);
   } else if (error instanceof UnknownConversationError) {
     httpError = new NotFoundException();
+  } else if (error instanceof InvalidAnswerError) {
+    httpError = new BadRequestException();
   }
   return httpError;
 }
