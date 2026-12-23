@@ -140,7 +140,7 @@ describe("fitEvent", () => {
       kind: "question_closed",
       questionId: QUESTION_ID,
       outcome: "answered",
-      reply: { kind: "choices", choices: [["Red"]] },
+      reply: { kind: "choices", choices: [[0]] },
     };
 
     expect(fitEvent(closed)).toStrictEqual([closed]);

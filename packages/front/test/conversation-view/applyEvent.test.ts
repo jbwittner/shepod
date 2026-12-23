@@ -29,7 +29,7 @@ const ASKED = {
   timeoutSeconds: 300,
 } satisfies EventContent;
 const CLOSED = { kind: "question_closed", turnId: FIRST_TURN, questionId: QUESTION_ID } as const;
-const REPLY = { kind: "choices", choices: [["Red"]] } satisfies QuestionReply;
+const REPLY = { kind: "choices", choices: [[0]] } satisfies QuestionReply;
 
 describe("applyEvent", () => {
   it("adds a waiting turn for a message, which runs once started", () => {

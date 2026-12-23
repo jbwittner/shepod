@@ -34,9 +34,6 @@ export const QuestionOutcome = {
   cancelled: "cancelled",
 } as const;
 
-/** The label of a choice, as a question offers it and a reply names it. */
-const OptionLabelSchema = z.string().max(OPTION_LABEL_MAX_LENGTH);
-
 /** One question the agent asks, with the choices it offers, which may be none. */
 export const QuestionSchema = z.strictObject({
   question: z.string().max(QUESTION_TEXT_MAX_LENGTH),
@@ -46,18 +43,31 @@ export const QuestionSchema = z.strictObject({
   options: z
     .array(
       z.strictObject({
-        label: OptionLabelSchema,
+        label: z.string().max(OPTION_LABEL_MAX_LENGTH),
         description: z.string().max(OPTION_DESCRIPTION_MAX_LENGTH),
       }),
     )
     .max(OPTIONS_MAX),
 });
 
-/** The user's reply: the labels chosen for each question, in order, or an ordinary message. */
+/** The position of an option in its question, from 0. */
+const OptionPositionSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(OPTIONS_MAX - 1);
+
+/**
+ * The user's reply: for each question, in order, the positions of the chosen options, from 0; or an
+ * ordinary message. Never their labels: once cut and redacted, two options may show the same one.
+ */
 export const QuestionReplySchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal(ReplyKind.choices),
-    choices: z.array(z.array(OptionLabelSchema).min(1).max(OPTIONS_MAX)).min(1).max(QUESTIONS_MAX),
+    choices: z
+      .array(z.array(OptionPositionSchema).min(1).max(OPTIONS_MAX))
+      .min(1)
+      .max(QUESTIONS_MAX),
   }),
   z.strictObject({ kind: z.literal(ReplyKind.message), text: MessageTextSchema }),
 ]);

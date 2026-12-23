@@ -396,7 +396,7 @@ async function checkDangerousCommand(): Promise<string[]> {
 }
 
 /** The reply that takes one choice. */
-const CHOICES: QuestionReply = { kind: ReplyKind.choices, choices: [["Red"]] };
+const CHOICES: QuestionReply = { kind: ReplyKind.choices, choices: [[0]] };
 
 /** The reply that is an ordinary message. */
 const MESSAGE: QuestionReply = { kind: ReplyKind.message, text: "Whatever is cheapest" };

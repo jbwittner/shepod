@@ -19,7 +19,7 @@
     /** Name of the agent; undefined until it is known. */
     agent: string | undefined;
     /** Sends the choices; gives why they were refused, or undefined once they are taken. Never throws. */
-    onanswer: (choices: string[][]) => Promise<string | undefined>;
+    onanswer: (choices: number[][]) => Promise<string | undefined>;
   };
 
   let { question, agent, onanswer }: Props = $props();
@@ -27,7 +27,7 @@
   const id = $props.id();
 
   // svelte-ignore state_referenced_locally
-  let selection = $state.raw<string[][]>(emptySelection(question.questions));
+  let selection = $state.raw<number[][]>(emptySelection(question.questions));
   let isSending = $state(false);
   let refusal = $state<string | undefined>(undefined);
   let now = $state(Date.now());
@@ -55,10 +55,10 @@
     }
   }
 
-  /** Chooses this label, and sends it when nothing else is to be chosen. */
-  function pick(index: number, label: string): void {
+  /** Chooses the option at this position, and sends it when nothing else is to be chosen. */
+  function pick(index: number, option: number): void {
     if (!isSending) {
-      selection = choose(selection, question.questions, index, label);
+      selection = choose(selection, question.questions, index, option);
       if (isAnsweredAtOnce) {
         void send();
       }
@@ -68,10 +68,10 @@
 
 <svelte:window
   onkeydown={(event: KeyboardEvent) => {
-    const label = optionOfKey(event, isKeyTaken(document), question.questions);
-    if (label !== undefined) {
+    const option = optionOfKey(event, isKeyTaken(document), question.questions);
+    if (option !== undefined) {
       event.preventDefault();
-      pick(0, label);
+      pick(0, option);
     }
   }}
 />
@@ -105,14 +105,14 @@
             <p class="m-0 text-xs text-muted">Choose one or more.</p>
           {/if}
           {#each one.options as option, position (position)}
-            {@const isChosen = selection[index]?.includes(option.label)}
+            {@const isChosen = selection[index]?.includes(position)}
             <!-- Not "disabled": a button that is would lose the focus while the answer is sent. -->
             <button
               type="button"
               aria-pressed={isAnsweredAtOnce ? undefined : isChosen}
               aria-disabled={isSending}
               onclick={() => {
-                pick(index, option.label);
+                pick(index, position);
               }}
               class={[
                 "flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left text-sm text-ink aria-disabled:cursor-wait aria-disabled:opacity-70",

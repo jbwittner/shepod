@@ -138,16 +138,25 @@ function toPermission(
   return permission;
 }
 
-/** The choices under the text of each question, which Claude Code looks for as Claude wrote it. */
+/**
+ * The labels of the choices under the text of each question, both as Claude wrote them, neither cut
+ * nor redacted; a choice that does not exist is left out, and so is a question left without any.
+ */
 function toAnswers(
   questions: QuestionInput["questions"],
   choices: Extract<QuestionReply, { kind: typeof ReplyKind.choices }>["choices"],
 ): Record<string, string> {
   const answers: [string, string][] = [];
-  for (const [index, { question }] of questions.entries()) {
-    const chosen = choices[index];
-    if (chosen !== undefined) {
-      answers.push([question, chosen.join(CHOICE_SEPARATOR)]);
+  for (const [index, { question, options }] of questions.entries()) {
+    const labels: string[] = [];
+    for (const position of choices[index] ?? []) {
+      const option = options[position];
+      if (option !== undefined) {
+        labels.push(option.label);
+      }
+    }
+    if (labels.length > 0) {
+      answers.push([question, labels.join(CHOICE_SEPARATOR)]);
     }
   }
   return Object.fromEntries(answers);

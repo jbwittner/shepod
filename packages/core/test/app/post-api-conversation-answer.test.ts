@@ -55,7 +55,7 @@ async function startAsking(): Promise<AskingCore> {
   const body: AnswerRequest = {
     turnId,
     questionId,
-    reply: { kind: "choices", choices: [["Red"]] },
+    reply: { kind: "choices", choices: [[0]] },
   };
   return { ...started, url: `${conversations}/${id}/answer`, body, report };
 }
@@ -97,7 +97,7 @@ describe("POST /api/conversations/<id>/answer", () => {
     const { connection, headers, url, body, ...started } = await startAsking();
     expect((await postJson(url, headers, {})).status).toBe(400);
     expect((await postJson(url, headers, { ...body, questionId: "not-a-uuid" })).status).toBe(400);
-    const unfit = { ...body, reply: { kind: "choices", choices: [["Green"]] } };
+    const unfit = { ...body, reply: { kind: "choices", choices: [[2]] } };
     expect((await postJson(url, headers, unfit)).status).toBe(400);
     const invalidUrl = `${started.core.url}/api/conversations/not-a-uuid/answer`;
     expect((await postJson(invalidUrl, headers, body)).status).toBe(400);

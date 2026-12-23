@@ -7,7 +7,7 @@ import { answering, CONVERSATION_ID, FIRST_TURN, QUESTION_ID, unreachable } from
 const CHOICES: AnswerRequest = {
   turnId: FIRST_TURN,
   questionId: QUESTION_ID,
-  reply: { kind: "choices", choices: [["Red"]] },
+  reply: { kind: "choices", choices: [[0]] },
 };
 
 /** The request that answers with this written message. */

@@ -15,7 +15,7 @@ import { questionOf, type ServiceUnderTest, serviceUnderTest, settle } from "../
 const MAX_WAITING_EVENTS = 1000;
 
 /** The user's choice for the only question of questionOf(). */
-const RED: QuestionReply = { kind: "choices", choices: [["Red"]] };
+const RED: QuestionReply = { kind: "choices", choices: [[0]] };
 
 /** A turn whose question is open, and the answer that fits it. */
 type AskedTurn = { id: string; listener: TurnListener; request: AnswerRequest };
@@ -97,7 +97,7 @@ describe("ConversationsService.answer", () => {
 
   it("accepts one list of choices for each question, with several where they are allowed", async () => {
     const { id, request } = await startAsking([questionOf(), questionOf({ isMultiple: true })]);
-    const reply: QuestionReply = { kind: "choices", choices: [["Red"], ["Red", "Blue"]] };
+    const reply: QuestionReply = { kind: "choices", choices: [[0], [0, 1]] };
     await send(id, { ...request, reply });
     expect(tested.gateway.answers).toMatchObject([{ message: { reply } }]);
   });
@@ -279,19 +279,20 @@ describe("ConversationsService.answer", () => {
   });
 
   it("refuses choices that do not fit the questions, and sends nothing", async () => {
-    const { id, request } = await startAsking([questionOf(), questionOf()]);
+    const { id, request } = await startAsking([questionOf(), questionOf({ isMultiple: true })]);
     const unfit = [
-      [["Red"]],
-      [["Red"], ["Red"], ["Red"]],
-      [["Red"], ["Red", "Blue"]],
-      [["Red"], ["Green"]],
+      { reason: "a question without a list", choices: [[0]] },
+      { reason: "a list too many", choices: [[0], [0], [0]] },
+      { reason: "two choices where one is taken", choices: [[0, 1], [0]] },
+      { reason: "a position past the options", choices: [[0], [2]] },
+      { reason: "the same choice twice", choices: [[0], [1, 1]] },
     ];
-    for (const choices of unfit) {
+    for (const { reason, choices } of unfit) {
       const sent = await send(id, { ...request, reply: { kind: "choices", choices } });
-      expect(sent.result).toBeInstanceOf(InvalidAnswerError);
+      expect(sent.result, reason).toBeInstanceOf(InvalidAnswerError);
     }
     expect(tested.gateway.answers).toEqual([]);
-    const choices = [["Red"], ["Blue"]];
+    const choices = [[0], [1]];
     await send(id, { ...request, reply: { kind: "choices", choices } });
     expect(tested.gateway.answers).toHaveLength(1);
   });

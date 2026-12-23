@@ -39,7 +39,7 @@ const events: AgentEvent[] = [
     kind: "question_closed",
     questionId: QUESTION_ID,
     outcome: "answered",
-    reply: { kind: "choices", choices: [["Red"]] },
+    reply: { kind: "choices", choices: [[0]] },
   },
 ];
 

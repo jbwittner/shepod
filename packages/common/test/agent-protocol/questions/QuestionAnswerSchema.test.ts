@@ -6,7 +6,7 @@ const answer: QuestionAnswer = {
   type: "question_answer",
   turnId: "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11",
   questionId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  reply: { kind: "choices", choices: [["Red"]] },
+  reply: { kind: "choices", choices: [[0]] },
 };
 
 /** Tells whether the schema accepts the valid answer with these fields changed. */

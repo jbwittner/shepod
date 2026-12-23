@@ -342,7 +342,7 @@
           <QuestionCard
             question={asked.block}
             agent={conversation?.agent}
-            onanswer={(choices: string[][]) => answer({ kind: ReplyKind.choices, choices })}
+            onanswer={(choices: number[][]) => answer({ kind: ReplyKind.choices, choices })}
           />
         {/key}
       {/if}

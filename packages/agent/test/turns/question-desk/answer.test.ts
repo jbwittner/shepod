@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { QuestionDesk } from "../../../src/turns/question-desk.ts";
 import { lastQuestionId, NEXT_QUESTION, QUESTION, reportOnlyAsked, settle } from "../../helpers.ts";
 
-const REPLY: QuestionReply = { kind: "choices", choices: [["SQLite"]] };
+const REPLY: QuestionReply = { kind: "choices", choices: [[1]] };
 const UNKNOWN_ID = "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1cff";
 
 let events: AgentEvent[];

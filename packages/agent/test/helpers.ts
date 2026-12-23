@@ -345,7 +345,7 @@ export const NEXT_QUESTION: Question = { ...QUESTION, question: "Which port?", h
 
 /** The core gives the user's reply to this question of a turn. */
 export function questionAnswer(turn: TurnStart, questionId: string): QuestionAnswer {
-  const reply: QuestionAnswer["reply"] = { kind: "choices", choices: [["SQLite"]] };
+  const reply: QuestionAnswer["reply"] = { kind: "choices", choices: [[1]] };
   return { type: MessageType.questionAnswer, turnId: turn.turnId, questionId, reply };
 }
 

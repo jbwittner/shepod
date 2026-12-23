@@ -133,7 +133,7 @@ describe("ClaudeDriver.runTurn", () => {
     const ask: DriverTurn["ask"] = (questions) => {
       asked.push(questions);
       givenBefore.push(...events);
-      const reply = { kind: "choices" as const, choices: [["SQLite"]] };
+      const reply = { kind: "choices" as const, choices: [[1]] };
       return Promise.resolve({ outcome: "answered", reply });
     };
     const question = {

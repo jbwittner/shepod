@@ -13,9 +13,9 @@ const PRESS: OptionKeyPress = {
 const QUESTIONS = [questionOf()];
 
 describe("optionOfKey", () => {
-  it("gives the option of this number, from 1", () => {
-    expect(optionOfKey(PRESS, false, QUESTIONS)).toBe("Red");
-    expect(optionOfKey({ ...PRESS, key: "2" }, false, QUESTIONS)).toBe("Blue");
+  it("gives the position, from 0, of the option of this number, from 1", () => {
+    expect(optionOfKey(PRESS, false, QUESTIONS)).toBe(0);
+    expect(optionOfKey({ ...PRESS, key: "2" }, false, QUESTIONS)).toBe(1);
   });
 
   it("chooses nothing while the user types, so that 1 is a character", () => {

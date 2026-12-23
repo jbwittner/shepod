@@ -1,5 +1,5 @@
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import type { Question } from "@jbwittner/shepod-common";
+import { OPTION_LABEL_MAX_LENGTH, type Question } from "@jbwittner/shepod-common";
 import { describe, expect, it, vi } from "vitest";
 
 import { askUser } from "../../../src/drivers/claude-questions.ts";
@@ -99,30 +99,54 @@ describe("askUser", () => {
   });
 
   it("gives the choices under each question, with the rest of the input", async () => {
-    const reply = { kind: "choices" as const, choices: [["Red"], ["S", "M", "wide"]] };
+    const reply = { kind: "choices" as const, choices: [[0], [0, 1]] };
     const { answer } = await call({ outcome: "answered", reply });
     expect(answer).toStrictEqual({
       behavior: "allow",
       updatedInput: {
         ...INPUT,
-        answers: { "Which color?": "Red", "Which sizes?": "S, M, wide" },
+        answers: { "Which color?": "Red", "Which sizes?": "S, M" },
       },
     });
   });
 
-  it("leaves out a question without a choice", async () => {
-    const reply = { kind: "choices" as const, choices: [["Red"]] };
-    const { answer } = await call({ outcome: "answered", reply });
-    expect(answer).toMatchObject({ updatedInput: { answers: { "Which color?": "Red" } } });
-    expect(JSON.stringify(answer)).not.toContain('"Which sizes?":');
+  it.each([
+    ["without a choice", [[0]]],
+    ["whose only choice does not exist", [[0], [2]]],
+  ])("leaves out a question %s", async (_, choices) => {
+    const { answer } = await call({ outcome: "answered", reply: { kind: "choices", choices } });
+    expect(answer).toStrictEqual({
+      behavior: "allow",
+      updatedInput: { ...INPUT, answers: { "Which color?": "Red" } },
+    });
   });
 
-  it("removes the token from every text, but answers under Claude's own words", async () => {
+  it("leaves out a choice that does not exist, and keeps the others", async () => {
+    const reply = { kind: "choices" as const, choices: [[1], [2, 1]] };
+    const { answer } = await call({ outcome: "answered", reply });
+    expect(answer).toMatchObject({
+      updatedInput: { answers: { "Which color?": "Blue", "Which sizes?": "M" } },
+    });
+  });
+
+  it("gives the whole label of the choice, though another one starts with the same words", async () => {
+    const start = "a".repeat(OPTION_LABEL_MAX_LENGTH);
+    const options = [
+      { label: `${start} first`, description: "" },
+      { label: `${start} second`, description: "" },
+    ];
+    const input = { questions: [{ question: "Which?", header: "x", multiSelect: false, options }] };
+    const reply = { kind: "choices" as const, choices: [[1]] };
+    const { answer } = await call({ outcome: "answered", reply }, input);
+    expect(answer).toMatchObject({ updatedInput: { answers: { "Which?": `${start} second` } } });
+  });
+
+  it("removes the token from every text, but answers with Claude's own words", async () => {
     const question = `Is ${CLAUDE_TOKEN} right?`;
     const option = { label: `Yes ${CLAUDE_TOKEN}`, description: `It is ${CLAUDE_TOKEN}` };
     const header = `H ${CLAUDE_TOKEN}`;
     const input = { questions: [{ question, header, multiSelect: false, options: [option] }] };
-    const reply = { kind: "choices" as const, choices: [["Yes <token>"]] };
+    const reply = { kind: "choices" as const, choices: [[0]] };
     const { answer, asked } = await call({ outcome: "answered", reply }, input);
     expect(asked).toEqual([
       [
@@ -136,7 +160,7 @@ describe("askUser", () => {
     ]);
     expect(answer).toEqual({
       behavior: "allow",
-      updatedInput: { ...input, answers: { [question]: "Yes <token>" } },
+      updatedInput: { ...input, answers: { [question]: option.label } },
     });
   });
 

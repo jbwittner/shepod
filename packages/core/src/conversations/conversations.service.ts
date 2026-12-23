@@ -663,15 +663,18 @@ function refuseDelivery(question: OpenQuestion | undefined): void {
   }
 }
 
-/** True when there is one list of offered labels for each question, with several only where allowed. */
-function isFitting(choices: string[][], questions: Question[]): boolean {
+/**
+ * True when there is one list for each question, of positions among its options: none twice, and
+ * several only where allowed.
+ */
+function isFitting(choices: number[][], questions: Question[]): boolean {
   let fits = choices.length === questions.length;
   for (const [index, question] of questions.entries()) {
     const chosen = choices[index] ?? [];
-    const labels = question.options.map((option) => option.label);
-    const isOffered = chosen.every((label) => labels.includes(label));
+    const isOffered = chosen.every((position) => question.options[position] !== undefined);
+    const isRepeated = new Set(chosen).size < chosen.length;
     const isTooMany = chosen.length > 1 && !question.isMultiple;
-    if (!isOffered || isTooMany) {
+    if (!isOffered || isRepeated || isTooMany) {
       fits = false;
     }
   }

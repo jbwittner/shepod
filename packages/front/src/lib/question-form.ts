@@ -27,28 +27,31 @@ const OPEN_DIALOG = "dialog[open]";
 /** Between the labels chosen for one question. */
 const LABEL_SEPARATOR = ", ";
 
-/** A selection with nothing chosen: one empty list of labels for each question. */
-export function emptySelection(questions: Question[]): string[][] {
+/** A selection with nothing chosen: one empty list of positions for each question. */
+export function emptySelection(questions: Question[]): number[][] {
   return questions.map(() => []);
 }
 
-/** The selection once this label of this question is chosen; the one given is not changed. */
+/**
+ * The selection once this option is chosen, given by its position in the question at this index;
+ * the selection given is not changed.
+ */
 export function choose(
-  selection: string[][],
+  selection: number[][],
   questions: Question[],
   index: number,
-  label: string,
-): string[][] {
+  option: number,
+): number[][] {
   const isMultiple = questions[index]?.isMultiple;
   return selection.map((chosen, position) => {
     let next = chosen;
     if (position === index) {
       if (!isMultiple) {
-        next = [label];
-      } else if (chosen.includes(label)) {
-        next = chosen.filter((other) => other !== label);
+        next = [option];
+      } else if (chosen.includes(option)) {
+        next = chosen.filter((other) => other !== option);
       } else {
-        next = [...chosen, label];
+        next = [...chosen, option];
       }
     }
     return next;
@@ -56,7 +59,7 @@ export function choose(
 }
 
 /** Whether every question has a choice, which a question without options never gets. */
-export function isComplete(selection: string[][]): boolean {
+export function isComplete(selection: number[][]): boolean {
   return selection.every((chosen) => chosen.length > 0);
 }
 
@@ -77,20 +80,26 @@ export function isKeyTaken(page: KeyPage): boolean {
   return isTyping || page.querySelector(OPEN_DIALOG) !== null;
 }
 
-/** The label this key chooses, from 1; undefined when the key is taken, held down or past the options. */
+/**
+ * The position of the option that this key chooses: 0 for the key "1", which is a choice too.
+ * Undefined when the key is taken, held down or past the options.
+ */
 export function optionOfKey(
   event: OptionKeyPress,
   isTaken: boolean,
   questions: Question[],
-): string | undefined {
-  let label: string | undefined;
+): number | undefined {
+  let option: number | undefined;
   const hasModifier = event.altKey || event.ctrlKey || event.metaKey;
   const isPlainPress = !isTaken && !hasModifier && !event.repeat;
   const isChoice = isPlainPress && OPTION_KEY.test(event.key);
   if (isChoice && answersAtOnce(questions)) {
-    label = questions[0]?.options[Number(event.key) - 1]?.label;
+    const position = Number(event.key) - 1;
+    if (questions.at(0)?.options.at(position) !== undefined) {
+      option = position;
+    }
   }
-  return label;
+  return option;
 }
 
 /** The user's reply as the conversation shows it: a line for each question, named when there are several. */
@@ -99,9 +108,17 @@ export function replyText(questions: Question[], reply: QuestionReply): string {
   if (reply.kind === ReplyKind.message) {
     text = reply.text;
   } else {
-    const lines = reply.choices.map((labels, index) => {
+    const lines = reply.choices.map((chosen, index) => {
+      const question = questions.at(index);
+      const labels: string[] = [];
+      for (const position of chosen) {
+        const option = question?.options.at(position);
+        if (option !== undefined) {
+          labels.push(option.label);
+        }
+      }
       let line = labels.join(LABEL_SEPARATOR);
-      const header = questions[index]?.header ?? "";
+      const header = question?.header ?? "";
       if (questions.length > 1 && header !== "") {
         line = `${header}: ${line}`;
       }

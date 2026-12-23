@@ -10,18 +10,23 @@ describe("replyText", () => {
   });
 
   it("gives the choice alone when there is one question", () => {
-    expect(replyText([questionOf()], { kind: "choices", choices: [["Red"]] })).toBe("Red");
+    expect(replyText([questionOf()], { kind: "choices", choices: [[0]] })).toBe("Red");
   });
 
   it("gives every choice of a question that takes several", () => {
     const questions = [questionOf({ isMultiple: true })];
-    const reply = { kind: "choices" as const, choices: [["Red", "Blue"]] };
+    const reply = { kind: "choices" as const, choices: [[0, 1]] };
     expect(replyText(questions, reply)).toBe("Red, Blue");
   });
 
   it("gives one line for each of several questions, after its header if it has one", () => {
     const questions = [questionOf(), questionOf({ header: "Size" }), questionOf({ header: "" })];
-    const reply = { kind: "choices" as const, choices: [["Red"], ["Large", "Small"], ["Blue"]] };
-    expect(replyText(questions, reply)).toBe("Color: Red\nSize: Large, Small\nBlue");
+    const reply = { kind: "choices" as const, choices: [[0], [1, 0], [1]] };
+    expect(replyText(questions, reply)).toBe("Color: Red\nSize: Blue, Red\nBlue");
+  });
+
+  it("leaves out a choice that the question does not have", () => {
+    const questions = [questionOf({ isMultiple: true })];
+    expect(replyText(questions, { kind: "choices", choices: [[2, 1]] })).toBe("Blue");
   });
 });
