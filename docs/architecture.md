@@ -59,6 +59,21 @@ sequenceDiagram
 - **A browser that reconnects** asks for what follows its last event.
 - **A lost connection or a restart** ends the turns in progress, and those that wait, as failed.
 
+## The provider of an agent
+
+```mermaid
+flowchart LR
+    variables["SHEPOD_PROVIDER<br/>SHEPOD_MODEL"] --> checks["listMissingRequirements<br/>in the agent"]
+    credentials["credentials, on the disk<br/>and in the variables"] --> checks
+    checks -->|"/readyz, hello, agent_update"| registry["AgentRegistry<br/>in the core"]
+    registry -->|"provider, models"| front["Front end"]
+```
+
+- **An agent has one provider,** only `claude-code` today, whose driver runs its turns.
+- **The checks run again** at each `/readyz`, and every 5 seconds for the core: a login file put on the disk or removed is seen without a restart.
+- **The core keeps in memory** the last provider and model that each agent announced. It refuses a model that the agent does not offer.
+- **A model chosen for a message** goes in `turn_start`; without it, the agent uses its own.
+
 ## Profiles from Git
 
 ```mermaid
@@ -73,6 +88,8 @@ flowchart LR
 - **A new version replaces the previous one in one step,** errors included. A failed check changes nothing.
 - **An error stays with its agent;** only a wrong `shepod.yaml` stops them all.
 - **Only what the agent lacks is sent.**
+- **The sub-agents travel as fields,** not as files: each driver writes the format of its provider, `claude-subagents.ts` for Claude Code.
+- **The JSON Schemas of `schemas/`** are generated from the zod schemas that `readConfiguration` uses.
 - **A turn takes the version in use when it starts,** and records its commit. It keeps these settings and this `SOUL.md`; only the files of the skills and sub-agents may be newer.
 
 What you can write in the repository: [Profiles and skills](profiles.md).

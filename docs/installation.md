@@ -118,6 +118,8 @@ Here, an agent named `researcher`.
          SHEPOD_AGENT_NAME: researcher
          SHEPOD_CORE_URL: ws://core:8081
          SHEPOD_CORE_TOKEN: ${SHEPOD_CORE_TOKEN_RESEARCHER}
+         SHEPOD_PROVIDER: claude-code
+         SHEPOD_MODEL: claude-sonnet-5-6
          SHEPOD_CLAUDE_OAUTH_TOKEN: ${SHEPOD_CLAUDE_OAUTH_TOKEN:-}
        volumes:
          - agent-researcher-home:/home/node
@@ -133,6 +135,7 @@ Here, an agent named `researcher`.
    ```
 
 - In variable names, dashes become underscores: `dev-java` → `SHEPOD_CORE_TOKEN_DEV_JAVA`.
+- `SHEPOD_PROVIDER` and `SHEPOD_MODEL` are [required](configuration.md#provider-and-model): each agent has its own default model.
 - For another Claude account, read another variable, such as `${SHEPOD_CLAUDE_OAUTH_TOKEN_RESEARCHER:-}`.
 - If you use a [configuration repository](profiles.md), list the agent there too.
 
@@ -193,6 +196,8 @@ docker compose up -d --build
    docker compose up -d
    ```
 
+If your agents have no `SHEPOD_PROVIDER` yet, read [the next section](#update-to-the-provider-of-an-agent) before step 3.
+
 With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git pull`, and add `--build` to both `up` commands.
 
 **Back up the database:** it holds your conversations.
@@ -200,6 +205,30 @@ With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git
 ```bash
 docker compose exec postgres pg_dump --username=shepod shepod > shepod.sql
 ```
+
+### Update to the provider of an agent
+
+Each agent now says which provider runs it, and with which default model. When you update from a version without `SHEPOD_PROVIDER`, keep this order:
+
+1. **The core first,** as above.
+2. **Then each agent,** with two more variables. The new `compose.yaml` sets them for `demo`; write them for the agents that you added, then run `docker compose up -d`:
+
+   ```yaml
+   SHEPOD_PROVIDER: claude-code
+   SHEPOD_MODEL: claude-opus-5-6
+   ```
+
+   If a `profile.yaml` named a model, give it to its agents here. For `demo`, set `SHEPOD_MODEL` in `.env`.
+
+3. **Last, your configuration repository,** if you have one: [move it to version 2](profiles.md#from-version-1). The new core reads version 2 only, and the old one version 1 only.
+
+Your conversations stay. Until an agent has gone through every step, it takes no message, and the web screen says why:
+
+| You see                                                 | What is left to do                            |
+| ------------------------------------------------------- | --------------------------------------------- |
+| "needs updating", or "offline" for an agent older still | step 2: it still runs the old image           |
+| "not ready", with the name of a variable                | step 2: set this variable                     |
+| "`shepod.yaml` is in version 1: …"                      | step 3; it is then used within a minute or so |
 
 ## Known limits
 

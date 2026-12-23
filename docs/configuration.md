@@ -33,16 +33,17 @@ A restart of the core loses the turns in progress. To avoid it, put the entries 
 
 ## Agent
 
-| Variable                    | Secret | Default               | Meaning                                                                                   |
-| --------------------------- | ------ | --------------------- | ----------------------------------------------------------------------------------------- |
-| `SHEPOD_AGENT_NAME`         | no     | required              | its name in `SHEPOD_CORE_TOKENS`                                                          |
-| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it  | its token in `SHEPOD_CORE_TOKENS`                                                         |
-| `SHEPOD_PROVIDER`           | no     | not ready without it  | whose agent runs the turns: `claude-code`, the only [provider](#provider-and-model) today |
-| `SHEPOD_MODEL`              | no     | not ready without it  | the default [model](#provider-and-model), by its full name, such as `claude-opus-5-6`     |
-| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | not ready without it  | your Claude token, from `claude setup-token`                                              |
-| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081` | the core's WebSocket                                                                      |
-| `SHEPOD_HTTP_PORT`          | no     | `8082`                | its status API                                                                            |
-| `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                 | how long a [question](#questions-of-the-agent) waits for you                              |
+| Variable                    | Secret | Default               | Meaning                                                                                           |
+| --------------------------- | ------ | --------------------- | ------------------------------------------------------------------------------------------------- |
+| `SHEPOD_AGENT_NAME`         | no     | required              | its name in `SHEPOD_CORE_TOKENS`                                                                  |
+| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it  | its token in `SHEPOD_CORE_TOKENS`                                                                 |
+| `SHEPOD_PROVIDER`           | no     | not ready without it  | whose agent runs the turns: `claude-code`, the only [provider](#provider-and-model) today         |
+| `SHEPOD_MODEL`              | no     | not ready without it  | the default [model](#provider-and-model), by its full name, such as `claude-opus-5-6`             |
+| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | not ready without it  | your Claude token, from `claude setup-token`                                                      |
+| `SHEPOD_OPENAI_API_KEY`     | yes    | must not be set       | another provider's credential: with it, a `claude-code` agent is [not ready](#provider-and-model) |
+| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081` | the core's WebSocket                                                                              |
+| `SHEPOD_HTTP_PORT`          | no     | `8082`                | its status API                                                                                    |
+| `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                 | how long a [question](#questions-of-the-agent) waits for you                                      |
 
 ### Provider and model
 
@@ -51,7 +52,7 @@ Both variables are **required**: no default chooses an account or a model for yo
 - `SHEPOD_MODEL` takes a full name: an alias such as `opus`, or the model of another provider, is refused.
 - **Beside the Claude token, another provider's credential is refused,** since the agent's commands could read it. The agent is not ready until you remove:
   - the `SHEPOD_OPENAI_API_KEY` variable, then recreate the container;
-  - a Codex login on its disk, `~/.codex/auth.json`: once the file is deleted, the agent is ready without a restart. When you run it [from sources](development.md), `~` is your own home folder.
+  - a Codex login on its disk, `~/.codex/auth.json`: once the file is deleted, the agent is ready without a restart. When you run it [from sources](development.md), `~` is your own home folder: keep your login, and [give the agent another home](development.md#give-the-agent-a-home-of-its-own).
 
 ### Questions of the agent
 

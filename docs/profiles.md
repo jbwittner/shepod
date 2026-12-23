@@ -143,6 +143,19 @@ Version 1 named the provider and the model in each `profile.yaml`. The core now 
 
 1. Give each agent its [`SHEPOD_PROVIDER` and `SHEPOD_MODEL`](configuration.md#provider-and-model) variables, then remove `provider` and `model` from every `profile.yaml`.
 2. Write `version: 2` in `shepod.yaml`.
+3. For [your editor](#in-your-editor), add this first line to `shepod.yaml`:
+
+   ```yaml
+   # yaml-language-server: $schema=https://raw.githubusercontent.com/jbwittner/shepod/main/schemas/shepod.v2.schema.json
+   ```
+
+   and this one to every `profile.yaml`:
+
+   ```yaml
+   # yaml-language-server: $schema=https://raw.githubusercontent.com/jbwittner/shepod/main/schemas/profile.v2.schema.json
+   ```
+
+Update Shepod itself [in this order](installation.md#update-to-the-provider-of-an-agent): the core, the agents, then this repository.
 
 ## When something is wrong
 

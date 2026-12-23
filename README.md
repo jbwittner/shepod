@@ -38,7 +38,7 @@ flowchart LR
 ```
 
 - The **core** serves the web screen and keeps the conversations. It never holds a Claude token.
-- An **agent** is a container that runs Claude Code. It connects to the core by itself.
+- An **agent** is a container that runs Claude Code, with its own default model. It connects to the core by itself.
 - A **Git repository** says who each agent is. It is optional.
 
 ![Starting a conversation: choose an agent, describe the task](docs/images/interface/new-conversation.png)
