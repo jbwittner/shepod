@@ -460,7 +460,7 @@ export class ConversationsService {
         text,
         hasHistory,
       };
-      // Absent without a repository: an agent of contract version 2 would refuse the message.
+      // Absent without a repository: the agent then runs the turn with the default settings.
       if (configuration.kind === ResolutionKind.ready) {
         start.configuration = withModel(configuration.configuration, model);
       }

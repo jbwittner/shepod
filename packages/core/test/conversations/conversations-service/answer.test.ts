@@ -240,6 +240,34 @@ describe("ConversationsService.answer", () => {
     expect(sent.result).toBe("accepted");
   });
 
+  it("accepts the reply although the next question came before its end was stored, and takes the next answer", async () => {
+    const { id, listener, request } = await startAsking();
+    const first = await send(id, request);
+    const append = tested.store.append.bind(tested.store);
+    let release = (): void => {};
+    vi.spyOn(tested.store, "append").mockImplementationOnce(async (...call) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return append(...call);
+    });
+    const { questionId, reply } = request;
+    const nextId = randomUUID();
+    listener.onEvent({ kind: "question_closed", questionId, outcome: "answered", reply });
+    listener.onEvent({ kind: "question_asked", questionId: nextId, questions: [questionOf()] });
+    await settle();
+    expect(first.result).toBeUndefined();
+    release();
+    await settle();
+    expect(first.result).toBe("accepted");
+
+    const second = await send(id, { ...request, questionId: nextId });
+    expect(tested.gateway.answers).toHaveLength(2);
+    listener.onEvent({ kind: "question_closed", questionId: nextId, outcome: "answered", reply });
+    await settle();
+    expect(second.result).toBe("accepted");
+  });
+
   it("refuses a reply the agent took but the store lost, so that the user keeps the text", async () => {
     const { id, listener, request } = await startAsking();
     const sent = await send(id, request);
