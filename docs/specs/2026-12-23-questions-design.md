@@ -1,6 +1,6 @@
 # Questions from the agents, with a waiting time to choose
 
-December 23, 2026 · design · asked for by the project owner, waits for their approval. Points marked _(my call)_ are the builder's proposals. It completes the [V1 design](2026-12-18-v1-scope-design.md), and changes one of its rules: a question no longer waits without a limit by default.
+December 23, 2026 · design · asked for and approved by the project owner ([plan](../plans/2026-12-23-questions.md)). Points marked _(my call)_ are the builder's proposals. It completes the [V1 design](2026-12-18-v1-scope-design.md), and changes one of its rules: a question no longer waits without a limit by default.
 
 ## Intent
 
@@ -52,17 +52,18 @@ A change restarts the agent. The profile says nothing about it, so the format of
 
 - **The agent holds the waiting time,** not the core: the turn runs there.
 - **Contract** (version 4, with the [provider of an agent](2026-12-22-agent-provider-design.md) if it is not delivered yet):
-  - an event `question_asked`: an identifier, 1 to 4 questions, each with its choices, whether several can be chosen, and the end of the wait if there is one;
-  - an event `question_closed`: `answered`, `timed_out` or `cancelled`;
+  - an event `question_asked`: an identifier, 1 to 4 questions, each with its choices, whether several can be chosen, and the time to wait in seconds if there is a limit;
+  - an event `question_closed`: `answered`, `timed_out` or `cancelled`, with the reply when there is one, so that the conversation shows it;
   - a message `question_answer` from the core to the agent. The agent ignores one for a question already closed.
-- **Core:** it keeps both events in the conversation, so that a reloaded page shows the question again. It accepts one answer, and only for the question that is open.
+- **Core:** it keeps both events in the conversation, so that a reloaded page shows the question again. It accepts one answer, and only for the question that is open. It confirms it to the user once the agent has taken it, so that an answer sent as the wait ends is never lost in silence.
 - **One question at a time** in a turn _(my call)_: a second one waits for the first.
 
 ### Claude Code
 
 - The tool `AskUserQuestion` is allowed again, also for a `read-only` profile, since it neither runs a command nor writes a file. With `0`, it stays disabled.
 - The SDK calls the driver (`canUseTool`), which answers when the user does, or refuses with the message "nobody replied, decide" at the end of the wait. The model is not called meanwhile.
-- **To check first:** that the SDK still asks the driver with `bypassPermissions`, which Shepod uses. The check runs the real Claude Code against a fake API, without a token, like `check:read-only`.
+- **Checked on December 23** with the real Claude Code and a fake API: the SDK asks the driver with `bypassPermissions`, although it warns that it will not, and no request is made during the wait.
+- **Two side effects, closed:** once the driver can be asked, Claude Code also offers its plan mode, which nobody could approve, and asks for the approval of a few dangerous commands. The plan mode is disabled, and the driver refuses everything but a question, as today.
 
 ### Codex
 
@@ -76,7 +77,7 @@ Its question does not stop the turn. **During the wait, Codex keeps its own beha
 
 ## Order of work
 
-1. The check of `canUseTool` with a fake API.
+1. The check of `canUseTool` with a fake API: done, and kept as a script, `check:questions`.
 2. The contract, the variable, the core, the front end and the Claude driver. It depends neither on Codex nor on its login.
 3. Codex, with or after its driver: the event, the answer and the end of the wait, with `turn/steer`.
 
