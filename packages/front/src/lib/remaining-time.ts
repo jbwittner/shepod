@@ -1,5 +1,7 @@
+/** A question's time limit is in seconds, the dates of the page in milliseconds. */
+export const MILLISECONDS_PER_SECOND = 1000;
+
 /** The units of a duration. */
-const MILLISECONDS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
 

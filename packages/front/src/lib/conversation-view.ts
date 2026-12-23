@@ -6,6 +6,8 @@ import {
   type QuestionReply,
 } from "@jbwittner/shepod-common";
 
+import { MILLISECONDS_PER_SECOND } from "./remaining-time.ts";
+
 /** States of a turn as the page shows it. */
 export const TurnState = {
   waiting: "waiting",
@@ -75,9 +77,6 @@ export type TurnView = {
 
 /** A conversation as its events tell it, up to the event of this number. */
 export type ConversationView = { lastNumber: number; turns: TurnView[] };
-
-/** A question's time limit is in seconds, the dates of the page in milliseconds. */
-const MILLISECONDS_PER_SECOND = 1000;
 
 /** A conversation before its first event. */
 export const EMPTY_VIEW: ConversationView = { lastNumber: 0, turns: [] };
@@ -231,12 +230,30 @@ export function openQuestion(
   return open;
 }
 
-/** Whether a turn started or ended between these views, even both; a message that waits does not count. */
+/**
+ * Whether a turn started or ended between these views, or a question opened or closed, even both; a
+ * message that waits does not count.
+ */
 export function isTurnChanged(before: ConversationView, after: ConversationView): boolean {
-  // Turns are only ever added at the end: a turn has the same place in both views.
-  return after.turns.some(
-    (turn, index) => turn.state !== TurnState.waiting && turn.state !== before.turns[index]?.state,
-  );
+  // Turns and blocks are only ever added at the end: each has the same place in both views.
+  return after.turns.some((turn, index) => {
+    const previous = before.turns.at(index);
+    const hasNewState = turn.state !== TurnState.waiting && turn.state !== previous?.state;
+    const hasNewQuestionState = turn.blocks.some((block, position) => {
+      const earlier = previous?.blocks.at(position);
+      return block.kind === BlockKind.question && block.state !== questionStateOf(earlier);
+    });
+    return hasNewState || hasNewQuestionState;
+  });
+}
+
+/** The state of the question this block shows; undefined when there is no block, or another kind. */
+function questionStateOf(block: TurnBlock | undefined): QuestionStateValue | undefined {
+  let state: QuestionStateValue | undefined;
+  if (block?.kind === BlockKind.question) {
+    state = block.state;
+  }
+  return state;
 }
 
 /** How the last turn that started goes, for a screen reader; empty before the first one. */

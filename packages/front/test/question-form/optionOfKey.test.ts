@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { type OptionKeyPress, optionOfKey } from "../../src/lib/question-form.ts";
 import { questionOf } from "../helpers.ts";
 
-const PRESS: OptionKeyPress = { key: "1", altKey: false, ctrlKey: false, metaKey: false };
+const PRESS: OptionKeyPress = {
+  key: "1",
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+  repeat: false,
+};
 const QUESTIONS = [questionOf()];
 
 describe("optionOfKey", () => {
@@ -18,6 +24,10 @@ describe("optionOfKey", () => {
 
   it.each(["altKey", "ctrlKey", "metaKey"] as const)("chooses nothing with %s", (modifier) => {
     expect(optionOfKey({ ...PRESS, [modifier]: true }, false, QUESTIONS)).toBeUndefined();
+  });
+
+  it("chooses nothing when the key is held down, which would answer the next question", () => {
+    expect(optionOfKey({ ...PRESS, repeat: true }, false, QUESTIONS)).toBeUndefined();
   });
 
   it.each(["3", "0", "a", "Enter", " "])("chooses nothing with the key %o", (key) => {

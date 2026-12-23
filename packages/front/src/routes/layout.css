@@ -24,6 +24,8 @@
   --shepod-link-hover: light-dark(#0b5c40, #8fe0c2);
   --shepod-online: light-dark(#1a7f37, #56d364);
   --shepod-warning: light-dark(#9a6700, #e3b341);
+  /* Behind what waits for the user: the warning color itself turns grey once it is made lighter. */
+  --shepod-warning-soft: light-dark(#fff3c4, #2e2614);
   --shepod-danger: light-dark(#cf222e, #f07178);
 }
 
@@ -53,6 +55,7 @@
   --color-link-hover: var(--shepod-link-hover);
   --color-online: var(--shepod-online);
   --color-warning: var(--shepod-warning);
+  --color-warning-soft: var(--shepod-warning-soft);
   --color-danger: var(--shepod-danger);
 }
 
