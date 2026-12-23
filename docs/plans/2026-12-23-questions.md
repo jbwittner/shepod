@@ -47,7 +47,7 @@ With the real Claude Code of the catalog (`0.3.353`) and a fake API, without a t
 
 ## Out of scope
 
-The Codex driver; the mark "waits for your answer" in the sidebar, which the mockup shows and the design does not ask for.
+The Codex driver; the mockup's page of everything that waits for the user, and its counter in the header.
 
 ---
 
@@ -68,6 +68,7 @@ The Codex driver; the mark "waits for your answer" in the sidebar, which the moc
 - `QUESTION_ASKED_FIELDS = { questionId: z.uuid(), questions, timeoutSeconds? }` and `QUESTION_CLOSED_FIELDS = { questionId, outcome, reply? }`, shared by both contracts like `TOOL_STARTED_FIELDS`. `timeoutSeconds` is absent for `never`; `reply` is there only when answered.
 - `AgentEventKind.questionAsked = "question_asked"` and `.questionClosed = "question_closed"`, with the same names in `ConversationEventKind`.
 - `MessageType.questionAnswer = "question_answer"`; `QuestionAnswer = { type; turnId; questionId; reply }`, from `QuestionAnswerSchema`. Task 2 adds it to `CoreMessageSchema`.
+- `ConversationState.waiting = "waiting"`: its running turn waits for the user's answer.
 - `AnswerRequest = { turnId; questionId; reply }`, from `AnswerRequestSchema`; `ConversationPath.answer(id)` gives `/api/conversations/<id>/answer`; `ApiErrorCode.questionClosed = "question_closed"`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -174,7 +175,7 @@ expect(QuestionReplySchema.safeParse({ kind: "choices", choices: [[]] }).success
 **Files:**
 
 - Modify: `packages/core/src/conversations/conversations.service.ts`, `packages/core/src/agents/{agent-turns,agent-socket,registry}.ts`, `packages/core/src/api/conversations.controller.ts`, `packages/core/test/helpers.ts`, `docs/api.md`
-- Test: `packages/core/test/conversations/conversations-service/answer.test.ts`, `packages/core/test/agents/agent-turns/answer.test.ts`, `packages/core/test/app/post-api-conversation-answer.test.ts`
+- Test: `packages/core/test/conversations/conversations-service/{answer,list,find}.test.ts`, `packages/core/test/agents/agent-turns/answer.test.ts`, `packages/core/test/app/post-api-conversation-answer.test.ts`
 
 **Interfaces:**
 
@@ -183,7 +184,8 @@ expect(QuestionReplySchema.safeParse({ kind: "choices", choices: [[]] }).success
   - `TurnGateway.answer(agent: string, message: QuestionAnswer): boolean`, false when it cannot be sent;
   - `AgentConnection.send` also takes a `QuestionAnswer`;
   - `ConversationsService.answer(id: string, answer: AnswerRequest): Promise<void>`: resolves once the agent has closed the question as `answered`; throws `UnknownConversationError`, or `TurnRefusedError` with `question_closed` and `The agent no longer waits for this answer.`, or `InvalidAnswerError`, which the route answers with 400;
-  - `POST /api/conversations/<id>/answer` → 202, 400, 404 or 409.
+  - `POST /api/conversations/<id>/answer` → 202, 400, 404 or 409;
+  - `ConversationsService.list()` and `.find()` give the state `waiting` to a conversation whose question is open. The service knows it from memory, and the store does not change: a restart of the core loses the turn, and its question with it.
 
 - [ ] **Step 1: Write the failing tests of `ConversationsService.answer`:**
   - an open question: the gateway receives the reply; the promise waits for `question_closed`, then resolves;
@@ -194,7 +196,8 @@ expect(QuestionReplySchema.safeParse({ kind: "choices", choices: [[]] }).success
   - choices that do not fit the question (another number of lists than of questions, or several labels where one is allowed): `InvalidAnswerError`, a new class of this file, and nothing is sent;
   - the gateway answers false: refused, and the question can still be answered;
   - an unknown conversation: `UnknownConversationError`;
-  - the text received before a question is stored before it.
+  - the text received before a question is stored before it;
+  - `list` and `find` give `waiting` while the question is open, `running` once it is closed, `idle` once the turn ended; the other conversations keep their state.
 - [ ] **Step 2: See them fail, write the code, see them pass.** `RunningTurn` holds its open question and the reply on its way. One private method marks a turn as ended and refuses that reply; it replaces every `hasEnded = true`.
 - [ ] **Step 3: Write the failing tests of the gateway** (sent to the connection that runs the turn; false for a turn unknown or on another connection, or when `send` throws) **and of the route** (the statuses above, ids in upper case, 401 without a session, 403 from another origin).
 - [ ] **Step 4: See them fail, write the code, see them pass.** Add the route and the 409 code to `docs/api.md`.
@@ -206,7 +209,7 @@ expect(QuestionReplySchema.safeParse({ kind: "choices", choices: [[]] }).success
 
 - Create: `packages/front/src/lib/{question-form,remaining-time}.ts`
 - Modify: `packages/front/src/lib/{conversation-view,conversations}.ts`
-- Test: `packages/front/test/question-form/{emptySelection,choose,isComplete,answersAtOnce,optionOfKey}.test.ts`, `packages/front/test/remaining-time/remainingTime.test.ts`, `packages/front/test/conversation-view/{applyEvent,openQuestion,announcementOf}.test.ts`, `packages/front/test/conversations/answerQuestion.test.ts`
+- Test: `packages/front/test/question-form/{emptySelection,choose,isComplete,answersAtOnce,optionOfKey}.test.ts`, `packages/front/test/remaining-time/remainingTime.test.ts`, `packages/front/test/conversation-view/{applyEvent,openQuestion,announcementOf}.test.ts`, `packages/front/test/conversations/{answerQuestion,shownConversations}.test.ts`
 
 **Interfaces:**
 
@@ -214,6 +217,7 @@ expect(QuestionReplySchema.safeParse({ kind: "choices", choices: [[]] }).success
 - `openQuestion(view: ConversationView): { turnId: string; block: QuestionBlock } | undefined`.
 - `emptySelection(questions: Question[]): string[][]`; `choose(selection: string[][], questions: Question[], index: number, label: string): string[][]`; `isComplete(selection: string[][]): boolean`; `answersAtOnce(questions: Question[]): boolean`, true for one question with one choice; `optionOfKey(event: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey">, isTyping: boolean, questions: Question[]): string | undefined`.
 - `remainingTime(endsAt: number, now: number): string`.
+- `shownConversations(conversations: Conversation[], isFolded: boolean): Conversation[]`: all of them, or only those that wait for an answer when the agent is folded.
 - `answerQuestion(id: string, request: AnswerRequest, fetcher: Fetcher): Promise<SendResult<undefined>>`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -223,7 +227,8 @@ expect(QuestionReplySchema.safeParse({ kind: "choices", choices: [[]] }).success
   - `choose`: one choice replaces the previous one, several toggle; the selection given is not changed;
   - `optionOfKey`: `1` gives the first option when `answersAtOnce`; undefined while typing, with a modifier, or past the last option;
   - `remainingTime`: `4:59`, `1:00:00`, `0:07`, and `0:00` once past;
-  - `answerQuestion`: 202 → ok; 409 → the core's words; a core that cannot be reached → the usual message; a message that is blank or too long is not sent.
+  - `answerQuestion`: 202 → ok; 409 → the core's words; a core that cannot be reached → the usual message; a message that is blank or too long is not sent;
+  - `shownConversations`: folded, only those in the state `waiting`, in the same order.
 - [ ] **Step 2: See them fail, write the code, see them pass.**
 - [ ] **Step 3:** `pnpm check`, then commit `feat: read the agents' questions in the front end`
 
@@ -234,7 +239,7 @@ The mockup is the conversation screen of the [design](https://claude.ai/code/art
 **Files:**
 
 - Create: `packages/front/src/lib/components/QuestionCard.svelte`
-- Modify: `packages/front/src/lib/components/{ConversationPanel,TurnView}.svelte`, `docs/interface.md`
+- Modify: `packages/front/src/lib/components/{ConversationPanel,TurnView,Sidebar}.svelte`, `docs/interface.md`
 
 **Interfaces:**
 
@@ -244,8 +249,9 @@ The mockup is the conversation screen of the [design](https://claude.ai/code/art
 - [ ] **Step 1: `QuestionCard`.** Title `<agent> waits for your answer`, with the time left, updated each second and hidden from screen readers. One question with one choice: a click or its number answers at once. Otherwise, the choices are selected (`aria-pressed`), and a button "Answer" sends them once each question has one. At `0:00`, the card stays usable: the browser's clock may be wrong, and only `question_closed` ends the question. The buttons wait while the answer is sent, and a refusal shows in an `alert`.
 - [ ] **Step 2: `ConversationPanel`.** The card is above the message bar while `openQuestion(view)` gives one, and starts empty for each `questionId`. The bar then says `…or answer in your own words`, its button "Answer", without the choice of a model, and sends a reply of kind `message`. It stays the same component, so that a refused text remains and can be sent as an ordinary message. The focus goes to the messages when the card that held it goes away, as for the stop button.
 - [ ] **Step 3: `TurnView`.** The question has an amber line on its left. Below it: the reply, as a message of the user; or `Nobody answered in time: the agent decides alone.`; or `The question was closed without an answer.` While it is open, `waits for your answer` replaces `is working…`.
-- [ ] **Step 4: Check in a browser,** on the running project with a fake agent that asks, in the dark and light themes and at 375 pixels: one choice by click and by key; several questions; a free answer; the end of the wait; a stop; a page reloaded during the wait; two tabs; an answer sent once the wait is over, whose text stays.
-- [ ] **Step 5:** `pnpm check`, then commit `feat: answer an agent's question from the conversation`
+- [ ] **Step 4: `Sidebar`.** A conversation in the state `waiting` has an amber line and background, and `waits for your answer` instead of `running…`. It pulses softly, except with `prefers-reduced-motion`. It stays visible when its agent is folded. The lists are already read again every few seconds: nothing more is asked of the core.
+- [ ] **Step 5: Check in a browser,** on the running project with a fake agent that asks, in the dark and light themes and at 375 pixels: one choice by click and by key; several questions; a free answer; the end of the wait; a stop; a page reloaded during the wait; two tabs; an answer sent once the wait is over, whose text stays; a question asked in another conversation than the one shown, folded or not.
+- [ ] **Step 6:** `pnpm check`, then commit `feat: answer an agent's question from the conversation`
 
 ### Task 7: The whole path
 

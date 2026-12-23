@@ -19,6 +19,7 @@ An agent can ask the user a question in the middle of a turn. If the user is the
 3. **They write an ordinary message instead** _(my call)_: it is the answer, as in Hermes.
 4. **Nobody answers in time:** the card says so. The agent is told that nobody replied, and that it must decide and say what it chose.
 5. **They stop the turn:** the question closes with it.
+6. **They are on another conversation:** the sidebar marks the one that waits for their answer, even when its agent is folded (owner's decision of 2026-12-23).
 
 An answer that comes too late is refused, and the front end says why. The text stays in the message bar, to be sent as an ordinary message _(my call)_.
 
