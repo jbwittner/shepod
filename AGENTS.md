@@ -68,7 +68,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `configuration/` (core): the Git repository of the profiles and skills, its validation, and the version in use; its TypeORM store is in `database/`;
   - `conversations/` (core): the rules of the conversations, the store's interface and the event stream; the TypeORM store is in `database/`;
   - `profile/` (agent): the profile and the skills installed on the agent's disk;
-  - `turns/` (agent): the `AgentDriver` interface and the `TurnRunner`, common to every SDK; `drivers/` (agent): one driver per SDK, only Claude's today;
+  - `turns/` (agent): the `AgentDriver` interface, the `TurnRunner` and the `QuestionDesk`, common to every SDK; `drivers/` (agent): one driver per SDK, only Claude's today;
   - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
   - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**, with one exception: the agents' tokens, below;
@@ -80,11 +80,14 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - the agent installs them in `~/.shepod/profile/`, where they stay; `ConfigurationSender` (core) leaves out the contents that `ProfileStore` (agent) holds, and both keep those of the last configuration only;
   - a turn fails when Claude Code does not announce an installed skill or sub-agent (`claude-components.ts`);
   - an agent whose configuration is wrong takes no message: never fall back to the default settings, which would give a `read-only` agent every right.
+- **Questions to the user:** a driver asks through the `QuestionDesk` of its turn, which sends the question, holds the time limit (`SHEPOD_QUESTION_TIMEOUT`) and gives back the reply, the end of the wait or the stop. With `0`, the driver gets no way to ask, and Claude is not offered the tool.
 - **Claude driver** (`packages/agent/src/drivers/`):
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;
   - `claudeEnvironment()` chooses the variables passed on to Claude. It removes those that would change the account or send the token elsewhere, but the proxy and certificate variables are passed on (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`);
   - **tests never call the SDK:** they give the driver a fake `query` and `getSessionInfo`, and replay the exchanges of `test/recordings/`. The owner supplies the token for a new recording, which goes through a redaction function; the SDK's version in the catalog is the one that was recorded;
   - a `read-only` profile must run no command and write no file, by any route. No unit test can prove it: after a change of the SDK's version or of `claude-profile.ts`, run `pnpm --filter @jbwittner/shepod-agent check:read-only`, which tries each route with the real Claude Code against a fake API, without a token;
+  - `canUseTool` (`claude-questions.ts`) allows nothing but `AskUserQuestion`, and only once the user has replied; it refuses everything else, such as the few dangerous commands for which Claude Code asks despite `bypassPermissions`. The SDK warns that `canUseTool` will not be invoked (`CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`): this is false for a question, so ignore it;
+  - after a change of the SDK's version, `claude-questions.ts` or `question-desk.ts`, run `pnpm --filter @jbwittner/shepod-agent check:questions`, which asks questions with the real Claude Code and a fake API, without a token. The model must not be called during the wait;
   - a driver may fail in any way: the `TurnRunner` gives the single final event. It bounds the driver's time only after a stop or a final event: a turn itself has no time limit.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**
