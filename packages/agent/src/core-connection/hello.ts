@@ -9,8 +9,8 @@ import {
 } from "@jbwittner/shepod-common";
 
 /**
- * The hello this agent sends when it opens the WebSocket, with what it lacks to work, and without a
- * provider or a model that is undefined; throws when the agent's name is invalid.
+ * The hello this agent sends when it opens the WebSocket, with what it lacks to work; it names a model
+ * only with its provider. Throws when the agent's name is invalid.
  */
 export function helloMessage(
   agent: string,
@@ -31,9 +31,10 @@ export function helloMessage(
   };
   if (provider !== undefined) {
     hello.provider = provider;
-  }
-  if (model !== undefined) {
-    hello.model = model;
+    // Only here: without a provider, the model was not checked, and may be a token given by mistake.
+    if (model !== undefined) {
+      hello.model = model;
+    }
   }
   return HelloSchema.parse(hello);
 }

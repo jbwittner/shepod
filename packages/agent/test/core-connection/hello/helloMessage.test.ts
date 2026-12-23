@@ -29,6 +29,13 @@ describe("helloMessage", () => {
     expect(hello).not.toHaveProperty("model");
   });
 
+  it("leaves out the model without a provider: it may be a token given in the wrong variable", () => {
+    const token = "sk-ant-oat01-made-up";
+    const hello = helloMessage("agent-1", "1.2.3", instanceId, [], undefined, token);
+    expect(hello).not.toHaveProperty("provider");
+    expect(hello).not.toHaveProperty("model");
+  });
+
   it("cuts the name of a missing item that the contract would refuse", () => {
     const missing = [`writable home /${"a".repeat(200)}`];
     const hello = helloMessage("agent-1", "1.2.3", instanceId, missing, undefined, undefined);
