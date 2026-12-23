@@ -77,6 +77,20 @@
         <span class="sr-only">Question:</span>
         {#each block.questions as one, position (position)}
           <p class="m-0 leading-normal wrap-anywhere whitespace-pre-wrap">{one.question}</p>
+          <!-- Numbered like the card that is gone, so that "the second one" keeps its meaning. -->
+          {#if block.state !== QuestionState.open && one.options.length > 0}
+            <ol
+              aria-label="Choices"
+              class="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-[13px] text-muted"
+            >
+              {#each one.options as option, rank (rank)}
+                <li class="min-w-0 wrap-anywhere">
+                  <span class="font-mono">{rank + 1}</span>
+                  {option.label}
+                </li>
+              {/each}
+            </ol>
+          {/if}
         {/each}
       </div>
       {#if block.reply !== undefined}

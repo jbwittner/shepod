@@ -160,7 +160,7 @@
       onclick={send}
       class="min-h-11 cursor-pointer self-end rounded-lg border-0 bg-brand px-[18px] text-sm font-semibold text-on-brand aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
     >
-      {isSending ? "Answering…" : "Answer"}
+      {isSending ? "Answering…" : "Send these choices"}
     </button>
   {/if}
 </section>
