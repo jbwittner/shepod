@@ -55,7 +55,12 @@ Without `model`, a message is answered by the profile's model, whatever the prev
 
 A message answered with 400, 404 or 409 is not stored.
 
-A `reply` is `{"kind":"choices","choices":[["Red"]]}`, one list of labels for each question, or `{"kind":"message","text":"…"}`. The `state` of a conversation is `waiting` while its question is open.
+**The `reply` to a question** is one of:
+
+- `{"kind":"choices","choices":[[0],[0,2]]}`: one list for each question, in order, with the positions of the chosen options, from 0. Here, the first option of the first question, then the first and the third of the second one, which must accept several (`isMultiple`);
+- `{"kind":"message","text":"…"}`: an ordinary message, which answers all the questions.
+
+The `state` of a conversation is `waiting` while its question is open. A message sent to `/turns` meanwhile does not answer it: it waits until the turn ends. To answer in words, send a `message` reply to `/answer`, as the message bar of the web screen does.
 
 ## Events
 

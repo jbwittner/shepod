@@ -54,12 +54,13 @@ A change restarts the agent. The profile says nothing about it, so the format of
 ## How it works
 
 - **The agent holds the waiting time,** not the core: the turn runs there.
-- **Contract** (version 4, with the [provider of an agent](2026-12-22-agent-provider-design.md) if it is not delivered yet):
+- **Contract** (version 4, for the questions alone; the [provider of an agent](2026-12-22-agent-provider-design.md) takes version 5):
   - an event `question_asked`: an identifier, 1 to 4 questions, each with its choices, whether several can be chosen, and the time to wait in seconds if there is a limit;
   - an event `question_closed`: `answered`, `timed_out` or `cancelled`, with the reply when there is one, so that the conversation shows it;
-  - a message `question_answer` from the core to the agent. The agent ignores one for a question already closed.
+  - a message `question_answer` from the core to the agent. The agent ignores one for a question already closed;
+  - a reply names the chosen options by their position, from 0, never by their label: labels are cut and redacted on their way to the user, so two of them may look the same. The driver finds the label that the model wrote.
 - **Core:** it keeps both events in the conversation, so that a reloaded page shows the question again. It accepts one answer, and only for the question that is open. It confirms it to the user once the agent has taken it, so that an answer sent as the wait ends is never lost in silence.
-- **One question at a time** in a turn _(my call)_: a second one waits for the first.
+- **One question at a time** in a turn _(my call)_: a second one waits for the first. Codex needs more, [below](#codex-to-come).
 
 ### Claude Code (delivered)
 
@@ -77,6 +78,14 @@ Its question does not stop the turn. **During the wait, Codex keeps its own beha
 - **If the turn ends before,** the question closes with it: Codex did not need the answer to finish. The user then writes an ordinary message.
 - **With `never`,** an absent user costs quota until the model decides or the user stops the turn.
 - **Seen in the prototype:** an answer sent with `turn/steer` reached the turn. The message "nobody replied" was not tried on a real account.
+
+**To settle with the driver:**
+
+- **An answer is reported as taken only once the driver has delivered it** _(my call)_. If `turn/steer` is refused, because the turn has just ended, the conversation must not show the answer as given.
+- **Codex may ask again while a question is open** _(my call)_, since its turn goes on: the driver must not leave the second question invisible.
+- **With `0`, a question of Codex leaves a trace** in the conversation _(my call)_.
+- **A question marked `isSecret` is refused** _(my call)_: the reply would be stored and shown in clear.
+- **The conversation still shows that Codex works** while its question is open _(my call)_.
 
 ## Order of work
 

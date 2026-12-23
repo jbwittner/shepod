@@ -54,6 +54,8 @@ During a turn, an agent may ask you a question. `SHEPOD_QUESTION_TIMEOUT` says h
 
 With any other value, the agent starts but is not ready: `/readyz` answers 503 and says what to correct.
 
+**A long wait can be lost,** above all with `never`: the turn stays open as long as the question. If the agent or the core restarts, or if the connection between them is lost, the turn fails, its question closes, and the messages that wait behind it fail too. The agent does not take it up again when it reconnects: send a new message.
+
 ### Variables passed on to Claude
 
 **The agent's other variables reach Claude,** and its commands. For example, a proxy or a certificate:
