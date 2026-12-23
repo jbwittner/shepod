@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
-import { KnownContentsSchema } from "./profile.ts";
+import { KnownContentsSchema, ModelNameSchema } from "./profile.ts";
+import { AgentProviderSchema } from "./provider.ts";
 
 /** Longest agent name: a DNS label, since it also names a Kubernetes namespace and a service. */
 export const AGENT_NAME_MAX_LENGTH = 63;
@@ -44,6 +45,10 @@ export const HelloSchema = z.strictObject({
   missing: MissingItemsSchema.optional(),
   /** The contents of profiles it holds, which the core then does not send; absent before version 3. */
   knownContents: KnownContentsSchema.optional(),
+  /** Whose agent runs its turns; absent before version 5, or when its setting is missing or wrong. */
+  provider: AgentProviderSchema.optional(),
+  /** Its default model; absent before version 5, or when its setting is missing or wrong. */
+  model: ModelNameSchema.optional(),
 });
 
 export type Hello = z.infer<typeof HelloSchema>;

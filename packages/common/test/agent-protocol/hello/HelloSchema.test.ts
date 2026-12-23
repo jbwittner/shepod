@@ -52,6 +52,27 @@ describe("HelloSchema", () => {
     expect(HelloSchema.safeParse({ ...hello, missing: [`${longest}a`] }).success).toBe(false);
   });
 
+  it("accepts the provider of the agent and its default model", () => {
+    const announced: Hello = { ...hello, provider: "claude-code", model: "claude-opus-5-6" };
+
+    expect(HelloSchema.parse(announced)).toEqual(announced);
+  });
+
+  it("accepts a hello without provider nor model, as a version 4 agent sends it", () => {
+    const parsed = HelloSchema.parse({ ...hello, protocolVersion: 4 });
+
+    expect(parsed).not.toHaveProperty("provider");
+    expect(parsed).not.toHaveProperty("model");
+  });
+
+  it("rejects an unknown provider", () => {
+    expect(HelloSchema.safeParse({ ...hello, provider: "claude" }).success).toBe(false);
+  });
+
+  it("rejects a model named like an option of a command", () => {
+    expect(HelloSchema.safeParse({ ...hello, model: "--help" }).success).toBe(false);
+  });
+
   it("accepts the contents the agent holds, as digests, no more than a profile has files", () => {
     const hello = {
       type: "hello",

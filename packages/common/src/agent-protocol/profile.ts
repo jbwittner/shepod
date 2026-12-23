@@ -46,7 +46,8 @@ const FORBIDDEN_CHARACTERS = /[\\\0]/;
 const MODEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._:/@[\]-]*$/i;
 
 /** The full name of a model of Claude, which holds its version: an alias would change of model by itself. */
-const FULL_MODEL_NAME_PATTERN = /^claude-(?![a-z0-9-]*latest)[a-z0-9-]*[0-9][a-z0-9-]*(\[1m\])?$/;
+export const FULL_MODEL_NAME_PATTERN =
+  /^claude-(?![a-z0-9-]*latest)[a-z0-9-]*[0-9][a-z0-9-]*(\[1m\])?$/;
 
 /** What the user reads for another name, after the name of the setting. */
 const FULL_MODEL_NAME_RULE = "must be a full name, such as claude-opus-5-6";

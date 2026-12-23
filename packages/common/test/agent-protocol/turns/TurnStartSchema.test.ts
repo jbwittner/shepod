@@ -40,6 +40,14 @@ describe("TurnStartSchema", () => {
     expect(isAccepted({ configurationId: "main" })).toBe(false);
   });
 
+  it("accepts the model chosen for the message", () => {
+    expect(isAccepted({ model: "claude-opus-5-6" })).toBe(true);
+  });
+
+  it("rejects a model named like an option of a command", () => {
+    expect(isAccepted({ model: "-p" })).toBe(false);
+  });
+
   it("rejects an unknown field", () => {
     expect(isAccepted({ extra: true })).toBe(false);
   });

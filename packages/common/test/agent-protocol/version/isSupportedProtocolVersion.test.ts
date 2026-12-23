@@ -15,13 +15,14 @@ describe("isSupportedProtocolVersion", () => {
     expect(isSupportedProtocolVersion(PROTOCOL_VERSION - 2)).toBe(false);
   });
 
-  it("accepts version 3, which has profiles, and 4, but not 2 nor 5", () => {
-    expect(isSupportedProtocolVersion(TURNS_PROTOCOL_VERSION)).toBe(false);
-    expect(isSupportedProtocolVersion(PROFILES_PROTOCOL_VERSION)).toBe(true);
+  it("accepts version 5, which names the provider, and 4, but not 3 nor 6", () => {
     expect([TURNS_PROTOCOL_VERSION, PROFILES_PROTOCOL_VERSION, PROTOCOL_VERSION]).toEqual([
-      2, 3, 4,
+      2, 3, 5,
     ]);
+    expect(isSupportedProtocolVersion(5)).toBe(true);
     expect(isSupportedProtocolVersion(4)).toBe(true);
-    expect(isSupportedProtocolVersion(5)).toBe(false);
+    expect(isSupportedProtocolVersion(PROFILES_PROTOCOL_VERSION)).toBe(false);
+    expect(isSupportedProtocolVersion(TURNS_PROTOCOL_VERSION)).toBe(false);
+    expect(isSupportedProtocolVersion(6)).toBe(false);
   });
 });

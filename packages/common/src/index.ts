@@ -1,3 +1,10 @@
+export {
+  AGENT_MODELS_MAX,
+  type AgentMessage,
+  AgentMessageSchema,
+  type AgentUpdate,
+  AgentUpdateSchema,
+} from "./agent-protocol/agent-messages.ts";
 export { AUTHORIZATION_HEADER, BEARER_PREFIX, readBearerToken } from "./agent-protocol/auth.ts";
 export {
   CloseCode,
@@ -48,6 +55,13 @@ export {
   type TurnConfiguration,
   TurnConfigurationSchema,
 } from "./agent-protocol/profile.ts";
+export {
+  AgentProvider,
+  AgentProviderSchema,
+  type AgentProviderValue,
+  isModelOf,
+  isModelOfAnother,
+} from "./agent-protocol/provider.ts";
 export {
   OPTION_DESCRIPTION_MAX_LENGTH,
   OPTION_LABEL_MAX_LENGTH,
