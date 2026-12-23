@@ -97,7 +97,7 @@ describe("ConversationsService.addTurn", () => {
   });
 
   it("runs a message that waits with the model chosen for it, on the profile of that moment", async () => {
-    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
+    const configuration = { commit: COMMIT, settings: SETTINGS, subagents: [], files: [] };
     tested.gateway.configuration = { kind: "ready", configuration };
     const { id } = await tested.service.create("demo", "One");
     await tested.service.addTurn(id, "Two", "claude-haiku-5-5");

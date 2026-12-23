@@ -28,6 +28,7 @@ import { z } from "zod";
 import { NO_QUESTION, NO_TIME_LIMIT, type QuestionTimeout } from "../src/config/config.ts";
 import { ClaudeDriver, type ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import { QUESTION_TOOL } from "../src/drivers/claude-questions.ts";
+import { subagentFiles } from "../src/drivers/claude-subagents.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import { TurnRunner } from "../src/turns/turn-runner.ts";
 import { type ApiRequest, FAKE_TOKEN, MODEL, startApi, type ToolUse } from "./fake-api.ts";
@@ -194,11 +195,12 @@ async function observe(scenario: Scenario): Promise<Observation> {
   };
   const turnId = randomUUID();
   const configurationId = "check";
-  const profiles = new ProfileStore(home);
+  const profiles = new ProfileStore(home, subagentFiles);
   profiles.install({
     type: MessageType.configuration,
     id: configurationId,
     settings: { effort: Effort.low, permissions },
+    subagents: [],
     files: [],
   });
   const ended = Promise.withResolvers<undefined>();

@@ -1,7 +1,12 @@
 import { PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { configurationUnderTest, NEXT_COMMIT, turnsUnderTest } from "../../helpers.ts";
+import {
+  configurationUnderTest,
+  NEXT_COMMIT,
+  profileWithSubagent,
+  turnsUnderTest,
+} from "../../helpers.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -36,6 +41,15 @@ describe("AgentTurns.configure", () => {
 
     expect(wrong.connection.configure).not.toHaveBeenCalled();
     expect(old.connection.configure).not.toHaveBeenCalled();
+  });
+
+  it("gives nothing to an agent whose sub-agent uses the model of another provider", async () => {
+    const files = profileWithSubagent("model: gpt-5.5");
+    const { service } = configurationUnderTest("{ demo: { profile: p } }", files);
+    const { connection } = turnsUnderTest({}, service);
+    await service.check();
+
+    expect(connection.configure).not.toHaveBeenCalled();
   });
 
   it("does not fail on a connection that is closing: the next one gets the configuration", async () => {

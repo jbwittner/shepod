@@ -4,6 +4,8 @@ import { type ConfigurationMessage, ConfigurationMessageSchema } from "../../../
 
 const FILE = { path: "skills/a/SKILL.md", isExecutable: false, digest: "a".repeat(64) };
 
+const SUBAGENT = { name: "reviewer", description: "Reviews", instructions: "You review." };
+
 const MESSAGE: ConfigurationMessage = {
   type: "configuration",
   id: "b".repeat(64),
@@ -12,6 +14,7 @@ const MESSAGE: ConfigurationMessage = {
     permissions: "read-only",
   },
   soul: "Be kind.",
+  subagents: [SUBAGENT],
   files: [FILE],
 };
 
@@ -34,6 +37,11 @@ describe("ConfigurationMessageSchema", () => {
       expect(isAccepted({ settings: { ...MESSAGE.settings, ...setting } })).toBe(false);
     },
   );
+
+  it("requires the sub-agents, each valid", () => {
+    expect(isAccepted({ subagents: undefined })).toBe(false);
+    expect(isAccepted({ subagents: [{ ...SUBAGENT, tools: [] }] })).toBe(false);
+  });
 
   it("refuses a file outside the profile, missing permissions and an unknown field", () => {
     expect(isAccepted({ files: [{ ...FILE, path: "../x" }] })).toBe(false);

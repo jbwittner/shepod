@@ -4,7 +4,11 @@ import {
   packConfiguration,
   unpackConfiguration,
 } from "../../../src/database/configuration-content.ts";
-import { packedWithProviderAndModel, sharingConfiguration } from "../../helpers.ts";
+import {
+  packedWithDescribedSubagents,
+  packedWithProviderAndModel,
+  sharingConfiguration,
+} from "../../helpers.ts";
 
 describe("unpackConfiguration", () => {
   it("gives back what was packed", () => {
@@ -31,6 +35,10 @@ describe("unpackConfiguration", () => {
     const { commit, agents } = packed.configuration;
 
     expect(unpackConfiguration({ ...packed, configuration: { commit, agents } })).toBeUndefined();
+  });
+
+  it("gives nothing for a version stored before the sub-agents were fields: their limits are missing", () => {
+    expect(unpackConfiguration(packedWithDescribedSubagents())).toBeUndefined();
   });
 
   it("gives nothing for what this core does not understand", () => {

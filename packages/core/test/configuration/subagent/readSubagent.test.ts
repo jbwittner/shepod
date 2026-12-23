@@ -12,7 +12,7 @@ function read(...lines: string[]): ReturnType<typeof readSubagent> {
 }
 
 describe("readSubagent", () => {
-  it("writes the file again from the values that were checked", () => {
+  it("gives the settings that were checked and the instructions", () => {
     const subagent = read(
       "tools: [Read, Grep]",
       "disallowedTools: Bash, Write",
@@ -25,33 +25,35 @@ describe("readSubagent", () => {
     expect(subagent).toEqual({
       name: "reviewer",
       description: "Reviews",
-      document: [
-        "---",
-        "name: reviewer",
-        "description: Reviews",
-        "tools:",
-        "  - Read",
-        "  - Grep",
-        "disallowedTools: Bash, Write",
-        "model: opus",
-        "effort: low",
-        "maxTurns: 5",
-        "skills: java",
-        "---",
-        "You review.",
-        "",
-      ].join("\n"),
+      tools: ["Read", "Grep"],
+      disallowedTools: "Bash, Write",
+      model: "opus",
+      effort: "low",
+      maxTurns: 5,
+      skills: "java",
+      instructions: "You review.\n",
     });
   });
 
-  it.each(["hooks: {}", "mcpServers: {}", "permissionMode: plan", "isolation: worktree"])(
-    "refuses %s",
-    (line) => {
-      const field = line.split(":")[0] ?? "";
+  it("gives a sub-agent without instructions, as an empty text", () => {
+    expect(readSubagent(PATH, "---\nname: a\ndescription: d\n---\n")).toEqual({
+      name: "a",
+      description: "d",
+      instructions: "",
+    });
+  });
 
-      expect(() => read(line)).toThrow(`\`${PATH}\`: unknown setting \`${field}\``);
-    },
-  );
+  it.each([
+    "instructions: x",
+    "hooks: {}",
+    "mcpServers: {}",
+    "permissionMode: plan",
+    "isolation: worktree",
+  ])("refuses %s", (line) => {
+    const field = line.split(":")[0] ?? "";
+
+    expect(() => read(line)).toThrow(`\`${PATH}\`: unknown setting \`${field}\``);
+  });
 
   it.each(["tools:", 'tools: ""', "tools: []", "tools: [' ']", "disallowedTools: []"])(
     "refuses %s, which could mean every tool",
@@ -75,6 +77,7 @@ describe("readSubagent", () => {
   });
 
   it.each([
+    ["description: Reviews", "model: a---b"],
     ['description: "Reviews --- x"', "tools: Read"],
     ["description: Reviews", 'tools: "Read---x"'],
     ["description: |\n  Reviews\n  ---\n  x", "tools: Read"],
@@ -88,6 +91,12 @@ describe("readSubagent", () => {
       );
     },
   );
+
+  it("refuses three dashes in the name", () => {
+    expect(() => readSubagent(PATH, "---\nname: a---b\ndescription: d\n---\n")).toThrow(
+      `\`${PATH}\`: no setting may hold three dashes`,
+    );
+  });
 
   it("refuses a file that is too large once written again", () => {
     const body = "x".repeat(PROFILE_BYTES_MAX - 30);

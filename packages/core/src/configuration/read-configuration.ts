@@ -16,6 +16,7 @@ import {
   ProfileSettingsSchema,
   SKILL_FOLDERS_MAX,
   SOUL_MAX_LENGTH,
+  type Subagent,
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
@@ -350,16 +351,17 @@ async function readContent(tree: KnownTree, files: AgentFiles): Promise<AgentCon
     content.soul = soul;
   }
   const subagentPaths = new Map<string, string>();
+  let subagentsSize = 0;
   for (const file of files.subagents) {
     const text = await readFileText(tree, file);
-    const { name, description, document } = readSubagent(file.path, text);
-    claimName(subagentPaths, name, file.path, "sub-agent");
-    content.subagents.push({ name, description });
-    content.files.push({
-      path: posix.join(ProfileFolder.subagents, `${name}${SUBAGENT_EXTENSION}`),
-      content: Buffer.from(document).toString("base64"),
-      isExecutable: false,
-    });
+    const subagent = readSubagent(file.path, text);
+    claimName(subagentPaths, subagent.name, file.path, "sub-agent");
+    subagentsSize += sizeOf(subagent);
+    // Checked again: a header that repeats a value by its alias is much larger once read.
+    if (subagentsSize > PROFILE_BYTES_MAX) {
+      throw new ConfigurationError(`\`${file.path}\`: the sub-agents hold more than 1 MiB`);
+    }
+    content.subagents.push(subagent);
   }
   const skillFolders = new Map<string, string>();
   for (const skillFiles of files.skills) {
@@ -375,6 +377,11 @@ async function readContent(tree: KnownTree, files: AgentFiles): Promise<AgentCon
     }
   }
   return content;
+}
+
+/** The size of a sub-agent as it is sent, in bytes, without the escapes of its instructions. */
+function sizeOf({ instructions, ...settings }: Subagent): number {
+  return Buffer.byteLength(JSON.stringify(settings)) + Buffer.byteLength(instructions);
 }
 
 /** The settings of a profile.yaml; throws ConfigurationError when one is missing or wrong. */

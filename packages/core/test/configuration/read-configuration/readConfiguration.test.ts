@@ -141,15 +141,8 @@ describe("readConfiguration", () => {
             folder: "skills/java/migrations",
           },
         ],
-        subagents: [{ name: "reviewer", description: "Reviews" }],
+        subagents: [{ name: "reviewer", description: "Reviews", instructions: "Review." }],
         files: [
-          {
-            path: "agents/reviewer.md",
-            content: Buffer.from(
-              "---\nname: reviewer\ndescription: Reviews\n---\nReview.",
-            ).toString("base64"),
-            isExecutable: false,
-          },
           {
             path: "skills/notes/SKILL.md",
             content: Buffer.from(skillDocument("notes")).toString("base64"),
@@ -438,6 +431,19 @@ describe("readConfiguration", () => {
     await expect(contentOf("{ profile: base, skills: [s] }", large)).rejects.toThrow(
       "its profile and its skills hold more than 1 MiB",
     );
+  });
+
+  it("bounds the size of the sub-agents once read, which an alias makes larger than their files", async () => {
+    const list = `[&tool ${"x".repeat(10_000)}${", *tool".repeat(60)}]`;
+    const header = `description: d\ntools: ${list}\n---\n`;
+
+    await expect(
+      contentOf("{ profile: p }", {
+        "p/profile.yaml": PROFILE_TEXT,
+        "p/agents/a.md": `---\nname: a\n${header}`,
+        "p/agents/b.md": `---\nname: b\n${header}`,
+      }),
+    ).rejects.toThrow("`p/agents/b.md`: the sub-agents hold more than 1 MiB");
   });
 
   it("ignores what no agent uses, even a link", async () => {

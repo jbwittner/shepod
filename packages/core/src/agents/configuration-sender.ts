@@ -23,7 +23,7 @@ export class ConfigurationSender {
 
   /** Prepares this configuration for the agent. The message must then be sent: it counts as received. */
   prepare(configuration: TurnConfiguration): PreparedConfiguration {
-    const { settings, soul } = configuration;
+    const { settings, soul, subagents } = configuration;
     const known = new Set(this.#digests);
     const digests = new Set<string>();
     const files = configuration.files.map(({ path, isExecutable, content }) => {
@@ -38,10 +38,10 @@ export class ConfigurationSender {
     });
     // Without the commit, which changes for every agent when one profile does.
     const names = files.map(({ path, isExecutable, digest }) => [path, isExecutable, digest]);
-    const id = digestOf(JSON.stringify([settings, soul ?? null, names]));
+    const id = digestOf(JSON.stringify([settings, soul ?? null, subagents, names]));
     let message: ConfigurationMessage | undefined;
     if (id !== this.#lastId) {
-      message = { type: MessageType.configuration, id, settings, files };
+      message = { type: MessageType.configuration, id, settings, subagents, files };
       if (soul !== undefined) {
         message.soul = soul;
       }

@@ -22,6 +22,7 @@ import { announcedVersion } from "./config/version.ts";
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
 import { ClaudeDriver } from "./drivers/claude.ts";
+import { subagentFiles } from "./drivers/claude-subagents.ts";
 import { clearRemovedFolders } from "./profile/profile-folder.ts";
 import { ProfileStore } from "./profile/profile-store.ts";
 import { TurnRunner } from "./turns/turn-runner.ts";
@@ -70,7 +71,7 @@ function currentMissing(): string[] {
 }
 
 clearRemovedFolders(homedir());
-const profiles = new ProfileStore(homedir());
+const profiles = new ProfileStore(homedir(), subagentFiles);
 
 const driver = new ClaudeDriver({
   // Never used when empty: the runner refuses the turns while the token is missing.

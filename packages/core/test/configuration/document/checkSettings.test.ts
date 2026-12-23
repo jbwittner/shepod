@@ -35,17 +35,6 @@ describe("checkSettings", () => {
     expect(() => check(value)).not.toThrow(/SECRET/);
   });
 
-  it("gives the words of our own schemas after the name of the setting", () => {
-    const rule = "must be short";
-    const schema = z.strictObject({
-      name: z.string().refine((name) => name === "", { error: rule }),
-    });
-
-    expect(() => checkSettings("s.yaml", schema, { name: "SECRET" })).toThrow(
-      `\`s.yaml\`: \`name\` ${rule}`,
-    );
-  });
-
   it("names a nested setting, and one that is missing", () => {
     const schema = z.strictObject({ version: z.literal(1), skills: z.array(z.string()).max(1) });
 

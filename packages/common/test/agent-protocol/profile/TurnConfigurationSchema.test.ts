@@ -9,9 +9,11 @@ import {
 } from "../../../src/index.ts";
 
 const FILE = { path: "skills/java/SKILL.md", content: "SGVsbG8=", isExecutable: false };
+const SUBAGENT = { name: "reviewer", description: "Reviews", instructions: "You review." };
 const CONFIGURATION: TurnConfiguration = {
   commit: "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3",
   settings: { effort: "high", permissions: "all" },
+  subagents: [SUBAGENT],
   files: [FILE],
 };
 
@@ -49,6 +51,13 @@ describe("TurnConfigurationSchema", () => {
   it("refuses a file outside of the profile's folders, or that is not in base64", () => {
     expect(isAccepted({ files: [{ ...FILE, path: "../x" }] })).toBe(false);
     expect(isAccepted({ files: [{ ...FILE, content: "not base64!" }] })).toBe(false);
+  });
+
+  it("requires the sub-agents, each valid, and as many as the files at most", () => {
+    expect(isAccepted({ subagents: undefined })).toBe(false);
+    expect(isAccepted({ subagents: [{ ...SUBAGENT, tools: [] }] })).toBe(false);
+    expect(isAccepted({ subagents: Array(PROFILE_FILES_MAX).fill(SUBAGENT) })).toBe(true);
+    expect(isAccepted({ subagents: Array(PROFILE_FILES_MAX + 1).fill(SUBAGENT) })).toBe(false);
   });
 
   it("bounds SOUL.md, the number of files and the size of one", () => {

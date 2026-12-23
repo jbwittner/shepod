@@ -140,10 +140,11 @@ export class ConfigurationService {
       } else if (result.kind === AgentResultKind.refused) {
         resolved = { kind: ResolutionKind.refused, message: result.message };
       } else {
-        const { settings, soul, files } = result.content;
+        const { settings, soul, subagents, files } = result.content;
         const turnConfiguration: TurnConfiguration = {
           commit: configuration.commit,
           settings,
+          subagents,
           files,
         };
         if (soul !== undefined) {
@@ -204,7 +205,7 @@ export class ConfigurationService {
             document: Buffer.from(documents.get(path) ?? "", "base64").toString(),
           };
         }),
-        subagents,
+        subagents: subagents.map(({ name, description }) => ({ name, description })),
       };
       if (soul !== undefined) {
         profile.soul = soul;

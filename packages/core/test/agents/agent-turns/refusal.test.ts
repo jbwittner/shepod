@@ -13,6 +13,7 @@ import {
   agentTokens,
   configurationUnderTest,
   defaultConfiguration,
+  profileWithSubagent,
   turnsUnderTest,
 } from "../../helpers.ts";
 
@@ -59,6 +60,18 @@ describe("AgentTurns.refusal", () => {
     expect(turns.refusal("demo")).toEqual({
       code: "agent_not_configured",
       message: 'The agent "demo" cannot be used: `shepod.yaml` does not list this agent.',
+    });
+  });
+
+  it("refuses an agent whose sub-agent uses the model of another provider", async () => {
+    const files = profileWithSubagent("model: gpt-5.5");
+    const { service } = configurationUnderTest("{ demo: { profile: p } }", files);
+    await service.check();
+    const { turns } = turnsUnderTest({}, service);
+    expect(turns.refusal("demo")).toEqual({
+      code: "agent_not_configured",
+      message:
+        'The agent "demo" cannot be used: The sub-agent `code-reviewer` uses the model `gpt-5.5`, which claude-code does not have.',
     });
   });
 

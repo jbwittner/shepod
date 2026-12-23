@@ -26,6 +26,7 @@ import {
   PROTOCOL_VERSION,
   type Question,
   type QuestionAnswer,
+  type Subagent,
   type TurnEvent,
   TurnEventSchema,
   type TurnStart,
@@ -39,6 +40,7 @@ import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.m
 import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
+import { subagentFiles } from "../src/drivers/claude-subagents.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import type { QuestionResult } from "../src/turns/question-desk.ts";
@@ -190,7 +192,7 @@ export function connectionTo(
     readToken: () => "t",
     onMessage: () => {},
     onLost: () => {},
-    profiles: new ProfileStore(temporaryHome()),
+    profiles: new ProfileStore(temporaryHome(), subagentFiles),
     ...overrides,
   });
 }
@@ -326,7 +328,7 @@ export const DEFAULT_MODEL = "claude-sonnet-5-6";
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
   const home = temporaryHome();
-  const profiles = new ProfileStore(home);
+  const profiles = new ProfileStore(home, subagentFiles);
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,
@@ -678,7 +680,18 @@ export function configurationMessage(
     type: MessageType.configuration,
     id: digestOf(JSON.stringify(skills)),
     settings: { effort: "high", permissions: "all" },
+    subagents: [],
     files,
+  };
+}
+
+/** A sub-agent that says only what it must, with the given fields replaced. */
+export function subagentOf(overrides: Partial<Subagent> = {}): Subagent {
+  return {
+    name: "reviewer",
+    description: "Reviews",
+    instructions: "You review.\n",
+    ...overrides,
   };
 }
 

@@ -1,22 +1,20 @@
 import { type AgentList, CorePath } from "@jbwittner/shepod-common";
 import { Controller, Get, Inject } from "@nestjs/common";
 
+import { AgentTurns } from "../agents/agent-turns.ts";
 import { AGENT_REGISTRY, AgentRegistry } from "../agents/registry.ts";
-import { ConfigurationService, ResolutionKind } from "../configuration/configuration.service.ts";
+import { ResolutionKind } from "../configuration/configuration.service.ts";
 
 /** The front end's view of the agents. */
 @Controller()
 export class AgentsController {
   readonly #registry: AgentRegistry;
-  readonly #configuration: ConfigurationService;
+  readonly #turns: AgentTurns;
 
-  /** A controller reading this registry and this configuration. */
-  constructor(
-    @Inject(AGENT_REGISTRY) registry: AgentRegistry,
-    configuration: ConfigurationService,
-  ) {
+  /** A controller reading this registry, and the configurations as the turns receive them. */
+  constructor(@Inject(AGENT_REGISTRY) registry: AgentRegistry, turns: AgentTurns) {
     this.#registry = registry;
-    this.#configuration = configuration;
+    this.#turns = turns;
   }
 
   /** Every known agent with its state and what its profile says of it, sorted by name. */
@@ -24,7 +22,7 @@ export class AgentsController {
   list(): AgentList {
     const agents = this.#registry.list();
     for (const agent of agents) {
-      const resolved = this.#configuration.resolve(agent.name);
+      const resolved = this.#turns.configurationOf(agent.name);
       if (resolved.kind === ResolutionKind.refused) {
         agent.configurationError = resolved.message;
       } else if (resolved.kind === ResolutionKind.ready) {

@@ -1288,6 +1288,15 @@ export function configurationUnderTest(
   return { service, source, store };
 }
 
+/** A profile in the folder "p", whose sub-agent "code-reviewer" has this line in its header. */
+export function profileWithSubagent(line: string): Record<string, TestFile> {
+  const header = `name: code-reviewer\ndescription: Reviews\n${line}`;
+  return {
+    "p/profile.yaml": PROFILE_TEXT,
+    "p/agents/reviewer.md": `---\n${header}\n---\nYou review.\n`,
+  };
+}
+
 /** Closes this core when the test ends, and gives it back. */
 export function stopAfterTest(core: RunningCore): RunningCore {
   onTestFinished(() => core.close());
@@ -1331,6 +1340,17 @@ export function packedWithProviderAndModel(): PackedConfiguration {
   return packed;
 }
 
+/** The sharing version as an earlier core stored it, whose sub-agents say only their name and their description. */
+export function packedWithDescribedSubagents(): PackedConfiguration {
+  const packed = structuredClone(packConfiguration(sharingConfiguration()));
+  for (const { result } of packed.configuration.agents) {
+    if (result.kind === "ready") {
+      Object.assign(result.content, { subagents: [{ name: "a", description: "d" }] });
+    }
+  }
+  return packed;
+}
+
 /** A version where two agents share a file, and a third one is refused. */
 export function sharingConfiguration(): RepositoryConfiguration {
   const shared = { path: "skills/a/SKILL.md", content: "c2hhcmVk", isExecutable: false };
@@ -1362,7 +1382,7 @@ export function configurationWithFiles(...texts: string[]): TurnConfiguration {
     content: Buffer.from(text).toString("base64"),
     isExecutable: false,
   }));
-  return { commit: COMMIT, settings: SETTINGS, files };
+  return { commit: COMMIT, settings: SETTINGS, subagents: [], files };
 }
 
 /** The texts that a message to an agent carries, undefined for a file known by its digest only. */

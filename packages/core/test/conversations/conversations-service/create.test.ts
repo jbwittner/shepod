@@ -47,7 +47,7 @@ describe("ConversationsService.create", () => {
   });
 
   it("gives the turn the configuration of that moment, and records its commit", async () => {
-    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
+    const configuration = { commit: COMMIT, settings: SETTINGS, subagents: [], files: [] };
     tested.gateway.configuration = { kind: "ready", configuration };
     const { id } = await tested.service.create("demo", "Hello");
     await settle();
@@ -59,7 +59,7 @@ describe("ConversationsService.create", () => {
   });
 
   it("gives the chosen model with the turn, and leaves the profile's settings unchanged", async () => {
-    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
+    const configuration = { commit: COMMIT, settings: SETTINGS, subagents: [], files: [] };
     tested.gateway.configuration = { kind: "ready", configuration };
     const chosen = await tested.service.create("demo", "Hello", "claude-haiku-5-5");
     await tested.service.create("demo", "Hello");

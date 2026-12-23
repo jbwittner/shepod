@@ -7,6 +7,7 @@ import {
   DEFAULT_MODEL,
   fakeConnection,
   PROFILE_TEXT,
+  profileWithSubagent,
   type RunningCore,
   signIn,
   startConfiguredCore,
@@ -44,6 +45,21 @@ describe("GET /api/agents", () => {
         },
         { name: "demo", state: "offline", models: [], description: "Writes Java" },
       ],
+    });
+  });
+
+  it("says why a sub-agent does not suit the provider that the agent announced", async () => {
+    const { core: configured, headers } = await startConfiguredCore(
+      "{ demo: { profile: p } }",
+      profileWithSubagent("model: gpt-5.5"),
+    );
+    const registry = configured.app.get<AgentRegistry>(AGENT_REGISTRY);
+    registry.accept("demo", fakeConnection("i1"));
+    const response = await fetch(`${configured.url}/api/agents`, { headers });
+    expect(AgentListSchema.parse(await response.json()).agents[1]).toMatchObject({
+      name: "demo",
+      configurationError:
+        "The sub-agent `code-reviewer` uses the model `gpt-5.5`, which claude-code does not have.",
     });
   });
 

@@ -4,6 +4,7 @@ import {
   ApiErrorCode,
   cutText,
   isFinalEvent,
+  isModelOfAnother,
   log,
   MessageType,
   type QuestionAnswer,
@@ -78,9 +79,23 @@ export class AgentTurns implements TurnGateway {
     return refusal;
   }
 
-  /** What the repository gives this agent now, or why it gives nothing usable. */
+  /**
+   * What the repository gives this agent now, or why it gives nothing usable, such as a sub-agent
+   * whose model is not of the last provider that the agent announced.
+   */
   configurationOf(agent: string): ResolvedConfiguration {
-    return this.#configuration.resolve(agent);
+    let resolved = this.#configuration.resolve(agent);
+    const provider = this.#registry.providerOf(agent);
+    if (resolved.kind === ResolutionKind.ready && provider !== undefined) {
+      const wrong = resolved.configuration.subagents.find(
+        ({ model }) => model !== undefined && isModelOfAnother(provider, model),
+      );
+      if (wrong !== undefined) {
+        const message = `The sub-agent \`${wrong.name}\` uses the model \`${wrong.model}\`, which ${provider} does not have.`;
+        resolved = { kind: ResolutionKind.refused, message };
+      }
+    }
+    return resolved;
   }
 
   /** Installs its configuration on an agent that is online, ahead of its turns; does nothing without a usable one. */
