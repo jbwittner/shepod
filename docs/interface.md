@@ -60,7 +60,7 @@ The "Configuration" page shows what your agents receive from [your Git repositor
 
 Open an agent to see its settings, its `SOUL.md` and its skills.
 
-![The researcher agent opened: model, effort, limits, permissions, SOUL.md and skills](images/interface/configuration-agent.png)
+![The researcher agent opened: effort, limits, permissions, SOUL.md and skills](images/interface/configuration-agent.png)
 
 **Connected agents** compares the agents that the core knows with the repository, and marks what to check.
 
