@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AgentSummary } from "@jbwittner/shepod-common";
 
-  import { agentProblem } from "#lib/agent-label.ts";
+  import { agentProblem, providerLabel } from "#lib/agent-label.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import AgentState from "#lib/components/AgentState.svelte";
 
@@ -26,8 +26,14 @@
   {#if agent.description !== undefined}
     <span class="text-[13px] leading-normal wrap-anywhere">{agent.description}</span>
   {/if}
-  {#if agent.model !== undefined}
-    <span class="font-mono text-xs wrap-anywhere text-muted">{agent.model}</span>
+  <!-- An agent names a model only with its provider. -->
+  {#if agent.provider !== undefined}
+    <span class="text-xs wrap-anywhere text-muted">
+      {providerLabel(agent.provider)}
+      {#if agent.model !== undefined}
+        · <span class="font-mono">{agent.model}</span>
+      {/if}
+    </span>
   {/if}
   {#if problem !== undefined}
     <span class="text-xs leading-normal wrap-anywhere text-muted">{problem}</span>

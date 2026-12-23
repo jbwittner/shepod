@@ -13,7 +13,6 @@ import {
   type NewConversationRequest,
   type NewTurnRequest,
   ReplyKind,
-  type SelectableModel,
   type StopTurnRequest,
 } from "@jbwittner/shepod-common";
 
@@ -69,11 +68,11 @@ export function characterCount(text: string): string {
   return `${length} / ${maximum} characters`;
 }
 
-/** Starts a conversation with this agent and this first message; no model means the profile's. Never throws. */
+/** Starts a conversation with this agent and this first message; no model means its default. Never throws. */
 export async function startConversation(
   agent: string,
   text: string,
-  model: SelectableModel | undefined,
+  model: string | undefined,
   fetcher: Fetcher,
 ): Promise<SendResult<Conversation>> {
   const request: NewConversationRequest = { agent, text };
@@ -102,11 +101,11 @@ export async function startConversation(
   return result;
 }
 
-/** Sends this message, which waits for its turn; no model means the profile's. Never throws. */
+/** Sends this message, which waits for its turn; no model means the agent's default. Never throws. */
 export async function sendMessage(
   id: string,
   text: string,
-  model: SelectableModel | undefined,
+  model: string | undefined,
   fetcher: Fetcher,
 ): Promise<SendResult<undefined>> {
   const request: NewTurnRequest = { text };

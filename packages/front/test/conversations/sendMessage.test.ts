@@ -27,6 +27,14 @@ describe("sendMessage", () => {
     );
   });
 
+  it("gives the core's words when the agent does not offer the model", async () => {
+    const message = 'The agent "demo" does not offer the model claude-haiku-5-5.';
+    const core = answering(409, { code: "model_not_offered", message });
+    expect(
+      await sendMessage(CONVERSATION_ID, "And then?", "claude-haiku-5-5", core.fetcher),
+    ).toEqual({ ok: false, message });
+  });
+
   it.each([
     [409, { code: "agent_offline", message: 'The agent "demo" is offline.' }, /^The agent "demo"/],
     [409, { unexpected: true }, /refused this message/],

@@ -23,11 +23,20 @@ describe("startConversation", () => {
   it("gives the core's message when the agent cannot take it", async () => {
     const core = answering(409, {
       code: "agent_not_ready",
-      message: 'The agent "demo" is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN.',
+      message: 'The agent "demo" is not ready, to correct: SHEPOD_CLAUDE_OAUTH_TOKEN.',
     });
     expect(await startConversation("demo", "Hello", undefined, core.fetcher)).toEqual({
       ok: false,
-      message: 'The agent "demo" is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN.',
+      message: 'The agent "demo" is not ready, to correct: SHEPOD_CLAUDE_OAUTH_TOKEN.',
+    });
+  });
+
+  it("gives the core's words when the agent does not offer the model", async () => {
+    const message = 'The agent "demo" does not offer the model claude-haiku-5-5.';
+    const core = answering(409, { code: "model_not_offered", message });
+    expect(await startConversation("demo", "Hello", "claude-haiku-5-5", core.fetcher)).toEqual({
+      ok: false,
+      message,
     });
   });
 

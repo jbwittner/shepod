@@ -31,9 +31,9 @@ describe("agentProblem", () => {
     );
   });
 
-  it("names what an agent that is not ready misses", () => {
+  it("names what to correct on an agent that is not ready", () => {
     expect(agentProblem({ ...READY, missing: ["SHEPOD_CLAUDE_OAUTH_TOKEN", "HOME"] })).toBe(
-      "This agent is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN, HOME.",
+      "This agent is not ready, to correct: SHEPOD_CLAUDE_OAUTH_TOKEN, HOME.",
     );
   });
 

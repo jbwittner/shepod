@@ -10,7 +10,7 @@ Paste the access token of your installation: the `SHEPOD_FRONT_TOKEN` of the cor
 
 ## Start a conversation
 
-Choose an agent, describe the task, then press "Start". Each card says what the agent is for, which model it uses, and why it cannot answer when it cannot. The model can be changed for a message.
+Choose an agent, describe the task, then press "Start". Each card says what the agent is for, which provider runs it and with which default model, and why it cannot answer when it cannot. The model can be changed for a message, among those that the agent offers; the first choice is its default.
 
 The agents and their conversations stay in the sidebar:
 

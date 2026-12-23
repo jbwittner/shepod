@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type AgentProviderValue, isModelOf } from "../../../src/index.ts";
+import { type AgentProviderValue, CLAUDE_CODE_MODELS, isModelOf } from "../../../src/index.ts";
 
 const cases: [AgentProviderValue, string, boolean][] = [
   ["claude-code", "claude-opus-5-6", true],
@@ -22,5 +22,11 @@ const cases: [AgentProviderValue, string, boolean][] = [
 describe("isModelOf", () => {
   it.each(cases)("tells whether %s runs %s by its full name: %s", (provider, model, isOwn) => {
     expect(isModelOf(provider, model)).toBe(isOwn);
+  });
+
+  it("is true for every model that the Claude Code agents offer", () => {
+    for (const model of CLAUDE_CODE_MODELS) {
+      expect(isModelOf("claude-code", model)).toBe(true);
+    }
   });
 });

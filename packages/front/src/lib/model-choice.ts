@@ -1,22 +1,21 @@
-import {
-  SELECTABLE_MODELS,
-  type SelectableModel,
-  SelectableModelSchema,
-} from "@jbwittner/shepod-common";
+import type { AgentSummary } from "@jbwittner/shepod-common";
 
 /** One choice of the message bar's selector. */
 export type ModelOption = { value: string; label: string };
 
-/** The value of the first choice: whatever model the profile names. */
-export const PROFILE_MODEL = "";
+/** What the choices come from: the agent's default model, and those it offers. */
+type AgentModels = Pick<AgentSummary, "model" | "models">;
 
-/** The choices for an agent whose profile names this model: that one first; none without a profile. */
-export function modelOptions(profileModel: string | undefined): ModelOption[] {
+/** The value of the first choice: whatever model the agent uses by default. */
+export const DEFAULT_MODEL = "";
+
+/** The choices for this agent, its default model first; none when it has no default model. */
+export function modelOptions(agent: AgentModels | undefined): ModelOption[] {
   const options: ModelOption[] = [];
-  if (profileModel !== undefined) {
-    options.push({ value: PROFILE_MODEL, label: `${profileModel} (profile)` });
-    for (const model of SELECTABLE_MODELS) {
-      if (model !== profileModel) {
+  if (agent?.model !== undefined) {
+    options.push({ value: DEFAULT_MODEL, label: `${agent.model} (default)` });
+    for (const model of agent.models) {
+      if (model !== agent.model) {
         options.push({ value: model, label: model });
       }
     }
@@ -26,19 +25,23 @@ export function modelOptions(profileModel: string | undefined): ModelOption[] {
 
 /**
  * The value to select: what the user picked on this page, or else what the conversation recorded.
- * The profile's when that is not a choice any more, so that the selector is never blank.
+ * The default when the agent does not offer it any more, so that the selector is never blank.
  */
 export function selectedModel(
   picked: string | undefined,
   recorded: string | undefined,
-  profileModel: string | undefined,
+  agent: AgentModels | undefined,
 ): string {
   const wanted = picked ?? recorded;
-  const option = modelOptions(profileModel).find((one) => one.value === wanted);
-  return option?.value ?? PROFILE_MODEL;
+  const option = modelOptions(agent).find((one) => one.value === wanted);
+  return option?.value ?? DEFAULT_MODEL;
 }
 
-/** The model to send with a message for this selected value; undefined for the profile's. */
-export function requestedModel(selected: string): SelectableModel | undefined {
-  return SelectableModelSchema.safeParse(selected).data;
+/** The model to send with a message for this selected value; undefined for the agent's default. */
+export function requestedModel(selected: string): string | undefined {
+  let model: string | undefined;
+  if (selected !== DEFAULT_MODEL) {
+    model = selected;
+  }
+  return model;
 }

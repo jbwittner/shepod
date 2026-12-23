@@ -79,11 +79,9 @@
   let lastTop = 0;
 
   const conversation = $derived(workspace.conversations.find((one) => one.id === id) ?? read);
-  const profileModel = $derived(
-    workspace.agents?.find((agent) => agent.name === conversation?.agent)?.model,
-  );
-  const chosenModel = $derived(selectedModel(pickedModel, conversation?.model, profileModel));
-  const models = $derived(modelOptions(profileModel));
+  const agent = $derived(workspace.agents?.find((one) => one.name === conversation?.agent));
+  const chosenModel = $derived(selectedModel(pickedModel, conversation?.model, agent));
+  const models = $derived(modelOptions(agent));
   const messagePlaceholder = $derived(`Write to ${conversation?.agent ?? "the agent"}…`);
   const running = $derived(runningTurn(view));
   const asked = $derived(openQuestion(view));
@@ -164,7 +162,7 @@
     if (asked !== undefined) {
       refusal = await answer({ kind: ReplyKind.message, text });
     } else if (conversation === undefined || workspace.agents === undefined) {
-      // Its model is not known yet: the message would give it back to the profile.
+      // Its model is not known yet: the message would go to the agent's default.
       refusal = "The conversation is still loading. Try again in a moment.";
     } else {
       refusal = settle(await sendMessage(id, text, requestedModel(chosenModel), fetch));
