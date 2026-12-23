@@ -111,3 +111,8 @@ export function replyText(questions: Question[], reply: QuestionReply): string {
   }
   return text;
 }
+
+/** Whether choices can answer these questions; false when one has no option, so that only words can. */
+export function isAnsweredByChoices(questions: Question[]): boolean {
+  return questions.every((one) => one.options.length > 0);
+}

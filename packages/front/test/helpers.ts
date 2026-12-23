@@ -238,8 +238,9 @@ export function profileOf(name: string, soul: string): AgentProfile {
   };
 }
 
-/** Identifier of the question of the tests. */
+/** Identifiers of the question of the tests, and of the one asked after it. */
 export const QUESTION_ID = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0003";
+export const NEXT_QUESTION_ID = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0004";
 
 /** A question with one choice to take among "Red" and "Blue", with these fields instead. */
 export function questionOf(fields: Partial<Question> = {}): Question {

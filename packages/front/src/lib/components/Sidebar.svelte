@@ -135,7 +135,7 @@
                   class={[
                     "block rounded-r-md border-l-2 px-3 py-2 text-ink no-underline hover:bg-selected hover:text-ink aria-[current=page]:bg-selected",
                     {
-                      "relative isolate border-warning before:absolute before:inset-0 before:-z-10 before:rounded-r-md before:bg-warning-soft motion-safe:before:animate-pulse aria-[current=page]:ring-1 aria-[current=page]:ring-warning aria-[current=page]:ring-inset":
+                      "relative isolate border-warning before:absolute before:inset-0 before:-z-10 before:rounded-r-md before:bg-warning-soft hover:before:bg-warning-selected aria-[current=page]:before:bg-warning-selected motion-safe:before:animate-pulse aria-[current=page]:ring-1 aria-[current=page]:ring-warning aria-[current=page]:ring-inset":
                         isWaiting,
                     },
                     { "border-transparent aria-[current=page]:border-mark": !isWaiting },

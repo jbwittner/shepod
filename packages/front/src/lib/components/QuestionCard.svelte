@@ -6,6 +6,7 @@
     answersAtOnce,
     choose,
     emptySelection,
+    isAnsweredByChoices,
     isComplete,
     isKeyTaken,
     optionOfKey,
@@ -32,7 +33,7 @@
   let now = $state(Date.now());
 
   const isAnsweredAtOnce = $derived(answersAtOnce(question.questions));
-  const hasOptions = $derived(question.questions.some((one) => one.options.length > 0));
+  const hasChoices = $derived(isAnsweredByChoices(question.questions));
   const canAnswer = $derived(!isSending && isComplete(selection));
 
   onMount(() => {
@@ -99,37 +100,51 @@
         <p id="{id}-question-{index}" class="m-0 leading-normal wrap-anywhere whitespace-pre-wrap">
           {one.question}
         </p>
-        {#if one.isMultiple}
-          <p class="m-0 text-xs text-muted">Choose one or more.</p>
-        {/if}
-        {#each one.options as option, position (position)}
-          {@const isChosen = selection[index]?.includes(option.label)}
-          <!-- Not "disabled": a button that is would lose the focus while the answer is sent. -->
-          <button
-            type="button"
-            aria-pressed={isAnsweredAtOnce ? undefined : isChosen}
-            aria-disabled={isSending}
-            onclick={() => {
-              pick(index, option.label);
-            }}
-            class={[
-              "flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left text-sm text-ink aria-disabled:cursor-wait aria-disabled:opacity-70",
-              { "border-warning bg-selected": isChosen },
-              { "border-line-strong bg-surface hover:bg-selected": !isChosen },
-            ]}
-          >
-            <span class="font-mono text-muted">{position + 1}</span>
-            <span class="min-w-0 flex-1 wrap-anywhere">
-              <span class="block font-semibold">{option.label}</span>
-              {#if option.description !== ""}
-                <span class="block text-[13px] text-muted">{option.description}</span>
+        {#if hasChoices}
+          {#if one.isMultiple}
+            <p class="m-0 text-xs text-muted">Choose one or more.</p>
+          {/if}
+          {#each one.options as option, position (position)}
+            {@const isChosen = selection[index]?.includes(option.label)}
+            <!-- Not "disabled": a button that is would lose the focus while the answer is sent. -->
+            <button
+              type="button"
+              aria-pressed={isAnsweredAtOnce ? undefined : isChosen}
+              aria-disabled={isSending}
+              onclick={() => {
+                pick(index, option.label);
+              }}
+              class={[
+                "flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left text-sm text-ink aria-disabled:cursor-wait aria-disabled:opacity-70",
+                { "border-warning bg-selected": isChosen },
+                { "border-line-strong bg-surface hover:bg-selected": !isChosen },
+              ]}
+            >
+              <span class="font-mono text-muted">{position + 1}</span>
+              <span class="min-w-0 flex-1 wrap-anywhere">
+                <span class="block font-semibold">{option.label}</span>
+                {#if option.description !== ""}
+                  <span class="block text-[13px] text-muted">{option.description}</span>
+                {/if}
+              </span>
+              {#if isChosen}
+                <span class="text-warning" aria-hidden="true">✓</span>
               {/if}
-            </span>
-            {#if isChosen}
-              <span class="text-warning" aria-hidden="true">✓</span>
-            {/if}
-          </button>
-        {/each}
+            </button>
+          {/each}
+        {:else if one.options.length > 0}
+          <!-- Text only: another question has no option, so the message bar is the way to answer. -->
+          <ul class="m-0 flex list-disc flex-col gap-1.5 pl-5">
+            {#each one.options as option, position (position)}
+              <li class="wrap-anywhere">
+                <span class="font-semibold">{option.label}</span>
+                {#if option.description !== ""}
+                  <span class="block text-[13px] text-muted">{option.description}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </div>
     {/each}
   </div>
@@ -138,7 +153,7 @@
     <p role="alert" class="m-0 px-1 text-[13px] wrap-anywhere text-danger">{refusal}</p>
   {/if}
 
-  {#if hasOptions && !isAnsweredAtOnce}
+  {#if hasChoices && !isAnsweredAtOnce}
     <button
       type="button"
       aria-disabled={!canAnswer}

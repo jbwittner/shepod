@@ -26,6 +26,7 @@
   --shepod-warning: light-dark(#9a6700, #e3b341);
   /* Behind what waits for the user: the warning color itself turns grey once it is made lighter. */
   --shepod-warning-soft: light-dark(#fff3c4, #2e2614);
+  --shepod-warning-selected: light-dark(#ffe08a, #4d3d16);
   --shepod-danger: light-dark(#cf222e, #f07178);
 }
 
@@ -56,6 +57,7 @@
   --color-online: var(--shepod-online);
   --color-warning: var(--shepod-warning);
   --color-warning-soft: var(--shepod-warning-soft);
+  --color-warning-selected: var(--shepod-warning-selected);
   --color-danger: var(--shepod-danger);
 }
 

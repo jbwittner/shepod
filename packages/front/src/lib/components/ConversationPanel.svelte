@@ -8,6 +8,7 @@
   import { onMount } from "svelte";
 
   import { isAgentAvailable } from "#lib/agent-label.ts";
+  import { answerProblem, settleAnswer } from "#lib/answer-state.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
   import QuestionCard from "#lib/components/QuestionCard.svelte";
@@ -68,6 +69,10 @@
   let scroller = $state<HTMLElement | null>(null);
   let stopButton = $state<HTMLButtonElement | null>(null);
   let cardHolder = $state<HTMLElement | null>(null);
+  let modelField = $state<HTMLSelectElement | null>(null);
+
+  /** The question whose answer is on its way, or taken; undefined before one and after a refusal. */
+  let answeredId: string | undefined;
 
   /** Whether the page follows the answer, and where the last scroll left it. */
   let follows = true;
@@ -147,9 +152,9 @@
 
   /** Reads the conversation itself, for its title and its agent: the list only holds the latest ones. */
   async function readAgain(): Promise<void> {
-    const answer = await readConversation(id, fetch);
-    if (answer.status === ReadStatus.found) {
-      read = answer.conversation;
+    const found = await readConversation(id, fetch);
+    if (found.status === ReadStatus.found) {
+      read = found.conversation;
     }
   }
 
@@ -167,13 +172,16 @@
     return refusal;
   }
 
-  /** Answers the open question; gives why the reply was refused, or undefined once it is taken. */
+  /** Answers the open question, once; gives why the reply was refused, or undefined once it is taken. */
   async function answer(reply: QuestionReply): Promise<string | undefined> {
-    let refusal: string | undefined;
-    if (asked !== undefined) {
+    let refusal = answerProblem(askedId, answeredId);
+    if (asked !== undefined && refusal === undefined) {
       const { turnId, block } = asked;
-      const request = { turnId, questionId: block.questionId, reply };
-      refusal = settle(await answerQuestion(id, request, fetch));
+      const { questionId } = block;
+      answeredId = questionId;
+      const result = await answerQuestion(id, { turnId, questionId, reply }, fetch);
+      answeredId = settleAnswer(answeredId, questionId, result.ok);
+      refusal = settle(result);
     }
     return refusal;
   }
@@ -193,9 +201,9 @@
 
   /** Stops this turn, once; the button says so until the turn ends, or that the core did not accept. */
   async function stop(turnId: string): Promise<void> {
-    const asked = askStop(stopState, turnId);
-    if (asked !== stopState) {
-      stopState = asked;
+    const stopping = askStop(stopState, turnId);
+    if (stopping !== stopState) {
+      stopState = stopping;
       const isAccepted = await stopTurn(id, turnId, fetch);
       stopState = answerStop(stopState, turnId, isAccepted);
     }
@@ -222,6 +230,15 @@
   $effect.pre(() => {
     const isFocusLost =
       running === undefined && stopButton !== null && document.activeElement === stopButton;
+    if (isFocusLost) {
+      scroller?.focus({ preventScroll: true });
+    }
+  });
+
+  // So does the selector of the model when a question comes: an answer has no model to choose.
+  $effect.pre(() => {
+    const isFocusLost =
+      askedId !== undefined && modelField !== null && document.activeElement === modelField;
     if (isFocusLost) {
       scroller?.focus({ preventScroll: true });
     }
@@ -341,6 +358,7 @@
       onmodel={(value: string) => {
         pickedModel = value;
       }}
+      bind:modelField
       sendLabel={asked === undefined ? "Send" : "Answer"}
       sendingLabel={asked === undefined ? "Sending…" : "Answering…"}
       onsend={send}
