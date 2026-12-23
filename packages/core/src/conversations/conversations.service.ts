@@ -57,7 +57,10 @@ export interface TurnGateway {
   modelRefusal(agent: string, model: string): ApiError | undefined;
   /** What this agent uses for a turn that starts now, or why it can use nothing. */
   configurationOf(agent: string): ResolvedConfiguration;
-  /** Gives the turn to the agent's connection; the listener is bound to that connection. False when it cannot. */
+  /**
+   * Gives the turn to the agent's connection, to which the listener is bound; false when it cannot. An
+   * agent that is no longer ready takes it too: it fails the turn itself, and says why.
+   */
   start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean;
   /** Asks the agent to stop this turn; does nothing when the agent does not run it. */
   stop(agent: string, turnId: string): void;

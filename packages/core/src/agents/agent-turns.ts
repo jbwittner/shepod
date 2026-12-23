@@ -119,11 +119,16 @@ export class AgentTurns implements TurnGateway {
     return refusal;
   }
 
-  /** Sends the turn to the agent's connection; false, and the listener is never called, when it cannot. */
+  /**
+   * Sends the turn to the agent's connection; false, and the listener is never called, when it is
+   * offline or too old. An agent that is not ready takes the turn, and fails it with the reason.
+   */
   start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean {
     let isTaken = false;
     const connection = this.#registry.find(agent);
-    if (connection !== undefined && this.#connectionRefusal(agent) === undefined) {
+    const isRecent =
+      connection !== undefined && connection.protocolVersion >= TURNS_PROTOCOL_VERSION;
+    if (isRecent) {
       this.#turns.set(turn.turnId, { connection, listener });
       try {
         connection.send(turn);

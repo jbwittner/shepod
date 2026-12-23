@@ -582,6 +582,42 @@ describe("createAgentServer", () => {
     });
   });
 
+  it("fails a waiting message with the words of an agent no longer ready, then gives the next one", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const store = new InMemoryConversationStore();
+    const conversations = new ConversationsService(store, running.turns, new EventStream());
+    const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const messages = collectMessages(agent);
+
+    /** Waits for the turn at this position, from 0, and gives its text and its identifier. */
+    async function turnAt(index: number): Promise<{ text: string; turnId: string }> {
+      await vi.waitFor(() => {
+        expect(messages).toHaveLength(index + 1);
+      });
+      return TurnStartSchema.parse(messages[index]);
+    }
+
+    const { id } = await conversations.create("demo", "One");
+    await conversations.addTurn(id, "Two");
+    await conversations.addTurn(id, "Three");
+    const first = await turnAt(0);
+    agent.send(JSON.stringify({ type: "agent_update", missing: ["HOME"] }));
+    const completed = { kind: "completed" };
+    agent.send(JSON.stringify({ type: "turn_event", turnId: first.turnId, event: completed }));
+    const second = await turnAt(1);
+    const message = "The agent is not ready, to correct: HOME.";
+    const failed = { kind: "failed", message };
+    agent.send(JSON.stringify({ type: "turn_event", turnId: second.turnId, event: failed }));
+    const third = await turnAt(2);
+    conversations.close();
+
+    expect([first.text, second.text, third.text]).toEqual(["One", "Two", "Three"]);
+    const failures = store.storedEvents(id).filter((event) => event.kind === "turn_failed");
+    expect(failures).toMatchObject([{ turnId: second.turnId, message }]);
+    expect(running.turns.refusal("demo")?.code).toBe("agent_not_ready");
+  });
+
   it("sends no content that the agent kept on its disk", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { service } = configurationUnderTest("{ demo: { profile: base, skills: [s] } }", {
