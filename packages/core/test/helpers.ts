@@ -87,6 +87,12 @@ export function tokensFile(content: string): string {
   return file;
 }
 
+/**
+ * Where the test servers listen, as the tests connect there: on every address, macOS may give a port
+ * that another program holds on this one, and that program answers. The reverse was never seen.
+ */
+const LOOPBACK = "127.0.0.1";
+
 /** URL of a core whose database health is faked: never connected to. */
 const UNUSED_DATABASE_URL = "postgres://unused:unused@127.0.0.1:1/unused";
 
@@ -186,8 +192,7 @@ export async function startDatabaseProxy(databaseUrl: string): Promise<DatabaseP
     postgres.on("error", () => {});
   });
   await new Promise<void>((resolve) => {
-    // On every address, like the core: on this one alone, the system could give the port of a core.
-    server.listen(0, resolve);
+    server.listen(0, LOOPBACK, resolve);
   });
   const url = new URL(databaseUrl);
   url.hostname = "127.0.0.1";
@@ -402,7 +407,7 @@ export async function startAgentServer(
   const turns = new AgentTurns(registry, configuration);
   const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
-    agents.server.listen(0, resolve);
+    agents.server.listen(0, LOOPBACK, resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
   return { url: `ws://127.0.0.1:${port}`, registry, turns, agents };
@@ -462,6 +467,7 @@ export function connectAgent(
     ws.once("message", () => {
       resolve(ws);
     });
+    ws.on("error", reject);
     ws.on("close", (code) => {
       reject(new Error(`connection closed with ${code} before the welcome`));
     });
@@ -505,8 +511,7 @@ export function roundTrip(ws: WebSocket): Promise<void> {
 export async function closedPort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve) => {
-    // On every address, like the core: on this one alone, the system could give the port of a core.
-    server.listen(0, resolve);
+    server.listen(0, LOOPBACK, resolve);
   });
   const { port } = server.address() as AddressInfo;
   await new Promise<void>((resolve) => {
@@ -527,8 +532,7 @@ export async function startSilentServer(): Promise<SilentServer> {
     sockets.push(socket);
   });
   await new Promise<void>((resolve) => {
-    // On every address, like the core: on this one alone, the system could give the port of a core.
-    server.listen(0, resolve);
+    server.listen(0, LOOPBACK, resolve);
   });
   const { port } = server.address() as AddressInfo;
   const close = (): void => {
@@ -1094,8 +1098,7 @@ export async function startGitHost(
     }
   });
   await new Promise<void>((resolve) => {
-    // On every address, like the core: on this one alone, the system could give the port of a core.
-    server.listen(0, resolve);
+    server.listen(0, LOOPBACK, resolve);
   });
   const { port } = server.address() as AddressInfo;
   host.url = `http://127.0.0.1:${port}/config.git`;

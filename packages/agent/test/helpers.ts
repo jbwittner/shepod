@@ -43,6 +43,12 @@ import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import type { QuestionResult } from "../src/turns/question-desk.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
+/**
+ * Where the test servers listen, as the tests connect there: on every address, macOS may give a port
+ * that another program holds on this one, and that program answers. The reverse was never seen.
+ */
+const LOOPBACK = "127.0.0.1";
+
 /** The status a test agent "demo" gives, connected to the core. */
 export const DEMO_STATUS: AgentStatus = {
   agent: "demo",
@@ -71,7 +77,6 @@ export async function startAgent(
     abortOnError: false,
   });
   prepareApp(app);
-  // On every address, like the servers of the other modules: on one alone, it could take their port.
   await app.listen(0);
   const url = await app.getUrl();
   return { url, app, close: (): Promise<void> => app.close() };
@@ -130,7 +135,7 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(0, resolve);
+    server.listen(0, LOOPBACK, resolve);
   });
   const { port } = server.address() as AddressInfo;
 
