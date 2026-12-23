@@ -35,6 +35,9 @@ const PACKAGE_FILE = new URL("../package.json", import.meta.url);
  */
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
+/** Time between two checks of what the agent misses, which the core learns without a new connection. */
+const MISSING_CHECK_INTERVAL_MS = 5000;
+
 /** Exit code once the shutdown completed. */
 const EXIT_CODE_CLEAN = 0;
 
@@ -142,6 +145,10 @@ log("info", "agent started", {
   core: config.coreUrl,
 });
 
+const missingTimer = setInterval(() => {
+  connection.announceMissing(currentMissing());
+}, MISSING_CHECK_INTERVAL_MS);
+
 let isShuttingDown = false;
 
 /** Closes the connection to the core, waits for the turns to stop, closes the HTTP API, then exits. */
@@ -149,6 +156,7 @@ async function shutdown(signal: string): Promise<void> {
   if (!isShuttingDown) {
     isShuttingDown = true;
     log("info", "shutting down", { signal });
+    clearInterval(missingTimer);
     setTimeout(() => {
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();

@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 
 import {
+  AgentMessageSchema,
   AUTHORIZATION_HEADER,
   CloseCode,
   type ConfigurationMessage,
@@ -15,7 +16,6 @@ import {
   readBearerToken,
   StandardCloseCode,
   type TurnConfiguration,
-  TurnEventSchema,
   type TurnStart,
   type TurnStop,
   type Welcome,
@@ -154,16 +154,18 @@ function handleAgentConnection(
         connection = answerHello(ws, agent, registry, turns, text);
       }
     } else {
-      const message = TurnEventSchema.safeParse(parseJson(text));
-      if (message.success) {
-        turns.receive(connection, message.data);
-      } else {
+      const message = AgentMessageSchema.safeParse(parseJson(text));
+      if (!message.success) {
         invalidMessages += 1;
         // Only the first is logged, so that a flood of frames does not flood the logs. Without
         // the message nor the schema's issues, which could quote it.
         if (invalidMessages === 1) {
           log("warn", "invalid message from agent", { agent });
         }
+      } else if (message.data.type === MessageType.agentUpdate) {
+        registry.update(agent, connection, message.data);
+      } else {
+        turns.receive(connection, message.data);
       }
     }
   });
@@ -233,6 +235,9 @@ function answerHello(
       protocolVersion: hello.data.protocolVersion,
       // Absent from a version 1 agent, which gets no turn anyway.
       missing: hello.data.missing ?? [],
+      provider: hello.data.provider,
+      model: hello.data.model,
+      models: [],
       configure: (configuration: TurnConfiguration): void => {
         sendConfiguration(configuration);
       },

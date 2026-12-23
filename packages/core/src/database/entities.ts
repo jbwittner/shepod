@@ -38,7 +38,7 @@ export class ConversationEntity {
   @Column("timestamptz", { name: "updated_at" })
   updatedAt!: Date;
 
-  /** The model chosen with its last message; null for the profile's. */
+  /** The model chosen with its last message; null for the agent's default. */
   @Column("text", { nullable: true })
   model!: string | null;
 
@@ -66,7 +66,7 @@ export class TurnEntity {
   @Column("text")
   state!: TurnStateValue;
 
-  /** The model chosen for this message; null for the profile's. */
+  /** The model chosen for this message; null for the agent's default. */
   @Column("text", { nullable: true })
   model!: string | null;
 }

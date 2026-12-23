@@ -320,6 +320,9 @@ export function frontEndDir(indexHtml: string): string {
   return dir;
 }
 
+/** The default model of the test agents: neither the one of SETTINGS nor in the list they offer. */
+export const DEFAULT_MODEL = "claude-opus-4-8";
+
 /** A connection of the given instance whose send() and close() are spies, with the given fields replaced. */
 export function fakeConnection(
   instanceId: string,
@@ -330,6 +333,9 @@ export function fakeConnection(
     agentVersion: "0.0.0",
     protocolVersion: PROTOCOL_VERSION,
     missing: [],
+    provider: "claude-code",
+    model: DEFAULT_MODEL,
+    models: [],
     send: vi.fn(),
     configure: vi.fn(),
     close: vi.fn(),
@@ -760,6 +766,8 @@ export type GivenTurn = { agent: string; turn: ConfiguredTurn; listener: TurnLis
 export class FakeTurnGateway implements TurnGateway {
   /** The refusal it answers; undefined when the agent can take a turn. */
   refused: ApiError | undefined;
+  /** The models that no agent offers, by name. */
+  readonly notOffered = new Set<string>();
   /** What it says of every agent's configuration. */
   configuration: ResolvedConfiguration = { kind: "default" };
   /** What start() answers. */
@@ -777,6 +785,15 @@ export class FakeTurnGateway implements TurnGateway {
   /** The refusal the test chose. */
   refusal(_agent: string): ApiError | undefined {
     return this.refused;
+  }
+
+  /** A refusal that names the model, when the test says that it is not offered. */
+  modelRefusal(agent: string, model: string): ApiError | undefined {
+    let refusal: ApiError | undefined;
+    if (this.notOffered.has(model)) {
+      refusal = { code: "model_not_offered", message: `${agent} does not offer ${model}` };
+    }
+    return refusal;
   }
 
   /** The configuration the test chose. */

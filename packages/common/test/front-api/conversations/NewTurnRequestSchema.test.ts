@@ -24,10 +24,10 @@ describe("NewTurnRequestSchema", () => {
     expect(isAccepted(" \n\t")).toBe(false);
   });
 
-  it("accepts a model of the list, and no other", () => {
-    const chosen = { ...request, model: "claude-sonnet-5-6" };
+  it("accepts the name of any model, since the agent decides, but not an option of a command", () => {
+    const chosen = { ...request, model: "gpt-5.5" };
     expect(NewTurnRequestSchema.parse(chosen)).toEqual(chosen);
-    expect(NewTurnRequestSchema.safeParse({ ...request, model: "sonnet" }).success).toBe(false);
+    expect(NewTurnRequestSchema.safeParse({ ...request, model: "--help" }).success).toBe(false);
   });
 
   it("rejects an unknown field", () => {

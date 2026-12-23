@@ -17,7 +17,6 @@ import {
   TOOL_FINISHED_FIELDS,
   TOOL_STARTED_FIELDS,
 } from "../agent-protocol/turns.ts";
-import { SelectableModelSchema } from "./models.ts";
 
 /** Longest title of a conversation. */
 export const TITLE_MAX_LENGTH = 80;
@@ -39,7 +38,7 @@ export const ConversationSchema = z.strictObject({
   state: z.enum(ConversationState),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-  /** The model chosen with the last message, even one that has left the list; absent for the profile's. */
+  /** The model chosen with the last message, even one no longer offered; absent for the agent's default. */
   model: ModelNameSchema.optional(),
 });
 
@@ -52,15 +51,15 @@ export const ConversationListSchema = z.strictObject({
 export const NewConversationRequestSchema = z.strictObject({
   agent: AgentNameSchema,
   text: MessageTextSchema,
-  /** The model that answers; absent for the profile's. */
-  model: SelectableModelSchema.optional(),
+  /** The model that answers, among those of the agent; absent for its default. */
+  model: ModelNameSchema.optional(),
 });
 
 /** Body of POST /api/conversations/<id>/turns: the next message. */
 export const NewTurnRequestSchema = z.strictObject({
   text: MessageTextSchema,
-  /** The model that answers; absent for the profile's, whatever the messages before chose. */
-  model: SelectableModelSchema.optional(),
+  /** The model that answers; absent for the agent's default, whatever the messages before chose. */
+  model: ModelNameSchema.optional(),
 });
 
 /** Body of POST /api/conversations/<id>/stop: the turn to stop, ignored when it no longer runs. */
@@ -159,6 +158,8 @@ export const ApiErrorCode = {
   agentNeedsUpdate: "agent_needs_update",
   /** The configuration repository gives this agent nothing it can use. */
   agentNotConfigured: "agent_not_configured",
+  /** The agent does not offer the model chosen for the message. */
+  modelNotOffered: "model_not_offered",
   /** The question answered is no longer open. */
   questionClosed: "question_closed",
 } as const;

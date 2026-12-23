@@ -53,6 +53,8 @@ export type ConfiguredTurn = Omit<TurnStart, "configurationId"> & {
 export interface TurnGateway {
   /** Why this agent cannot take a turn, or undefined when it can. */
   refusal(agent: string): ApiError | undefined;
+  /** Why this agent cannot answer with this model; undefined when it can, or when it is offline. */
+  modelRefusal(agent: string, model: string): ApiError | undefined;
   /** What this agent uses for a turn that starts now, or why it can use nothing. */
   configurationOf(agent: string): ResolvedConfiguration;
   /** Gives the turn to the agent's connection; the listener is bound to that connection. False when it cannot. */
@@ -99,9 +101,6 @@ const QUESTION_CLOSED: ApiError = {
   code: ApiErrorCode.questionClosed,
   message: "The agent no longer waits for this answer.",
 };
-
-/** Why a chosen model is refused without a repository: the agent would answer with its own. */
-const NO_PROFILE_MESSAGE = "This agent has no profile, so its model cannot be chosen.";
 
 /** Why the turns of a lost connection failed. */
 const AGENT_LOST_MESSAGE = "The agent disconnected, turn lost.";
@@ -188,7 +187,7 @@ export class ConversationsService {
   }
 
   /**
-   * Creates a conversation with its first message, answered by this model or by the profile's.
+   * Creates a conversation with its first message, answered by this model or by the agent's default.
    * Throws TurnRefusedError if the agent cannot take it.
    */
   async create(agent: string, text: string, model?: string): Promise<Conversation> {
@@ -210,7 +209,7 @@ export class ConversationsService {
   }
 
   /**
-   * Adds a message, which waits for the turns before it, answered by this model or by the profile's.
+   * Adds a message, which waits for those before it, answered by this model or by the agent's default.
    * Throws UnknownConversationError, or TurnRefusedError if the agent cannot take it.
    */
   async addTurn(id: string, text: string, model?: string): Promise<void> {
@@ -331,9 +330,8 @@ export class ConversationsService {
   /** Throws TurnRefusedError when this agent cannot take a turn now, or not with this chosen model. */
   #checkAgent(agent: string, model: string | undefined): void {
     let refusal = this.#gateway.refusal(agent);
-    const hasNoProfile = this.#gateway.configurationOf(agent).kind === ResolutionKind.default;
-    if (refusal === undefined && model !== undefined && hasNoProfile) {
-      refusal = { code: ApiErrorCode.agentNotConfigured, message: NO_PROFILE_MESSAGE };
+    if (refusal === undefined && model !== undefined) {
+      refusal = this.#gateway.modelRefusal(agent, model);
     }
     if (refusal !== undefined) {
       throw new TurnRefusedError(refusal);
@@ -429,8 +427,8 @@ export class ConversationsService {
   }
 
   /**
-   * Gives a turn that the store marked running to its agent, with its configuration; it fails when
-   * there is none to use, and is lost when the agent does not take it.
+   * Gives a turn that the store marked running to its agent, with its configuration and its model; it
+   * fails when one of them cannot be used, and is lost when the agent does not take it.
    */
   #giveTurn(work: ConversationWork, next: StartedTurn, configuration: ResolvedConfiguration): void {
     const { turnId, text, hasHistory, model } = next;
@@ -446,11 +444,17 @@ export class ConversationsService {
     };
     // Set before start(), which may already report events or a lost connection.
     work.running = turn;
+    let failure: string | undefined;
     if (configuration.kind === ResolutionKind.refused) {
-      const message = `${NOT_CONFIGURED_PREFIX}${configuration.message}`;
+      failure = `${NOT_CONFIGURED_PREFIX}${configuration.message}`;
+    } else if (model !== undefined) {
+      // Checked again: the agent's provider may have changed while the message waited.
+      failure = this.#gateway.modelRefusal(work.agent, model)?.message;
+    }
+    if (failure !== undefined) {
       this.#record(work, turn, {
         kind: AgentEventKind.failed,
-        message: cutText(message, FAILURE_MESSAGE_MAX_LENGTH),
+        message: cutText(failure, FAILURE_MESSAGE_MAX_LENGTH),
       });
     } else {
       const start: ConfiguredTurn = {
@@ -460,9 +464,12 @@ export class ConversationsService {
         text,
         hasHistory,
       };
+      if (model !== undefined) {
+        start.model = model;
+      }
       // Absent without a repository: the agent then runs the turn with the default settings.
       if (configuration.kind === ResolutionKind.ready) {
-        start.configuration = withModel(configuration.configuration, model);
+        start.configuration = configuration.configuration;
       }
       this.#sendTurn(work, turn, start);
     }
@@ -704,14 +711,4 @@ function errorName(error: unknown): string {
     name = error.name;
   }
   return name;
-}
-
-/** This configuration with the chosen model in place of the profile's; the same one when none is chosen. */
-function withModel(configuration: TurnConfiguration, model: string | undefined): TurnConfiguration {
-  let changed = configuration;
-  if (model !== undefined) {
-    // A copy: the other turns of the agent share this configuration.
-    changed = { ...configuration, settings: { ...configuration.settings, model } };
-  }
-  return changed;
 }

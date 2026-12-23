@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { groupByAgent } from "../../src/lib/conversations.ts";
 import { conversationOf } from "../helpers.ts";
 
-const DEMO: AgentSummary = { name: "demo", state: "online" };
-const OTHER: AgentSummary = { name: "other", state: "offline" };
+const DEMO: AgentSummary = { name: "demo", state: "online", models: [] };
+const OTHER: AgentSummary = { name: "other", state: "offline", models: [] };
 
 describe("groupByAgent", () => {
   it("gives each agent its conversations, in the order of the list, even without any", () => {

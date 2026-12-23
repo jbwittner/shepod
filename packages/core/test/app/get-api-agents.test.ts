@@ -1,9 +1,11 @@
-import { AgentListSchema } from "@jbwittner/shepod-common";
+import { AgentListSchema, CLAUDE_CODE_MODELS } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { AgentRegistry } from "../../src/agents/registry.ts";
+import { AGENT_REGISTRY, AgentRegistry } from "../../src/agents/registry.ts";
 import {
   agentTokens,
+  DEFAULT_MODEL,
+  fakeConnection,
   PROFILE_TEXT,
   type RunningCore,
   signIn,
@@ -23,7 +25,7 @@ describe("GET /api/agents", () => {
     const headers = await signIn(core);
     const response = await fetch(`${core.url}/api/agents`, { headers });
     expect(AgentListSchema.parse(await response.json())).toEqual({
-      agents: [{ name: "demo", state: "offline" }],
+      agents: [{ name: "demo", state: "offline", models: [] }],
     });
   });
 
@@ -37,10 +39,24 @@ describe("GET /api/agents", () => {
         {
           name: "away",
           state: "offline",
+          models: [],
           configurationError: "`shepod.yaml` does not list this agent.",
         },
-        { name: "demo", state: "offline", description: "Writes Java", model: "claude-opus-5-6" },
+        { name: "demo", state: "offline", models: [], description: "Writes Java" },
       ],
+    });
+  });
+
+  it("gives the provider, the default model and the models of the agent, not its profile's", async () => {
+    const { core: configured, headers } = await startConfiguredCore("{ demo: { profile: base } }");
+    const registry = configured.app.get<AgentRegistry>(AGENT_REGISTRY);
+    registry.accept("demo", fakeConnection("i1"));
+    const response = await fetch(`${configured.url}/api/agents`, { headers });
+    expect(AgentListSchema.parse(await response.json()).agents[1]).toMatchObject({
+      name: "demo",
+      provider: "claude-code",
+      model: DEFAULT_MODEL,
+      models: [...CLAUDE_CODE_MODELS],
     });
   });
 });

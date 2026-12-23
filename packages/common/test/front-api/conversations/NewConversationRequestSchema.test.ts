@@ -28,9 +28,10 @@ describe("NewConversationRequestSchema", () => {
     expect(isAccepted({ agent: "Agent_1" })).toBe(false);
   });
 
-  it("accepts a model of the list, and no other", () => {
+  it("accepts the name of any model, since the agent decides, but not an option of a command", () => {
     expect(isAccepted({ model: "claude-sonnet-5-6" })).toBe(true);
-    expect(isAccepted({ model: "sonnet" })).toBe(false);
+    expect(isAccepted({ model: "gpt-5.5" })).toBe(true);
+    expect(isAccepted({ model: "--help" })).toBe(false);
   });
 
   it("rejects an unknown field", () => {

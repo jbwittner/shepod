@@ -22,17 +22,16 @@ export class AgentsController {
   /** Every known agent with its state and what its profile says of it, sorted by name. */
   @Get(CorePath.agents)
   list(): AgentList {
-    const agents = this.#registry.list(this.#configuration.requiredProtocolVersion);
+    const agents = this.#registry.list();
     for (const agent of agents) {
       const resolved = this.#configuration.resolve(agent.name);
       if (resolved.kind === ResolutionKind.refused) {
         agent.configurationError = resolved.message;
       } else if (resolved.kind === ResolutionKind.ready) {
-        const { description, model } = resolved.configuration.settings;
+        const { description } = resolved.configuration.settings;
         if (description !== undefined) {
           agent.description = description;
         }
-        agent.model = model;
       }
     }
     return { agents };

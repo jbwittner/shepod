@@ -5,7 +5,7 @@ import type { Fetcher } from "../../src/lib/session.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../../src/lib/workspace-reader.ts";
 import { conversationOf, readerOf } from "../helpers.ts";
 
-const AGENT = { name: "demo", state: "online" };
+const AGENT = { name: "demo", state: "online", models: [] };
 const READY = { status: 200, body: { status: "ready" } };
 const AGENTS = { status: 200, body: { agents: [AGENT] } };
 const FAILED = { status: 503, body: {} };

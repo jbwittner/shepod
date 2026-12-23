@@ -8,11 +8,9 @@ import {
   type ConfiguredAgent,
   log,
   ProfileFolder,
-  PROFILES_PROTOCOL_VERSION,
   type RepositorySkill,
   type SkillDocument,
   type TurnConfiguration,
-  TURNS_PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
 
 import { StoreUnavailableError } from "../conversations/conversation-store.ts";
@@ -92,15 +90,6 @@ export class ConfigurationService {
   constructor(repository: FollowedRepository | undefined, store: ConfigurationStore) {
     this.#repository = repository;
     this.#store = store;
-  }
-
-  /** The oldest contract an agent may speak to take turns: it must apply the profiles when there are some. */
-  get requiredProtocolVersion(): number {
-    let version = TURNS_PROTOCOL_VERSION;
-    if (this.#repository !== undefined) {
-      version = PROFILES_PROTOCOL_VERSION;
-    }
-    return version;
   }
 
   /** Calls this listener, which must not throw, each time another version comes into use. */

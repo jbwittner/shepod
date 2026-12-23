@@ -26,7 +26,7 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | Route                                  | Does                                                                                            |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `POST`, `GET`, `DELETE /api/session`   | signs in with `token`, checks the session, signs out                                            |
-| `GET /api/agents`                      | the agents and their state                                                                      |
+| `GET /api/agents`                      | the [agents](#agents): their state, their provider and their models                             |
 | `GET /api/conversations`               | the 500 most recently active                                                                    |
 | `POST /api/conversations`              | starts one: `agent`, `text`, optional `model` → 201                                             |
 | `GET /api/conversations/<id>`          | one conversation                                                                                |
@@ -38,6 +38,18 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | `POST /api/configuration/check`        | reads it now → `new_version`, `unchanged` or `failed`                                           |
 | `GET /api/configuration/agents/<name>` | an agent's settings, `SOUL.md`, skills and sub-agents                                           |
 
+## Agents
+
+What `GET /api/agents` says of an agent's models:
+
+| Field      | Value                                                                               |
+| ---------- | ----------------------------------------------------------------------------------- |
+| `provider` | whose agent runs the turns: `claude-code` or `codex`                                |
+| `model`    | its default model, from its variable `SHEPOD_MODEL`                                 |
+| `models`   | the models it offers for a message; empty while the core does not know its provider |
+
+The core keeps what an agent announced last, even once it is offline, until the core restarts. An agent that has not connected since then has neither `provider` nor `model`.
+
 ## Errors
 
 | Status | When                                                                                                       |
@@ -47,11 +59,16 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | 403    | a write without the right `Origin`                                                                         |
 | 404    | unknown conversation or agent, or an agent without a usable configuration                                  |
 | 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured` |
+| 409    | the agent does not offer the chosen model: `model_not_offered`                                             |
 | 409    | the agent no longer waits for this answer: `question_closed`                                               |
 | 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere                                               |
 | 503    | Postgres is unavailable                                                                                    |
 
-Without `model`, a message is answered by the profile's model, whatever the previous ones chose. The models allowed are in [`models.ts`](../packages/common/src/front-api/models.ts); without a configuration repository, choosing one is a 409.
+Without `model`, a message is answered by the agent's default model, whatever the previous ones chose. The models allowed are the `models` of the [agent](#agents) and its default one, with or without a configuration repository.
+
+The message of an `agent_not_ready` names what to correct: `The agent "demo" is not ready, to correct: variable SHEPOD_CLAUDE_OAUTH_TOKEN.`
+
+**A message that waits is checked again** when its turn starts. If the agent no longer offers its model, the turn fails with the words of `model_not_offered`: the model never changes in silence.
 
 A message answered with 400, 404 or 409 is not stored.
 
@@ -70,7 +87,7 @@ The `state` of a conversation is `waiting` while its question is open. A message
 
 ## Health
 
-| Route     | 200 when      | 503 when                                                                         |
-| --------- | ------------- | -------------------------------------------------------------------------------- |
-| `/livez`  | process alive | never; an agent's does not depend on the core                                    |
-| `/readyz` | ready to work | core: `shutting_down`, `database_unavailable`; agent: the list of what it misses |
+| Route     | 200 when      | 503 when                                                                              |
+| --------- | ------------- | ------------------------------------------------------------------------------------- |
+| `/livez`  | process alive | never; an agent's does not depend on the core                                         |
+| `/readyz` | ready to work | core: `shutting_down`, `database_unavailable`; agent: what it misses, or must correct |

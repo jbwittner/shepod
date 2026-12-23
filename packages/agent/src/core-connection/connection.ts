@@ -1,4 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
+  type AgentUpdate,
   AUTHORIZATION_HEADER,
   BEARER_PREFIX,
   CloseCode,
@@ -21,6 +24,7 @@ import WebSocket from "ws";
 
 import { AgentSecretEnv } from "../config/secrets.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
+import { cutMissing } from "./hello.ts";
 
 /** First delay before reconnecting, doubled after each failed attempt. */
 const MIN_RETRY_DELAY_MS = 1_000;
@@ -62,6 +66,8 @@ export class CoreConnection {
   #ws: WebSocket | undefined;
   /** The socket the core welcomed, until it closes: turns pass through no other. */
   #welcomedWs: WebSocket | undefined;
+  /** What the core was last told that the agent lacks, by this connection's hello or by an update. */
+  #toldMissing: string[] = [];
   #timer: NodeJS.Timeout | undefined;
   #retryDelay = MIN_RETRY_DELAY_MS;
   #isStopped = false;
@@ -95,10 +101,32 @@ export class CoreConnection {
 
   /** Sends what happened during a turn; dropped when the connection is not open, since the turn is then lost. */
   send(message: TurnEvent): void {
+    this.#sendWelcomed(message);
+  }
+
+  /**
+   * Tells the core what the agent lacks now, if it was last told something else. Sends nothing while
+   * the core has not welcomed the connection: a later call does it.
+   */
+  announceMissing(missing: string[]): void {
+    const current = cutMissing(missing);
+    if (!isDeepStrictEqual(current, this.#toldMissing)) {
+      const isSent = this.#sendWelcomed({ type: MessageType.agentUpdate, missing: current });
+      if (isSent) {
+        this.#toldMissing = current;
+      }
+    }
+  }
+
+  /** Sends this message on the connection that the core welcomed; false when there is none open. */
+  #sendWelcomed(message: TurnEvent | AgentUpdate): boolean {
+    let isSent = false;
     const ws = this.#welcomedWs;
     if (ws !== undefined && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(message));
+      isSent = true;
     }
+    return isSent;
   }
 
   /** Opens one connection attempt with the current token, or schedules a retry without one. */
@@ -119,6 +147,7 @@ export class CoreConnection {
         const { hello, profiles } = this.#options;
         const message: Hello = { ...hello(), knownContents: profiles.digests };
         ws.send(JSON.stringify(message));
+        this.#toldMissing = message.missing ?? [];
       });
 
       ws.on("message", (data) => {

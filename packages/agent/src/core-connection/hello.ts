@@ -8,6 +8,11 @@ import {
   PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
 
+/** What the agent lacks, each item cut at the contract's bound, since one may name a long path. */
+export function cutMissing(missing: string[]): string[] {
+  return missing.map((item) => cutText(item, MISSING_ITEM_MAX_LENGTH));
+}
+
 /**
  * The hello this agent sends when it opens the WebSocket, with what it lacks to work; it names a model
  * only with its provider. Throws when the agent's name is invalid.
@@ -26,8 +31,8 @@ export function helloMessage(
     protocolVersion: PROTOCOL_VERSION,
     agentVersion,
     instanceId,
-    // Cut, since an item may name a long path: refused, it would prevent the agent from starting.
-    missing: missing.map((item) => cutText(item, MISSING_ITEM_MAX_LENGTH)),
+    // Refused, a long item would prevent the agent from connecting.
+    missing: cutMissing(missing),
   };
   if (provider !== undefined) {
     hello.provider = provider;

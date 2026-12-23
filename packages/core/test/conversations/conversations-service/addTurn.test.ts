@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { EVENT_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
+import { type AgentSettings, EVENT_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
@@ -103,7 +103,7 @@ describe("ConversationsService.addTurn", () => {
     await tested.service.addTurn(id, "Two", "claude-haiku-5-5");
     await tested.service.addTurn(id, "Three");
     await settle();
-    const later = { ...SETTINGS, model: "claude-opus-5-5" };
+    const later: AgentSettings = { ...SETTINGS, effort: "low" };
     tested.gateway.configuration = {
       kind: "ready",
       configuration: { ...configuration, settings: later },
@@ -112,18 +112,35 @@ describe("ConversationsService.addTurn", () => {
     await settle();
     tested.gateway.turnAt(1).listener.onEvent({ kind: "completed" });
     await settle();
-    const models = tested.gateway.given.map((given) => given.turn.configuration?.settings.model);
-    expect(models).toEqual([SETTINGS.model, "claude-haiku-5-5", "claude-opus-5-5"]);
+    const turns = tested.gateway.given.map((given) => given.turn);
+    expect(turns.map((turn) => turn.model)).toEqual([undefined, "claude-haiku-5-5", undefined]);
+    expect(turns.map((turn) => turn.configuration?.settings)).toEqual([SETTINGS, later, later]);
     expect(await tested.service.find(id)).not.toHaveProperty("model");
   });
 
-  it("refuses a chosen model without a repository, and stores nothing", async () => {
+  it("refuses a model that the agent does not offer, and stores nothing", async () => {
     const { id } = await tested.service.create("demo", "One");
     await settle();
-    await expect(tested.service.addTurn(id, "Two", "claude-haiku-5-5")).rejects.toThrow(
-      TurnRefusedError,
-    );
+    tested.gateway.notOffered.add("gpt-5.5");
+    await expect(tested.service.addTurn(id, "Two", "gpt-5.5")).rejects.toThrow(TurnRefusedError);
     expect(tested.store.storedEvents(id)).toHaveLength(2);
+  });
+
+  it("fails a waiting message whose model is no longer offered, then starts the next one", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two", "claude-haiku-5-5");
+    await tested.service.addTurn(id, "Three");
+    await settle();
+    tested.gateway.notOffered.add("claude-haiku-5-5");
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+
+    expect(tested.store.storedEvents(id).slice(-3)).toMatchObject([
+      { kind: "turn_started" },
+      { kind: "turn_failed", message: "demo does not offer claude-haiku-5-5" },
+      { kind: "turn_started" },
+    ]);
+    expect(tested.gateway.given.map((given) => given.turn.text)).toEqual(["One", "Three"]);
   });
 
   it("refuses an unknown conversation", async () => {

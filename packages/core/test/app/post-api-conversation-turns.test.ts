@@ -38,7 +38,7 @@ describe("POST /api/conversations/<id>/turns", () => {
     expect(store.storedEvents(id)[1]).toMatchObject({ kind: "user_message", text: "Next" });
   });
 
-  it("changes the model of the conversation, and gives it back to the profile", async () => {
+  it("changes the model of the conversation, and goes back to the agent's default", async () => {
     const configured = await startConfiguredCore("{ demo: { profile: base } }");
     const registry = configured.core.app.get<AgentRegistry>(AGENT_REGISTRY);
     registry.accept("demo", fakeConnection("i1"));

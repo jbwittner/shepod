@@ -115,7 +115,6 @@ export {
 } from "./agent-protocol/turns.ts";
 export {
   isSupportedProtocolVersion,
-  PROFILES_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "./agent-protocol/version.ts";
@@ -177,6 +176,7 @@ export {
 } from "./front-api/conversations.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
 export {
+  CLAUDE_CODE_MODELS,
   SELECTABLE_MODELS,
   type SelectableModel,
   SelectableModelSchema,
