@@ -9,6 +9,7 @@ import { PassThrough } from "node:stream";
 
 import type {
   Options,
+  PermissionResult,
   Query,
   SDKMessage,
   SDKSessionInfo,
@@ -430,11 +431,31 @@ export function resultMessage(overrides: Record<string, unknown> = {}): SDKMessa
   });
 }
 
+/** The input of Claude's tool that asks the user. */
+export const CLAUDE_QUESTION: Record<string, unknown> = {
+  questions: [
+    {
+      question: "Which database?",
+      header: "Database",
+      multiSelect: false,
+      options: [
+        { label: "Postgres", description: "A server" },
+        { label: "SQLite", description: "A file" },
+      ],
+    },
+  ],
+};
+
 /** What the fake Claude SDK does during a query. */
 export type ClaudeScript = {
   messages: SDKMessage[];
   /** Waits for interrupt() or an abort before the message at this position. */
   holdBefore?: number;
+  /**
+   * Asks CLAUDE_QUESTION when the message at this position is there, but not read yet, as the real
+   * SDK may; the answer is awaited before the next message that is not Claude's.
+   */
+  askBefore?: number;
   /** What interrupt() does; by default it lets the held messages go on. */
   interrupt?: "works" | "hangs" | "rejects";
   /** Thrown after the messages; by default an error result makes the SDK throw, as the real one. */
@@ -455,6 +476,8 @@ export type ClaudeCall = {
   /** Whether the input was open at the result, as interrupt() needs until then. */
   wasInputOpenAtResult: boolean | undefined;
   interruptCount: number;
+  /** What the driver answered to the question; undefined until then. */
+  permission: PermissionResult | null | undefined;
   /** Whether the query ended by itself, was closed or was left. */
   hasEnded: boolean;
 };
@@ -500,6 +523,7 @@ export class FakeClaudeSdk {
       isInputOpen: true,
       wasInputOpenAtResult: undefined,
       interruptCount: 0,
+      permission: undefined,
       hasEnded: false,
     };
     this.calls.push(call);
@@ -520,13 +544,30 @@ export class FakeClaudeSdk {
       inputEnd.resolve(undefined);
     }
 
+    /** Asks the question to the driver, if it can be asked, and keeps its answer. */
+    async function askQuestion(): Promise<void> {
+      call.permission = await options.canUseTool?.("AskUserQuestion", CLAUDE_QUESTION, {
+        signal: new AbortController().signal,
+        toolUseID: "tool-1",
+        requestId: "request-1",
+      });
+    }
+
     /** Gives the messages, then ends as the real SDK does. */
     async function* replay(): AsyncGenerator<SDKMessage> {
       try {
         let thrown = script.thrown;
+        let answered: Promise<void> | undefined;
         for (const [index, message] of script.messages.entries()) {
           if (index === script.holdBefore) {
             await Promise.race([interrupted.promise, aborted.promise]);
+          }
+          if (index === script.askBefore) {
+            answered = askQuestion();
+          }
+          const isFromClaude = message.type === "stream_event" || message.type === "assistant";
+          if (!isFromClaude) {
+            await answered;
           }
           if (signal?.aborted === true) {
             throw new Error(ABORTED_MESSAGE);

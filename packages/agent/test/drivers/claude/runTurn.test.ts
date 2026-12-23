@@ -1,10 +1,12 @@
-import type { AgentEvent } from "@jbwittner/shepod-common";
+import type { AgentEvent, Question } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ClaudeDriver } from "../../../src/drivers/claude.ts";
 import { updateProfileFolder } from "../../../src/profile/profile-folder.ts";
 import type { DriverTurn } from "../../../src/turns/agent-driver.ts";
 import {
+  assistantMessage,
+  CLAUDE_QUESTION,
   CLAUDE_TOKEN,
   claudeMessage,
   type ClaudeScript,
@@ -12,6 +14,7 @@ import {
   FIRST,
   MESSAGE_START,
   profileFile,
+  QUESTION,
   readRecording,
   resultMessage,
   SETTINGS,
@@ -90,13 +93,77 @@ describe("ClaudeDriver.runTurn", () => {
       allowDangerouslySkipPermissions: true,
       settingSources: ["project"],
       systemPrompt: { type: "preset", preset: "claude_code" },
-      disallowedTools: ["AskUserQuestion", "Monitor", "Workflow", "CronCreate", "ScheduleWakeup"],
+      disallowedTools: [
+        "Monitor",
+        "Workflow",
+        "CronCreate",
+        "ScheduleWakeup",
+        "EnterPlanMode",
+        "ExitPlanMode",
+        "AskUserQuestion",
+      ],
       includePartialMessages: true,
       cwd: TURN.folder,
     });
+    expect(claude.calls[0]?.options).not.toHaveProperty("canUseTool");
     expect(claude.calls[0]?.prompts).toEqual([
       { type: "user", message: { role: "user", content: "Hello" }, parent_tool_use_id: null },
     ]);
+  });
+
+  it("lets Claude ask when the turn can, even with a read-only profile", async () => {
+    const profile = {
+      settings: { ...SETTINGS, permissions: "read-only" as const },
+      soul: undefined,
+      folder: "/home/node/.shepod/profile",
+    };
+    const ask: DriverTurn["ask"] = () => Promise.resolve({ outcome: "timed_out" });
+    const messages = readRecording("text");
+    const { claude } = run({ messages }, { turn: { ...TURN, profile, ask } });
+    await settle();
+    const options = claude.calls[0]?.options;
+    expect(options?.canUseTool).toBeTypeOf("function");
+    expect(options?.disallowedTools).not.toContain("AskUserQuestion");
+    expect(options?.tools).toContain("AskUserQuestion");
+  });
+
+  it("gives the text that comes before a question before asking it, then the answer to Claude", async () => {
+    const givenBefore: AgentEvent[] = [];
+    const asked: Question[][] = [];
+    const ask: DriverTurn["ask"] = (questions) => {
+      asked.push(questions);
+      givenBefore.push(...events);
+      const reply = { kind: "choices" as const, choices: [["SQLite"]] };
+      return Promise.resolve({ outcome: "answered", reply });
+    };
+    const question = {
+      type: "tool_use",
+      id: "tool-1",
+      name: "AskUserQuestion",
+      input: CLAUDE_QUESTION,
+    };
+    const result = { type: "tool_result", tool_use_id: "tool-1", content: "x" };
+    const messages = [
+      MESSAGE_START,
+      textDelta(`I hesitate: ${CLAUDE_TOKEN.slice(0, 20)}`),
+      assistantMessage([question]),
+      claudeMessage({ type: "user", message: { content: [result] } }),
+      resultMessage(),
+    ];
+    const { claude, events } = run({ messages, askBefore: 1 }, { turn: { ...TURN, ask } });
+    await settle();
+    await settle();
+
+    expect(asked).toEqual([[QUESTION]]);
+    expect(givenBefore).toEqual([
+      { kind: "text_delta", text: "I hesitate: " },
+      { kind: "text_delta", text: "<token>" },
+    ]);
+    expect(claude.calls[0]?.permission).toEqual({
+      behavior: "allow",
+      updatedInput: { ...CLAUDE_QUESTION, answers: { "Which database?": "SQLite" } },
+    });
+    expect(events.at(-1)).toEqual({ kind: "completed" });
   });
 
   it("applies the profile of the turn", async () => {

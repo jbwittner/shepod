@@ -148,6 +148,22 @@ describe("ClaudeAnswer.read", () => {
     ]);
   });
 
+  it("gives what it held back, however long, before a question", () => {
+    const start = CLAUDE_TOKEN.slice(0, 20);
+    const question = { type: "tool_use", id: "tool-1", name: "AskUserQuestion", input: {} };
+    const text = `See ${start}`;
+    const messages = [
+      MESSAGE_START,
+      textDelta(text),
+      wholeText(text),
+      assistantMessage([question]),
+    ];
+    expect(readAll(messages)).toEqual([
+      { kind: "text_delta", text: "See " },
+      { kind: "text_delta", text: "<token>" },
+    ]);
+  });
+
   it.each<RecordingName>(["text", "resumed", "tool"])(
     "names the model of %s once, first",
     (name) => {

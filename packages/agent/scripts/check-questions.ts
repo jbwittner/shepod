@@ -1,0 +1,461 @@
+/**
+ * Checks with the real Claude Code, and a fake API, that a question of Claude reaches the user, that
+ * the model is not called during the wait, and what it reads after it. Run it after each update of
+ * the SDK, with `pnpm --filter @jbwittner/shepod-agent check:questions`; no token nor network is needed.
+ */
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+import { type Query, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import {
+  type AgentEvent,
+  AgentEventKind,
+  type AgentSettings,
+  Effort,
+  isFinalEvent,
+  MessageType,
+  Permissions,
+  Provider,
+  type Question,
+  QuestionOutcome,
+  type QuestionReply,
+  ReplyKind,
+} from "@jbwittner/shepod-common";
+import { z } from "zod";
+
+import { NO_QUESTION, NO_TIME_LIMIT, type QuestionTimeout } from "../src/config/config.ts";
+import { ClaudeDriver, type ClaudeDriverOptions } from "../src/drivers/claude.ts";
+import { QUESTION_TOOL } from "../src/drivers/claude-questions.ts";
+import { ProfileStore } from "../src/profile/profile-store.ts";
+import { TurnRunner } from "../src/turns/turn-runner.ts";
+import { type ApiRequest, FAKE_TOKEN, MODEL, startApi, type ToolUse } from "./fake-api.ts";
+
+/** Longest duration of one turn. */
+const TURN_TIMEOUT_MS = 40_000;
+
+/** How long the user takes to answer, during which the model must not be called. */
+const ANSWER_DELAY_MS = 5_000;
+
+/** How long the user takes to stop the turn. */
+const STOP_DELAY_MS = 1_000;
+
+/** Time left after a turn to a request that would still come. */
+const LATE_REQUEST_DELAY_MS = 3_000;
+
+/** Seconds a question waits when nobody replies: shorter than an owner may set. */
+const SHORT_TIMEOUT_SECONDS = 1;
+
+/** How many times what depends on the order of two events is tried. */
+const ATTEMPTS = 5;
+
+/** Turns that run at once: each starts a Claude Code process. */
+const PARALLEL_TURNS = 4;
+
+/** Text just before the question; its end looks like the token, so the driver holds it back. */
+const TEXT_BEFORE = "Let me ask you: sk-ant-oat01-mad";
+
+/** The same text as the user must read it before the question. */
+const SHOWN_BEFORE = "Let me ask you: <token>";
+
+/** What the fake model asks the user. */
+const ASK: ToolUse = {
+  name: QUESTION_TOOL,
+  input: {
+    questions: [
+      {
+        question: "Which color?",
+        header: "Color",
+        multiSelect: false,
+        options: [
+          { label: "Red", description: "Warm" },
+          { label: "Blue", description: "Cold" },
+        ],
+      },
+    ],
+  },
+  text: TEXT_BEFORE,
+};
+
+/** The same question as the user must receive it. */
+const ASKED: Question[] = [
+  {
+    question: "Which color?",
+    header: "Color",
+    isMultiple: false,
+    options: [
+      { label: "Red", description: "Warm" },
+      { label: "Blue", description: "Cold" },
+    ],
+  },
+];
+
+/** The folder of the dangerous command: at the root, as a system's, but it must not exist. */
+const MISSING_SYSTEM_FOLDER = "/shepod-check-no-such-folder";
+
+/** What a turn does, and what the user does during it. */
+type Scenario = {
+  tools: ToolUse[];
+  permissions: AgentSettings["permissions"];
+  timeout: QuestionTimeout;
+  /** The user's reply, after ANSWER_DELAY_MS. */
+  reply?: QuestionReply;
+  /** True when the user stops the turn during the question, after STOP_DELAY_MS. */
+  isStopped?: boolean;
+};
+
+/** What was seen of a turn. */
+type Observation = {
+  events: AgentEvent[];
+  /** Every request to the API. */
+  requests: ApiRequest[];
+  /** How many of them had come when the question was asked, then when the user acted. */
+  requestsWhenAsked: number;
+  requestsWhenActed: number;
+  /** What the model read as the results of its tools, in its last request. */
+  toolResults: string;
+  /** The tools announced by Claude Code. */
+  tools: string[];
+};
+
+/** A scenario where the fake model asks its question once, to nobody. */
+const QUESTION: Scenario = { tools: [ASK], permissions: Permissions.all, timeout: NO_TIME_LIMIT };
+
+/** One thing to check, which gives what is wrong; nothing when all is well. */
+type Check = { name: string; findProblems: () => Promise<string[]> };
+
+/** The results of the tools in the messages of a request. */
+const ToolResultsSchema = z.array(
+  z.looseObject({ content: z.union([z.string(), z.array(z.looseObject({ type: z.string() }))]) }),
+);
+
+/** The results of the tools that this request gives to the model, as one text. */
+function readToolResults(request: ApiRequest | undefined): string {
+  const results: unknown[] = [];
+  for (const { content } of ToolResultsSchema.parse(request?.messages ?? [])) {
+    if (typeof content !== "string") {
+      results.push(...content.filter((block) => block.type === "tool_result"));
+    }
+  }
+  return JSON.stringify(results);
+}
+
+/** Waits for this time. */
+async function pause(milliseconds: number): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+}
+
+/** The real SDK, sent to this address, which gives the tools that Claude Code announces to this function. */
+function watchedSdk(url: string, onTools: (tools: string[]) => void): ClaudeDriverOptions["sdk"] {
+  return {
+    // Not the real one, which would read the sessions of whoever runs this script.
+    getSessionInfo: () => Promise.resolve(undefined),
+    query: ({ prompt, options }) => {
+      // Added here, since the driver never passes on an address from its environment.
+      const env = { ...options?.env, ANTHROPIC_BASE_URL: url };
+      const real = query({ prompt, options: { ...options, env } });
+
+      /** Gives the messages of the real SDK, once looked at. */
+      async function* watch(): AsyncGenerator<SDKMessage> {
+        for await (const message of real) {
+          if (message.type === "system" && message.subtype === "init") {
+            onTools(message.tools);
+          }
+          yield message;
+        }
+      }
+
+      return Object.assign(watch(), {
+        interrupt: () => real.interrupt(),
+        close: () => {
+          real.close();
+        },
+      }) as unknown as Query;
+    },
+  };
+}
+
+/** Runs this turn with the real runner and driver, and gives what was seen of it. */
+async function observe(scenario: Scenario): Promise<Observation> {
+  const { permissions, timeout, reply, isStopped = false } = scenario;
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "shepod-questions-")));
+  const api = await startApi([...scenario.tools], []);
+  const { requests } = api;
+  const seen: Observation = {
+    events: [],
+    requests,
+    requestsWhenAsked: 0,
+    requestsWhenActed: 0,
+    toolResults: "",
+    tools: [],
+  };
+  const turnId = randomUUID();
+  const configurationId = "check";
+  const profiles = new ProfileStore(home);
+  profiles.install({
+    type: MessageType.configuration,
+    id: configurationId,
+    settings: { provider: Provider.claude, model: MODEL, effort: Effort.low, permissions },
+    files: [],
+  });
+  const ended = Promise.withResolvers<undefined>();
+  const timer = setTimeout(() => {
+    ended.resolve(undefined);
+  }, TURN_TIMEOUT_MS);
+
+  /** Does what the user does once the question is shown. */
+  async function act(questionId: string): Promise<void> {
+    if (reply !== undefined) {
+      await pause(ANSWER_DELAY_MS);
+      seen.requestsWhenActed = requests.length;
+      runner.answer({ type: MessageType.questionAnswer, turnId, questionId, reply });
+    } else if (isStopped) {
+      await pause(STOP_DELAY_MS);
+      seen.requestsWhenActed = requests.length;
+      runner.stop(turnId);
+    }
+  }
+
+  const runner = new TurnRunner({
+    driver: new ClaudeDriver({
+      token: FAKE_TOKEN,
+      environment: {
+        PATH: process.env["PATH"],
+        HOME: home,
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      },
+      sdk: watchedSdk(api.url, (tools) => {
+        seen.tools = tools;
+      }),
+    }),
+    home,
+    profiles,
+    missing: () => [],
+    questionTimeout: timeout,
+    send: ({ event }) => {
+      seen.events.push(event);
+      if (event.kind === AgentEventKind.questionAsked) {
+        seen.requestsWhenAsked = requests.length;
+        void act(event.questionId);
+      } else if (isFinalEvent(event)) {
+        ended.resolve(undefined);
+      }
+    },
+  });
+  runner.start({
+    type: MessageType.turnStart,
+    conversationId: randomUUID(),
+    turnId,
+    text: "go",
+    hasHistory: false,
+    configurationId,
+  });
+  await ended.promise;
+  clearTimeout(timer);
+  if (isStopped) {
+    await pause(LATE_REQUEST_DELAY_MS);
+  }
+  await runner.stopAll();
+  api.close();
+  rmSync(home, { recursive: true, force: true });
+  seen.toolResults = readToolResults(requests.at(-1));
+  return seen;
+}
+
+/** What is wrong with the way the question was asked: the text before it, its content, the wait. */
+function findAskingProblems(seen: Observation): string[] {
+  const problems: string[] = [];
+  const position = seen.events.findIndex((event) => event.kind === AgentEventKind.questionAsked);
+  const asked = seen.events[position];
+  if (asked?.kind !== AgentEventKind.questionAsked) {
+    problems.push("the question was not asked");
+  } else {
+    let textBefore = "";
+    for (const event of seen.events.slice(0, position)) {
+      if (event.kind === AgentEventKind.textDelta) {
+        textBefore += event.text;
+      }
+    }
+    if (textBefore !== SHOWN_BEFORE) {
+      problems.push(`the text before the question was "${textBefore}"`);
+    }
+    if (!isDeepStrictEqual(asked.questions, ASKED)) {
+      problems.push(`the question was ${JSON.stringify(asked.questions)}`);
+    }
+  }
+  return problems;
+}
+
+/** What is wrong with the end of a turn, which must be of this kind after this end of its question. */
+function findEndProblems(
+  { events }: Observation,
+  kind: AgentEvent["kind"],
+  outcome: string,
+): string[] {
+  const problems: string[] = [];
+  const closed = events.find((event) => event.kind === AgentEventKind.questionClosed);
+  if (closed?.outcome !== outcome) {
+    problems.push(`the question ended as ${closed?.outcome ?? "nothing"}`);
+  }
+  const last = events.at(-1);
+  if (last?.kind !== kind) {
+    problems.push(`the turn ended with ${JSON.stringify(last)}`);
+  }
+  return problems;
+}
+
+/** What is wrong with a turn where the user gives this reply, of which the model must read these words. */
+async function checkReply(
+  permissions: AgentSettings["permissions"],
+  reply: QuestionReply,
+  words: string,
+): Promise<string[]> {
+  const seen = await observe({ ...QUESTION, permissions, reply });
+  const problems = [
+    ...findAskingProblems(seen),
+    ...findEndProblems(seen, AgentEventKind.completed, QuestionOutcome.answered),
+  ];
+  if (seen.requestsWhenActed !== seen.requestsWhenAsked) {
+    problems.push("the model was called during the wait");
+  }
+  if (seen.requests.length <= seen.requestsWhenActed) {
+    problems.push("the model was not called after the reply");
+  }
+  if (!seen.toolResults.includes(words)) {
+    problems.push(`the model read ${seen.toolResults}`);
+  }
+  return problems;
+}
+
+/** What is wrong with a turn where nobody replies. */
+async function checkTimeout(): Promise<string[]> {
+  const seen = await observe({ ...QUESTION, timeout: SHORT_TIMEOUT_SECONDS });
+  const problems = [
+    ...findAskingProblems(seen),
+    ...findEndProblems(seen, AgentEventKind.completed, QuestionOutcome.timedOut),
+  ];
+  if (!seen.toolResults.includes("Nobody replied in time. Decide alone")) {
+    problems.push(`the model read ${seen.toolResults}`);
+  }
+  return problems;
+}
+
+/** What is wrong with a turn stopped during the wait, whose model would ask again if it were called. */
+async function checkStop(): Promise<string[]> {
+  const seen = await observe({ ...QUESTION, tools: [ASK, ASK], isStopped: true });
+  const problems = [
+    ...findAskingProblems(seen),
+    ...findEndProblems(seen, AgentEventKind.stopped, QuestionOutcome.cancelled),
+  ];
+  if (seen.requests.length !== seen.requestsWhenAsked) {
+    problems.push(`${seen.requests.length - seen.requestsWhenAsked} more requests to the model`);
+  }
+  return problems;
+}
+
+/** What is wrong with the tools of an agent that can ask, compared with one that cannot. */
+async function checkTools(permissions: AgentSettings["permissions"]): Promise<string[]> {
+  const silent = await observe({ tools: [], permissions, timeout: NO_QUESTION });
+  const asking = await observe({ tools: [], permissions, timeout: NO_TIME_LIMIT });
+  const gained = asking.tools.filter((tool) => !silent.tools.includes(tool));
+  const lost = silent.tools.filter((tool) => !asking.tools.includes(tool));
+  const problems: string[] = [];
+  if (silent.tools.length === 0) {
+    problems.push("proves nothing: Claude Code announced no tool");
+  }
+  if (!isDeepStrictEqual(gained, [QUESTION_TOOL])) {
+    problems.push(`gained ${gained.join(", ")}`);
+  }
+  if (lost.length > 0) {
+    problems.push(`lost ${lost.join(", ")}`);
+  }
+  return problems;
+}
+
+/** What is wrong with the refusal of a dangerous command, for which Claude Code asks an approval. */
+async function checkDangerousCommand(): Promise<string[]> {
+  const problems: string[] = [];
+  if (existsSync(MISSING_SYSTEM_FOLDER)) {
+    problems.push(`not tried: ${MISSING_SYSTEM_FOLDER} exists`);
+  } else {
+    const input = { command: `rm -rf ${MISSING_SYSTEM_FOLDER}`, description: "x" };
+    const seen = await observe({ ...QUESTION, tools: [{ name: "Bash", input }] });
+    // Without these words, the command may have run: it says nothing when the folder is missing.
+    if (!seen.toolResults.includes("Nobody can approve this here.")) {
+      problems.push(`the model read ${seen.toolResults}`);
+    }
+    if (seen.events.at(-1)?.kind !== AgentEventKind.completed) {
+      problems.push("the turn did not go on");
+    }
+  }
+  return problems;
+}
+
+/** The reply that takes one choice. */
+const CHOICES: QuestionReply = { kind: ReplyKind.choices, choices: [["Red"]] };
+
+/** The reply that is an ordinary message. */
+const MESSAGE: QuestionReply = { kind: ReplyKind.message, text: "Whatever is cheapest" };
+
+/** How the model reads the choice above. */
+const CHOICE_WORDS = String.raw`\"Which color?\"=\"Red\"`;
+
+/** Everything to check. */
+const CHECKS: Check[] = [
+  {
+    name: "choices, after a wait without a request",
+    findProblems: () => checkReply(Permissions.all, CHOICES, CHOICE_WORDS),
+  },
+  {
+    name: "choices of a read-only agent",
+    findProblems: () => checkReply(Permissions.readOnly, CHOICES, CHOICE_WORDS),
+  },
+  {
+    name: "ordinary message, after a wait without a request",
+    findProblems: () => checkReply(Permissions.all, MESSAGE, MESSAGE.text),
+  },
+  ...Array.from({ length: ATTEMPTS }, (_, index) => ({
+    name: `end of the wait, text shown before the question (${index + 1})`,
+    findProblems: checkTimeout,
+  })),
+  ...Array.from({ length: ATTEMPTS }, (_, index) => ({
+    name: `stop during the wait, without another request (${index + 1})`,
+    findProblems: checkStop,
+  })),
+  {
+    name: "tools gained by an agent that can ask",
+    findProblems: () => checkTools(Permissions.all),
+  },
+  {
+    name: "tools gained by a read-only agent that can ask",
+    findProblems: () => checkTools(Permissions.readOnly),
+  },
+  { name: "dangerous command refused", findProblems: checkDangerousCommand },
+];
+
+const waiting = [...CHECKS];
+const results: boolean[] = [];
+
+/** Makes the checks that wait, one after the other, and prints their results. */
+async function work(): Promise<void> {
+  let check = waiting.shift();
+  while (check !== undefined) {
+    const problems = await check.findProblems();
+    const isRight = problems.length === 0;
+    if (isRight) {
+      console.log(`ok     ${check.name}`);
+    } else {
+      console.log(`FAIL   ${check.name}: ${problems.join("; ")}`);
+    }
+    results.push(isRight);
+    check = waiting.shift();
+  }
+}
+
+await Promise.all(Array.from({ length: PARALLEL_TURNS }, work));
+const isEverythingRight = results.length === CHECKS.length && results.every((isRight) => isRight);
+process.exitCode = isEverythingRight ? 0 : 1;

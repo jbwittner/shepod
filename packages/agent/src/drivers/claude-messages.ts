@@ -6,6 +6,7 @@ import type {
 import { type AgentEvent, AgentEventKind, HttpStatus } from "@jbwittner/shepod-common";
 
 import { AgentSecretEnv } from "../config/secrets.ts";
+import { QUESTION_TOOL } from "./claude-questions.ts";
 
 /** Starts the failure of a turn that Claude Code could not even begin. */
 export const START_FAILURE_PREFIX = "Claude Code could not start: ";
@@ -99,11 +100,11 @@ export function modelOf(message: SDKMessage): string {
   return model;
 }
 
-/** The start of each tool that this message uses. */
+/** The start of each tool that this message uses, but the one that asks: its question is shown instead. */
 function translateToolUses(message: SDKAssistantMessage): AgentEvent[] {
   const events: AgentEvent[] = [];
   for (const block of message.message.content) {
-    if (block.type === "tool_use") {
+    if (block.type === "tool_use" && block.name !== QUESTION_TOOL) {
       const summary = summarizeTool(block.name, block.input);
       const { id: toolUseId, name } = block;
       events.push({ kind: AgentEventKind.toolStarted, toolUseId, name, summary });
