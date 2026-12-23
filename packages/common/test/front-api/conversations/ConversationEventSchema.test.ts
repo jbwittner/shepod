@@ -15,6 +15,10 @@ const base = {
   turnId: "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11",
 };
 
+const QUESTION_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+const QUESTION = { question: "Which color?", header: "Color", isMultiple: false, options: [] };
+
 const events: ConversationEvent[] = [
   { ...base, kind: "user_message", text: "Say hello." },
   { ...base, kind: "text", text: "Hello" },
@@ -27,6 +31,22 @@ const events: ConversationEvent[] = [
   { ...base, kind: "turn_completed" },
   { ...base, kind: "turn_stopped" },
   { ...base, kind: "turn_failed", message: "The agent disconnected, turn lost." },
+  { ...base, kind: "question_asked", questionId: QUESTION_ID, questions: [QUESTION] },
+  {
+    ...base,
+    kind: "question_asked",
+    questionId: QUESTION_ID,
+    questions: [QUESTION],
+    timeoutSeconds: 300,
+  },
+  { ...base, kind: "question_closed", questionId: QUESTION_ID, outcome: "cancelled" },
+  {
+    ...base,
+    kind: "question_closed",
+    questionId: QUESTION_ID,
+    outcome: "answered",
+    reply: { kind: "message", text: "Do as you like." },
+  },
 ];
 
 /** Tells whether the schema accepts this value. */

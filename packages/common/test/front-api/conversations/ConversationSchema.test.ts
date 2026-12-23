@@ -17,9 +17,10 @@ function isAccepted(changes: Record<string, unknown>): boolean {
 }
 
 describe("ConversationSchema", () => {
-  it("accepts a valid conversation, idle or running", () => {
+  it("accepts a valid conversation, idle, running or waiting", () => {
     expect(ConversationSchema.parse(conversation)).toEqual(conversation);
     expect(isAccepted({ state: "running" })).toBe(true);
+    expect(isAccepted({ state: "waiting" })).toBe(true);
     expect(isAccepted({ state: "failed" })).toBe(false);
   });
 

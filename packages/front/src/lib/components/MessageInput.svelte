@@ -31,6 +31,8 @@
     onsend: (text: string) => Promise<string | undefined>;
     /** The text area, given to a page that puts the cursor in it. */
     field?: HTMLTextAreaElement | undefined;
+    /** The selector of the model, given to a page that takes it away; null while there is none. */
+    modelField?: HTMLSelectElement | null | undefined;
   };
 
   let {
@@ -45,6 +47,7 @@
     sendingLabel,
     onsend,
     field = $bindable(),
+    modelField = $bindable(),
   }: Props = $props();
 
   const id = $props.id();
@@ -118,6 +121,7 @@
     {/if}
     {#if models.length > 0}
       <select
+        bind:this={modelField}
         aria-label="Model"
         bind:value={() => model, onmodel}
         class="min-w-0 cursor-pointer truncate rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"

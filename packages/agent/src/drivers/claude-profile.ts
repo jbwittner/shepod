@@ -5,6 +5,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { cutText, Permissions } from "@jbwittner/shepod-common";
 
 import type { DriverProfile } from "../turns/agent-driver.ts";
+import { QUESTION_TOOL } from "./claude-questions.ts";
 
 /** The tools of a read-only agent: none of them runs a command or writes a file. */
 const READ_ONLY_TOOLS = ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "Agent", "Skill"];
@@ -28,8 +29,15 @@ const INSTRUCTIONS_MAX_LENGTH = 40_000;
 /** Between SOUL.md and these instructions. */
 const PARAGRAPH_BREAK = "\n\n";
 
-/** The options of the SDK that depend on the profile, for a turn in this folder; the default ones without a profile. */
-export function profileOptions(profile: DriverProfile | undefined, folder: string): Options {
+/**
+ * The options of the SDK that depend on the profile, for a turn in this folder which can ask the
+ * user or not; the default ones without a profile.
+ */
+export function profileOptions(
+  profile: DriverProfile | undefined,
+  folder: string,
+  canAsk: boolean,
+): Options {
   const systemPrompt: Extract<Options["systemPrompt"], { type: "preset" }> = {
     type: "preset",
     preset: "claude_code",
@@ -44,7 +52,10 @@ export function profileOptions(profile: DriverProfile | undefined, folder: strin
     if (permissions === Permissions.readOnly) {
       // The project's settings may hold a command to run, such as apiKeyHelper: none is loaded.
       options.settingSources = [];
-      options.tools = READ_ONLY_TOOLS;
+      options.tools = [...READ_ONLY_TOOLS];
+      if (canAsk) {
+        options.tools.push(QUESTION_TOOL);
+      }
       options.settings = READ_ONLY_SETTINGS;
       options.strictMcpConfig = true;
       const projectInstructions = readInstructions(folder);

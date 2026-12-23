@@ -11,6 +11,7 @@ import {
   log,
   MessageType,
   MISSING_CONFIGURATION_CLOSE_CODE,
+  type QuestionAnswer,
   StandardCloseCode,
   type TurnEvent,
   type TurnStart,
@@ -33,6 +34,9 @@ const RETRY_DELAY_FACTOR = 2;
 /** Why the agent closes the connection when a turn names a configuration it did not receive. */
 const NO_CONFIGURATION_REASON = "the core did not send the configuration of a turn";
 
+/** What the core asks about a turn: to start it, to stop it, or to take the reply to its question. */
+export type TurnMessage = TurnStart | TurnStop | QuestionAnswer;
+
 /** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
   url: string;
@@ -40,8 +44,8 @@ export type CoreConnectionOptions = {
   hello: () => Hello;
   /** Called before each attempt; undefined when the agent has no token, which retries later. */
   readToken: () => string | undefined;
-  /** Receives the turns to start and to stop, once the core has welcomed the agent. */
-  onMessage: (message: TurnStart | TurnStop) => void;
+  /** Receives what the core asks about the turns, once it has welcomed the agent. */
+  onMessage: (message: TurnMessage) => void;
   /** Called once when a welcomed connection closes, by either side: the core has failed its turns. */
   onLost: () => void;
   /** Installs the configurations received, and tells the core which contents it need not send. */
@@ -177,8 +181,8 @@ export class CoreConnection {
     }
   }
 
-  /** Installs a configuration or passes a turn on; closes the connection when something lacks to do it. */
-  #handle(ws: WebSocket, message: ConfigurationMessage | TurnStart | TurnStop): void {
+  /** Installs a configuration or passes a turn's message on; closes the connection if something lacks. */
+  #handle(ws: WebSocket, message: ConfigurationMessage | TurnMessage): void {
     const { profiles, onMessage } = this.#options;
     if (message.type === MessageType.configuration) {
       try {

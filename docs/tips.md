@@ -8,13 +8,14 @@ docker compose logs -f core agent-demo
 
 ## An agent does not answer
 
-| You see                        | Do this                                                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| "not ready"                    | add the missing variable it names, usually the [Claude token](installation.md#give-the-agent-its-claude-token) |
-| "offline"                      | check its name and token (below), and that only one instance runs                                              |
-| "needs updating"               | [update the agent](installation.md#stop-update-remove)                                                         |
-| "This agent cannot be used: …" | open the "Configuration" page, and fix the [repository](profiles.md#when-something-is-wrong)                   |
-| a new token is ignored         | `docker compose up -d`: a `restart` keeps the old value                                                        |
+| You see                                      | Do this                                                                                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| "not ready"                                  | set the variable it names, usually the [Claude token](installation.md#give-the-agent-its-claude-token)                               |
+| "offline"                                    | check its name and token (below), and that only one instance runs. If it is too old, [update it](installation.md#stop-update-remove) |
+| "This agent cannot be used: …"               | open the "Configuration" page, and fix the [repository](profiles.md#when-something-is-wrong)                                         |
+| it waits for you, but runs alone             | set [`SHEPOD_QUESTION_TIMEOUT`](configuration.md#questions-of-the-agent) to `0`: it never asks                                       |
+| "canUseTool will not be invoked" in its logs | ignore this warning of the SDK: it is false for a question, which still reaches you                                                  |
+| a new token is ignored                       | `docker compose up -d`: a `restart` keeps the old value                                                                              |
 
 The name and the token must match on both sides:
 

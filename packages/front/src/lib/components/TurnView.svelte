@@ -2,21 +2,25 @@
   import AgentMarkdown from "#lib/components/AgentMarkdown.svelte";
   import {
     BlockKind,
+    QuestionState,
     ToolState,
     type ToolStateValue,
     TurnState,
     type TurnView,
   } from "#lib/conversation-view.ts";
+  import { replyText } from "#lib/question-form.ts";
 
   type Props = {
     turn: TurnView;
     /** True while the message waits for the end of another turn. */
     isQueued: boolean;
+    /** True while the turn waits for the user's answer. */
+    isAsking: boolean;
     /** Name of the agent; undefined until it is known. */
     agent: string | undefined;
   };
 
-  let { turn, isQueued, agent }: Props = $props();
+  let { turn, isQueued, isAsking, agent }: Props = $props();
 
   /** How each state of a tool shows: a mark for the eye, a word for a screen reader. */
   const TOOL_MARKS: Record<ToolStateValue, { mark: string; word: string; color: string }> = {
@@ -28,14 +32,16 @@
   const isRunning = $derived(turn.state === TurnState.running);
 </script>
 
+{#snippet userText(text: string)}
+  <span class="sr-only">You:</span>
+  <p class="m-0 rounded-xl bg-selected px-4 py-3 leading-normal wrap-anywhere whitespace-pre-wrap">
+    {text}
+  </p>
+{/snippet}
+
 <article class="flex flex-col gap-3.5">
   <div class="max-w-[min(620px,90%)] self-end">
-    <span class="sr-only">You:</span>
-    <p
-      class="m-0 rounded-xl bg-selected px-4 py-3 leading-normal wrap-anywhere whitespace-pre-wrap"
-    >
-      {turn.message}
-    </p>
+    {@render userText(turn.message)}
     {#if isQueued}
       <p class="m-0 mt-1 text-right text-xs text-muted">waiting for the current turn</p>
     {/if}
@@ -43,6 +49,12 @@
 
   <!-- The blocks are only ever added at the end: their position identifies them. -->
   {#each turn.blocks as block, index (index)}
+    <!-- On its own, so that a new kind of block never shows as this notice. -->
+    {#if block.kind === BlockKind.contextLost}
+      <p class="m-0 border-l-[3px] border-warning py-1 pl-3.5">
+        Context lost: the agent starts over.
+      </p>
+    {/if}
     {#if block.kind === BlockKind.text}
       <AgentMarkdown
         content={block.text}
@@ -60,14 +72,42 @@
           {block.summary}
         </span>
       </p>
-    {:else}
-      <p class="m-0 border-l-[3px] border-warning py-1 pl-3.5">
-        Context lost: the agent starts over.
-      </p>
+    {:else if block.kind === BlockKind.question}
+      <div class="flex flex-col gap-2 border-l-[3px] border-warning py-1 pl-3.5">
+        <span class="sr-only">Question:</span>
+        {#each block.questions as one, position (position)}
+          <p class="m-0 leading-normal wrap-anywhere whitespace-pre-wrap">{one.question}</p>
+          <!-- Numbered like the card that is gone, so that "the second one" keeps its meaning. -->
+          {#if block.state !== QuestionState.open && one.options.length > 0}
+            <ol
+              aria-label="Choices"
+              class="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-[13px] text-muted"
+            >
+              {#each one.options as option, rank (rank)}
+                <li class="min-w-0 wrap-anywhere">
+                  <span class="font-mono">{rank + 1}</span>
+                  {option.label}
+                </li>
+              {/each}
+            </ol>
+          {/if}
+        {/each}
+      </div>
+      {#if block.reply !== undefined}
+        <div class="max-w-[min(620px,90%)] self-end">
+          {@render userText(replyText(block.questions, block.reply))}
+        </div>
+      {:else if block.state === QuestionState.timedOut}
+        <p class="m-0 text-[13px] text-muted">Nobody answered in time: the agent decides alone.</p>
+      {:else if block.state === QuestionState.cancelled}
+        <p class="m-0 text-[13px] text-muted">The question was closed without an answer.</p>
+      {/if}
     {/if}
   {/each}
 
-  {#if isRunning}
+  {#if isAsking}
+    <p class="m-0 text-muted">{agent ?? "The agent"} waits for your answer</p>
+  {:else if isRunning}
     <p class="m-0 text-muted">{agent ?? "The agent"} is working…</p>
   {:else if turn.state === TurnState.stopped}
     <p class="m-0 text-[13px] text-muted">This turn was stopped.</p>

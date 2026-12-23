@@ -1,10 +1,17 @@
 <script lang="ts">
-  import type { Conversation, ConversationEvent } from "@jbwittner/shepod-common";
+  import {
+    type Conversation,
+    type ConversationEvent,
+    type QuestionReply,
+    ReplyKind,
+  } from "@jbwittner/shepod-common";
   import { onMount } from "svelte";
 
   import { isAgentAvailable } from "#lib/agent-label.ts";
+  import { answerProblem, settleAnswer } from "#lib/answer-state.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
+  import QuestionCard from "#lib/components/QuestionCard.svelte";
   import TurnViewBlock from "#lib/components/TurnView.svelte";
   import { openStream, StreamStatus, type StreamStatusValue } from "#lib/conversation-stream.ts";
   import {
@@ -13,12 +20,25 @@
     type ConversationView,
     EMPTY_VIEW,
     isTurnChanged,
+    openQuestion,
     runningTurn,
     TurnState,
   } from "#lib/conversation-view.ts";
-  import { readConversation, ReadStatus, sendMessage, stopTurn } from "#lib/conversations.ts";
+  import {
+    answerQuestion,
+    readConversation,
+    ReadStatus,
+    sendMessage,
+    type SendResult,
+    stopTurn,
+  } from "#lib/conversations.ts";
   import { followEnd, isFollowing } from "#lib/follow-scroll.ts";
-  import { modelOptions, requestedModel, selectedModel } from "#lib/model-choice.ts";
+  import {
+    type ModelOption,
+    modelOptions,
+    requestedModel,
+    selectedModel,
+  } from "#lib/model-choice.ts";
   import {
     answerStop,
     askStop,
@@ -31,6 +51,9 @@
 
   /** The conversation shown: another one needs another panel, so that nothing of this one stays. */
   let { id }: { id: string } = $props();
+
+  /** An answer goes to the model that asked: there is none to choose. */
+  const NO_MODELS: ModelOption[] = [];
 
   const workspace = getWorkspace();
 
@@ -45,6 +68,11 @@
   // Svelte sets both to null when they leave the page, which an answer on its way may outlive.
   let scroller = $state<HTMLElement | null>(null);
   let stopButton = $state<HTMLButtonElement | null>(null);
+  let cardHolder = $state<HTMLElement | null>(null);
+  let modelField = $state<HTMLSelectElement | null>(null);
+
+  /** The question whose answer is on its way, or taken; undefined before one and after a refusal. */
+  let answeredId: string | undefined;
 
   /** Whether the page follows the answer, and where the last scroll left it. */
   let follows = true;
@@ -55,14 +83,21 @@
     workspace.agents?.find((agent) => agent.name === conversation?.agent)?.model,
   );
   const chosenModel = $derived(selectedModel(pickedModel, conversation?.model, profileModel));
+  const models = $derived(modelOptions(profileModel));
+  const messagePlaceholder = $derived(`Write to ${conversation?.agent ?? "the agent"}…`);
   const running = $derived(runningTurn(view));
+  const asked = $derived(openQuestion(view));
+  const askedId = $derived(asked?.block.questionId);
   const stopStatus = $derived(stopStatusOf(stopState, running?.turnId));
 
   onMount(() => {
     let folded = EMPTY_VIEW;
     let frame: number | undefined;
 
-    /** Shows the events received since the last frame, and reads the lists again when a turn began or ended. */
+    /**
+     * Shows the events received since the last frame, and reads the lists again when a turn or a
+     * question began or ended.
+     */
     function show(): void {
       frame = undefined;
       const areListsStale = isTurnChanged(view, folded);
@@ -117,36 +152,58 @@
 
   /** Reads the conversation itself, for its title and its agent: the list only holds the latest ones. */
   async function readAgain(): Promise<void> {
-    const answer = await readConversation(id, fetch);
-    if (answer.status === ReadStatus.found) {
-      read = answer.conversation;
+    const found = await readConversation(id, fetch);
+    if (found.status === ReadStatus.found) {
+      read = found.conversation;
     }
   }
 
-  /** Sends this message, and shows the end of the conversation, where it will appear. */
+  /** Sends what is written: the answer to the open question if there is one, or the next message. */
   async function send(text: string): Promise<string | undefined> {
     let refusal: string | undefined;
-    if (conversation === undefined || workspace.agents === undefined) {
+    if (asked !== undefined) {
+      refusal = await answer({ kind: ReplyKind.message, text });
+    } else if (conversation === undefined || workspace.agents === undefined) {
       // Its model is not known yet: the message would give it back to the profile.
       refusal = "The conversation is still loading. Try again in a moment.";
     } else {
-      const result = await sendMessage(id, text, requestedModel(chosenModel), fetch);
-      if (result.ok) {
-        follows = true;
-        scrollToEnd();
-        void workspace.refresh();
-      } else {
-        refusal = result.message;
-      }
+      refusal = settle(await sendMessage(id, text, requestedModel(chosenModel), fetch));
+    }
+    return refusal;
+  }
+
+  /** Answers the open question, once; gives why the reply was refused, or undefined once it is taken. */
+  async function answer(reply: QuestionReply): Promise<string | undefined> {
+    let refusal = answerProblem(askedId, answeredId);
+    if (asked !== undefined && refusal === undefined) {
+      const { turnId, block } = asked;
+      const { questionId } = block;
+      answeredId = questionId;
+      const result = await answerQuestion(id, { turnId, questionId, reply }, fetch);
+      answeredId = settleAnswer(answeredId, questionId, result.ok);
+      refusal = settle(result);
+    }
+    return refusal;
+  }
+
+  /** Shows the end of the conversation, where what was sent appears; gives why it was refused if it was. */
+  function settle(result: SendResult<undefined>): string | undefined {
+    let refusal: string | undefined;
+    if (result.ok) {
+      follows = true;
+      scrollToEnd();
+      void workspace.refresh();
+    } else {
+      refusal = result.message;
     }
     return refusal;
   }
 
   /** Stops this turn, once; the button says so until the turn ends, or that the core did not accept. */
   async function stop(turnId: string): Promise<void> {
-    const asked = askStop(stopState, turnId);
-    if (asked !== stopState) {
-      stopState = asked;
+    const stopping = askStop(stopState, turnId);
+    if (stopping !== stopState) {
+      stopState = stopping;
       const isAccepted = await stopTurn(id, turnId, fetch);
       stopState = answerStop(stopState, turnId, isAccepted);
     }
@@ -174,6 +231,27 @@
     const isFocusLost =
       running === undefined && stopButton !== null && document.activeElement === stopButton;
     if (isFocusLost) {
+      scroller?.focus({ preventScroll: true });
+    }
+  });
+
+  // So does the selector of the model when a question comes: an answer has no model to choose.
+  $effect.pre(() => {
+    const isFocusLost =
+      askedId !== undefined && modelField !== null && document.activeElement === modelField;
+    if (isFocusLost) {
+      scroller?.focus({ preventScroll: true });
+    }
+  });
+
+  /** The question whose card is on screen. */
+  let shownId: string | undefined;
+
+  // So does the card with its question, even when another one follows.
+  $effect.pre(() => {
+    const isCardLeaving = shownId !== undefined && shownId !== askedId;
+    shownId = askedId;
+    if (isCardLeaving && cardHolder?.contains(document.activeElement) === true) {
       scroller?.focus({ preventScroll: true });
     }
   });
@@ -230,6 +308,7 @@
         <TurnViewBlock
           {turn}
           isQueued={turn.state === TurnState.waiting && running !== undefined}
+          isAsking={turn.turnId === asked?.turnId}
           agent={conversation?.agent}
         />
       {:else}
@@ -257,18 +336,31 @@
         The core could not stop the turn. Try again in a moment.
       </p>
     {/if}
+    <div bind:this={cardHolder}>
+      {#if asked !== undefined}
+        {#key askedId}
+          <QuestionCard
+            question={asked.block}
+            agent={conversation?.agent}
+            onanswer={(choices: number[][]) => answer({ kind: ReplyKind.choices, choices })}
+          />
+        {/key}
+      {/if}
+    </div>
+    <!-- One bar for both, so that an answer refused because it is late stays in it as a message. -->
     <MessageInput
-      label="Message"
-      placeholder="Write to {conversation?.agent ?? 'the agent'}…"
+      label={asked === undefined ? "Message" : "Your answer"}
+      placeholder={asked === undefined ? messagePlaceholder : "…or answer in your own words"}
       rows={1}
       agent={conversation?.agent}
-      models={modelOptions(profileModel)}
+      models={asked === undefined ? models : NO_MODELS}
       model={chosenModel}
       onmodel={(value: string) => {
         pickedModel = value;
       }}
-      sendLabel="Send"
-      sendingLabel="Sending…"
+      bind:modelField
+      sendLabel={asked === undefined ? "Send" : "Answer"}
+      sendingLabel={asked === undefined ? "Sending…" : "Answering…"}
       onsend={send}
     />
   </div>

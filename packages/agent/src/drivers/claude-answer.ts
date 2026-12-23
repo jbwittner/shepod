@@ -2,6 +2,7 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
 
 import { modelOf, translate } from "./claude-messages.ts";
+import { QUESTION_TOOL } from "./claude-questions.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
 /** Separates a text from the different one that was streamed before it, which cannot be taken back. */
@@ -39,8 +40,18 @@ export class ClaudeAnswer {
       events.push(...this.#addText(missingText));
     }
     if (message.type === "assistant") {
-      // A block has ended: its last letters must not wait for the next one, maybe a long tool call.
-      events.push(...toTextEvents(this.#redactor.release()));
+      const hasQuestion = message.message.content.some(
+        (block) => block.type === "tool_use" && block.name === QUESTION_TOOL,
+      );
+      // Not for a sub-agent's: the main text may go on after it, in the middle of the token.
+      const endsMainText = hasQuestion && message.parent_tool_use_id === null;
+      if (endsMainText) {
+        // The question gives no event here, yet the whole text must be shown before it.
+        events.push(...toTextEvents(this.#redactor.flush()));
+      } else {
+        // A block has ended: its last letters must not wait for the next one, maybe a long tool call.
+        events.push(...toTextEvents(this.#redactor.release()));
+      }
     }
     for (const event of translate(message)) {
       if (event.kind === AgentEventKind.textDelta) {

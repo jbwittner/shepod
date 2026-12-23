@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import { fitEvent } from "../../../src/turns/fit-event.ts";
 
+const QUESTION_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+const QUESTION = { question: "Which color?", header: "Color", isMultiple: false, options: [] };
+
 describe("fitEvent", () => {
   it("keeps an event that already fits", () => {
     const events: AgentEvent[] = [
@@ -70,6 +74,78 @@ describe("fitEvent", () => {
     ]);
   });
 
+  it("cuts the long texts of a question, never refusing it", () => {
+    const option = { label: "l".repeat(300), description: "d".repeat(1_100) };
+    const question = {
+      question: "q".repeat(2_100),
+      header: "h".repeat(100),
+      isMultiple: true,
+      options: [option],
+    };
+
+    expect(
+      fitEvent({ kind: "question_asked", questionId: QUESTION_ID, questions: [question] }),
+    ).toStrictEqual([
+      {
+        kind: "question_asked",
+        questionId: QUESTION_ID,
+        questions: [
+          {
+            question: "q".repeat(2_000),
+            header: "h".repeat(64),
+            isMultiple: true,
+            options: [{ label: "l".repeat(200), description: "d".repeat(1_000) }],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("leaves out a fifth question and an eleventh option", () => {
+    const options = Array.from({ length: 11 }, (_, index) => ({
+      label: `${index}`,
+      description: "",
+    }));
+    const questions = Array.from({ length: 5 }, (_, index) => ({
+      ...QUESTION,
+      header: `${index}`,
+      options,
+    }));
+    const kept = questions
+      .slice(0, 4)
+      .map((question) => ({ ...question, options: options.slice(0, 10) }));
+
+    expect(fitEvent({ kind: "question_asked", questionId: QUESTION_ID, questions })).toEqual([
+      { kind: "question_asked", questionId: QUESTION_ID, questions: kept },
+    ]);
+  });
+
+  it("drops the unknown fields of a question and of its options", () => {
+    const option = Object.assign({ preview: "x" }, { label: "Red", description: "" });
+    const question = Object.assign({ multiSelect: true }, { ...QUESTION, options: [option] });
+
+    expect(
+      fitEvent({ kind: "question_asked", questionId: QUESTION_ID, questions: [question] }),
+    ).toEqual([
+      {
+        kind: "question_asked",
+        questionId: QUESTION_ID,
+        questions: [{ ...QUESTION, options: [{ label: "Red", description: "" }] }],
+      },
+    ]);
+  });
+
+  it("passes the end of a question unchanged, with its reply", () => {
+    const closed: AgentEvent = {
+      kind: "question_closed",
+      questionId: QUESTION_ID,
+      outcome: "answered",
+      reply: { kind: "choices", choices: [[0]] },
+    };
+
+    expect(fitEvent(closed)).toStrictEqual([closed]);
+  });
+
   it("drops the fields the contract does not know, which the core would refuse", () => {
     const events: AgentEvent[] = [
       { kind: "text_delta", text: "a" },
@@ -79,6 +155,14 @@ describe("fitEvent", () => {
       { kind: "completed" },
       { kind: "stopped" },
       { kind: "failed", message: "No." },
+      { kind: "question_asked", questionId: QUESTION_ID, questions: [QUESTION] },
+      {
+        kind: "question_asked",
+        questionId: QUESTION_ID,
+        questions: [QUESTION],
+        timeoutSeconds: 30,
+      },
+      { kind: "question_closed", questionId: QUESTION_ID, outcome: "cancelled" },
     ];
     for (const event of events) {
       const withExtra: AgentEvent = Object.assign({ sessionId: "x" }, event);
@@ -94,6 +178,8 @@ describe("fitEvent", () => {
     { kind: "text_delta", text: 5 },
     { kind: "tool_finished", toolUseId: "1", isError: "yes" },
     { kind: "failed" },
+    { kind: "question_asked", questionId: QUESTION_ID },
+    { kind: "question_asked", questionId: QUESTION_ID, questions: "Which color?" },
     { kind: "other" },
     undefined,
   ])("throws on %o, which is not an event", (event: unknown) => {

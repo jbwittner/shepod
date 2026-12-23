@@ -1,13 +1,18 @@
 import { z } from "zod";
 
 import { AgentNameSchema } from "../agent-protocol/hello.ts";
+import { MessageTextSchema } from "../agent-protocol/message-text.ts";
 import { CommitSchema, ModelNameSchema } from "../agent-protocol/profile.ts";
+import {
+  QUESTION_ASKED_FIELDS,
+  QUESTION_CLOSED_FIELDS,
+  QuestionReplySchema,
+} from "../agent-protocol/questions.ts";
 import {
   AgentEventKind,
   EventTextSchema,
   FAILURE_MESSAGE_MAX_LENGTH,
   FailureMessageSchema,
-  MessageTextSchema,
   MODEL_USED_FIELDS,
   TOOL_FINISHED_FIELDS,
   TOOL_STARTED_FIELDS,
@@ -23,8 +28,8 @@ export const CONVERSATION_LIST_MAX = 500;
 /** Longest explanation of a refused request. */
 export const API_ERROR_MESSAGE_MAX_LENGTH = FAILURE_MESSAGE_MAX_LENGTH;
 
-/** States of a conversation: running while one of its turns is. */
-export const ConversationState = { idle: "idle", running: "running" } as const;
+/** States of a conversation: running while a turn is, waiting when it waits for the user's answer. */
+export const ConversationState = { idle: "idle", running: "running", waiting: "waiting" } as const;
 
 /** A conversation between the user and one agent. */
 export const ConversationSchema = z.strictObject({
@@ -63,6 +68,13 @@ export const StopTurnRequestSchema = z.strictObject({
   turnId: z.uuid(),
 });
 
+/** Body of POST /api/conversations/<id>/answer: the reply to the open question of a turn. */
+export const AnswerRequestSchema = z.strictObject({
+  turnId: z.uuid(),
+  questionId: QUESTION_ASKED_FIELDS.questionId,
+  reply: QuestionReplySchema,
+});
+
 /** Kinds of the events of a conversation's stream; those an agent reports keep their name. */
 export const ConversationEventKind = {
   userMessage: "user_message",
@@ -71,6 +83,8 @@ export const ConversationEventKind = {
   toolFinished: AgentEventKind.toolFinished,
   contextLost: AgentEventKind.contextLost,
   modelUsed: AgentEventKind.modelUsed,
+  questionAsked: AgentEventKind.questionAsked,
+  questionClosed: AgentEventKind.questionClosed,
   turnStarted: "turn_started",
   turnCompleted: "turn_completed",
   turnStopped: "turn_stopped",
@@ -115,6 +129,16 @@ export const ConversationEventSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.questionAsked),
+    ...QUESTION_ASKED_FIELDS,
+  }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.questionClosed),
+    ...QUESTION_CLOSED_FIELDS,
+  }),
+  z.strictObject({
+    ...EVENT_FIELDS,
     kind: z.literal(ConversationEventKind.turnStarted),
     /** The commit of the configuration the turn uses; absent without a repository. */
     commit: CommitSchema.optional(),
@@ -135,6 +159,8 @@ export const ApiErrorCode = {
   agentNeedsUpdate: "agent_needs_update",
   /** The configuration repository gives this agent nothing it can use. */
   agentNotConfigured: "agent_not_configured",
+  /** The question answered is no longer open. */
+  questionClosed: "question_closed",
 } as const;
 
 /** Body of a 409 answer. */
@@ -148,5 +174,6 @@ export type ConversationList = z.infer<typeof ConversationListSchema>;
 export type NewConversationRequest = z.infer<typeof NewConversationRequestSchema>;
 export type NewTurnRequest = z.infer<typeof NewTurnRequestSchema>;
 export type StopTurnRequest = z.infer<typeof StopTurnRequestSchema>;
+export type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
 export type ConversationEvent = z.infer<typeof ConversationEventSchema>;
 export type ApiError = z.infer<typeof ApiErrorSchema>;

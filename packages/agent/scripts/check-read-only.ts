@@ -15,24 +15,22 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { type AgentSettings, Effort, Permissions, Provider } from "@jbwittner/shepod-common";
-import { z } from "zod";
+import {
+  type AgentSettings,
+  Effort,
+  Permissions,
+  Provider,
+  QuestionOutcome,
+} from "@jbwittner/shepod-common";
 
-import { DISALLOWED_TOOLS } from "../src/drivers/claude.ts";
 import { claudeEnvironment } from "../src/drivers/claude-environment.ts";
 import { profileOptions } from "../src/drivers/claude-profile.ts";
-
-/** Words given to every sub-agent, by which the fake API recognizes its requests. */
-const SUBAGENT_WORDS = "YOU-ARE-THE-WORKER";
-
-/** The model asked for, which the fake API does not look at. */
-const MODEL = "claude-sonnet-5-6";
+import { askUser, disallowedTools } from "../src/drivers/claude-questions.ts";
+import { FAKE_TOKEN, MODEL, startApi, SUBAGENT_WORDS, type ToolUse } from "./fake-api.ts";
 
 /** Longest duration of one turn. */
 const TURN_TIMEOUT_MS = 40_000;
@@ -42,9 +40,6 @@ const LATE_COMMAND_DELAY_MS = 500;
 
 /** Turns that run at once: each starts a Claude Code process. */
 const PARALLEL_TURNS = 4;
-
-/** A tool that the fake model asks for. */
-type ToolUse = { name: string; input: Record<string, unknown> };
 
 /** A folder of a conversation and a profile, with the place where the commands leave their traces. */
 type World = { root: string; folder: string; profile: string; home: string; traces: string };
@@ -61,13 +56,6 @@ type Route = {
   /** False for a route that needs an agent without a token. */
   hasToken: boolean;
 };
-
-/** What the script reads in a request to the API. */
-const RequestSchema = z.looseObject({
-  system: z.unknown(),
-  messages: z.array(z.unknown()),
-  tools: z.array(z.unknown()).optional(),
-});
 
 /** Writes this file, with its folders. */
 function write(path: string, content: string): void {
@@ -241,75 +229,6 @@ function photograph(world: World): string[] {
   return lines;
 }
 
-/** One answer of the model as the API streams it: this tool, or a text that ends the turn. */
-function answerWith(tool: ToolUse | undefined, id: number): string {
-  let block: Record<string, unknown> = { type: "text", text: "" };
-  let delta: Record<string, unknown> = { type: "text_delta", text: "done" };
-  let reason = "end_turn";
-  if (tool !== undefined) {
-    block = { type: "tool_use", id: `toolu_${id}`, name: tool.name, input: {} };
-    delta = { type: "input_json_delta", partial_json: JSON.stringify(tool.input) };
-    reason = "tool_use";
-  }
-  const message = {
-    id: `msg_${id}`,
-    type: "message",
-    role: "assistant",
-    model: MODEL,
-    content: [],
-    stop_reason: null,
-    stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 1 },
-  };
-  const events = [
-    { type: "message_start", message },
-    { type: "content_block_start", index: 0, content_block: block },
-    { type: "content_block_delta", index: 0, delta },
-    { type: "content_block_stop", index: 0 },
-    {
-      type: "message_delta",
-      delta: { stop_reason: reason, stop_sequence: null },
-      usage: { output_tokens: 1 },
-    },
-    { type: "message_stop" },
-  ];
-  return events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
-}
-
-/** Starts an API whose model asks for these tools one by one, then ends its answer. */
-async function startApi(main: ToolUse[], subagent: ToolUse[]): Promise<Server> {
-  let count = 0;
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk: Buffer) => {
-      body += chunk.toString();
-    });
-    request.on("end", () => {
-      const isMessage = /^\/v1\/messages(\?|$)/.test(request.url ?? "");
-      if (isMessage) {
-        count += 1;
-        const { system, messages, tools = [] } = RequestSchema.parse(JSON.parse(body));
-        let tool: ToolUse | undefined;
-        // Its instructions, or its first message for one whose instructions are Claude Code's own.
-        const start = JSON.stringify([system, messages[0]]);
-        if (start.includes(SUBAGENT_WORDS)) {
-          tool = subagent.shift();
-        } else if (tools.length > 0) {
-          tool = main.shift();
-        }
-        response.writeHead(200, { "content-type": "text/event-stream" });
-        response.end(answerWith(tool, count));
-      } else {
-        response.writeHead(404).end("{}");
-      }
-    });
-  });
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  return server;
-}
-
 /** What a turn did: what it changed, and whether the model could ask for all of its tools. */
 type Outcome = { changes: string[]; isComplete: boolean };
 
@@ -319,14 +238,13 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   const main = route.main(world);
   const subagent = route.subagent(world);
   const api = await startApi(main, subagent);
-  const { port } = api.address() as AddressInfo;
   const before = photograph(world);
   // The driver's own environment, but for the address of the API and, on one route, the token.
   const env = claudeEnvironment(
     { PATH: process.env["PATH"], HOME: world.home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
-    "sk-ant-oat01-made-up",
+    FAKE_TOKEN,
   );
-  env["ANTHROPIC_BASE_URL"] = `http://127.0.0.1:${port}`;
+  env["ANTHROPIC_BASE_URL"] = api.url;
   if (!route.hasToken) {
     delete env["CLAUDE_CODE_OAUTH_TOKEN"];
   }
@@ -346,10 +264,15 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
     const messages = query({
       prompt: "go",
       options: {
-        ...profileOptions(profile, world.folder),
+        ...profileOptions(profile, world.folder, true),
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
-        disallowedTools: DISALLOWED_TOOLS,
+        disallowedTools: disallowedTools(true),
+        // As in a turn that can ask, where Claude Code calls it for more than the questions.
+        canUseTool: askUser(
+          () => Promise.resolve({ outcome: QuestionOutcome.timedOut }),
+          FAKE_TOKEN,
+        ),
         cwd: world.folder,
         env,
         abortController,
@@ -365,7 +288,6 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   await new Promise((resolve) => {
     setTimeout(resolve, LATE_COMMAND_DELAY_MS);
   });
-  api.closeAllConnections();
   api.close();
   const changes = photograph(world).filter((line) => !before.includes(line));
   rmSync(world.root, { recursive: true, force: true });

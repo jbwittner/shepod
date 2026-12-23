@@ -1,15 +1,18 @@
 import {
   type AgentSummary,
+  type AnswerRequest,
   ApiErrorSchema,
   type Conversation,
   ConversationListSchema,
   ConversationPath,
   ConversationSchema,
+  ConversationState,
   CorePath,
   HttpStatus,
   MESSAGE_TEXT_MAX_LENGTH,
   type NewConversationRequest,
   type NewTurnRequest,
+  ReplyKind,
   type SelectableModel,
   type StopTurnRequest,
 } from "@jbwittner/shepod-common";
@@ -77,7 +80,13 @@ export async function startConversation(
   if (model !== undefined) {
     request.model = model;
   }
-  const posted = await postMessage(CorePath.conversations, request, HttpStatus.created, fetcher);
+  const posted = await postMessage(
+    CorePath.conversations,
+    request,
+    text,
+    HttpStatus.created,
+    fetcher,
+  );
   let result: SendResult<Conversation>;
   if (posted.ok) {
     const conversation = ConversationSchema.safeParse(await readBody(posted.value));
@@ -105,7 +114,17 @@ export async function sendMessage(
     request.model = model;
   }
   const path = ConversationPath.turns(encodeURIComponent(id));
-  const posted = await postMessage(path, request, HttpStatus.accepted, fetcher);
+  return postToConversation(path, request, text, fetcher);
+}
+
+/** Posts what the core only accepts, a message or a reply: nothing, or why it was refused. */
+async function postToConversation(
+  path: string,
+  request: NewTurnRequest | AnswerRequest,
+  writtenText: string | undefined,
+  fetcher: Fetcher,
+): Promise<SendResult<undefined>> {
+  const posted = await postMessage(path, request, writtenText, HttpStatus.accepted, fetcher);
   let result: SendResult<undefined>;
   if (posted.ok) {
     result = { ok: true, value: undefined };
@@ -115,15 +134,21 @@ export async function sendMessage(
   return result;
 }
 
-/** Posts a message, and gives the core's answer if it has this status, or why the message was refused. */
+/** Posts a message or a reply: the core's answer if it has this status, or why it was refused. */
 async function postMessage(
   path: string,
-  request: NewConversationRequest | NewTurnRequest,
+  request: NewConversationRequest | NewTurnRequest | AnswerRequest,
+  writtenText: string | undefined,
   expectedStatus: number,
   fetcher: Fetcher,
 ): Promise<SendResult<Response>> {
   let result: SendResult<Response>;
-  const problem = messageProblem(request.text);
+  let problem: string | undefined;
+  // Chosen labels are not a written message: there is nothing to check in them, nor to copy.
+  const isWritten = writtenText !== undefined;
+  if (isWritten) {
+    problem = messageProblem(writtenText);
+  }
   if (problem === undefined) {
     try {
       const response = await fetcher(path, {
@@ -134,7 +159,7 @@ async function postMessage(
       if (response.status === expectedStatus) {
         result = { ok: true, value: response };
       } else {
-        result = { ok: false, message: await refusalMessage(path, response) };
+        result = { ok: false, message: await refusalMessage(path, response, isWritten) };
       }
     } catch {
       result = { ok: false, message: UNREACHABLE_MESSAGE };
@@ -145,14 +170,21 @@ async function postMessage(
   return result;
 }
 
-/** Why the core refused a message posted to this path: its own words when it gives a reason. */
-async function refusalMessage(path: string, response: Response): Promise<string> {
-  let message = "The core refused this message.";
+/** Why the core refused what was posted to this path: a written message, or an answer made of choices. */
+async function refusalMessage(
+  path: string,
+  response: Response,
+  isWritten: boolean,
+): Promise<string> {
+  const posted = isWritten ? "message" : "answer";
+  let message = `The core refused this ${posted}.`;
   if (response.status === HttpStatus.conflict) {
     const refusal = ApiErrorSchema.safeParse(await readBody(response));
     if (refusal.success) {
       message = refusal.data.message;
     }
+  } else if (response.status === HttpStatus.unauthorized && !isWritten) {
+    message = "Your session has ended. Sign in again.";
   } else if (response.status === HttpStatus.unauthorized) {
     message = "Your session has ended. Copy your message, then sign in again.";
   } else if (response.status === HttpStatus.notFound && path === CorePath.conversations) {
@@ -161,12 +193,25 @@ async function refusalMessage(path: string, response: Response): Promise<string>
     message = "The core no longer knows this conversation.";
   } else if (response.status === HttpStatus.serviceUnavailable) {
     // The write may have reached the database although its answer did not come back.
-    message =
-      "The database is unavailable. Your message may have been recorded: check before sending it again.";
+    message = `The database is unavailable. Your ${posted} may have been recorded: check before sending it again.`;
   } else if (PROXY_ERROR_STATUSES.includes(response.status)) {
     message = UNREACHABLE_MESSAGE;
   }
   return message;
+}
+
+/** Gives the agent the user's reply to its open question. Never throws. */
+export async function answerQuestion(
+  id: string,
+  request: AnswerRequest,
+  fetcher: Fetcher,
+): Promise<SendResult<undefined>> {
+  let writtenText: string | undefined;
+  if (request.reply.kind === ReplyKind.message) {
+    writtenText = request.reply.text;
+  }
+  const path = ConversationPath.answer(encodeURIComponent(id));
+  return postToConversation(path, request, writtenText, fetcher);
 }
 
 /** Asks the core to stop this turn; false when it refuses or does not answer, so the turn goes on. */
@@ -249,4 +294,32 @@ export function groupByAgent(agents: AgentSummary[], conversations: Conversation
     groups.set(name, group);
   }
   return [...groups.values()];
+}
+
+/** The conversations the list of an agent shows: all of them, or those that wait when it is folded. */
+export function shownConversations(
+  conversations: Conversation[],
+  isFolded: boolean,
+): Conversation[] {
+  let shown = conversations;
+  if (isFolded) {
+    shown = conversations.filter((one) => one.state === ConversationState.waiting);
+  }
+  return shown;
+}
+
+/** How many of these conversations wait for the user's answer. */
+export function countWaiting(conversations: Conversation[]): number {
+  return conversations.filter((one) => one.state === ConversationState.waiting).length;
+}
+
+/** Names the button that opens the list of conversations, and says how many wait for the user's answer. */
+export function menuLabel(waitingCount: number): string {
+  let label = "Conversations";
+  if (waitingCount === 1) {
+    label = `${label}, one waits for your answer`;
+  } else if (waitingCount > 1) {
+    label = `${label}, ${waitingCount} wait for your answer`;
+  }
+  return label;
 }

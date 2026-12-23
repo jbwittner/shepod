@@ -1,7 +1,10 @@
-import { CloseCode, type TurnStart, type TurnStop } from "@jbwittner/shepod-common";
+import { CloseCode, type TurnStop } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { CoreConnection } from "../../../src/core-connection/connection.ts";
+import type {
+  CoreConnection,
+  CoreConnectionOptions,
+} from "../../../src/core-connection/connection.ts";
 import { ProfileStore } from "../../../src/profile/profile-store.ts";
 import {
   configurationMessage,
@@ -9,6 +12,7 @@ import {
   DEMO_HELLO,
   digestOf,
   type FakeCore,
+  questionAnswer,
   startFakeCore,
   temporaryHome,
   turnStart,
@@ -73,7 +77,7 @@ describe("CoreConnection.start", () => {
 
   it("gives the turns to start and to stop, once welcomed", async () => {
     core = await startFakeCore({ kind: "welcome" });
-    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
     connection = connectionTo(core.url, { onMessage });
     connection.start();
     await vi.waitFor(() => {
@@ -86,9 +90,24 @@ describe("CoreConnection.start", () => {
     });
   });
 
+  it("gives the reply to a question, once welcomed", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
+    connection = connectionTo(core.url, { onMessage });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    const answer = questionAnswer(turnStart(), "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1c0e");
+    core.send(JSON.stringify(answer));
+    await vi.waitFor(() => {
+      expect(onMessage.mock.calls).toEqual([[answer]]);
+    });
+  });
+
   it("ignores a turn given before the welcome", async () => {
     core = await startFakeCore({ kind: "silent" });
-    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
     connection = connectionTo(core.url, { onMessage });
     connection.start();
     await vi.waitFor(() => {
@@ -106,7 +125,7 @@ describe("CoreConnection.start", () => {
   it("ignores an invalid message and logs it without its content", async () => {
     const output = vi.spyOn(console, "log").mockImplementation(() => {});
     core = await startFakeCore({ kind: "welcome" });
-    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
     connection = connectionTo(core.url, { onMessage });
     connection.start();
     await vi.waitFor(() => {
@@ -178,7 +197,7 @@ describe("CoreConnection.start", () => {
 
   it("installs the configuration it receives, and tells the core what it holds", async () => {
     core = await startFakeCore({ kind: "welcome" });
-    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
     const profiles = new ProfileStore(temporaryHome());
     connection = connectionTo(core.url, { onMessage, profiles });
     connection.start();
@@ -213,7 +232,7 @@ describe("CoreConnection.start", () => {
   ])("closes the connection when it lacks %s: its next hello tells the core", async (_, text) => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     core = await startFakeCore({ kind: "welcome" });
-    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
     const onLost = vi.fn<() => void>();
     connection = connectionTo(core.url, { onMessage, onLost });
     connection.start();

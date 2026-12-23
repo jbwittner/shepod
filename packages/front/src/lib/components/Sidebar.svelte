@@ -9,7 +9,7 @@
   import { newConversationSearch } from "#lib/agent-link.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import AgentState from "#lib/components/AgentState.svelte";
-  import { type AgentGroup, groupByAgent } from "#lib/conversations.ts";
+  import { type AgentGroup, groupByAgent, shownConversations } from "#lib/conversations.ts";
   import { readFoldedAgents, saveFoldedAgents, toggleFoldedAgent } from "#lib/folded-agents.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -25,7 +25,7 @@
   const groups = $derived(groupByAgent(agents ?? [], conversations));
   const isOnHome = $derived(page.url.pathname === resolve("/(app)"));
 
-  /** Names of the agents whose conversations are hidden. */
+  /** Names of the agents whose conversations are hidden, except those that wait for an answer. */
   let folded = $state.raw<string[]>(readFoldedAgents(localStorage));
 
   const groupsWithHistory = $derived(groups.filter((group) => group.conversations.length > 0));
@@ -86,6 +86,7 @@
     {#each groups as group (group.name)}
       {@const isAvailable = isAgentAvailable(agents ?? [], group.name)}
       {@const isFolded = folded.includes(group.name)}
+      {@const shown = shownConversations(group.conversations, isFolded)}
       <section class="flex flex-col gap-0.5" aria-label={group.name}>
         <div class="flex items-stretch rounded-[10px] border border-line">
           {#if isAvailable}
@@ -123,18 +124,28 @@
             </button>
           {/if}
         </div>
-        {#if group.conversations.length > 0 && !isFolded}
+        {#if shown.length > 0}
           <ul class="m-0 ml-3.5 list-none p-0">
-            {#each group.conversations as conversation (conversation.id)}
+            {#each shown as conversation (conversation.id)}
+              {@const isWaiting = conversation.state === ConversationState.waiting}
               <li>
                 <a
                   href={resolve("/(app)/conversations/[id]", { id: conversation.id })}
                   aria-current={page.params.id === conversation.id ? "page" : undefined}
-                  class="block rounded-r-md border-l-2 border-transparent px-3 py-2 text-ink no-underline hover:bg-selected hover:text-ink aria-[current=page]:border-mark aria-[current=page]:bg-selected"
+                  class={[
+                    "block rounded-r-md border-l-2 px-3 py-2 text-ink no-underline hover:bg-selected hover:text-ink aria-[current=page]:bg-selected",
+                    {
+                      "relative isolate border-warning before:absolute before:inset-0 before:-z-10 before:rounded-r-md before:bg-warning-soft hover:before:bg-warning-selected aria-[current=page]:before:bg-warning-selected motion-safe:before:animate-pulse aria-[current=page]:ring-1 aria-[current=page]:ring-warning aria-[current=page]:ring-inset":
+                        isWaiting,
+                    },
+                    { "border-transparent aria-[current=page]:border-mark": !isWaiting },
+                  ]}
                 >
                   <span class="block truncate font-semibold">{conversation.title}</span>
                   {#if conversation.state === ConversationState.running}
                     <span class="block text-xs text-muted">running…</span>
+                  {:else if isWaiting}
+                    <span class="block text-xs">waits for your answer</span>
                   {/if}
                 </a>
               </li>

@@ -1,5 +1,5 @@
 /** Version of the contract between the core and the agents. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** First version whose agents run turns: the core gives none to an older one. */
 export const TURNS_PROTOCOL_VERSION = 2;

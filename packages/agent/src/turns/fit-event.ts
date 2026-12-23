@@ -6,6 +6,13 @@ import {
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
   MODEL_NAME_MAX_LENGTH,
+  OPTION_DESCRIPTION_MAX_LENGTH,
+  OPTION_LABEL_MAX_LENGTH,
+  OPTIONS_MAX,
+  type Question,
+  QUESTION_HEADER_MAX_LENGTH,
+  QUESTION_TEXT_MAX_LENGTH,
+  QUESTIONS_MAX,
   TOOL_NAME_MAX_LENGTH,
   TOOL_SUMMARY_MAX_LENGTH,
   TOOL_USE_ID_MAX_LENGTH,
@@ -18,8 +25,8 @@ const UNKNOWN = "unknown";
 const UNEXPLAINED_FAILURE_MESSAGE = "The agent failed without saying why.";
 
 /**
- * The same event as the core accepts it: a long text split, the other fields cut; none for an
- * empty text. Rebuilt without the fields the contract does not know; throws on a malformed event.
+ * The same event as the core accepts it: a long text split, the other fields and lists cut;
+ * none for an empty text. Rebuilt without unknown fields; throws on a malformed event.
  */
 export function fitEvent(event: AgentEvent): AgentEvent[] {
   let fitted: AgentEvent[];
@@ -35,6 +42,20 @@ export function fitEvent(event: AgentEvent): AgentEvent[] {
     fitted = [{ kind: event.kind, toolUseId, isError: event.isError }];
   } else if (event.kind === AgentEventKind.modelUsed) {
     fitted = [{ kind: event.kind, model: fitName(event.model, MODEL_NAME_MAX_LENGTH) }];
+  } else if (event.kind === AgentEventKind.questionAsked) {
+    const questions = event.questions.slice(0, QUESTIONS_MAX).map(fitQuestion);
+    const asked: AgentEvent = { kind: event.kind, questionId: event.questionId, questions };
+    if (event.timeoutSeconds !== undefined) {
+      asked.timeoutSeconds = event.timeoutSeconds;
+    }
+    fitted = [asked];
+  } else if (event.kind === AgentEventKind.questionClosed) {
+    const { kind, questionId, outcome } = event;
+    const closed: AgentEvent = { kind, questionId, outcome };
+    if (event.reply !== undefined) {
+      closed.reply = event.reply;
+    }
+    fitted = [closed];
   } else if (event.kind === AgentEventKind.failed) {
     let message = cutText(event.message, FAILURE_MESSAGE_MAX_LENGTH);
     if (message.trim() === "") {
@@ -62,6 +83,20 @@ function splitText(text: unknown): AgentEvent[] {
     events.push({ kind: AgentEventKind.textDelta, text: part });
   }
   return events;
+}
+
+/** The question with its texts cut, and the choices beyond the most accepted left out. */
+function fitQuestion(question: Question): Question {
+  const options = question.options.slice(0, OPTIONS_MAX).map((option) => ({
+    label: cutText(option.label, OPTION_LABEL_MAX_LENGTH),
+    description: cutText(option.description, OPTION_DESCRIPTION_MAX_LENGTH),
+  }));
+  return {
+    question: cutText(question.question, QUESTION_TEXT_MAX_LENGTH),
+    header: cutText(question.header, QUESTION_HEADER_MAX_LENGTH),
+    isMultiple: question.isMultiple,
+    options,
+  };
 }
 
 /** A name or a tool's id within this length, never empty. */

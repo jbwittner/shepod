@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { announcementOf, EMPTY_VIEW } from "../../src/lib/conversation-view.ts";
-import { FIRST_TURN, SECOND_TURN, viewOf } from "../helpers.ts";
+import {
+  type EventContent,
+  FIRST_TURN,
+  QUESTION_ID,
+  questionOf,
+  SECOND_TURN,
+  viewOf,
+} from "../helpers.ts";
 
 const MESSAGE = { kind: "user_message", turnId: FIRST_TURN, text: "Hello" } as const;
 const STARTED = { kind: "turn_started", turnId: FIRST_TURN } as const;
@@ -16,6 +23,25 @@ describe("announcementOf", () => {
 
   it("says that the agent answers, never what it answers", () => {
     expect(announcementOf(viewOf([MESSAGE, STARTED, TEXT]))).toBe("The agent is answering.");
+  });
+
+  it("says that the agent asks a question while one is open", () => {
+    const asked = {
+      kind: "question_asked",
+      turnId: FIRST_TURN,
+      questionId: QUESTION_ID,
+      questions: [questionOf()],
+    } satisfies EventContent;
+    const closed = {
+      kind: "question_closed",
+      turnId: FIRST_TURN,
+      questionId: QUESTION_ID,
+      outcome: "timed_out",
+    } as const;
+    expect(announcementOf(viewOf([MESSAGE, STARTED, asked]))).toBe("The agent asks a question.");
+    expect(announcementOf(viewOf([MESSAGE, STARTED, asked, closed]))).toBe(
+      "The agent is answering.",
+    );
   });
 
   it("says how the turn ended", () => {

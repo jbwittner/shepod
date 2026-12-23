@@ -10,7 +10,7 @@ const FOLDER = "/home/node/sessions/one";
 
 describe("profileOptions", () => {
   it("leaves Claude Code's own settings without a profile", () => {
-    expect(profileOptions(undefined, FOLDER)).toStrictEqual({
+    expect(profileOptions(undefined, FOLDER, false)).toStrictEqual({
       settingSources: ["project"],
       systemPrompt: { type: "preset", preset: "claude_code" },
     });
@@ -24,7 +24,7 @@ describe("profileOptions", () => {
     };
     const profile = { settings, soul: "Be kind.", folder: "/home/node/.shepod/profile" };
 
-    expect(profileOptions(profile, FOLDER)).toStrictEqual({
+    expect(profileOptions(profile, FOLDER, false)).toStrictEqual({
       settingSources: ["project"],
       systemPrompt: {
         type: "preset",
@@ -46,7 +46,7 @@ describe("profileOptions", () => {
       folder: "/p",
     };
 
-    expect(profileOptions(profile, FOLDER)).toStrictEqual({
+    expect(profileOptions(profile, FOLDER, false)).toStrictEqual({
       settingSources: ["project"],
       systemPrompt: { type: "preset", preset: "claude_code", snapshot: false },
       plugins: [{ type: "local", path: "/p" }],
@@ -62,7 +62,7 @@ describe("profileOptions", () => {
       folder: "/p",
     };
 
-    expect(profileOptions(profile, FOLDER)).toMatchObject({
+    expect(profileOptions(profile, FOLDER, false)).toMatchObject({
       settingSources: [],
       tools: ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "Agent", "Skill"],
       strictMcpConfig: true,
@@ -74,15 +74,41 @@ describe("profileOptions", () => {
     });
   });
 
+  it("gives a read-only agent the questions, and nothing more, when it can ask", () => {
+    const settings = { ...SETTINGS, permissions: "read-only" as const };
+    const profile = { settings, soul: undefined, folder: "/p" };
+    const silent = profileOptions(profile, FOLDER, false);
+
+    expect(profileOptions(profile, FOLDER, true)).toStrictEqual({
+      ...silent,
+      tools: ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "Agent", "Skill", "AskUserQuestion"],
+    });
+    // The list of one turn does not change that of the next.
+    expect(profileOptions(profile, FOLDER, false)).toStrictEqual(silent);
+  });
+
+  it.each([true, false])(
+    "leaves every tool to an agent with every permission, whether it can ask or not (%s)",
+    (canAsk) => {
+      const profile = { settings: SETTINGS, soul: undefined, folder: "/p" };
+
+      expect(profileOptions(profile, FOLDER, canAsk)).not.toHaveProperty("tools");
+    },
+  );
+
   it("gives a read-only agent the CLAUDE.md of its folder, after SOUL.md, since it loads no settings", () => {
     const folder = temporaryHome();
     writeFileSync(join(folder, "CLAUDE.md"), "Use tabs.");
     const settings = { ...SETTINGS, permissions: "read-only" as const };
 
-    expect(profileOptions({ settings, soul: "Be kind.", folder: "/p" }, folder)).toMatchObject({
+    expect(
+      profileOptions({ settings, soul: "Be kind.", folder: "/p" }, folder, false),
+    ).toMatchObject({
       systemPrompt: { append: "Be kind.\n\nUse tabs." },
     });
-    expect(profileOptions({ settings, soul: undefined, folder: "/p" }, folder)).toMatchObject({
+    expect(
+      profileOptions({ settings, soul: undefined, folder: "/p" }, folder, false),
+    ).toMatchObject({
       systemPrompt: { append: "Use tabs." },
     });
   });
@@ -93,7 +119,7 @@ describe("profileOptions", () => {
     const settings = { ...SETTINGS, permissions: "read-only" as const };
 
     expect(
-      profileOptions({ settings, soul: undefined, folder: "/p" }, folder).systemPrompt,
+      profileOptions({ settings, soul: undefined, folder: "/p" }, folder, false).systemPrompt,
     ).not.toHaveProperty("append");
   });
 });

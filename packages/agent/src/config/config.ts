@@ -1,10 +1,11 @@
-import { AgentNameSchema } from "@jbwittner/shepod-common";
+import { AgentNameSchema, QUESTION_TIMEOUT_MAX_SECONDS } from "@jbwittner/shepod-common";
 
 /** Environment variables of the agent's configuration: names and addresses; its secrets are in secrets.ts. */
 export const AgentEnv = {
   agentName: "SHEPOD_AGENT_NAME",
   coreUrl: "SHEPOD_CORE_URL",
   httpPort: "SHEPOD_HTTP_PORT",
+  questionTimeout: "SHEPOD_QUESTION_TIMEOUT",
 } as const;
 
 /** Address of the core's WebSocket when SHEPOD_CORE_URL is not set: a core on the same machine. */
@@ -13,11 +14,29 @@ export const DEFAULT_CORE_URL = "ws://localhost:8081";
 /** Port of the agent's HTTP API when SHEPOD_HTTP_PORT is not set. */
 export const DEFAULT_HTTP_PORT = 8082;
 
+/** Seconds a question waits for the user when SHEPOD_QUESTION_TIMEOUT is not set. */
+export const DEFAULT_QUESTION_TIMEOUT_SECONDS = 300;
+
+/** Shortest time limit of a question, in seconds: less would not let the user read it. */
+export const QUESTION_TIMEOUT_MIN_SECONDS = 30;
+
+/** Value of SHEPOD_QUESTION_TIMEOUT for an agent that never asks. */
+export const NO_QUESTION = 0;
+
+/** Value of SHEPOD_QUESTION_TIMEOUT for a question that waits until an answer or a stop. */
+export const NO_TIME_LIMIT = "never";
+
+/** A whole number written with digits only, unlike what Number() accepts. */
+const DIGITS_PATTERN = /^\d+$/;
+
 /** Lowest valid TCP port number. */
 const MIN_PORT = 1;
 
 /** Highest valid TCP port number. */
 const MAX_PORT = 65535;
+
+/** Seconds a question waits for the user: NO_QUESTION when the agent never asks, or no limit. */
+export type QuestionTimeout = number | typeof NO_TIME_LIMIT;
 
 /** The agent's configuration, read once at startup. */
 export type AgentConfig = {
@@ -27,6 +46,8 @@ export type AgentConfig = {
   coreUrl: string;
   /** Port of the agent's HTTP API: /livez, /readyz, /status. */
   httpPort: number;
+  /** How long a question waits for the user; undefined when the variable is wrong. */
+  questionTimeout: QuestionTimeout | undefined;
 };
 
 /** Reads the agent's configuration from the environment; throws on an invalid name or port. */
@@ -40,8 +61,28 @@ export function readConfig(env: NodeJS.ProcessEnv): AgentConfig {
     agent: agent.data,
     coreUrl: readText(env, AgentEnv.coreUrl) ?? DEFAULT_CORE_URL,
     httpPort: readPort(env, AgentEnv.httpPort, DEFAULT_HTTP_PORT),
+    questionTimeout: readQuestionTimeout(env),
   };
   return config;
+}
+
+/** How long a question waits for the user, 300 seconds when not set; undefined for a wrong value. */
+export function readQuestionTimeout(env: NodeJS.ProcessEnv): QuestionTimeout | undefined {
+  let timeout: QuestionTimeout | undefined;
+  const text = readText(env, AgentEnv.questionTimeout);
+  if (text === undefined) {
+    timeout = DEFAULT_QUESTION_TIMEOUT_SECONDS;
+  } else if (text === NO_TIME_LIMIT) {
+    timeout = NO_TIME_LIMIT;
+  } else if (DIGITS_PATTERN.test(text)) {
+    const seconds = Number(text);
+    const isWithinLimits =
+      seconds >= QUESTION_TIMEOUT_MIN_SECONDS && seconds <= QUESTION_TIMEOUT_MAX_SECONDS;
+    if (seconds === NO_QUESTION || isWithinLimits) {
+      timeout = seconds;
+    }
+  }
+  return timeout;
 }
 
 /** The value of an environment variable; undefined when it is missing or empty. */

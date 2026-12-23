@@ -1,10 +1,9 @@
 import { z } from "zod";
 
+import { MessageTextSchema } from "./message-text.ts";
 import { MessageType } from "./message-type.ts";
 import { DigestSchema, MODEL_NAME_MAX_LENGTH } from "./profile.ts";
-
-/** Longest message a user writes. */
-export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
+import { QUESTION_ASKED_FIELDS, QUESTION_CLOSED_FIELDS } from "./questions.ts";
 
 /** Longest text of one event. */
 export const EVENT_TEXT_MAX_LENGTH = 16_000;
@@ -20,9 +19,6 @@ export const TOOL_SUMMARY_MAX_LENGTH = 200;
 
 /** Longest explanation of a failed turn. */
 export const FAILURE_MESSAGE_MAX_LENGTH = 2_000;
-
-/** A user's message: kept as written, but it must hold more than spaces. */
-export const MessageTextSchema = z.string().max(MESSAGE_TEXT_MAX_LENGTH).regex(/\S/);
 
 /** A piece of the agent's answer: spaces and line breaks alone are part of it. */
 export const EventTextSchema = z.string().max(EVENT_TEXT_MAX_LENGTH);
@@ -60,6 +56,8 @@ export const AgentEventKind = {
   contextLost: "context_lost",
   /** The model that answers, once at the start of the turn, then each time it changes. */
   modelUsed: "model_used",
+  questionAsked: "question_asked",
+  questionClosed: "question_closed",
   completed: "completed",
   stopped: "stopped",
   failed: "failed",
@@ -72,6 +70,8 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal(AgentEventKind.toolFinished), ...TOOL_FINISHED_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.contextLost) }),
   z.strictObject({ kind: z.literal(AgentEventKind.modelUsed), ...MODEL_USED_FIELDS }),
+  z.strictObject({ kind: z.literal(AgentEventKind.questionAsked), ...QUESTION_ASKED_FIELDS }),
+  z.strictObject({ kind: z.literal(AgentEventKind.questionClosed), ...QUESTION_CLOSED_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.completed) }),
   z.strictObject({ kind: z.literal(AgentEventKind.stopped) }),
   z.strictObject({ kind: z.literal(AgentEventKind.failed), message: FailureMessageSchema }),

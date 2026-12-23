@@ -9,6 +9,7 @@ import { PassThrough } from "node:stream";
 
 import type {
   Options,
+  PermissionResult,
   Query,
   SDKMessage,
   SDKSessionInfo,
@@ -23,6 +24,8 @@ import {
   MessageType,
   type ProfileFile,
   PROTOCOL_VERSION,
+  type Question,
+  type QuestionAnswer,
   type TurnEvent,
   TurnEventSchema,
   type TurnStart,
@@ -37,7 +40,14 @@ import { CoreConnection, type CoreConnectionOptions } from "../src/core-connecti
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
+import type { QuestionResult } from "../src/turns/question-desk.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
+
+/**
+ * Where the test servers listen, as the tests connect there: on every address, macOS may give a port
+ * that another program holds on this one, and that program answers. The reverse was never seen.
+ */
+const LOOPBACK = "127.0.0.1";
 
 /** The status a test agent "demo" gives, connected to the core. */
 export const DEMO_STATUS: AgentStatus = {
@@ -67,7 +77,6 @@ export async function startAgent(
     abortOnError: false,
   });
   prepareApp(app);
-  // On every address, like the servers of the other modules: on one alone, it could take their port.
   await app.listen(0);
   const url = await app.getUrl();
   return { url, app, close: (): Promise<void> => app.close() };
@@ -126,7 +135,7 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(0, resolve);
+    server.listen(0, LOOPBACK, resolve);
   });
   const { port } = server.address() as AddressInfo;
 
@@ -304,6 +313,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     home,
     profiles,
     missing: () => [],
+    questionTimeout: 300,
     send: (event) => {
       // Every event must be one the core accepts, whatever the test is about.
       sent.push(TurnEventSchema.parse(event));
@@ -317,6 +327,53 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
   }
 
   return { runner, driver, home, profiles, sent, eventsOf };
+}
+
+/** A question with two choices, that a driver may ask. */
+export const QUESTION: Question = {
+  question: "Which database?",
+  header: "Database",
+  isMultiple: false,
+  options: [
+    { label: "Postgres", description: "A server" },
+    { label: "SQLite", description: "A file" },
+  ],
+};
+
+/** Another question, to tell two of them apart. */
+export const NEXT_QUESTION: Question = { ...QUESTION, question: "Which port?", header: "Port" };
+
+/** The core gives the user's reply to this question of a turn. */
+export function questionAnswer(turn: TurnStart, questionId: string): QuestionAnswer {
+  const reply: QuestionAnswer["reply"] = { kind: "choices", choices: [[1]] };
+  return { type: MessageType.questionAnswer, turnId: turn.turnId, questionId, reply };
+}
+
+/** Makes this fake driver ask QUESTION during its turn, and gives the result to come. */
+export function askQuestion(run: FakeRun | undefined): Promise<QuestionResult> {
+  if (run?.turn.ask === undefined) {
+    throw new Error("this driver cannot ask");
+  }
+  return run.turn.ask([QUESTION], run.signal);
+}
+
+/** A report that keeps the questions asked in this list, and throws when one is closed. */
+export function reportOnlyAsked(events: AgentEvent[]): (event: AgentEvent) => void {
+  return (event) => {
+    if (event.kind === "question_closed") {
+      throw new RangeError("secret reason");
+    }
+    events.push(event);
+  };
+}
+
+/** The identifier of the last question asked among these events; throws when there is none. */
+export function lastQuestionId(events: AgentEvent[]): string {
+  const asked = events.findLast((event) => event.kind === "question_asked");
+  if (asked === undefined) {
+    throw new Error("no question was asked");
+  }
+  return asked.questionId;
 }
 
 /** Lets everything that waits for no delay happen; needs fake timers. */
@@ -379,11 +436,31 @@ export function resultMessage(overrides: Record<string, unknown> = {}): SDKMessa
   });
 }
 
+/** The input of Claude's tool that asks the user. */
+export const CLAUDE_QUESTION: Record<string, unknown> = {
+  questions: [
+    {
+      question: "Which database?",
+      header: "Database",
+      multiSelect: false,
+      options: [
+        { label: "Postgres", description: "A server" },
+        { label: "SQLite", description: "A file" },
+      ],
+    },
+  ],
+};
+
 /** What the fake Claude SDK does during a query. */
 export type ClaudeScript = {
   messages: SDKMessage[];
   /** Waits for interrupt() or an abort before the message at this position. */
   holdBefore?: number;
+  /**
+   * Asks CLAUDE_QUESTION when the message at this position is there, but not read yet, as the real
+   * SDK may; the answer is awaited before the next message that is not Claude's.
+   */
+  askBefore?: number;
   /** What interrupt() does; by default it lets the held messages go on. */
   interrupt?: "works" | "hangs" | "rejects";
   /** Thrown after the messages; by default an error result makes the SDK throw, as the real one. */
@@ -404,6 +481,8 @@ export type ClaudeCall = {
   /** Whether the input was open at the result, as interrupt() needs until then. */
   wasInputOpenAtResult: boolean | undefined;
   interruptCount: number;
+  /** What the driver answered to the question; undefined until then. */
+  permission: PermissionResult | null | undefined;
   /** Whether the query ended by itself, was closed or was left. */
   hasEnded: boolean;
 };
@@ -449,6 +528,7 @@ export class FakeClaudeSdk {
       isInputOpen: true,
       wasInputOpenAtResult: undefined,
       interruptCount: 0,
+      permission: undefined,
       hasEnded: false,
     };
     this.calls.push(call);
@@ -469,13 +549,30 @@ export class FakeClaudeSdk {
       inputEnd.resolve(undefined);
     }
 
+    /** Asks the question to the driver, if it can be asked, and keeps its answer. */
+    async function askQuestion(): Promise<void> {
+      call.permission = await options.canUseTool?.("AskUserQuestion", CLAUDE_QUESTION, {
+        signal: new AbortController().signal,
+        toolUseID: "tool-1",
+        requestId: "request-1",
+      });
+    }
+
     /** Gives the messages, then ends as the real SDK does. */
     async function* replay(): AsyncGenerator<SDKMessage> {
       try {
         let thrown = script.thrown;
+        let answered: Promise<void> | undefined;
         for (const [index, message] of script.messages.entries()) {
           if (index === script.holdBefore) {
             await Promise.race([interrupted.promise, aborted.promise]);
+          }
+          if (index === script.askBefore) {
+            answered = askQuestion();
+          }
+          const isFromClaude = message.type === "stream_event" || message.type === "assistant";
+          if (!isFromClaude) {
+            await answered;
           }
           if (signal?.aborted === true) {
             throw new Error(ABORTED_MESSAGE);

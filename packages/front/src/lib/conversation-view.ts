@@ -1,4 +1,12 @@
-import { type ConversationEvent, ConversationEventKind } from "@jbwittner/shepod-common";
+import {
+  type ConversationEvent,
+  ConversationEventKind,
+  type Question,
+  QuestionOutcome,
+  type QuestionReply,
+} from "@jbwittner/shepod-common";
+
+import { MILLISECONDS_PER_SECOND } from "./remaining-time.ts";
 
 /** States of a turn as the page shows it. */
 export const TurnState = {
@@ -13,7 +21,18 @@ export const TurnState = {
 export type TurnStateValue = (typeof TurnState)[keyof typeof TurnState];
 
 /** Kinds of the blocks of an answer. */
-export const BlockKind = { text: "text", tool: "tool", contextLost: "context_lost" } as const;
+export const BlockKind = {
+  text: "text",
+  tool: "tool",
+  contextLost: "context_lost",
+  question: "question",
+} as const;
+
+/** States of a question: open, then how it ended. */
+export const QuestionState = { open: "open", ...QuestionOutcome } as const;
+
+/** One of the values of QuestionState. */
+export type QuestionStateValue = (typeof QuestionState)[keyof typeof QuestionState];
 
 /** States of a tool the agent uses. */
 export const ToolState = { running: "running", done: "done", failed: "failed" } as const;
@@ -21,7 +40,7 @@ export const ToolState = { running: "running", done: "done", failed: "failed" } 
 /** One of the values of ToolState. */
 export type ToolStateValue = (typeof ToolState)[keyof typeof ToolState];
 
-/** A piece of an answer: a text, a tool, or the notice that the agent forgot the conversation. */
+/** A piece of an answer: a text, a tool, a question, or the notice that the agent forgot it all. */
 export type TurnBlock =
   | { kind: typeof BlockKind.text; text: string }
   | {
@@ -31,7 +50,19 @@ export type TurnBlock =
       summary: string;
       state: ToolStateValue;
     }
-  | { kind: typeof BlockKind.contextLost };
+  | { kind: typeof BlockKind.contextLost }
+  | {
+      kind: typeof BlockKind.question;
+      questionId: string;
+      questions: Question[];
+      /** When the wait ends, in milliseconds, to display only; absent without a limit. */
+      endsAt?: number;
+      state: QuestionStateValue;
+      reply?: QuestionReply;
+    };
+
+/** The block of a question the agent asked. */
+export type QuestionBlock = Extract<TurnBlock, { kind: typeof BlockKind.question }>;
 
 /** A user's message and its answer so far; error is set when the turn failed. */
 export type TurnView = {
@@ -106,6 +137,20 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
     updated = { ...turn, blocks: finishTools(turn.blocks, state, event.toolUseId) };
   } else if (event.kind === ConversationEventKind.contextLost) {
     updated = { ...turn, blocks: [...turn.blocks, { kind: BlockKind.contextLost }] };
+  } else if (event.kind === ConversationEventKind.questionAsked) {
+    const question: QuestionBlock = {
+      kind: BlockKind.question,
+      questionId: event.questionId,
+      questions: event.questions,
+      state: QuestionState.open,
+    };
+    if (event.timeoutSeconds !== undefined) {
+      question.endsAt = Date.parse(event.at) + event.timeoutSeconds * MILLISECONDS_PER_SECOND;
+    }
+    updated = { ...turn, blocks: [...turn.blocks, question] };
+  } else if (event.kind === ConversationEventKind.questionClosed) {
+    const { outcome, questionId, reply } = event;
+    updated = { ...turn, blocks: closeQuestions(turn.blocks, outcome, questionId, reply) };
   } else if (event.kind === ConversationEventKind.modelUsed) {
     if (!turn.models.includes(event.model)) {
       updated = { ...turn, models: [...turn.models, event.model] };
@@ -120,9 +165,10 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
   return updated;
 }
 
-/** The turn once it ended in this state: a tool that never finished shows as failed. */
+/** The turn once it ended in this state: an unfinished tool failed, an open question is cancelled. */
 function endTurn(turn: TurnView, state: TurnStateValue): TurnView {
-  return { ...turn, state, blocks: finishTools(turn.blocks, ToolState.failed) };
+  const tools = finishTools(turn.blocks, ToolState.failed);
+  return { ...turn, state, blocks: closeQuestions(tools, QuestionState.cancelled) };
 }
 
 /** The blocks once the running tools have this state: the tool with this id, or all of them without an id. */
@@ -139,24 +185,84 @@ function finishTools(blocks: TurnBlock[], state: ToolStateValue, toolUseId?: str
   });
 }
 
+/** The blocks once the open question of this id, or every open one, ended so; a reply only if answered. */
+function closeQuestions(
+  blocks: TurnBlock[],
+  outcome: QuestionStateValue,
+  questionId?: string,
+  reply?: QuestionReply,
+): TurnBlock[] {
+  return blocks.map((block) => {
+    let closed = block;
+    if (block.kind === BlockKind.question && block.state === QuestionState.open) {
+      const isConcerned = questionId === undefined || block.questionId === questionId;
+      if (isConcerned) {
+        const question: QuestionBlock = { ...block, state: outcome };
+        const isAnswered = outcome === QuestionState.answered;
+        if (isAnswered && reply !== undefined) {
+          question.reply = reply;
+        }
+        closed = question;
+      }
+    }
+    return closed;
+  });
+}
+
 /** The turn in progress, the one "Stop the turn" ends; undefined when none runs. */
 export function runningTurn(view: ConversationView): TurnView | undefined {
   return view.turns.find((turn) => turn.state === TurnState.running);
 }
 
-/** Whether a turn started or ended between these views, even both; a message that waits does not count. */
+/** The question the running turn waits on; undefined when there is none. */
+export function openQuestion(
+  view: ConversationView,
+): { turnId: string; block: QuestionBlock } | undefined {
+  let open: { turnId: string; block: QuestionBlock } | undefined;
+  const turn = runningTurn(view);
+  if (turn !== undefined) {
+    for (const block of turn.blocks) {
+      if (block.kind === BlockKind.question && block.state === QuestionState.open) {
+        open = { turnId: turn.turnId, block };
+      }
+    }
+  }
+  return open;
+}
+
+/**
+ * Whether a turn started or ended between these views, or a question opened or closed, even both; a
+ * message that waits does not count.
+ */
 export function isTurnChanged(before: ConversationView, after: ConversationView): boolean {
-  // Turns are only ever added at the end: a turn has the same place in both views.
-  return after.turns.some(
-    (turn, index) => turn.state !== TurnState.waiting && turn.state !== before.turns[index]?.state,
-  );
+  // Turns and blocks are only ever added at the end: each has the same place in both views.
+  return after.turns.some((turn, index) => {
+    const previous = before.turns.at(index);
+    const hasNewState = turn.state !== TurnState.waiting && turn.state !== previous?.state;
+    const hasNewQuestionState = turn.blocks.some((block, position) => {
+      const earlier = previous?.blocks.at(position);
+      return block.kind === BlockKind.question && block.state !== questionStateOf(earlier);
+    });
+    return hasNewState || hasNewQuestionState;
+  });
+}
+
+/** The state of the question this block shows; undefined when there is no block, or another kind. */
+function questionStateOf(block: TurnBlock | undefined): QuestionStateValue | undefined {
+  let state: QuestionStateValue | undefined;
+  if (block?.kind === BlockKind.question) {
+    state = block.state;
+  }
+  return state;
 }
 
 /** How the last turn that started goes, for a screen reader; empty before the first one. */
 export function announcementOf(view: ConversationView): string {
   let text = "";
   const last = view.turns.findLast((turn) => turn.state !== TurnState.waiting);
-  if (last?.state === TurnState.running) {
+  if (openQuestion(view) !== undefined) {
+    text = "The agent asks a question.";
+  } else if (last?.state === TurnState.running) {
     text = "The agent is answering.";
   } else if (last?.state === TurnState.completed) {
     text = "The answer is complete.";

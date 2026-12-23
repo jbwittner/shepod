@@ -4,6 +4,7 @@ import {
   type Conversation,
   type ConversationEvent,
   ConversationEventSchema,
+  type Question,
 } from "@jbwittner/shepod-common";
 
 import {
@@ -234,5 +235,23 @@ export function profileOf(name: string, soul: string): AgentProfile {
     soul,
     skills: [],
     subagents: [],
+  };
+}
+
+/** Identifiers of the question of the tests, and of the one asked after it. */
+export const QUESTION_ID = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0003";
+export const NEXT_QUESTION_ID = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0004";
+
+/** A question with one choice to take among "Red" and "Blue", with these fields instead. */
+export function questionOf(fields: Partial<Question> = {}): Question {
+  return {
+    question: "Which color?",
+    header: "Color",
+    isMultiple: false,
+    options: [
+      { label: "Red", description: "Warm" },
+      { label: "Blue", description: "Cold" },
+    ],
+    ...fields,
   };
 }

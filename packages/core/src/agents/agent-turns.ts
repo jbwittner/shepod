@@ -7,6 +7,7 @@ import {
   log,
   MessageType,
   PROFILES_PROTOCOL_VERSION,
+  type QuestionAnswer,
   type TurnEvent,
 } from "@jbwittner/shepod-common";
 
@@ -125,16 +126,40 @@ export class AgentTurns implements TurnGateway {
 
   /** Asks the agent to stop this turn; does nothing when its connection does not run it. */
   stop(agent: string, turnId: string): void {
-    const given = this.#turns.get(turnId);
-    const isRunByAgent = given !== undefined && given.connection === this.#registry.find(agent);
-    if (isRunByAgent) {
+    const connection = this.#connectionRunning(agent, turnId);
+    if (connection !== undefined) {
       try {
-        given.connection.send({ type: MessageType.turnStop, turnId });
+        connection.send({ type: MessageType.turnStop, turnId });
       } catch {
         // The connection is closing: its turns are then lost, which ends this one too.
         log("warn", "a stop could not be sent to its agent", { agent, turnId });
       }
     }
+  }
+
+  /** Sends the user's answer to the agent; false when its connection does not run the turn, or is closing. */
+  answer(agent: string, message: QuestionAnswer): boolean {
+    let isSent = false;
+    const { turnId } = message;
+    const connection = this.#connectionRunning(agent, turnId);
+    if (connection !== undefined) {
+      try {
+        connection.send(message);
+        isSent = true;
+      } catch {
+        log("warn", "an answer could not be sent to its agent", { agent, turnId });
+      }
+    }
+    return isSent;
+  }
+
+  /** The agent's connection if it runs this turn; undefined when the turn is unknown or on a former one. */
+  #connectionRunning(agent: string, turnId: string): AgentConnection | undefined {
+    let connection = this.#registry.find(agent);
+    if (this.#turns.get(turnId)?.connection !== connection) {
+      connection = undefined;
+    }
+    return connection;
   }
 
   /** Gives an event to its turn's listener, unless the turn has ended or runs on another connection. */

@@ -4,6 +4,7 @@ import {
   AgentState,
   type AgentSummary,
   log,
+  type QuestionAnswer,
   StandardCloseCode,
   type TurnConfiguration,
   type TurnStop,
@@ -22,7 +23,7 @@ export type AgentConnection = {
   /** What the agent lacks to work, by name; empty when it can take turns. */
   missing: string[];
   /** Sends a turn's message to the agent, after its configuration if this changed; throws when the socket is not open. */
-  send(message: ConfiguredTurn | TurnStop): void;
+  send(message: ConfiguredTurn | TurnStop | QuestionAnswer): void;
   /** Sends this configuration to the agent, unless it has it already; throws when the socket is not open. */
   configure(configuration: TurnConfiguration): void;
   close(code: number, reason: string): void;

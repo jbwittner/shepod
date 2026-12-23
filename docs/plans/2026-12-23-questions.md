@@ -64,6 +64,7 @@ The Codex driver; the mockup's page of everything that waits for the user, and i
 - `Question = { question: string; header: string; isMultiple: boolean; options: { label: string; description: string }[] }`, from `QuestionSchema`. Bounds: question 2,000 characters, header 64, label 200, description 1,000; 0 to 10 options.
 - `QUESTIONS_MAX = 4`, `OPTIONS_MAX = 10`, `QUESTION_TIMEOUT_MAX_SECONDS = 86_400`, and one constant for each length.
 - `ReplyKind = { choices: "choices", message: "message" }`; `QuestionReply = { kind: "choices"; choices: string[][] } | { kind: "message"; text: string }`: the labels chosen for each question, in order, or an ordinary message (`MessageTextSchema`). `choices` holds 1 to 4 lists of 1 to 10 labels, of 200 characters at most.
+  - _Since the architecture review, a reply names its choices by position, from 0 (`choices: number[][]`), no longer by label._
 - `QuestionOutcome = { answered: "answered", timedOut: "timed_out", cancelled: "cancelled" }`.
 - `QUESTION_ASKED_FIELDS = { questionId: z.uuid(), questions, timeoutSeconds? }` and `QUESTION_CLOSED_FIELDS = { questionId, outcome, reply? }`, shared by both contracts like `TOOL_STARTED_FIELDS`. `timeoutSeconds` is absent for `never`; `reply` is there only when answered.
 - `AgentEventKind.questionAsked = "question_asked"` and `.questionClosed = "question_closed"`, with the same names in `ConversationEventKind`.

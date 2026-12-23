@@ -11,6 +11,7 @@ import {
   log,
   MessageType,
   PROTOCOL_VERSION,
+  type QuestionAnswer,
   readBearerToken,
   StandardCloseCode,
   type TurnConfiguration,
@@ -208,7 +209,9 @@ function answerHello(
     const sender = new ConfigurationSender(hello.data.knownContents ?? []);
 
     /** Sends this message; throws when the socket is not open, since ws would drop it in silence. */
-    function sendMessage(message: ConfigurationMessage | TurnStart | TurnStop): void {
+    function sendMessage(
+      message: ConfigurationMessage | TurnStart | TurnStop | QuestionAnswer,
+    ): void {
       assertOpen(ws);
       ws.send(JSON.stringify(message));
     }
@@ -233,7 +236,7 @@ function answerHello(
       configure: (configuration: TurnConfiguration): void => {
         sendConfiguration(configuration);
       },
-      send: (message: ConfiguredTurn | TurnStop): void => {
+      send: (message: ConfiguredTurn | TurnStop | QuestionAnswer): void => {
         if (message.type === MessageType.turnStart) {
           const { configuration, ...turn } = message;
           const start: TurnStart = turn;

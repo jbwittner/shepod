@@ -33,6 +33,23 @@ A stopped turn stays in the conversation, and a failed one says why. You can wri
 
 ![Conversation with a stopped turn, then a failed one and its reason](images/interface/stopped-and-failed.png)
 
+## Answer a question
+
+An agent can ask you a question in the middle of a turn. An amber card then appears above the message bar, with the choices and the time left:
+
+- one question with one choice to take: click it, or press its number when you are not writing;
+- several questions, or several choices to take: select them, then press "Send these choices";
+- or write your answer in the message bar, and press "Answer": only the text is sent, not the choices you selected.
+
+The conversation keeps the question, its choices and your answer. If nobody answers in time, the agent decides alone and the conversation says so. How long an agent waits is set with [`SHEPOD_QUESTION_TIMEOUT`](configuration.md).
+
+In the sidebar, a conversation that waits for your answer is amber, and stays visible even when the conversations of its agent are hidden. On a phone, where the sidebar is closed, the menu button has an amber dot.
+
+**If you answer too late:**
+
+- once the page knows that the wait is over, the card is gone and the button of the bar is "Send" again: what you wrote leaves as an ordinary message;
+- an answer sent just as the wait ends is refused, and the page says so. What you wrote stays in the message bar, to be sent as an ordinary message.
+
 ## Configuration
 
 The "Configuration" page shows what your agents receive from [your Git repository](profiles.md). It is read-only: change the repository, and the change applies from the next message. "Fetch" reads the repository at once.

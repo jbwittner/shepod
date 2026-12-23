@@ -183,6 +183,16 @@ describe("translate", () => {
     expect(translate(toolUse(name, input))).toMatchObject([{ kind: "tool_started", summary }]);
   });
 
+  it("does not show the tool that asks the user, which the question replaces", () => {
+    const message = assistantMessage([
+      { type: "tool_use", id: "tool-1", name: "AskUserQuestion", input: { questions: [] } },
+      { type: "tool_use", id: "tool-2", name: "Bash", input: { command: "ls" } },
+    ]);
+    expect(translate(message)).toEqual([
+      { kind: "tool_started", toolUseId: "tool-2", name: "Bash", summary: "ls" },
+    ]);
+  });
+
   it("writes a summary on one line, without control characters", () => {
     const input = { command: "  echo a \\\n\t&& echo \u001b[31mb\n" };
     expect(translate(toolUse("Bash", input))).toMatchObject([

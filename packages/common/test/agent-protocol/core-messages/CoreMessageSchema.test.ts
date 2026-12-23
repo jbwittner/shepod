@@ -14,6 +14,12 @@ const messages: CoreMessage[] = [
     hasHistory: true,
   },
   { type: "turn_stop", turnId },
+  {
+    type: "question_answer",
+    turnId,
+    questionId: "5b1c8e0e-8a0e-4a34-9d0b-0b8c6f6f2d11",
+    reply: { kind: "message", text: "Postgres" },
+  },
 ];
 
 describe("CoreMessageSchema", () => {

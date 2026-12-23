@@ -7,6 +7,7 @@ import { listComponents, missingComponents } from "./claude-components.ts";
 import { claudeEnvironment } from "./claude-environment.ts";
 import { START_FAILURE_PREFIX } from "./claude-messages.ts";
 import { profileOptions } from "./claude-profile.ts";
+import { askUser, disallowedTools } from "./claude-questions.ts";
 
 /**
  * Longest wait for Claude to end by itself, once interrupted or once it gave its result, before its
@@ -19,18 +20,6 @@ const NO_RESULT_MESSAGE = "Claude Code ended without finishing its answer.";
 
 /** Start of what the user reads when Claude Code left out a skill or a sub-agent; their names follow. */
 const NOT_LOADED_MESSAGE = "Claude Code did not load a part of the profile";
-
-/**
- * Tools whose use would come to nothing: nobody can answer Claude's questions yet, and the others
- * promise work after the turn, when Claude's process has ended.
- */
-export const DISALLOWED_TOOLS: string[] = [
-  "AskUserQuestion",
-  "Monitor",
-  "Workflow",
-  "CronCreate",
-  "ScheduleWakeup",
-];
 
 /** What the driver needs: the owner's token, the environment to pass on, and the SDK. */
 export type ClaudeDriverOptions = {
@@ -56,7 +45,8 @@ export class ClaudeDriver implements AgentDriver {
    */
   async *runTurn(turn: DriverTurn, signal: AbortSignal): AsyncGenerator<AgentEvent> {
     const { token, environment, sdk } = this.#options;
-    const { profile } = turn;
+    const { profile, ask } = turn;
+    const canAsk = ask !== undefined;
     const answer = new ClaudeAnswer(token);
     const abortController = new AbortController();
     const input = Promise.withResolvers<undefined>();
@@ -92,16 +82,20 @@ export class ClaudeDriver implements AgentDriver {
       }
       if (!signal.aborted) {
         const options: ClaudeSdk.Options = {
-          ...profileOptions(profile, turn.folder),
+          ...profileOptions(profile, turn.folder, canAsk),
           // The agent's container is the boundary: nobody could answer a permission request.
           permissionMode: "bypassPermissions",
           allowDangerouslySkipPermissions: true,
-          disallowedTools: DISALLOWED_TOOLS,
+          disallowedTools: disallowedTools(canAsk),
           includePartialMessages: true,
           cwd: turn.folder,
           env: claudeEnvironment(environment, token),
           abortController,
         };
+        if (ask !== undefined) {
+          // Called although the permissions are bypassed: for a question, and a few dangerous commands.
+          options.canUseTool = askUser(ask, token);
+        }
         // A session exists even after a first turn that was stopped: its id is then refused as new.
         if (session === undefined) {
           options.sessionId = turn.conversationId;
