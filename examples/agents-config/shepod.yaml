@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jbwittner/shepod/main/schemas/shepod.v2.schema.json
 # Which profile and which skills each agent uses. Every agent of the installation must be listed.
 version: 2
 agents:

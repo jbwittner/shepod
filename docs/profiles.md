@@ -131,6 +131,12 @@ Follow Conventional Commits: `<type>: <what changes for the user>`.
 
 Claude chooses a skill from its `description`: **say when to use it**, not what it contains.
 
+## In your editor
+
+The first line of each YAML file of the example names its [JSON Schema](../schemas/). Keep it: an editor that reads it, such as VS Code with the YAML extension, completes the settings and marks an unknown one or a wrong value before you commit.
+
+**The core remains the only judge.** A file without any mark can still be refused: the schemas see neither a missing folder, nor a path that leaves the repository, nor the number of agents, nor the headers of the skills and sub-agents. The "Configuration" page says why.
+
 ## From version 1
 
 Version 1 named the provider and the model in each `profile.yaml`. The core now reads version 2 only:

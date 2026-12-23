@@ -20,7 +20,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "dev": "node --env-file-if-exists=dev.env --import ../../scripts/register-swc.ts --conditions=source --watch src/main.ts",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "schemas": "node --conditions=source scripts/write-schemas.ts"
   },
   "dependencies": {
     "@jbwittner/shepod-common": "workspace:*",

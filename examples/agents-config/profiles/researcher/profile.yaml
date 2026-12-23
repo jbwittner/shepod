@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jbwittner/shepod/main/schemas/profile.v2.schema.json
 description: Compares options and cites its sources
 effort: medium
 maxTurns: 60

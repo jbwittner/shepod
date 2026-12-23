@@ -77,13 +77,13 @@ const PreviousRootFileSchema = z.object({ version: z.literal(PREVIOUS_ROOT_FILE_
 const RootVersionSchema = z.object({ version: z.literal(ROOT_FILE_VERSION) });
 
 /** shepod.yaml, whose agents are checked one by one: a wrong entry only concerns its own. */
-const RootFileSchema = z.strictObject({
+export const RootFileSchema = z.strictObject({
   version: z.literal(ROOT_FILE_VERSION),
   agents: z.record(z.string(), z.unknown()),
 });
 
 /** The entry of an agent in shepod.yaml. */
-const AgentEntrySchema = z.strictObject({
+export const AgentEntrySchema = z.strictObject({
   profile: z.string().min(1).max(PROFILE_PATH_MAX_LENGTH),
   skills: z
     .array(z.string().min(1).max(PROFILE_PATH_MAX_LENGTH))

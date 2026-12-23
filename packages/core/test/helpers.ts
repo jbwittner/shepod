@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -1418,3 +1418,17 @@ export function readyConfiguration(service: ConfigurationService): {
   }
   return { configuration: resolved.configuration };
 }
+
+/** A JSON Schema committed in schemas/, parsed; undefined when missing, to fail with the message. */
+export function readCommittedSchema(fileName: string): unknown {
+  const url = new URL(`../../../schemas/${fileName}`, import.meta.url);
+  let schema: unknown;
+  if (existsSync(url)) {
+    schema = JSON.parse(readFileSync(url, "utf8"));
+  }
+  return schema;
+}
+
+/** What the failure of a comparison with a committed JSON Schema tells to do. */
+export const OUTDATED_SCHEMA_MESSAGE =
+  "run `pnpm --filter @jbwittner/shepod-core schemas`, then `pnpm format`";
