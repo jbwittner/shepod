@@ -39,7 +39,7 @@ docker compose up -d
 
 - **The token** only needs to read this repository. On GitHub: a fine-grained token, with "Contents: Read-only". A public repository needs none.
 - **Another branch** than `main`: `SHEPOD_CONFIG_REPOSITORY_BRANCH`.
-- **An older installation:** [update it](installation.md#stop-update-remove) first. An agent that is too old shows "needs updating".
+- **An older installation:** [update it](installation.md#stop-update-remove) first. The core refuses an agent that is too old, which then shows as "offline".
 
 The "Configuration" page has two tabs:
 
