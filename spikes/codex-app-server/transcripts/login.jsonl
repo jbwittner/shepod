@@ -1,0 +1,31 @@
+{"direction":"sent","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"shepod-codex-prototype","title":null,"version":"0.0.0"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"direction":"received","message":{"id":1,"result":{"userAgent":"shepod-codex-prototype/0.179.0 (Debian 13.0.0; aarch64) unknown (shepod-codex-prototype; 0.0.0)","codexHome":"/tmp/codex-key-pdxR66","platformFamily":"unix","platformOs":"linux"}}}
+{"direction":"sent","message":{"method":"initialized"}}
+{"direction":"sent","message":{"id":2,"method":"account/read","params":{"refreshToken":"<redacted>"}}}
+{"direction":"received","message":{"method":"configWarning","params":{"summary":"Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.","details":null},"emittedAtMs":1797983612099}}
+{"direction":"received","message":{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"4a1a3c0bf802","installationId":"<redacted>","environmentId":null},"emittedAtMs":1797983612099}}
+{"direction":"received","message":{"id":2,"result":{"account":null,"userId":null,"requiresOpenaiAuth":true,"workspaceRouting":null}}}
+{"direction":"sent","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"shepod-codex-prototype","title":null,"version":"0.0.0"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"direction":"received","message":{"id":1,"result":{"userAgent":"shepod-codex-prototype/0.179.0 (Debian 13.0.0; aarch64) unknown (shepod-codex-prototype; 0.0.0)","codexHome":"/tmp/codex-key-ZVMGhr","platformFamily":"unix","platformOs":"linux"}}}
+{"direction":"sent","message":{"method":"initialized"}}
+{"direction":"sent","message":{"id":2,"method":"account/read","params":{"refreshToken":"<redacted>"}}}
+{"direction":"received","message":{"method":"configWarning","params":{"summary":"Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.","details":null},"emittedAtMs":1797983612186}}
+{"direction":"received","message":{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"4a1a3c0bf802","installationId":"<redacted>","environmentId":null},"emittedAtMs":1797983612186}}
+{"direction":"received","message":{"id":2,"result":{"account":{"type":"apiKey"},"userId":null,"requiresOpenaiAuth":true,"workspaceRouting":null}}}
+{"direction":"sent","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"shepod-codex-prototype","title":null,"version":"0.0.0"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"direction":"received","message":{"id":1,"result":{"userAgent":"shepod-codex-prototype/0.179.0 (Debian 13.0.0; aarch64) unknown (shepod-codex-prototype; 0.0.0)","codexHome":"/home/node/.codex","platformFamily":"unix","platformOs":"linux"}}}
+{"direction":"sent","message":{"method":"initialized"}}
+{"direction":"sent","message":{"id":2,"method":"account/read","params":{"refreshToken":"<redacted>"}}}
+{"direction":"received","message":{"method":"configWarning","params":{"summary":"Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.","details":null},"emittedAtMs":1797983612255}}
+{"direction":"received","message":{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"4a1a3c0bf802","installationId":"<redacted>","environmentId":null},"emittedAtMs":1797983612255}}
+{"direction":"received","message":{"id":2,"result":{"account":null,"userId":null,"requiresOpenaiAuth":true,"workspaceRouting":null}}}
+{"direction":"sent","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"shepod-codex-prototype","title":null,"version":"0.0.0"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"direction":"received","message":{"id":1,"result":{"userAgent":"shepod-codex-prototype/0.179.0 (Debian 13.0.0; aarch64) unknown (shepod-codex-prototype; 0.0.0)","codexHome":"/home/node/.codex","platformFamily":"unix","platformOs":"linux"}}}
+{"direction":"sent","message":{"method":"initialized"}}
+{"direction":"sent","message":{"id":2,"method":"account/read","params":{"refreshToken":"<redacted>"}}}
+{"direction":"received","message":{"method":"configWarning","params":{"summary":"Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.","details":null},"emittedAtMs":1797983700565}}
+{"direction":"received","message":{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"4a1a3c0bf802","installationId":"<redacted>","environmentId":null},"emittedAtMs":1797983700565}}
+{"direction":"received","message":{"method":"account/updated","params":{"authMode":"chatgpt","planType":null,"reason":"workspaceRoutingReady"},"emittedAtMs":1797983702014}}
+{"direction":"received","message":{"id":2,"result":{"account":{"type":"chatgpt","email":"<redacted>","planType":null,"workspaceName":"<redacted>"},"userId":"<redacted>","requiresOpenaiAuth":true,"workspaceRouting":{"chatgptAccountId":"<redacted>","backendOrigin":"<redacted>","accountRoutingOverride":"<redacted>"}}}}
+{"direction":"sent","message":{"id":3,"method":"account/read","params":{"refreshToken":"<redacted>"}}}
+{"direction":"received","message":{"id":3,"result":{"account":{"type":"chatgpt","email":"<redacted>","planType":null,"workspaceName":"<redacted>"},"userId":"<redacted>","requiresOpenaiAuth":true,"workspaceRouting":{"chatgptAccountId":"<redacted>","backendOrigin":"<redacted>","accountRoutingOverride":"<redacted>"}}}}

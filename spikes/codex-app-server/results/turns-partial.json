@@ -1,0 +1,140 @@
+[
+  {
+    "name": "partial run",
+    "verdict": "note",
+    "detail": {
+      "meaning": "a run of these checks only: the full results are in another file",
+      "names": ["question"],
+      "added": []
+    }
+  },
+  {
+    "name": "account",
+    "verdict": "note",
+    "detail": {
+      "type": "chatgpt"
+    }
+  },
+  {
+    "name": "models",
+    "verdict": "note",
+    "detail": {
+      "used": {
+        "model": "gpt-6.3-astra",
+        "effort": "low"
+      },
+      "offered": [
+        {
+          "model": "gpt-6.3-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6.2-sol",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6.1-terra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6-sol",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6-luna",
+          "efforts": ["low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "model": "gpt-5.6-luna",
+          "efforts": ["low", "medium", "high", "xhigh", "max"]
+        }
+      ]
+    }
+  },
+  {
+    "name": "question",
+    "verdict": "ok",
+    "detail": {
+      "askedBy": ["agentMessage with `questions`, delivery async"],
+      "answeredBy": ["turn/steer"],
+      "hasBlue": true,
+      "requests": [],
+      "unreadableRequests": 0,
+      "asyncQuestions": 1,
+      "steerError": null,
+      "deliveredAfterMs": 23,
+      "sleepsBeforeAnswer": 0,
+      "sleepsAfterAnswer": 0,
+      "interruptedBecause": null,
+      "status": "completed",
+      "itemTypes": [
+        "userMessage",
+        "agentMessage",
+        "agentMessage",
+        "userMessage",
+        "commandExecution",
+        "agentMessage"
+      ],
+      "events": {
+        "turn/started": 1,
+        "item/started": 6,
+        "item/completed": 6,
+        "item/agentMessage/delta": 34,
+        "turn/moderationMetadata": 3,
+        "thread/tokenUsage/updated": 3,
+        "turn/completed": 1
+      },
+      "modelRequests": 3,
+      "setting": "features.default_mode_request_user_input=true",
+      "tools": {
+        "offered": {
+          "names": [
+            "apply_patch",
+            "clock__curr_time",
+            "exec",
+            "exec_command",
+            "image_gen__imagegen",
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "message_user",
+            "read_mcp_resource",
+            "request_user_input_async",
+            "send_message_to_user_async",
+            "sleep",
+            "view_image",
+            "wait",
+            "web__run",
+            "write_stdin"
+          ],
+          "connectorTools": 0,
+          "otherTools": 0
+        },
+        "called": {
+          "names": ["exec", "exec_command", "request_user_input_async"],
+          "connectorTools": 0,
+          "otherTools": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "transcripts written",
+    "verdict": "ok",
+    "detail": {
+      "written": ["turns-partial-models", "turns-partial-question"],
+      "errors": []
+    }
+  }
+]

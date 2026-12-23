@@ -1,0 +1,20 @@
+{
+  "name": "@jbwittner/shepod-spike-codex-app-server",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway prototype that drives codex app-server in a container like the agent's.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openai/codex": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

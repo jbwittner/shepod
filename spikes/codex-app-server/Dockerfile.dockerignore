@@ -1,0 +1,8 @@
+# Only what the prototype needs: nothing else of the repository reaches its image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!spikes/codex-app-server/package.json
+!spikes/codex-app-server/*.ts
+!spikes/codex-app-server/scenarios

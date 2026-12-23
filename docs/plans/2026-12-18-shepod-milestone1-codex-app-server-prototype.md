@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Replaced on December 22, 2026** by the [Codex prototype plan](2026-12-22-codex-prototype.md). Only the protocol reference below is still used.
+
 **Goal:** know, with evidence, whether Shepod's Codex driver can rely on `codex app-server`, and derive from it the shape of the `AgentDriver` interface.
 
 **Architecture:** a **throwaway** prototype in `spikes/codex-app-server/`. A small, tested JSON-RPC client starts `codex app-server` on stdio and records every exchange in a JSONL file, with tokens redacted. Four scenarios run against the real Codex, signed in to a ChatGPT account, each check one question and write their verdict. A final report decides: `app-server` or the Codex SDK.

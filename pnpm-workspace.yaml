@@ -23,6 +23,8 @@ catalog:
   "@nestjs/terminus": ^12.2.1
   "@nestjs/testing": ^12.7.3
   "@nestjs/typeorm": ^12.0.3
+  # Pinned: the transcripts of the Codex prototype come from exactly this version.
+  "@openai/codex": 0.179.0
   "@sveltejs/adapter-static": ^4.0.1
   "@sveltejs/kit": ^3.5.3
   "@sveltejs/vite-plugin-svelte": ^7.3.3

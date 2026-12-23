@@ -1,0 +1,459 @@
+[
+  {
+    "name": "models",
+    "verdict": "note",
+    "detail": {
+      "source": "model/list, without an account",
+      "main": {
+        "model": "gpt-6.3-astra",
+        "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+        "why": "Codex's default"
+      },
+      "limited": {
+        "model": "gpt-5.5",
+        "efforts": ["low", "medium", "high", "xhigh"],
+        "why": "does not list \"max\""
+      },
+      "multiAgentVersions": {
+        "gpt-6.3-astra": "v2",
+        "gpt-6.2-sol": "v2",
+        "gpt-6.2-astra": "v2",
+        "gpt-6.1-terra": "v2",
+        "gpt-6.1-sol": "v2",
+        "gpt-6-astra": "v2",
+        "gpt-6-sol": "v2",
+        "gpt-6-luna": "v2",
+        "gpt-5.6-sol": "v2",
+        "gpt-5.6-terra": "v2",
+        "gpt-5.6-luna": "v1",
+        "gpt-5.5": null
+      }
+    }
+  },
+  {
+    "name": "model",
+    "verdict": "ok",
+    "detail": {
+      "turns": [
+        {
+          "asked": "gpt-5.5",
+          "by": "thread/start",
+          "sent": ["gpt-5.5"],
+          "isSummarized": false
+        },
+        {
+          "asked": "gpt-6.2-sol",
+          "by": "turn/start",
+          "sent": ["gpt-5.5", "gpt-6.2-sol"],
+          "isSummarized": true
+        },
+        {
+          "asked": "gpt-6.3-astra",
+          "by": "turn/start",
+          "sent": ["gpt-6.3-astra"],
+          "isSummarized": false
+        }
+      ],
+      "meaning": "isSummarized: the former model first summarized the conversation. For the next model, this summary replaces the assistant's earlier messages; the user's one stayed here"
+    }
+  },
+  {
+    "name": "effort low",
+    "verdict": "ok",
+    "detail": {
+      "model": "gpt-5.5",
+      "modelDefault": "medium",
+      "sent": "low"
+    }
+  },
+  {
+    "name": "effort medium",
+    "verdict": "ok",
+    "detail": {
+      "model": "gpt-6.3-astra",
+      "modelDefault": "low",
+      "sent": "medium"
+    }
+  },
+  {
+    "name": "effort high",
+    "verdict": "ok",
+    "detail": {
+      "model": "gpt-6.3-astra",
+      "modelDefault": "low",
+      "sent": "high"
+    }
+  },
+  {
+    "name": "effort xhigh",
+    "verdict": "ok",
+    "detail": {
+      "model": "gpt-6.3-astra",
+      "modelDefault": "low",
+      "sent": "xhigh"
+    }
+  },
+  {
+    "name": "effort max",
+    "verdict": "ok",
+    "detail": {
+      "model": "gpt-6.3-astra",
+      "modelDefault": "low",
+      "sent": "max"
+    }
+  },
+  {
+    "name": "effort not listed",
+    "verdict": "note",
+    "detail": {
+      "gpt-5.5": {
+        "max": "max"
+      },
+      "gpt-6.3-astra": {
+        "ultra": "xhigh",
+        "persistent": "disabled",
+        "nonsense": "nonsense"
+      },
+      "meaning": "asked: sent. Codex refuses nothing and warns of nothing",
+      "warnings": []
+    }
+  },
+  {
+    "name": "SOUL.md",
+    "verdict": "ok",
+    "detail": {
+      "hasMarker": true,
+      "hasOwnInstructions": true,
+      "ownInstructionsLength": 18141,
+      "role": "developer"
+    }
+  },
+  {
+    "name": "SOUL.md changed",
+    "verdict": "ko",
+    "detail": {
+      "tried": "thread/resume developerInstructions",
+      "hasNewMarker": false,
+      "hasOldMarker": true,
+      "isDeclaredReplaced": false,
+      "isNewMarkerKept": false
+    }
+  },
+  {
+    "name": "SOUL.md changed, other ways",
+    "verdict": "note",
+    "detail": {
+      "thread/resume config.developer_instructions": {
+        "hasNewMarker": false,
+        "hasOldMarker": true,
+        "isDeclaredReplaced": false,
+        "isNewMarkerKept": false
+      },
+      "thread/fork developerInstructions": {
+        "hasNewMarker": false,
+        "hasOldMarker": true,
+        "isDeclaredReplaced": false,
+        "isNewMarkerKept": false
+      },
+      "turn/start additionalContext": {
+        "hasNewMarker": true,
+        "hasOldMarker": true,
+        "isDeclaredReplaced": false,
+        "isNewMarkerKept": true
+      },
+      "thread/inject_items, a developer message": {
+        "hasNewMarker": true,
+        "hasOldMarker": true,
+        "isDeclaredReplaced": false,
+        "isNewMarkerKept": true
+      },
+      "thread/resume baseInstructions, which replaces Codex's own instructions": {
+        "hasNewMarker": true,
+        "hasOldMarker": true,
+        "isDeclaredReplaced": true,
+        "isNewMarkerKept": true
+      },
+      "~/.codex/AGENTS.md rewritten": {
+        "hasNewMarker": true,
+        "hasOldMarker": true,
+        "isDeclaredReplaced": true,
+        "isNewMarkerKept": true
+      },
+      "thread/resume developerInstructions, then thread/compact/start": {
+        "hasNewMarker": true,
+        "hasOldMarker": false,
+        "isDeclaredReplaced": false,
+        "isNewMarkerKept": true
+      }
+    }
+  },
+  {
+    "name": "AGENTS.md",
+    "verdict": "ok",
+    "detail": {
+      "isGitRepository": false
+    }
+  },
+  {
+    "name": "skills",
+    "verdict": "ok",
+    "detail": {
+      "setting": "skills/extraRoots/set with the profile's skills folder",
+      "line": "- announced-skill: (file: r1/probe/SKILL.md)"
+    }
+  },
+  {
+    "name": "skills listed but not announced",
+    "verdict": "note",
+    "detail": {
+      "names": ["create-statusline", "review-agent"],
+      "meaning": "skills/list is not exactly what the model is told"
+    }
+  },
+  {
+    "name": "no other skill",
+    "verdict": "ok",
+    "detail": {
+      "withoutSetting": [
+        "imagegen",
+        "openai-docs",
+        "skill-creator",
+        "skill-installer",
+        "announced-skill"
+      ],
+      "withSetting": ["announced-skill"]
+    }
+  },
+  {
+    "name": "skill description",
+    "verdict": "note",
+    "detail": {
+      "isAnnouncedByDefault": false,
+      "isAnnounced with features.omit_skill_descriptions=false": true
+    }
+  },
+  {
+    "name": "skill unannounced",
+    "verdict": "note",
+    "detail": {
+      "given": ["good", "no-header", "no-description", "broken-yaml"],
+      "announced": ["[broken", "announced-skill"],
+      "skills/list": {
+        "skills": ["[broken", "announced-skill"],
+        "errors": [
+          {
+            "path": "/home/node/wrong-skills/no-description/SKILL.md",
+            "message": "missing field `description`"
+          },
+          {
+            "path": "/home/node/wrong-skills/no-header/SKILL.md",
+            "message": "missing YAML frontmatter delimited by ---"
+          }
+        ]
+      },
+      "warnings": [],
+      "howToTell": "compare the names of skills/list with the profile's, and read its errors: neither is enough alone"
+    }
+  },
+  {
+    "name": "sub-agent",
+    "verdict": "ok",
+    "detail": {
+      "gpt-6.3-astra": {
+        "isDeclared": true
+      },
+      "gpt-5.6-luna": {
+        "isDeclared": false,
+        "named inside exec by": "multi_agent_v1__spawn_agent"
+      },
+      "gpt-5.5": {
+        "isDeclared": false,
+        "meaning": "its sub-agents' tools are deferred behind tool_search, which was not tried"
+      }
+    }
+  },
+  {
+    "name": "sub-agent started",
+    "verdict": "note",
+    "detail": {
+      "by": "collaboration.spawn_agent with agent_type, from a danger-full-access thread",
+      "its own request, by what its file holds": {
+        "no other field": {
+          "model": "gpt-6.3-astra",
+          "effort": "low",
+          "sandboxAnnounced": "danger-full-access",
+          "hasCommandTool": true,
+          "hasPatchTool": true,
+          "warning": "none",
+          "parentItemTypes": ["userMessage", "subAgentActivity", "agentMessage"]
+        },
+        "model and model_reasoning_effort": {
+          "model": "gpt-5.5",
+          "effort": "high",
+          "sandboxAnnounced": "danger-full-access",
+          "hasCommandTool": true,
+          "hasPatchTool": true,
+          "warning": "none",
+          "parentItemTypes": ["userMessage", "subAgentActivity", "agentMessage"]
+        },
+        "sandbox_mode = \"read-only\"": {
+          "model": "gpt-6.3-astra",
+          "effort": "low",
+          "sandboxAnnounced": "danger-full-access",
+          "hasCommandTool": true,
+          "hasPatchTool": true,
+          "warning": "none",
+          "parentItemTypes": ["userMessage", "subAgentActivity", "agentMessage"]
+        },
+        "features.shell_tool = false": {
+          "model": "gpt-6.3-astra",
+          "effort": "low",
+          "sandboxAnnounced": "danger-full-access",
+          "hasCommandTool": false,
+          "hasPatchTool": true,
+          "warning": "none",
+          "parentItemTypes": ["userMessage", "subAgentActivity", "agentMessage"]
+        }
+      },
+      "meaning": "hasCommandTool false does not mean read-only: the patch tool, which writes files, is still offered. It was not called here"
+    }
+  },
+  {
+    "name": "sub-agent fields",
+    "verdict": "note",
+    "detail": {
+      "sameName": ["name", "description", "model"],
+      "otherName": {
+        "effort": "model_reasoning_effort",
+        "Markdown body": "developer_instructions"
+      },
+      "written": {
+        "tools = [\"Read\"]": {
+          "isOffered": false,
+          "warning": "Ignoring malformed agent role definition: failed to deserialize agent role file at /home/node/.codex/agents/checker.toml: data did not match any variant of untagged enum WebSearchToolConfigInput"
+        },
+        "disallowedTools = [\"Bash\"]": {
+          "isOffered": false,
+          "warning": "Ignoring malformed agent role definition: failed to deserialize agent role file at /home/node/.codex/agents/checker.toml: unknown field `disallowedTools`"
+        },
+        "effort = \"high\"": {
+          "isOffered": false,
+          "warning": "Ignoring malformed agent role definition: failed to deserialize agent role file at /home/node/.codex/agents/checker.toml: unknown field `effort`"
+        },
+        "maxTurns = 30": {
+          "isOffered": false,
+          "warning": "Ignoring malformed agent role definition: failed to deserialize agent role file at /home/node/.codex/agents/checker.toml: unknown field `maxTurns`"
+        },
+        "skills = [\"announced-skill\"]": {
+          "isOffered": false,
+          "warning": "Ignoring malformed agent role definition: failed to deserialize agent role file at /home/node/.codex/agents/checker.toml: unknown variant `announced-skill`, expected one of `legacy`, `descriptions`, `descriptions_and_names`"
+        }
+      },
+      "existsWithAnotherShape": ["tools", "skills"],
+      "unknownFields": ["disallowedTools", "maxTurns"]
+    }
+  },
+  {
+    "name": "maxTurns",
+    "verdict": "absent",
+    "detail": {
+      "reason": "no such setting: those tried are refused or ignored",
+      "tried": {
+        "-c max_turns": "Error: unknown configuration field `max_turns` for -c/--config. Use a dedicated flag or set the key in config.toml.",
+        "-c max_steps": "Error: unknown configuration field `max_steps` for -c/--config. Use a dedicated flag or set the key in config.toml.",
+        "thread/start config.max_turns": {
+          "status": "completed",
+          "requests": 9,
+          "warnings": [
+            "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `max_turns` is ignored.",
+            "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `max_turns` is ignored."
+          ]
+        },
+        "features.rollout_budget, in tokens, under development": {
+          "status": "failed",
+          "requests": 4,
+          "error": "sessionBudgetExceeded"
+        }
+      },
+      "others": "schema/ only bounds tokens (ThreadGoal.tokenBudget)"
+    }
+  },
+  {
+    "name": "maxTurns by the driver",
+    "verdict": "note",
+    "detail": {
+      "how": "count thread/tokenUsage/updated, one per answer of the model, then turn/interrupt",
+      "limit": 2,
+      "status": "interrupted",
+      "requests": 2,
+      "requestsWithoutLimit": 9
+    }
+  },
+  {
+    "name": "environment",
+    "verdict": "ok",
+    "detail": {
+      "byDefault": {
+        "hasProbe": true,
+        "hasControl": true,
+        "hasProbeInParent": true
+      },
+      "setting": "shell_environment_policy.exclude=[\"SHEPOD_*\"]",
+      "withSetting": {
+        "hasProbe": false,
+        "hasControl": true,
+        "hasProbeInParent": true
+      },
+      "meaning": "ok: hidden from the command's own environment only. hasProbeInParent: still readable in /proc/$PPID/environ. Never give a secret to Codex's process"
+    }
+  },
+  {
+    "name": "tools of the free configuration",
+    "verdict": "note",
+    "detail": {
+      "gpt-6.3-astra": {
+        "declared": [
+          "functions.exec",
+          "functions.wait",
+          "functions.request_user_input_async",
+          "functions.send_message_to_user_async",
+          "functions.list_agent_models",
+          "clock.sleep",
+          "collaboration.followup_task",
+          "collaboration.interrupt_agent",
+          "collaboration.list_agents",
+          "collaboration.send_message",
+          "collaboration.spawn_agent",
+          "collaboration.wait_agent"
+        ],
+        "insideExec": [
+          "apply_patch",
+          "clock__curr_time",
+          "exec_command",
+          "goals__create_goal",
+          "goals__get_goal",
+          "goals__update_goal",
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "message_user__request_user_input",
+          "read_mcp_resource",
+          "view_image",
+          "write_stdin"
+        ],
+        "deferred": "<tools>\nDeferred tool namespaces:\n- goals: Tools in the goals namespace.\n- message_user: Ask the user questions.\n</tools>"
+      },
+      "gpt-5.5": {
+        "declared": [
+          "exec_command",
+          "write_stdin",
+          "apply_patch",
+          "view_image",
+          "list_agent_models",
+          "tool_search",
+          "web_search"
+        ],
+        "deferred": "<tools>\nDeferred tool namespaces:\n- goals: Tools in the goals namespace.\n- message_user: Ask the user questions.\n- multi_agent_v1: Tools for spawning and managing sub-agents.\n</tools>"
+      }
+    }
+  }
+]
