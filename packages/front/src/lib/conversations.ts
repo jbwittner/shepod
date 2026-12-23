@@ -1,15 +1,18 @@
 import {
   type AgentSummary,
+  type AnswerRequest,
   ApiErrorSchema,
   type Conversation,
   ConversationListSchema,
   ConversationPath,
   ConversationSchema,
+  ConversationState,
   CorePath,
   HttpStatus,
   MESSAGE_TEXT_MAX_LENGTH,
   type NewConversationRequest,
   type NewTurnRequest,
+  ReplyKind,
   type SelectableModel,
   type StopTurnRequest,
 } from "@jbwittner/shepod-common";
@@ -77,7 +80,13 @@ export async function startConversation(
   if (model !== undefined) {
     request.model = model;
   }
-  const posted = await postMessage(CorePath.conversations, request, HttpStatus.created, fetcher);
+  const posted = await postMessage(
+    CorePath.conversations,
+    request,
+    text,
+    HttpStatus.created,
+    fetcher,
+  );
   let result: SendResult<Conversation>;
   if (posted.ok) {
     const conversation = ConversationSchema.safeParse(await readBody(posted.value));
@@ -105,7 +114,7 @@ export async function sendMessage(
     request.model = model;
   }
   const path = ConversationPath.turns(encodeURIComponent(id));
-  const posted = await postMessage(path, request, HttpStatus.accepted, fetcher);
+  const posted = await postMessage(path, request, text, HttpStatus.accepted, fetcher);
   let result: SendResult<undefined>;
   if (posted.ok) {
     result = { ok: true, value: undefined };
@@ -115,15 +124,20 @@ export async function sendMessage(
   return result;
 }
 
-/** Posts a message, and gives the core's answer if it has this status, or why the message was refused. */
+/** Posts a message or a reply: the core's answer if it has this status, or why it was refused. */
 async function postMessage(
   path: string,
-  request: NewConversationRequest | NewTurnRequest,
+  request: NewConversationRequest | NewTurnRequest | AnswerRequest,
+  writtenText: string | undefined,
   expectedStatus: number,
   fetcher: Fetcher,
 ): Promise<SendResult<Response>> {
   let result: SendResult<Response>;
-  const problem = messageProblem(request.text);
+  let problem: string | undefined;
+  // Chosen labels are not a written message: there is nothing to check in them.
+  if (writtenText !== undefined) {
+    problem = messageProblem(writtenText);
+  }
   if (problem === undefined) {
     try {
       const response = await fetcher(path, {
@@ -167,6 +181,27 @@ async function refusalMessage(path: string, response: Response): Promise<string>
     message = UNREACHABLE_MESSAGE;
   }
   return message;
+}
+
+/** Gives the agent the user's reply to its open question. Never throws. */
+export async function answerQuestion(
+  id: string,
+  request: AnswerRequest,
+  fetcher: Fetcher,
+): Promise<SendResult<undefined>> {
+  let writtenText: string | undefined;
+  if (request.reply.kind === ReplyKind.message) {
+    writtenText = request.reply.text;
+  }
+  const path = ConversationPath.answer(encodeURIComponent(id));
+  const posted = await postMessage(path, request, writtenText, HttpStatus.accepted, fetcher);
+  let result: SendResult<undefined>;
+  if (posted.ok) {
+    result = { ok: true, value: undefined };
+  } else {
+    result = posted;
+  }
+  return result;
 }
 
 /** Asks the core to stop this turn; false when it refuses or does not answer, so the turn goes on. */
@@ -249,4 +284,16 @@ export function groupByAgent(agents: AgentSummary[], conversations: Conversation
     groups.set(name, group);
   }
   return [...groups.values()];
+}
+
+/** The conversations the list of an agent shows: all of them, or those that wait when it is folded. */
+export function shownConversations(
+  conversations: Conversation[],
+  isFolded: boolean,
+): Conversation[] {
+  let shown = conversations;
+  if (isFolded) {
+    shown = conversations.filter((one) => one.state === ConversationState.waiting);
+  }
+  return shown;
 }

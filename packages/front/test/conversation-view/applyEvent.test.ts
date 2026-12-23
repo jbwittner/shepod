@@ -1,7 +1,16 @@
+import type { QuestionReply } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { applyEvent } from "../../src/lib/conversation-view.ts";
-import { eventOf, FIRST_TURN, SECOND_TURN, viewOf } from "../helpers.ts";
+import {
+  type EventContent,
+  eventOf,
+  FIRST_TURN,
+  QUESTION_ID,
+  questionOf,
+  SECOND_TURN,
+  viewOf,
+} from "../helpers.ts";
 
 const MESSAGE = { kind: "user_message", turnId: FIRST_TURN, text: "Hello" } as const;
 const STARTED = { kind: "turn_started", turnId: FIRST_TURN } as const;
@@ -12,6 +21,15 @@ const TOOL = {
   name: "Bash",
   summary: "ls",
 } as const;
+const ASKED = {
+  kind: "question_asked",
+  turnId: FIRST_TURN,
+  questionId: QUESTION_ID,
+  questions: [questionOf()],
+  timeoutSeconds: 300,
+} satisfies EventContent;
+const CLOSED = { kind: "question_closed", turnId: FIRST_TURN, questionId: QUESTION_ID } as const;
+const REPLY = { kind: "choices", choices: [["Red"]] } satisfies QuestionReply;
 
 describe("applyEvent", () => {
   it("adds a waiting turn for a message, which runs once started", () => {
@@ -167,5 +185,71 @@ describe("applyEvent", () => {
     ]);
     expect(view.turns[0]?.models).toEqual(["one", "two"]);
     expect(view.turns[0]?.blocks).toEqual([{ kind: "text", text: "I look." }]);
+  });
+
+  it("opens a block for a question, with the time its wait ends", () => {
+    const view = viewOf([MESSAGE, STARTED, ASKED]);
+    expect(view.turns[0]?.blocks).toStrictEqual([
+      {
+        kind: "question",
+        questionId: QUESTION_ID,
+        questions: [questionOf()],
+        endsAt: Date.parse("2026-12-21T10:05:00.000Z"),
+        state: "open",
+      },
+    ]);
+  });
+
+  it("gives no end to a question without a time limit", () => {
+    const view = viewOf([MESSAGE, STARTED, { ...ASKED, timeoutSeconds: undefined }]);
+    expect(view.turns[0]?.blocks[0]).not.toHaveProperty("endsAt");
+  });
+
+  it("starts a new text after a question", () => {
+    const text = { kind: "text", turnId: FIRST_TURN, text: "So." } as const;
+    const view = viewOf([MESSAGE, STARTED, text, ASKED, text]);
+    expect(view.turns[0]?.blocks).toMatchObject([
+      { kind: "text" },
+      { kind: "question" },
+      { kind: "text" },
+    ]);
+  });
+
+  it("closes a question with its outcome and the reply", () => {
+    const view = viewOf([
+      MESSAGE,
+      STARTED,
+      ASKED,
+      { ...CLOSED, outcome: "answered", reply: REPLY },
+    ]);
+    expect(view.turns[0]?.blocks[0]).toMatchObject({ state: "answered", reply: REPLY });
+  });
+
+  it.each(["timed_out", "cancelled"] as const)(
+    "shows no reply for a question %s, even if one comes with it",
+    (outcome) => {
+      const view = viewOf([MESSAGE, STARTED, ASKED, { ...CLOSED, outcome, reply: REPLY }]);
+      expect(view.turns[0]?.blocks[0]).toMatchObject({ state: outcome });
+      expect(view.turns[0]?.blocks[0]).not.toHaveProperty("reply");
+    },
+  );
+
+  it.each([
+    { kind: "turn_completed", turnId: FIRST_TURN },
+    { kind: "turn_stopped", turnId: FIRST_TURN },
+    { kind: "turn_failed", turnId: FIRST_TURN, message: "Agent lost." },
+  ] as const)("cancels a question still open after %o", (final) => {
+    const view = viewOf([MESSAGE, STARTED, ASKED, final]);
+    expect(view.turns[0]?.blocks[0]).toMatchObject({ state: "cancelled" });
+  });
+
+  it("keeps a closed question and the other blocks the same objects", () => {
+    const before = viewOf([MESSAGE, STARTED, TOOL, ASKED]);
+    const answer = { ...CLOSED, outcome: "answered", reply: REPLY } as const;
+    const closed = applyEvent(before, eventOf(5, answer));
+    const ended = applyEvent(closed, eventOf(6, { kind: "turn_completed", turnId: FIRST_TURN }));
+    expect(closed.turns[0]?.blocks[0]).toBe(before.turns[0]?.blocks[0]);
+    expect(closed.turns[0]?.blocks[1]).not.toBe(before.turns[0]?.blocks[1]);
+    expect(ended.turns[0]?.blocks[1]).toBe(closed.turns[0]?.blocks[1]);
   });
 });
