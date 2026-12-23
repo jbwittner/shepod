@@ -1,10 +1,10 @@
 import { getEventListeners } from "node:events";
 
 import type { AgentEvent, QuestionReply } from "@jbwittner/shepod-common";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { QuestionDesk } from "../../../src/turns/question-desk.ts";
-import { lastQuestionId, NEXT_QUESTION, QUESTION, settle } from "../../helpers.ts";
+import { lastQuestionId, NEXT_QUESTION, QUESTION, reportOnlyAsked, settle } from "../../helpers.ts";
 
 const REPLY: QuestionReply = { kind: "choices", choices: [["SQLite"]] };
 const UNKNOWN_ID = "0b6f3c1e-6a53-4c39-9a53-0d2f3b8d1cff";
@@ -65,5 +65,38 @@ describe("QuestionDesk.answer", () => {
       "question_closed",
       "question_asked",
     ]);
+  });
+
+  it("resolves and asks the next question, even if the end cannot be reported", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    onTestFinished(() => {
+      output.mockRestore();
+    });
+    desk = new QuestionDesk(30, reportOnlyAsked(events));
+    const onResult = vi.fn<(result: unknown) => void>();
+    void desk.ask([QUESTION], signal).then(onResult);
+    void desk.ask([NEXT_QUESTION], signal);
+    expect(() => {
+      desk.answer(lastQuestionId(events), REPLY);
+    }).not.toThrow();
+    await settle();
+    expect(onResult.mock.calls).toEqual([[{ outcome: "answered", reply: REPLY }]]);
+    expect(events[1]).toMatchObject({ kind: "question_asked", questions: [NEXT_QUESTION] });
+    expect(vi.getTimerCount()).toBe(1);
+    expect(output).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves with what was reported, even if the signal is aborted during that report", async () => {
+    const controller = new AbortController();
+    desk = new QuestionDesk(30, (event) => {
+      events.push(event);
+      if (event.kind === "question_closed") {
+        controller.abort();
+      }
+    });
+    const result = desk.ask([QUESTION], controller.signal);
+    desk.answer(lastQuestionId(events), REPLY);
+    await expect(result).resolves.toEqual({ outcome: "answered", reply: REPLY });
+    expect(events).toHaveLength(2);
   });
 });

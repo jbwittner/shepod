@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   type AgentEvent,
   AgentEventKind,
+  log,
   type Question,
   QuestionOutcome,
   type QuestionReply,
@@ -113,25 +114,29 @@ export class QuestionDesk {
     }
   }
 
-  /** Reports this question and starts its wait; rejects it when the report is refused. */
+  /** Starts the wait of this question and reports it; rejects it when the report is refused. */
   #openQuestion(pending: PendingQuestion): void {
     const { questionId, questions } = pending;
     const asked: AgentEvent = { kind: AgentEventKind.questionAsked, questionId, questions };
     const timeout = this.#timeout;
+    // Open before the report, which may call the desk back: to close it, abort or ask again.
+    this.#open = pending;
     if (timeout !== NO_TIME_LIMIT) {
       asked.timeoutSeconds = timeout;
+      pending.timer = setTimeout(() => {
+        if (this.#open === pending) {
+          this.#closeOpen(pending, { outcome: QuestionOutcome.timedOut });
+        }
+      }, timeout * MS_PER_SECOND);
     }
     try {
       this.#report(asked);
-      this.#open = pending;
-      if (timeout !== NO_TIME_LIMIT) {
-        pending.timer = setTimeout(() => {
-          this.#closeOpen(pending, { outcome: QuestionOutcome.timedOut });
-        }, timeout * MS_PER_SECOND);
-      }
     } catch (error: unknown) {
       // Given to the driver that asked: thrown here, it would reach whoever closed the previous one.
-      pending.signal.removeEventListener("abort", pending.onAbort);
+      if (this.#open === pending) {
+        this.#open = undefined;
+        this.#release(pending);
+      }
       pending.result.reject(error);
     }
   }
@@ -146,22 +151,35 @@ export class QuestionDesk {
     }
   }
 
-  /** Reports how the open question ended, tells its driver, then opens the next one. */
+  /** Reports how the open question ended, tells its driver even if that fails, then opens the next one. */
   #closeOpen(open: PendingQuestion, result: QuestionResult): void {
+    const { questionId } = open;
     this.#open = undefined;
-    this.#report({
-      kind: AgentEventKind.questionClosed,
-      questionId: open.questionId,
-      ...result,
-    });
+    // Before the report, which could abort the signal: the driver must get the result reported.
+    this.#release(open);
+    try {
+      this.#report({ kind: AgentEventKind.questionClosed, questionId, ...result });
+    } catch (error: unknown) {
+      // Never thrown: a timer or an abort cannot handle it. Only its name: it may quote the conversation.
+      let name: string = typeof error;
+      if (error instanceof Error) {
+        name = error.name;
+      }
+      log("error", "the end of a question could not be reported", { questionId, error: name });
+    }
     this.#settle(open, result);
     this.#openNext();
   }
 
   /** Gives the driver the result of this question, and leaves neither a timer nor a listener. */
   #settle(pending: PendingQuestion, result: QuestionResult): void {
+    this.#release(pending);
+    pending.result.resolve(result);
+  }
+
+  /** Stops the wait of this question, and no longer listens to its signal. */
+  #release(pending: PendingQuestion): void {
     clearTimeout(pending.timer);
     pending.signal.removeEventListener("abort", pending.onAbort);
-    pending.result.resolve(result);
   }
 }

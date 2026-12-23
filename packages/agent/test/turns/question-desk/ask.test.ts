@@ -1,10 +1,10 @@
 import { getEventListeners } from "node:events";
 
 import type { AgentEvent } from "@jbwittner/shepod-common";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { QuestionDesk } from "../../../src/turns/question-desk.ts";
-import { lastQuestionId, NEXT_QUESTION, QUESTION, settle } from "../../helpers.ts";
+import { lastQuestionId, NEXT_QUESTION, QUESTION, reportOnlyAsked, settle } from "../../helpers.ts";
 
 const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -157,5 +157,74 @@ describe("QuestionDesk.ask", () => {
     await settle();
     expect(onError).toHaveBeenCalledTimes(1);
     expect(events[2]).toMatchObject({ kind: "question_asked", questions: [NEXT_QUESTION] });
+  });
+
+  it("closes the question when the desk is closed while it is reported", async () => {
+    const desk = new QuestionDesk("never", (event) => {
+      events.push(event);
+      if (event.kind === "question_asked") {
+        desk.close();
+      }
+    });
+    const onResult = vi.fn<(result: unknown) => void>();
+    void desk.ask([QUESTION], signal).then(onResult);
+    await settle();
+    expect(onResult.mock.calls).toEqual([[{ outcome: "cancelled" }]]);
+    expect(events.map((event) => event.kind)).toEqual(["question_asked", "question_closed"]);
+  });
+
+  it("closes the question aborted while it is reported, then asks the next one", async () => {
+    const controller = new AbortController();
+    const desk = new QuestionDesk(30, (event) => {
+      events.push(event);
+      controller.abort();
+    });
+    const onResult = vi.fn<(result: unknown) => void>();
+    void desk.ask([QUESTION], controller.signal).then(onResult);
+    void desk.ask([NEXT_QUESTION], signal);
+    await settle();
+    expect(onResult.mock.calls).toEqual([[{ outcome: "cancelled" }]]);
+    expect(events).toMatchObject([
+      { kind: "question_asked", questions: [QUESTION] },
+      { kind: "question_closed", outcome: "cancelled" },
+      { kind: "question_asked", questions: [NEXT_QUESTION] },
+    ]);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it("keeps waiting a question asked while another is reported", async () => {
+    const onNextResult = vi.fn<(result: unknown) => void>();
+    const desk = new QuestionDesk("never", (event) => {
+      events.push(event);
+      if (events.length === 1) {
+        void desk.ask([NEXT_QUESTION], signal).then(onNextResult);
+      }
+    });
+    const reply = { kind: "message" as const, text: "SQLite" };
+    void desk.ask([QUESTION], signal);
+    expect(events).toMatchObject([{ kind: "question_asked", questions: [QUESTION] }]);
+    desk.answer(lastQuestionId(events), reply);
+    expect(events[2]).toMatchObject({ kind: "question_asked", questions: [NEXT_QUESTION] });
+    desk.answer(lastQuestionId(events), reply);
+    await settle();
+    expect(onNextResult.mock.calls).toEqual([[{ outcome: "answered", reply }]]);
+  });
+
+  it("resolves at the end of the wait and asks the next question, even if that end cannot be reported", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    onTestFinished(() => {
+      output.mockRestore();
+    });
+    const desk = new QuestionDesk(30, reportOnlyAsked(events));
+    const onResult = vi.fn<(result: unknown) => void>();
+    void desk.ask([QUESTION], signal).then(onResult);
+    void desk.ask([NEXT_QUESTION], signal);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(onResult.mock.calls).toEqual([[{ outcome: "timed_out" }]]);
+    expect(events[1]).toMatchObject({ kind: "question_asked", questions: [NEXT_QUESTION] });
+    expect(output).toHaveBeenCalledTimes(1);
+    expect(output.mock.calls[0]?.[0]).toContain('"level":"error"');
+    expect(output.mock.calls[0]?.[0]).toContain("RangeError");
+    expect(output.mock.calls[0]?.[0]).not.toContain("secret");
   });
 });

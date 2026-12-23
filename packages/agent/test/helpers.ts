@@ -351,6 +351,16 @@ export function askQuestion(run: FakeRun | undefined): Promise<QuestionResult> {
   return run.turn.ask([QUESTION], run.signal);
 }
 
+/** A report that keeps the questions asked in this list, and throws when one is closed. */
+export function reportOnlyAsked(events: AgentEvent[]): (event: AgentEvent) => void {
+  return (event) => {
+    if (event.kind === "question_closed") {
+      throw new RangeError("secret reason");
+    }
+    events.push(event);
+  };
+}
+
 /** The identifier of the last question asked among these events; throws when there is none. */
 export function lastQuestionId(events: AgentEvent[]): string {
   const asked = events.findLast((event) => event.kind === "question_asked");

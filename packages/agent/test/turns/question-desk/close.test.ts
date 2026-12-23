@@ -1,10 +1,10 @@
 import { getEventListeners } from "node:events";
 
 import type { AgentEvent } from "@jbwittner/shepod-common";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { QuestionDesk } from "../../../src/turns/question-desk.ts";
-import { lastQuestionId, NEXT_QUESTION, QUESTION } from "../../helpers.ts";
+import { lastQuestionId, NEXT_QUESTION, QUESTION, reportOnlyAsked } from "../../helpers.ts";
 
 const CANCELLED = { outcome: "cancelled" };
 
@@ -54,5 +54,22 @@ describe("QuestionDesk.close", () => {
     desk.close();
     desk.close();
     expect(events).toHaveLength(2);
+  });
+
+  it("cancels every question, even if the end of the open one cannot be reported", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    onTestFinished(() => {
+      output.mockRestore();
+    });
+    desk = new QuestionDesk(30, reportOnlyAsked(events));
+    const results = [desk.ask([QUESTION], signal), desk.ask([NEXT_QUESTION], signal)];
+    expect(() => {
+      desk.close();
+    }).not.toThrow();
+    await expect(Promise.all(results)).resolves.toEqual([CANCELLED, CANCELLED]);
+    expect(events).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getEventListeners(signal, "abort")).toHaveLength(0);
+    expect(output).toHaveBeenCalledTimes(1);
   });
 });
