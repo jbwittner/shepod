@@ -1,4 +1,5 @@
 import {
+  type AgentProviderValue,
   cutText,
   type Hello,
   HelloSchema,
@@ -8,16 +9,18 @@ import {
 } from "@jbwittner/shepod-common";
 
 /**
- * The hello this agent sends when it opens the WebSocket, with the names of what it lacks to work;
- * throws when the agent's name is invalid.
+ * The hello this agent sends when it opens the WebSocket, with what it lacks to work, and without a
+ * provider or a model that is undefined; throws when the agent's name is invalid.
  */
 export function helloMessage(
   agent: string,
   agentVersion: string,
   instanceId: string,
   missing: string[],
+  provider: AgentProviderValue | undefined,
+  model: string | undefined,
 ): Hello {
-  return HelloSchema.parse({
+  const hello: Hello = {
     type: MessageType.hello,
     agent,
     protocolVersion: PROTOCOL_VERSION,
@@ -25,5 +28,12 @@ export function helloMessage(
     instanceId,
     // Cut, since an item may name a long path: refused, it would prevent the agent from starting.
     missing: missing.map((item) => cutText(item, MISSING_ITEM_MAX_LENGTH)),
-  });
+  };
+  if (provider !== undefined) {
+    hello.provider = provider;
+  }
+  if (model !== undefined) {
+    hello.model = model;
+  }
+  return HelloSchema.parse(hello);
 }

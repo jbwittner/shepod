@@ -34,6 +34,9 @@ const NO_FINAL_EVENT_MESSAGE = "The agent ended the turn without finishing its a
 /** What the user reads when a driver gives something that is not an event of the contract. */
 const MALFORMED_EVENT_MESSAGE = "The agent gave an event that cannot be read.";
 
+/** What the user reads when neither the turn nor the agent names a model: none is chosen in silence. */
+const NO_MODEL_MESSAGE = "No model was chosen, and the agent has no default one.";
+
 /** What the runner needs: who runs the turns, where, what the agent lacks, and where events go. */
 export type TurnRunnerOptions = {
   driver: AgentDriver;
@@ -41,10 +44,12 @@ export type TurnRunnerOptions = {
   home: string;
   /** Gives the installed profile to the turns that name a configuration. */
   profiles: ProfileStore;
-  /** Names of what the agent misses to work, read before each turn; empty when ready. */
+  /** What the agent misses to work, or must remove, read before each turn; empty when ready. */
   missing: () => string[];
   /** How long a question waits for the user, in seconds; with 0, the drivers cannot ask. */
   questionTimeout: QuestionTimeout;
+  /** The model of the turns that name none; without it, they fail. */
+  model: string | undefined;
   /** Sends an event to the core; it must not throw, even when the connection is closed. */
   send: (event: TurnEvent) => void;
 };
@@ -180,11 +185,15 @@ export class TurnRunner {
     try {
       const missing = this.#options.missing();
       if (missing.length > 0) {
-        failure = `The agent is not ready, it misses: ${missing.join(", ")}.`;
+        failure = `The agent is not ready, to correct: ${missing.join(", ")}.`;
       } else {
+        const model = turn.start.model ?? this.#options.model;
+        if (model === undefined) {
+          throw new Error(NO_MODEL_MESSAGE);
+        }
         const folder = join(home, SESSIONS_FOLDER, conversationId);
         mkdirSync(folder, { recursive: true });
-        const driverTurn: DriverTurn = { conversationId, text, hasHistory, folder };
+        const driverTurn: DriverTurn = { conversationId, text, model, hasHistory, folder };
         if (configurationId !== undefined) {
           if (turn.rules === undefined) {
             throw new Error("The agent has received no configuration.");

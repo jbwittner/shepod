@@ -30,11 +30,12 @@ const INSTRUCTIONS_MAX_LENGTH = 40_000;
 const PARAGRAPH_BREAK = "\n\n";
 
 /**
- * The options of the SDK that depend on the profile, for a turn in this folder which can ask the
- * user or not; the default ones without a profile.
+ * The options of the SDK that depend on the profile, for a turn with this model, in this folder,
+ * which can ask the user or not. The model that the profile names is ignored.
  */
 export function profileOptions(
   profile: DriverProfile | undefined,
+  model: string,
   folder: string,
   canAsk: boolean,
 ): Options {
@@ -42,9 +43,9 @@ export function profileOptions(
     type: "preset",
     preset: "claude_code",
   };
-  const options: Options = { settingSources: ["project"], systemPrompt };
+  const options: Options = { settingSources: ["project"], systemPrompt, model };
   if (profile !== undefined) {
-    const { model, effort, maxTurns, permissions } = profile.settings;
+    const { effort, maxTurns, permissions } = profile.settings;
     const instructions: string[] = [];
     if (profile.soul !== undefined) {
       instructions.push(profile.soul);
@@ -69,7 +70,6 @@ export function profileOptions(
     // Otherwise a conversation keeps the instructions of its first turn for ever.
     systemPrompt.snapshot = false;
     options.plugins = [{ type: "local", path: profile.folder }];
-    options.model = model;
     options.effort = effort;
     if (maxTurns !== undefined) {
       options.maxTurns = maxTurns;

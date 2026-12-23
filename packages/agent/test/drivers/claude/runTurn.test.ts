@@ -26,6 +26,7 @@ import {
 const TURN: DriverTurn = {
   conversationId: FIRST.conversationId,
   text: "Hello",
+  model: "claude-sonnet-5-6",
   hasHistory: false,
   folder: "/home/node/sessions/one",
 };
@@ -91,6 +92,7 @@ describe("ClaudeDriver.runTurn", () => {
     expect(claude.calls[0]?.options).toMatchObject({
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
+      model: TURN.model,
       settingSources: ["project"],
       systemPrompt: { type: "preset", preset: "claude_code" },
       disallowedTools: [
@@ -175,7 +177,7 @@ describe("ClaudeDriver.runTurn", () => {
     const { claude } = run({ messages: readRecording("text") }, { turn: { ...TURN, profile } });
     await settle();
     expect(claude.calls[0]?.options).toMatchObject({
-      model: "claude-opus-5-6",
+      model: TURN.model,
       settingSources: [],
       systemPrompt: { append: "Be kind." },
       plugins: [{ type: "local", path: profile.folder }],

@@ -53,6 +53,9 @@ describe("claudeEnvironment", () => {
     "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
     "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
     "CLAUDE_CODE_SIMPLE",
+    "OPENAI_API_KEY",
+    "CODEX_API_KEY",
+    "CODEX_ACCESS_TOKEN",
   ])("does not pass %s on", (name) => {
     expect(claudeEnvironment({ PATH: "/bin", [name]: "x" }, "token")).toEqual({
       PATH: "/bin",

@@ -236,6 +236,7 @@ async function observe(scenario: Scenario): Promise<Observation> {
     profiles,
     missing: () => [],
     questionTimeout: timeout,
+    model: MODEL,
     send: ({ event }) => {
       seen.events.push(event);
       if (event.kind === AgentEventKind.questionAsked) {

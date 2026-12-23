@@ -264,7 +264,7 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
     const messages = query({
       prompt: "go",
       options: {
-        ...profileOptions(profile, world.folder, true),
+        ...profileOptions(profile, MODEL, world.folder, true),
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
         disallowedTools: disallowedTools(true),

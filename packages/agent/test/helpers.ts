@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -36,6 +36,7 @@ import { onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
+import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
@@ -302,6 +303,25 @@ export function temporaryHome(): string {
   return home;
 }
 
+/** Leaves an empty file in this home where Codex keeps its login, and gives its path. */
+export function writeCodexLogin(home: string): string {
+  const folder = join(home, ".codex");
+  mkdirSync(folder);
+  const login = join(folder, "auth.json");
+  writeFileSync(login, "");
+  return login;
+}
+
+/** The secrets of a Claude Code agent that has them all, and no other. */
+export const SECRETS: AgentSecrets = {
+  coreToken: "core",
+  claudeToken: "claude",
+  openaiKey: undefined,
+};
+
+/** The default model of the test runners; not the one of SETTINGS, to tell them apart. */
+export const DEFAULT_MODEL = "claude-sonnet-5-6";
+
 /** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
@@ -314,6 +334,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     profiles,
     missing: () => [],
     questionTimeout: 300,
+    model: DEFAULT_MODEL,
     send: (event) => {
       // Every event must be one the core accepts, whatever the test is about.
       sent.push(TurnEventSchema.parse(event));
