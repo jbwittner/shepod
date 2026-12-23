@@ -241,7 +241,7 @@ Which Codex event gives each event of `packages/common/src/agent-protocol/turns.
 12. **Redaction.** `TokenRedactor` holds one token given at startup; Codex has three, which change.
     - One former generation is enough only if no event of the folder is missed: also mask any text that has the form of a JWT.
     - `TokenRedactor` masks any piece of 16 characters of its token. All JWTs share their header: leave it out, or harmless texts are masked.
-13. **Questions:** answer at once with `turn/steer` and `expectedTurnId` that nobody can reply, and that the model must decide and say what it chose. `features.sleep_tool=false` removes `sleep`, and the question tool stays _(trial)_. _Not followed: the owner decided on 2026-12-23 to keep Codex's own behavior, `sleep` included ([design](../../docs/specs/2026-12-23-questions-design.md))._
+13. **Questions:** answer at once with `turn/steer` and `expectedTurnId` that nobody can reply, and that the model must decide and say what it chose. `features.sleep_tool=false` removes `sleep`, and the question tool stays _(trial)_. _Not followed: the owner decided on 2026-12-23 to keep Codex's own behavior during the wait, `sleep` included, and to send this answer only at the end of a time set on the agent ([design](../../docs/specs/2026-12-23-questions-design.md))._
 
 **Later:** an event for the questions and a message for their answers; a method that deletes a session, with `thread/delete`.
 

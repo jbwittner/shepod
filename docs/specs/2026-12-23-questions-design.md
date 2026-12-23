@@ -4,42 +4,41 @@ December 23, 2026 · design · asked for by the project owner, waits for their a
 
 ## Intent
 
-An agent can ask the user a question in the middle of a turn. If the user is there, they answer. If not, Claude Code goes on alone after a time that the owner chooses, and the wait costs no quota. Codex keeps its own way of waiting.
+An agent can ask the user a question in the middle of a turn. If the user is there, they answer. If not, the agent goes on alone after a time that the owner sets, the same for Claude Code and Codex. With Claude Code, the wait costs no quota; with Codex, it can.
 
 **Today:** Claude's tool for questions is disabled (`DISALLOWED_TOOLS`), so Claude writes its question and ends its turn, or decides alone. The Codex driver does not exist yet.
 
 **Out of scope:** asking for the permission to run a command; a notification outside the web screen; a question that survives a restart of the core or of the agent, which ends the turn today.
 
-**What would make it a failure:** Claude called again and again while nobody answers; a Claude turn blocked for ever by accident; an agent that chose alone without saying so.
+**What would make it a failure:** Claude called again and again while nobody answers; a turn blocked for ever by accident; an agent that chose alone without saying so.
 
 ## What the user sees
 
-1. The question appears in the conversation, as a card: its choices, a free answer, and the time left (Claude Code only).
+1. The question appears in the conversation, as a card: its choices, a free answer, and the time left.
 2. **They answer:** the turn goes on with their answer.
 3. **They write an ordinary message instead** _(my call)_: it is the answer, as in Hermes.
-4. **Nobody answers in time** (Claude Code only)**:** the card says so. The agent is told that nobody replied, and that it must decide and say what it chose.
+4. **Nobody answers in time:** the card says so. The agent is told that nobody replied, and that it must decide and say what it chose.
 5. **They stop the turn:** the question closes with it.
 
 An answer that comes too late is refused, and the front end says why. The text stays in the message bar, to be sent as an ordinary message _(my call)_.
 
 ## The setting
 
-`questionTimeout`, in `profile.yaml`, for Claude Code only, since it says how the agent behaves, like `maxTurns`:
+`SHEPOD_QUESTION_TIMEOUT`, a variable of the agent, next to `SHEPOD_PROVIDER` and `SHEPOD_MODEL` (owner's decision of 2026-12-23). It has the same meaning for both providers, and each driver applies it with what its SDK offers.
 
 ```yaml
-questionTimeout: 300
+SHEPOD_QUESTION_TIMEOUT: "300"
 ```
 
-| Value         | What happens                                                   |
-| ------------- | -------------------------------------------------------------- |
-| 30 to 86,400  | seconds to wait, then the agent decides alone                  |
-| `0`           | no waiting: the agent decides at once, for one that runs alone |
-| `never`       | waits until an answer or a stop, the rule of the V1 design     |
-| none written  | 300 seconds _(my call)_; Hermes waits 90                       |
-| no repository | 300 seconds too                                                |
-| a Codex agent | refused when it is written                                     |
+| Value        | What happens                                                   |
+| ------------ | -------------------------------------------------------------- |
+| 30 to 86,400 | seconds to wait, then the agent decides alone                  |
+| `0`          | no waiting: the agent decides at once, for one that runs alone |
+| `never`      | waits until an answer or a stop, the rule of the V1 design     |
+| not set      | 300 seconds _(my call)_; Hermes waits 90                       |
+| other        | `/readyz` answers 503 and says what to correct                 |
 
-A change applies from the next turn, without a restart.
+A change restarts the agent. The profile says nothing about it, so the format of the repository does not change.
 
 ## Approaches
 
@@ -51,7 +50,7 @@ A change applies from the next turn, without a restart.
 
 ## How it works
 
-- **The agent holds the waiting time** of Claude Code, not the core: the turn runs there.
+- **The agent holds the waiting time,** not the core: the turn runs there.
 - **Contract** (version 4, with the [provider of an agent](2026-12-22-agent-provider-design.md) if it is not delivered yet):
   - an event `question_asked`: an identifier, 1 to 4 questions, each with its choices, whether several can be chosen, and the end of the wait if there is one;
   - an event `question_closed`: `answered`, `timed_out` or `cancelled`;
@@ -67,19 +66,19 @@ A change applies from the next turn, without a restart.
 
 ### Codex
 
-**Codex keeps its own behavior while it waits** (owner's decision of 2026-12-23): Shepod builds nothing special for it, and accepts the quota that it uses.
+Its question does not stop the turn. **During the wait, Codex keeps its own behavior** (owner's decision of 2026-12-23): the model goes on, or waits with its `sleep` tool, with one model request each time ([results](../../spikes/codex-app-server/RESULTS.md)). Shepod does not change that, and accepts the quota that it uses.
 
-- **What it does:** its question does not stop the turn. The model goes on, or waits with its `sleep` tool, with one model request each time ([results](../../spikes/codex-app-server/RESULTS.md)). `sleep` stays on, and the driver never answers in the user's place.
-- **`questionTimeout` is refused** in the profile of a Codex agent, like every setting that Codex cannot apply: Codex decides how long it waits. The card shows no time left, and says that the agent goes on meanwhile _(my call)_.
 - **The answer** goes to the turn with `turn/steer`, the ordinary call of `app-server` for a message in the middle of a turn. Without it, the answer would stay in the queue until the turn ends.
-- **The question closes with the turn** if nobody answered. The user then writes an ordinary message.
-- **An absent user costs quota** until the model decides or the user stops the turn: a turn has no time limit. The prototype stopped looking after 180 seconds, so how long Codex waits by itself is not known.
+- **At the end of the wait,** the same call says that nobody replied, and that the model must decide and say what it chose. With `0`, it is sent at once.
+- **If the turn ends before,** the question closes with it: Codex did not need the answer to finish. The user then writes an ordinary message.
+- **With `never`,** an absent user costs quota until the model decides or the user stops the turn.
+- **Seen in the prototype:** an answer sent with `turn/steer` reached the turn. The message "nobody replied" was not tried on a real account.
 
 ## Order of work
 
 1. The check of `canUseTool` with a fake API.
-2. The contract, the setting, the core, the front end and the Claude driver. It depends neither on Codex nor on its login.
-3. Codex, with or after its driver: the card, and the answer with `turn/steer`.
+2. The contract, the variable, the core, the front end and the Claude driver. It depends neither on Codex nor on its login.
+3. Codex, with or after its driver: the event, the answer and the end of the wait, with `turn/steer`.
 
 ## Left to the builder
 

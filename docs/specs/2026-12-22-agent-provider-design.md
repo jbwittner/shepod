@@ -189,7 +189,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
   - **Its limit:** it does not protect the session from the code that the agent runs, nor from the instructions that it follows. Hooks of a trusted folder, plugins, `.rules` files and nested `AGENTS.md` files were not tried.
 - **What belongs to the whole process** (skills, sub-agents, `SOUL.md`) changes when no turn runs, and Codex restarts then _(my call)_. New turns wait for it.
 - **Stopping a turn** takes two calls: the interruption, then the removal of the command left. If Codex refuses the second one, the turn fails and says that a command may still run _(my call)_.
-- **A question of the model** (owner's decision of 2026-12-23): Codex keeps its own behavior, `sleep` tool included, and the driver never answers in the user's place. The question is shown as text until the [questions design](2026-12-23-questions-design.md) lets the user answer it.
+- **A question of the model** (owner's decision of 2026-12-23): Codex keeps its own behavior while it waits, `sleep` tool included. The question is shown as text until the [questions design](2026-12-23-questions-design.md) is delivered: it lets the user answer, for a time that `SHEPOD_QUESTION_TIMEOUT` sets on the agent.
 
 ### The ChatGPT session
 
