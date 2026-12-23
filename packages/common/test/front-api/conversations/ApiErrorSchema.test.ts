@@ -10,12 +10,15 @@ function isAccepted(changes: Record<string, unknown>): boolean {
 }
 
 describe("ApiErrorSchema", () => {
-  it.each(["agent_offline", "agent_not_ready", "agent_needs_update", "agent_not_configured"])(
-    "accepts %s",
-    (code) => {
-      expect(isAccepted({ code })).toBe(true);
-    },
-  );
+  it.each([
+    "agent_offline",
+    "agent_not_ready",
+    "agent_needs_update",
+    "agent_not_configured",
+    "question_closed",
+  ])("accepts %s", (code) => {
+    expect(isAccepted({ code })).toBe(true);
+  });
 
   it("rejects an unknown code", () => {
     expect(isAccepted({ code: "agent_busy" })).toBe(false);

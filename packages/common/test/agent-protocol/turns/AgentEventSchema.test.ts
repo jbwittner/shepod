@@ -6,10 +6,22 @@ import {
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
   MODEL_NAME_MAX_LENGTH,
+  type Question,
+  QUESTION_TIMEOUT_MAX_SECONDS,
+  QUESTIONS_MAX,
   TOOL_NAME_MAX_LENGTH,
   TOOL_SUMMARY_MAX_LENGTH,
   TOOL_USE_ID_MAX_LENGTH,
 } from "../../../src/index.ts";
+
+const QUESTION_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+const QUESTION: Question = {
+  question: "Which color?",
+  header: "Color",
+  isMultiple: false,
+  options: [{ label: "Red", description: "A warm color." }],
+};
 
 const events: AgentEvent[] = [
   { kind: "text_delta", text: "Hello" },
@@ -20,6 +32,15 @@ const events: AgentEvent[] = [
   { kind: "completed" },
   { kind: "stopped" },
   { kind: "failed", message: "The token was refused." },
+  { kind: "question_asked", questionId: QUESTION_ID, questions: [QUESTION] },
+  { kind: "question_asked", questionId: QUESTION_ID, questions: [QUESTION], timeoutSeconds: 300 },
+  { kind: "question_closed", questionId: QUESTION_ID, outcome: "timed_out" },
+  {
+    kind: "question_closed",
+    questionId: QUESTION_ID,
+    outcome: "answered",
+    reply: { kind: "choices", choices: [["Red"]] },
+  },
 ];
 
 /** Tells whether the schema accepts this value. */
@@ -34,6 +55,28 @@ describe("AgentEventSchema", () => {
 
   it.each(events)("rejects an unknown field on a $kind event", (event) => {
     expect(isAccepted({ ...event, extra: true })).toBe(false);
+  });
+
+  it("bounds the number of questions and the time to answer them", () => {
+    const asked = { kind: "question_asked", questionId: QUESTION_ID, questions: [QUESTION] };
+    const tooMany = Array(QUESTIONS_MAX + 1).fill(QUESTION);
+
+    expect(QUESTION_TIMEOUT_MAX_SECONDS).toBe(86_400);
+    expect(isAccepted({ ...asked, questions: Array(QUESTIONS_MAX).fill(QUESTION) })).toBe(true);
+    expect(isAccepted({ ...asked, questions: tooMany })).toBe(false);
+    expect(isAccepted({ ...asked, questions: [] })).toBe(false);
+    expect(isAccepted({ ...asked, timeoutSeconds: QUESTION_TIMEOUT_MAX_SECONDS })).toBe(true);
+    expect(isAccepted({ ...asked, timeoutSeconds: QUESTION_TIMEOUT_MAX_SECONDS + 1 })).toBe(false);
+    expect(isAccepted({ ...asked, timeoutSeconds: 0 })).toBe(false);
+    expect(isAccepted({ ...asked, timeoutSeconds: 60.5 })).toBe(false);
+  });
+
+  it("rejects a closed question with an unknown outcome or a malformed identifier", () => {
+    const closed = { kind: "question_closed", questionId: QUESTION_ID, outcome: "cancelled" };
+
+    expect(isAccepted(closed)).toBe(true);
+    expect(isAccepted({ ...closed, outcome: "ignored" })).toBe(false);
+    expect(isAccepted({ ...closed, questionId: "1" })).toBe(false);
   });
 
   it("rejects an unknown kind", () => {

@@ -6,4 +6,5 @@ export const MessageType = {
   turnStart: "turn_start",
   turnStop: "turn_stop",
   turnEvent: "turn_event",
+  questionAnswer: "question_answer",
 } as const;

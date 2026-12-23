@@ -31,6 +31,10 @@ export const ConversationPath = {
   stop(id: string): string {
     return `${CorePath.conversations}/${id}/stop`;
   },
+  /** Path that answers the open question of its turn (POST). */
+  answer(id: string): string {
+    return `${CorePath.conversations}/${id}/answer`;
+  },
   /** Path of its event stream (GET, SSE). */
   events(id: string): string {
     return `${CorePath.conversations}/${id}/events`;

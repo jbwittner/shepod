@@ -19,6 +19,7 @@ export {
   MISSING_ITEMS_MAX,
   VERSION_MAX_LENGTH,
 } from "./agent-protocol/hello.ts";
+export { MESSAGE_TEXT_MAX_LENGTH } from "./agent-protocol/message-text.ts";
 export { MessageType } from "./agent-protocol/message-type.ts";
 export {
   type AgentSettings,
@@ -48,6 +49,25 @@ export {
   TurnConfigurationSchema,
 } from "./agent-protocol/profile.ts";
 export {
+  OPTION_DESCRIPTION_MAX_LENGTH,
+  OPTION_LABEL_MAX_LENGTH,
+  OPTIONS_MAX,
+  type Question,
+  QUESTION_ASKED_FIELDS,
+  QUESTION_CLOSED_FIELDS,
+  QUESTION_HEADER_MAX_LENGTH,
+  QUESTION_TEXT_MAX_LENGTH,
+  QUESTION_TIMEOUT_MAX_SECONDS,
+  type QuestionAnswer,
+  QuestionAnswerSchema,
+  QuestionOutcome,
+  type QuestionReply,
+  QuestionReplySchema,
+  QUESTIONS_MAX,
+  QuestionSchema,
+  ReplyKind,
+} from "./agent-protocol/questions.ts";
+export {
   type AgentLive,
   AgentLiveSchema,
   AgentPath,
@@ -69,7 +89,6 @@ export {
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
   isFinalEvent,
-  MESSAGE_TEXT_MAX_LENGTH,
   TOOL_NAME_MAX_LENGTH,
   TOOL_SUMMARY_MAX_LENGTH,
   TOOL_USE_ID_MAX_LENGTH,
@@ -119,6 +138,8 @@ export {
   SkillDocumentSchema,
 } from "./front-api/configuration.ts";
 export {
+  type AnswerRequest,
+  AnswerRequestSchema,
   API_ERROR_MESSAGE_MAX_LENGTH,
   type ApiError,
   ApiErrorCode,
