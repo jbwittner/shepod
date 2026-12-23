@@ -189,7 +189,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - Turns in progress and the queue are in `turns`. On restart, the core reloads them. When an agent reconnects, it resends the events the core has not acknowledged, and the turns resume instead of being cancelled.
 - The core intercepts SIGTERM: it stops accepting turns, closes the SSE streams cleanly (the front end reconnects on its own) and waits for writes to finish.
 - An **agent** that restarts loses its turns in progress. The core marks them as failed with a clear message ("the agent restarted, turn lost").
-- **A question from the agent that waits for an answer** is stored in Postgres. After a core restart, the front end shows it again, and the user's answer goes to the agent when it reconnects. On the agent's side, the question keeps waiting while the connection is down, with no delay that makes it fail.
+- **A question from the agent that waits for an answer** is stored in Postgres. After a core restart, the front end shows it again, and the user's answer goes to the agent when it reconnects. On the agent's side, the question keeps waiting while the connection is down, with no delay that makes it fail. _Changed by the [questions design](2026-12-23-questions-design.md): the wait has a limit, which the profile sets._
 
 **The WebSocket between core and agent.**
 
@@ -359,7 +359,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **Repository instructions: followed by all agents** (user's decision). The agent reads the whole repository anyway, so ignoring these files would not protect it from a booby-trapped instruction.
 
-- Claude loads the repository's `CLAUDE.md` with `settingSources: ["project"]`. This setting also loads `.claude/settings.json`, and therefore the repository's hooks. This is accepted, since the agent already runs the repository's code.
+- Claude loads the repository's `CLAUDE.md` with `settingSources: ["project"]`. This setting also loads `.claude/settings.json`, and therefore the repository's hooks. This is accepted, since the agent already runs the repository's code. _Changed by the [provider design](2026-12-22-agent-provider-design.md#the-trusted-repositories): only for the repositories that the profile trusts._
 - Codex reads `AGENTS.md`.
 - The profile's `SOUL.md` and skills are added to these instructions.
 

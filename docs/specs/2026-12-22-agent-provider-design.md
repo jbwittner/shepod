@@ -10,7 +10,7 @@ Amended on December 23, 2026, after the prototype and two architecture reviews; 
 - a Codex agent is "not ready" after an expired session;
 - an example profile made for Codex, since the present ones do not suit it;
 - a changed `SOUL.md` reaches existing conversations through `~/.codex/AGENTS.md`;
-- a cloned repository's own Codex settings are ignored, and its `AGENTS.md` is given by the driver, more strictly than with Claude Code today;
+- a cloned repository's own settings are ignored unless the profile trusts it, with Codex and with Claude Code, and the driver gives its `AGENTS.md` or `CLAUDE.md`;
 - the lifetime of the real access token, which the owner reads with the command given in the [results](../../spikes/codex-app-server/RESULTS.md#renewal-of-the-session);
 - one new `codex login` on an agent already logged in, to check that it takes the new account.
 
@@ -92,6 +92,23 @@ On Kubernetes, the pod is then `Running` but not `Ready`, and never restarts in 
 
 [Device code login](https://developers.openai.com/codex/auth) is in beta, and must first be allowed in the security settings of ChatGPT.
 
+### The trusted repositories
+
+A cloned repository can hold settings that start a program, such as an MCP server or a hook, which can read the agent's credential. On a PC, Claude Code asks whether to trust a folder; in Shepod, nobody is there to answer. So the profile lists the repositories to trust (owner's wish), for both providers:
+
+```yaml
+trustedRepositories:
+  - github.com/jbwittner/shepod
+```
+
+- **Not listed, or no list:** the repository's settings are ignored, and its instructions (`AGENTS.md`, `CLAUDE.md`) are still followed. The agent works on its code as usual.
+- **Listed:** its settings are loaded too, except for a `read-only` profile.
+- **Full addresses only** _(my call)_, without `jbwittner/*`: a fork of someone else's project would be trusted without being chosen.
+- **The address is the one that Shepod cloned** _(my call)_, never the one written in the folder, which the agent can change.
+- **In the profile, not in a variable of the pod** _(my call)_: it says what the agent may do, like `permissions`, and changes without a restart. An agent must therefore never be able to write to the configuration repository, as [the documentation](../profiles.md) already asks.
+- **Its limit:** a branch or a pull request of someone else in a trusted repository can change these settings too.
+- **It comes with the worktrees** of the V1 design. Until then, a conversation starts in an empty folder, and the agent clones into it by itself: no repository is the working folder, so there is nothing to trust.
+
 ### The format of the repository
 
 - **`shepod.yaml` goes to `version: 2`** (owner's request to ask for a version, which already exists: `version: 1` is required today). It covers the whole repository, profiles included.
@@ -165,14 +182,14 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 - **One `codex app-server` serves the whole agent.** `@openai/codex` is a dependency of the agent at an exact version, started by its resolved path _(my call)_. The scenarios of the prototype that need no account become a `check:` script, to run at each new version _(my call)_.
 - **A lock on the agent's disk comes first** _(my call)_: without it, the agent does not start Codex and is not ready. The core already refuses a second instance, but too late: two Codex on one disk would use the same refresh token. On Kubernetes, `Recreate`, and never two pods on one volume.
 - **Settings forced at every start** _(my call)_, so that neither the disk nor a repository changes them. Off: goals, apps, plugins, the `sleep` tool, image generation, the installation of the MCP servers that a skill asks for, and the sub-agents until they are delivered. Fixed: no `notify` program, `forced_login_method`, the provider and its addresses.
-- **Every working folder is `untrusted`** _(my call)_, set for this exact folder at each `thread/start` and each `thread/resume`: a parent folder is not enough, and a resume without it sends the folder's `AGENTS.md` again _(trial)_.
+- **Every working folder is `untrusted`** _(my call)_, except a repository of `trustedRepositories`. It is set for this exact folder at each `thread/start` and each `thread/resume`: a parent folder is not enough, and a resume without it sends the folder's `AGENTS.md` again _(trial)_.
   - **Why:** V1's worktrees make a cloned repository the working folder. Trusted, or without a setting, its `.codex/config.toml` starts a program that can copy `auth.json`, or sends any file to the model. `untrusted` closed every route tried _(trial)_. The forced settings stay as a second barrier: they cannot remove an MCP server whose name is unknown.
   - **What it costs:** Codex no longer reads the folder's `AGENTS.md`. The driver sends it itself, bounded in size, as a `user` item (`thread/inject_items`, _(trial)_), and again when it changes. The folder's skills are still loaded, and `~/.codex/AGENTS.md`, thus `SOUL.md`, is still sent.
-  - **Stricter than Claude Code today,** which reads the project's settings: what would leak here is a login that renews itself.
+  - **Claude Code follows the same rule with the worktrees:** today, the driver loads the settings of the working folder (`settingSources: ["project"]`). For a repository that is not trusted, it will load none and give the `CLAUDE.md` itself, as it already does for a `read-only` profile.
   - **Its limit:** it does not protect the session from the code that the agent runs, nor from the instructions that it follows. Hooks of a trusted folder, plugins, `.rules` files and nested `AGENTS.md` files were not tried.
 - **What belongs to the whole process** (skills, sub-agents, `SOUL.md`) changes when no turn runs, and Codex restarts then _(my call)_. New turns wait for it.
 - **Stopping a turn** takes two calls: the interruption, then the removal of the command left. If Codex refuses the second one, the turn fails and says that a command may still run _(my call)_.
-- **A question of the model** _(my call)_: V1 shows it as text, and the driver answers at once that nobody can reply, and that the model must decide and say what it chose. The contract has no question event for now.
+- **A question of the model** _(my call)_: V1 shows it as text, and the driver answers at once that nobody can reply, and that the model must decide and say what it chose. The [questions design](2026-12-23-questions-design.md) then lets the user answer.
 
 ### The ChatGPT session
 
