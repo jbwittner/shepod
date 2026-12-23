@@ -1,0 +1,56 @@
+[
+  {
+    "name": "API key refused",
+    "verdict": "ok",
+    "detail": {
+      "setting": "forced_login_method = \"chatgpt\"",
+      "withSetting": {
+        "exitCode": 1,
+        "accountType": null
+      },
+      "withoutSetting": {
+        "exitCode": 0,
+        "accountType": "apiKey"
+      }
+    }
+  },
+  {
+    "name": "API key recognized",
+    "verdict": "ok",
+    "detail": {
+      "exitCode": 0,
+      "accountType": "apiKey"
+    }
+  },
+  {
+    "name": "no login recognized",
+    "verdict": "note",
+    "detail": {
+      "situation": "the volume holds no login",
+      "accountType": null
+    }
+  },
+  {
+    "name": "ChatGPT login recognized",
+    "verdict": "ok",
+    "detail": {
+      "accountType": "chatgpt"
+    }
+  },
+  {
+    "name": "login seen by a running app-server",
+    "verdict": "ok",
+    "detail": {
+      "accountType": "chatgpt",
+      "meaning": "ko: the driver must start app-server after the login"
+    }
+  },
+  {
+    "name": "file protected",
+    "verdict": "ok",
+    "detail": {
+      "path": "/home/node/.codex/auth.json",
+      "mode": "0600"
+    }
+  }
+]

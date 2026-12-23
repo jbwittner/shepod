@@ -1,0 +1,111 @@
+[
+  {
+    "name": "session renewed in place",
+    "verdict": "ok",
+    "detail": {
+      "changedTokens": ["access_token", "id_token", "refresh_token"],
+      "unchangedTokens": [],
+      "addedKeys": [],
+      "removedKeys": [],
+      "isSameMode": true,
+      "isLastRefreshChanged": true,
+      "changedWhenCodexStarted": [],
+      "changedWhenAccountWasRead": ["access_token", "id_token", "refresh_token"],
+      "file": {
+        "looks": 13676,
+        "longestGapMs": 20,
+        "wasAbsent": false,
+        "wasEmpty": false,
+        "folderEvents": 1,
+        "failedLooks": 0,
+        "hasFolderFailed": false,
+        "modes": ["0600"],
+        "writing": "replaced"
+      },
+      "account": {
+        "type": "chatgpt",
+        "requiresOpenaiAuth": true
+      },
+      "turn": {
+        "status": "completed",
+        "elapsedMs": 2857,
+        "errors": []
+      }
+    }
+  },
+  {
+    "name": "tokens to redact",
+    "verdict": "note",
+    "detail": {
+      "isFollowed": true,
+      "isWrittenBeforeAnswer": true,
+      "writing": "replaced",
+      "folderEvents": 1,
+      "meaning": "followed: watch the folder, not the file, read the tokens again at each event, and go on masking the former ones"
+    }
+  },
+  {
+    "name": "renewal survives a restart",
+    "verdict": "ok",
+    "detail": {
+      "turn": {
+        "status": "completed",
+        "elapsedMs": 3060,
+        "errors": []
+      },
+      "changedTokens": []
+    }
+  },
+  {
+    "name": "expired session",
+    "verdict": "note",
+    "detail": {
+      "account": {
+        "type": null,
+        "requiresOpenaiAuth": true
+      },
+      "turn": {
+        "status": "failed",
+        "elapsedMs": 466,
+        "errors": [
+          {
+            "afterMs": 460,
+            "error": {
+              "message": "Your access token could not be refreshed. Please log out and sign in again.",
+              "codexErrorInfo": "unauthorized",
+              "additionalDetails": null
+            },
+            "willRetry": false
+          }
+        ],
+        "finalError": {
+          "message": "Your access token could not be refreshed. Please log out and sign in again.",
+          "codexErrorInfo": "unauthorized",
+          "additionalDetails": null
+        },
+        "category": "login"
+      },
+      "loginFile": {
+        "changedTokens": [],
+        "unchangedTokens": ["access_token", "id_token", "refresh_token"],
+        "addedKeys": [],
+        "removedKeys": [],
+        "isSameMode": true,
+        "isLastRefreshChanged": false
+      },
+      "isOwnerUntouched": true
+    }
+  },
+  {
+    "name": "transcripts written",
+    "verdict": "ok",
+    "detail": {
+      "written": [
+        "renewal-session-renewed-in-place",
+        "renewal-renewal-survives-a-restart",
+        "renewal-expired-session"
+      ],
+      "errors": []
+    }
+  }
+]

@@ -1,0 +1,7 @@
+{"direction":"sent","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"shepod-codex-prototype","title":null,"version":"0.0.0"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"direction":"received","message":{"id":1,"result":{"userAgent":"shepod-codex-prototype/0.179.0 (Debian 13.0.0; aarch64) unknown (shepod-codex-prototype; 0.0.0)","codexHome":"/home/node/.codex","platformFamily":"unix","platformOs":"linux"}}}
+{"direction":"sent","message":{"method":"initialized"}}
+{"direction":"sent","message":{"id":2,"method":"account/rateLimits/read"}}
+{"direction":"received","message":{"method":"configWarning","params":{"summary":"Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.","details":null},"emittedAtMs":1797985797483}}
+{"direction":"received","message":{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"6c4aea227a79","installationId":"<redacted>","environmentId":null},"emittedAtMs":1797985797483}}
+{"direction":"received","message":{"id":2,"result":{"ordinaryUsageAllowed":null,"rateLimits":{"limitId":null,"limitName":null,"normalModelSlug":null,"primary":null,"secondary":null,"credits":null,"individualLimit":null,"spendControlReached":null,"planType":null,"rateLimitReachedType":null},"rateLimitsByLimitId":{},"rateLimitResetCredits":null,"accountId":"<redacted>","rateLimitUpsell":null}}}

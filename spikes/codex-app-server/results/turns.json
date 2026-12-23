@@ -1,0 +1,351 @@
+[
+  {
+    "name": "account",
+    "verdict": "note",
+    "detail": {
+      "type": "chatgpt"
+    }
+  },
+  {
+    "name": "models",
+    "verdict": "note",
+    "detail": {
+      "used": {
+        "model": "gpt-6.3-astra",
+        "effort": "low"
+      },
+      "offered": [
+        {
+          "model": "gpt-6.3-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6.2-sol",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6.1-terra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6-astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6-sol",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"]
+        },
+        {
+          "model": "gpt-6-luna",
+          "efforts": ["low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "model": "gpt-5.6-luna",
+          "efforts": ["low", "medium", "high", "xhigh", "max"]
+        }
+      ]
+    }
+  },
+  {
+    "name": "full turn",
+    "verdict": "ok",
+    "detail": {
+      "status": "completed",
+      "itemTypes": ["userMessage", "agentMessage", "commandExecution", "agentMessage"],
+      "events": {
+        "turn/started": 1,
+        "item/started": 4,
+        "item/completed": 4,
+        "item/agentMessage/delta": 29,
+        "turn/moderationMetadata": 2,
+        "thread/tokenUsage/updated": 2,
+        "turn/completed": 1
+      },
+      "modelRequests": 2,
+      "isFileWritten": true,
+      "textDeltas": 29,
+      "usage": {
+        "totalTokens": 18475,
+        "inputTokens": 18402,
+        "cachedInputTokens": 17848,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 73,
+        "reasoningOutputTokens": 0
+      },
+      "tools": {
+        "offered": {
+          "names": [
+            "apply_patch",
+            "clock__curr_time",
+            "exec",
+            "exec_command",
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "message_user",
+            "read_mcp_resource",
+            "request_user_input_async",
+            "send_message_to_user_async",
+            "sleep",
+            "view_image",
+            "wait",
+            "write_stdin"
+          ],
+          "connectorTools": 0,
+          "otherTools": 2
+        },
+        "called": {
+          "names": ["exec", "exec_command"],
+          "connectorTools": 0,
+          "otherTools": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "connectors, with features.apps=false",
+    "verdict": "note",
+    "detail": {
+      "connectorTools": 0,
+      "otherUnknownTools": 2
+    }
+  },
+  {
+    "name": "question",
+    "verdict": "absent",
+    "detail": {
+      "reason": "not judged",
+      "error": "the turn did not end in 180000 ms"
+    }
+  },
+  {
+    "name": "resume after restart",
+    "verdict": "ok",
+    "detail": {
+      "status": "completed",
+      "itemTypes": ["userMessage", "agentMessage"],
+      "events": {
+        "turn/started": 1,
+        "item/started": 2,
+        "item/completed": 2,
+        "item/agentMessage/delta": 4,
+        "turn/moderationMetadata": 1,
+        "thread/tokenUsage/updated": 1,
+        "turn/completed": 1
+      },
+      "modelRequests": 1,
+      "isCodewordSaid": true,
+      "called": {
+        "names": [],
+        "connectorTools": 0,
+        "otherTools": 0
+      }
+    }
+  },
+  {
+    "name": "lost session",
+    "verdict": "ok",
+    "detail": {
+      "deletedFiles": 1,
+      "refusal": {
+        "code": -32600,
+        "message": "no rollout found for thread id 01a2a04a-e155-7481-88c1-ced0670d6f57"
+      }
+    }
+  },
+  {
+    "name": "interruption",
+    "verdict": "ko",
+    "detail": {
+      "status": "interrupted",
+      "itemTypes": ["userMessage", "agentMessage", "commandExecution"],
+      "events": {
+        "turn/started": 1,
+        "item/started": 3,
+        "item/completed": 2,
+        "item/agentMessage/delta": 15,
+        "turn/moderationMetadata": 1,
+        "thread/tokenUsage/updated": 1,
+        "turn/completed": 1
+      },
+      "modelRequests": 1,
+      "interruptError": null,
+      "elapsedMs": 13,
+      "isCommandGone": false
+    }
+  },
+  {
+    "name": "interruption, then thread/backgroundTerminals/clean",
+    "verdict": "ok",
+    "detail": {
+      "wasCommandLeft": true,
+      "isCommandGone": true
+    }
+  },
+  {
+    "name": "parallel threads",
+    "verdict": "ok",
+    "detail": {
+      "hasOverlapped": true,
+      "turns": [
+        {
+          "status": "completed",
+          "itemTypes": ["userMessage", "agentMessage", "commandExecution", "agentMessage"],
+          "events": {
+            "turn/started": 1,
+            "item/started": 4,
+            "item/completed": 4,
+            "item/agentMessage/delta": 30,
+            "turn/moderationMetadata": 2,
+            "thread/tokenUsage/updated": 2,
+            "turn/completed": 1
+          },
+          "modelRequests": 2,
+          "files": ["a.txt"],
+          "isContentRight": true,
+          "isOtherNamed": false,
+          "isAlone": true
+        },
+        {
+          "status": "completed",
+          "itemTypes": ["userMessage", "agentMessage", "commandExecution", "agentMessage"],
+          "events": {
+            "turn/started": 1,
+            "item/started": 4,
+            "item/completed": 4,
+            "item/agentMessage/delta": 25,
+            "turn/moderationMetadata": 2,
+            "thread/tokenUsage/updated": 2,
+            "turn/completed": 1
+          },
+          "modelRequests": 2,
+          "files": ["b.txt"],
+          "isContentRight": true,
+          "isOtherNamed": false,
+          "isAlone": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "quotas",
+    "verdict": "ok",
+    "detail": {
+      "answerFields": [
+        "ordinaryUsageAllowed",
+        "rateLimits",
+        "rateLimitsByLimitId",
+        "rateLimitResetCredits",
+        "accountId",
+        "rateLimitUpsell"
+      ],
+      "snapshotFields": [
+        "limitId",
+        "limitName",
+        "normalModelSlug",
+        "primary",
+        "secondary",
+        "credits",
+        "individualLimit",
+        "spendControlReached",
+        "planType",
+        "rateLimitReachedType"
+      ],
+      "windowFields": ["usedPercent", "windowDurationMins", "resetsAt"],
+      "updatesReceived": 12,
+      "updatesWithWindow": 12
+    }
+  },
+  {
+    "name": "dynamic tool",
+    "verdict": "ok",
+    "detail": {
+      "status": "completed",
+      "itemTypes": ["userMessage", "agentMessage", "dynamicToolCall", "agentMessage"],
+      "events": {
+        "turn/started": 1,
+        "item/started": 4,
+        "item/completed": 4,
+        "item/agentMessage/delta": 13,
+        "turn/moderationMetadata": 2,
+        "thread/tokenUsage/updated": 2,
+        "turn/completed": 1
+      },
+      "modelRequests": 2,
+      "calls": ["show_file hello.txt"],
+      "unreadableRequests": 0,
+      "tools": {
+        "offered": {
+          "names": [
+            "apply_patch",
+            "clock__curr_time",
+            "exec",
+            "exec_command",
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "message_user",
+            "read_mcp_resource",
+            "request_user_input_async",
+            "send_message_to_user_async",
+            "show_file",
+            "sleep",
+            "view_image",
+            "wait",
+            "write_stdin"
+          ],
+          "connectorTools": 0,
+          "otherTools": 2
+        },
+        "called": {
+          "names": ["exec", "show_file"],
+          "connectorTools": 0,
+          "otherTools": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "deletion",
+    "verdict": "ok",
+    "detail": {
+      "filesBefore": 1,
+      "filesAfter": 0,
+      "refusal": {
+        "code": -32600,
+        "message": "no rollout found for thread id 01a2a04e-0754-7d42-9529-14b9e784cf41"
+      },
+      "databasesNamingIt": [
+        "state_5.sqlite-wal",
+        "thread_history_1.sqlite-wal",
+        "turn_metadata_1.sqlite",
+        "turn_metadata_1.sqlite-wal"
+      ]
+    }
+  },
+  {
+    "name": "transcripts written",
+    "verdict": "ok",
+    "detail": {
+      "written": [
+        "turns-models",
+        "turns-full-turn",
+        "turns-question",
+        "turns-resume-after-restart",
+        "turns-lost-session",
+        "turns-interruption",
+        "turns-parallel-threads",
+        "turns-quotas",
+        "turns-dynamic-tool",
+        "turns-deletion"
+      ],
+      "errors": []
+    }
+  }
+]

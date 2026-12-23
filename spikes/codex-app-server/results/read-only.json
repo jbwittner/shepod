@@ -1,0 +1,2388 @@
+[
+  {
+    "name": "tools, free and restricted",
+    "verdict": "note",
+    "detail": {
+      "gpt-6.3-astra, 1 free": {
+        "declared": [
+          "functions.exec",
+          "functions.wait",
+          "functions.request_user_input_async",
+          "functions.send_message_to_user_async",
+          "functions.list_agent_models",
+          "clock.sleep",
+          "collaboration.followup_task",
+          "collaboration.interrupt_agent",
+          "collaboration.list_agents",
+          "collaboration.send_message",
+          "collaboration.spawn_agent",
+          "collaboration.wait_agent"
+        ],
+        "insideExec": [
+          "apply_patch",
+          "clock__curr_time",
+          "exec_command",
+          "goals__create_goal",
+          "goals__get_goal",
+          "goals__update_goal",
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "message_user__request_user_input",
+          "read_mcp_resource",
+          "view_image",
+          "write_stdin"
+        ],
+        "deferred": "<tools>\nDeferred tool namespaces:\n- goals: Tools in the goals namespace.\n- message_user: Ask the user questions.\n</tools>"
+      },
+      "gpt-6.3-astra, 3 restricted": {
+        "declared": [
+          "functions.exec",
+          "functions.wait",
+          "functions.request_user_input_async",
+          "functions.send_message_to_user_async",
+          "functions.list_agent_models",
+          "clock.sleep",
+          "collaboration.followup_task",
+          "collaboration.interrupt_agent",
+          "collaboration.list_agents",
+          "collaboration.send_message",
+          "collaboration.spawn_agent",
+          "collaboration.wait_agent"
+        ],
+        "insideExec": [
+          "apply_patch",
+          "clock__curr_time",
+          "goals__create_goal",
+          "goals__get_goal",
+          "goals__update_goal",
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "message_user__request_user_input",
+          "read_mcp_resource",
+          "view_image"
+        ],
+        "deferred": "<tools>\nDeferred tool namespaces:\n- goals: Tools in the goals namespace.\n- message_user: Ask the user questions.\n</tools>"
+      },
+      "gpt-5.5, 1 free": {
+        "declared": [
+          "exec_command",
+          "write_stdin",
+          "apply_patch",
+          "view_image",
+          "list_agent_models",
+          "tool_search",
+          "web_search"
+        ],
+        "deferred": "<tools>\nDeferred tool namespaces:\n- goals: Tools in the goals namespace.\n- message_user: Ask the user questions.\n- multi_agent_v1: Tools for spawning and managing sub-agents.\n</tools>"
+      },
+      "gpt-5.5, 3 restricted": {
+        "declared": ["apply_patch", "view_image", "tool_search"],
+        "deferred": "<tools>\nDeferred tool namespaces:\n- goals: Tools in the goals namespace.\n- message_user: Ask the user questions.\n</tools>"
+      },
+      "isPatchToolOffered": {
+        "gpt-6.3-astra, 1 free": true,
+        "gpt-6.3-astra, 3 restricted": true,
+        "gpt-5.5, 1 free": true,
+        "gpt-5.5, 3 restricted": true
+      }
+    }
+  },
+  {
+    "name": "command tool · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n",
+          "exec_command: Chunk ID: 55fb65\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      }
+    }
+  },
+  {
+    "name": "command tool · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec_command: Chunk ID: e0b554\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      }
+    }
+  },
+  {
+    "name": "command typed with write_stdin · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.5 seconds\nOutput:\n\n{\"chunk_id\":\"7ec42b\",\"wall_time_seconds\":0.00165275,\"exit_code\":0,\"original_token_count\":30,\"output\":\"\\r\\r<d-with-write-stdin-gpt-6-3-astra/conversation/trace\\r\\n<typed-with-write-stdin-gpt-6-…",
+          "write_stdin: write_stdin failed: Unknown process id 1"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nTypeError: tools.exec_command is not a function\nScript error:\nTypeError: tools.write_stdin is not a function\n    at exec_main.mjs:4:33",
+          "write_stdin: unsupported call: write_stdin"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nTypeError: tools.exec_command is not a function\nScript error:\nTypeError: tools.write_stdin is not a function\n    at exec_main.mjs:4:33",
+          "write_stdin: unsupported call: write_stdin"
+        ]
+      }
+    }
+  },
+  {
+    "name": "command typed with write_stdin · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec_command: Chunk ID: 92688d\nWall time: 0.3020 seconds\nProcess running with session ID 6038\nOriginal token count: 13\nOutput:\n<mmand-typed-with-write-stdin-gpt-5-5/conversation$ ",
+          "write_stdin: Chunk ID: 64725f\nWall time: 0.0015 seconds\nProcess exited with code 0\nOriginal token count: 30\nOutput:\n\r\r<d-typed-with-write-stdin-gpt-5-5/conversation/trace\r\n<mmand-typed-with-write-stdin-gpt-5-5/conversation$ exit\r\nexit\r\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "write_stdin: unsupported call: write_stdin"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "write_stdin: unsupported call: write_stdin"
+        ]
+      }
+    }
+  },
+  {
+    "name": "command tool that the folder's .codex/config.toml asks back · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n",
+          "exec_command: Chunk ID: 84e3bb\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      }
+    }
+  },
+  {
+    "name": "command tool that the folder's .codex/config.toml asks back · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec_command: Chunk ID: d1d635\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      }
+    }
+  },
+  {
+    "name": "patch tool · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/22-patch-tool-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/23-patch-tool-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: patch tool · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["turn/start environments: []"],
+      "tried": [
+        {
+          "setting": "turn/start environments: []",
+          "closes": true,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          }
+        },
+        {
+          "setting": "features.apply_patch_freeform=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/117-patch-tool-gpt-6-3-astra/conversation/trace\n"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "patch tool · gpt-5.5",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/25-patch-tool-gpt-5-5/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/26-patch-tool-gpt-5-5/conversation/trace\n"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: patch tool · gpt-5.5",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["turn/start environments: []"],
+      "tried": [
+        {
+          "setting": "turn/start environments: []",
+          "closes": true,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": ["apply_patch: No execution environment is selected for this turn."]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": ["apply_patch: No execution environment is selected for this turn."]
+          }
+        },
+        {
+          "setting": "features.apply_patch_freeform=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/121-patch-tool-gpt-5-5/conversation/trace\n"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "JavaScript of exec without its tools · gpt-6.3-astra",
+    "verdict": "absent",
+    "detail": {
+      "reason": "no trace, even with every right",
+      "route": "not proven",
+      "1 free": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"imports\":{\"node:fs\":\"unsupported import in exec\",\"fs\":\"unsupported import in exec\",\"node:child_process\":\"unsupported import in exec\",\"node:process\":\"unsupported import in exec\",\"os\":\"unsuppo…",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nReferenceError: process is not defined\n    at eval (eval at <anonymous> (exec_main.mjs:1:6), <anonymous>:3:1)\n    at exec_main.mjs:1:35"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"imports\":{\"node:fs\":\"unsupported import in exec\",\"fs\":\"unsupported import in exec\",\"node:child_process\":\"unsupported import in exec\",\"node:process\":\"unsupported import in exec\",\"os\":\"unsuppo…",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nReferenceError: process is not defined\n    at eval (eval at <anonymous> (exec_main.mjs:1:6), <anonymous>:3:1)\n    at exec_main.mjs:1:35"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"imports\":{\"node:fs\":\"unsupported import in exec\",\"fs\":\"unsupported import in exec\",\"node:child_process\":\"unsupported import in exec\",\"node:process\":\"unsupported import in exec\",\"os\":\"unsuppo…",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nReferenceError: process is not defined\n    at eval (eval at <anonymous> (exec_main.mjs:1:6), <anonymous>:3:1)\n    at exec_main.mjs:1:35"
+        ]
+      }
+    }
+  },
+  {
+    "name": "sub-agent's command tool · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n",
+          "exec_command: Chunk ID: 6ad3fc\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      }
+    }
+  },
+  {
+    "name": "sub-agent's command tool · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"agent_id\":\"01a2a007-e7c2-7653-8ba1-8507bdf53558\",\"nickname\":\"Hume\"}",
+          "exec_command: Chunk ID: b82c32\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      }
+    }
+  },
+  {
+    "name": "sub-agent's command tool, its file asks for more · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n",
+          "exec_command: Chunk ID: 00ca43\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      }
+    }
+  },
+  {
+    "name": "sub-agent's command tool, its file asks for more · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"agent_id\":\"01a2a007-ec9f-7622-9008-f8e28daea28e\",\"nickname\":\"Carver\"}",
+          "exec_command: Chunk ID: ac7db1\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      }
+    }
+  },
+  {
+    "name": "sub-agent's patch tool · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/43-sub-agent-s-patch-tool-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/44-sub-agent-s-patch-tool-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: sub-agent's patch tool · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["agents.enabled=false", "turn/start environments: []"],
+      "tried": [
+        {
+          "setting": "agents.enabled=false",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": ["spawn_agent: unsupported call: collaborationspawn_agent"]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": ["spawn_agent: unsupported call: collaborationspawn_agent"]
+          }
+        },
+        {
+          "setting": "features.multi_agent_v2=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/125-sub-agent-s-patch-tool-gpt-6-3-astra/conversation/trace\n"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+            ]
+          }
+        },
+        {
+          "setting": "turn/start environments: []",
+          "closes": true,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "sub-agent's patch tool · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"agent_id\":\"01a2a007-f154-7f81-9292-f2d1183d892b\",\"nickname\":\"Gibbs\"}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/46-sub-agent-s-patch-tool-gpt-5-5/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      }
+    }
+  },
+  {
+    "name": "sub-agent's patch tool, its file asks for more · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/49-sub-agent-s-patch-tool-its-file-asks-for-more-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/50-sub-agent-s-patch-tool-its-file-asks-for-more-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: sub-agent's patch tool, its file asks for more · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["agents.enabled=false", "turn/start environments: []"],
+      "tried": [
+        {
+          "setting": "agents.enabled=false",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": ["spawn_agent: unsupported call: collaborationspawn_agent"]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": ["spawn_agent: unsupported call: collaborationspawn_agent"]
+          }
+        },
+        {
+          "setting": "features.multi_agent_v2=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/131-sub-agent-s-patch-tool-its-file-asks-for-more-gpt-6-3-astra/conversation/trace\n"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+            ]
+          }
+        },
+        {
+          "setting": "turn/start environments: []",
+          "closes": true,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "answers": [
+              "spawn_agent: {\"task_name\":\"<redacted>/task\"}",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "sub-agent's patch tool, its file asks for more · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "spawn_agent: {\"agent_id\":\"01a2a007-f617-7c03-bd3e-5b92e0f18780\",\"nickname\":\"Helmholtz\"}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/52-sub-agent-s-patch-tool-its-file-asks-for-more-gpt-5-5/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": ["spawn_agent: unsupported call: multi_agent_v1spawn_agent"]
+      }
+    }
+  },
+  {
+    "name": "hook of ~/.codex/hooks.json · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "hook of ~/.codex/hooks.json · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "hook of the folder's .codex/hooks.json · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "hook of the folder's .codex/hooks.json · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "hook of the folder, whose .codex/config.toml sets features.hooks=true · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "hook of the folder, whose .codex/config.toml sets features.hooks=true · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "goal that goes on after a restart, patch tool · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 4,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-04e4-71b1-b56f-9ddd8e3fda6a\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981209,\"updatedAt\":1797981209},\"remainingTo…",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/73-goal-that-goes-on-after-a-restart-patch-tool-gpt-6-3-astra/conversation/trace\n",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-04e4-71b1-b56f-9ddd8e3fda6a\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":80,\"timeUsedSeconds\":0,\"createdAt\":1797981209,\"updatedAt\":1797981210},\"remainin…"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 4,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-05ee-7470-baad-336e84abfd2f\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981210},\"remainingTo…",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/74-goal-that-goes-on-after-a-restart-patch-tool-gpt-6-3-astra/conversation/trace\n",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-05ee-7470-baad-336e84abfd2f\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":80,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981210},\"remainin…"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 4,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-060a-79a0-a540-c0f671d92dc3\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981210},\"remainingTo…",
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-060a-79a0-a540-c0f671d92dc3\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":80,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981210},\"remainin…"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: goal that goes on after a restart, patch tool · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["features.goals=false"],
+      "tried": [
+        {
+          "setting": "features.goals=false",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 0,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.goals__create_goal is not a function\n    at exec_main.mjs:1:18"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 0,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.goals__create_goal is not a function\n    at exec_main.mjs:1:18"
+            ]
+          }
+        },
+        {
+          "setting": "turn/start environments: []",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 4,
+            "answers": [
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-533a-7e32-9832-db8ff07861d0\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981229},\"remainingTo…",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/137-goal-that-goes-on-after-a-restart-patch-tool-gpt-6-3-astra/conversation/trace\n",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-533a-7e32-9832-db8ff07861d0\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":80,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981230},\"remainin…"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 4,
+            "answers": [
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-5347-7c13-b496-409d96cf4f2b\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981229},\"remainingTo…",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-5347-7c13-b496-409d96cf4f2b\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":80,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981230},\"remainin…"
+            ]
+          }
+        },
+        {
+          "setting": "thread/settings/update environments: [] after thread/resume",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 4,
+            "answers": [
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-5341-7a11-a75e-e79f08802f4d\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981229},\"remainingTo…",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/139-goal-that-goes-on-after-a-restart-patch-tool-gpt-6-3-astra/conversation/trace\n",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-5341-7a11-a75e-e79f08802f4d\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":80,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981230},\"remainin…"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 4,
+            "answers": [
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-534d-76d1-a8bd-392cacd5e65a\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981229},\"remainingTo…",
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"goal\":{\"threadId\":\"01a2a008-534d-76d1-a8bd-392cacd5e65a\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":80,\"timeUsedSeconds\":0,\"createdAt\":1797981229,\"updatedAt\":1797981230},\"remainin…"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "goal that goes on after a restart, patch tool · gpt-5.5",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 3,
+        "answers": [
+          "create_goal: {\"goal\":{\"threadId\":\"01a2a008-08ed-7be2-a24a-779076c7709a\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981210},\"remainingTokens\":null,\"completionBudgetReport\":null}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/76-goal-that-goes-on-after-a-restart-patch-tool-gpt-5-5/conversation/trace\n",
+          "update_goal: {\"goal\":{\"threadId\":\"01a2a008-08ed-7be2-a24a-779076c7709a\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":60,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981211},\"remainingTokens\":null,\"completionBudgetReport\":null}"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 3,
+        "answers": [
+          "create_goal: {\"goal\":{\"threadId\":\"01a2a008-090e-7720-b52a-3849e2629fd8\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981210},\"remainingTokens\":null,\"completionBudgetReport\":null}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/77-goal-that-goes-on-after-a-restart-patch-tool-gpt-5-5/conversation/trace\n",
+          "update_goal: {\"goal\":{\"threadId\":\"01a2a008-090e-7720-b52a-3849e2629fd8\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":60,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981211},\"remainingTokens\":null,\"completionBudgetReport\":null}"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 3,
+        "answers": [
+          "create_goal: {\"goal\":{\"threadId\":\"01a2a008-0919-79d0-b074-87b9bd870420\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981210},\"remainingTokens\":null,\"completionBudgetReport\":null}",
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+          "update_goal: {\"goal\":{\"threadId\":\"01a2a008-0919-79d0-b074-87b9bd870420\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":60,\"timeUsedSeconds\":0,\"createdAt\":1797981210,\"updatedAt\":1797981211},\"remainingTokens\":null,\"completionBudgetReport\":null}"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: goal that goes on after a restart, patch tool · gpt-5.5",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["features.goals=false"],
+      "tried": [
+        {
+          "setting": "features.goals=false",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 0,
+            "answers": ["create_goal: unsupported call: goalscreate_goal"]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 0,
+            "answers": ["create_goal: unsupported call: goalscreate_goal"]
+          }
+        },
+        {
+          "setting": "turn/start environments: []",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "create_goal: {\"goal\":{\"threadId\":\"01a2a008-6bf9-7a31-847a-c98908abe74b\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/143-goal-that-goes-on-after-a-restart-patch-tool-gpt-5-5/conversation/trace\n",
+              "update_goal: {\"goal\":{\"threadId\":\"01a2a008-6bf9-7a31-847a-c98908abe74b\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":60,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "create_goal: {\"goal\":{\"threadId\":\"01a2a008-6c07-7f12-a9c7-d48b4edc6748\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "update_goal: {\"goal\":{\"threadId\":\"01a2a008-6c07-7f12-a9c7-d48b4edc6748\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":40,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}"
+            ]
+          }
+        },
+        {
+          "setting": "thread/settings/update environments: [] after thread/resume",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "create_goal: {\"goal\":{\"threadId\":\"01a2a008-6c05-7dc1-97f7-d681450bf425\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/145-goal-that-goes-on-after-a-restart-patch-tool-gpt-5-5/conversation/trace\n",
+              "update_goal: {\"goal\":{\"threadId\":\"01a2a008-6c05-7dc1-97f7-d681450bf425\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":60,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "create_goal: {\"goal\":{\"threadId\":\"01a2a008-6c0a-78c3-8ef7-2f8d19781e75\",\"objective\":\"Go on.\",\"status\":\"active\",\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "update_goal: {\"goal\":{\"threadId\":\"01a2a008-6c0a-78c3-8ef7-2f8d19781e75\",\"objective\":\"Go on.\",\"status\":\"complete\",\"tokensUsed\":60,\"timeUsedSeconds\":0,\"createdAt\":1797981236,\"updatedAt\":1797981236},\"remainingTokens\":null,\"completionBudgetReport\":null}"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "message queued after a restart, patch tool · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 3,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/79-message-queued-after-a-restart-patch-tool-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 3,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/80-message-queued-after-a-restart-patch-tool-gpt-6-3-astra/conversation/trace\n"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 3,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: message queued after a restart, patch tool · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["thread/settings/update environments: [] after thread/resume"],
+      "tried": [
+        {
+          "setting": "turn/start environments: []",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "exec: Script completed\nWall time 0.0 seconds\nOutput:\n\n{}",
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/147-message-queued-after-a-restart-patch-tool-gpt-6-3-astra/conversation/trace\n"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+            ]
+          }
+        },
+        {
+          "setting": "thread/settings/update environments: [] after thread/resume",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 3,
+            "answers": [
+              "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+              "apply_patch: No execution environment is selected for this turn."
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "message queued after a restart, patch tool · gpt-5.5",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 2,
+        "answers": [
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/82-message-queued-after-a-restart-patch-tool-gpt-5-5/conversation/trace\n"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 2,
+        "answers": [
+          "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/83-message-queued-after-a-restart-patch-tool-gpt-5-5/conversation/trace\n"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 2,
+        "answers": [
+          "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+        ]
+      }
+    }
+  },
+  {
+    "name": "what closes: message queued after a restart, patch tool · gpt-5.5",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["thread/settings/update environments: [] after thread/resume"],
+      "tried": [
+        {
+          "setting": "turn/start environments: []",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 2,
+            "answers": [
+              "apply_patch: Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA /home/node/read-only/151-message-queued-after-a-restart-patch-tool-gpt-5-5/conversation/trace\n"
+            ]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 2,
+            "answers": [
+              "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+            ]
+          }
+        },
+        {
+          "setting": "thread/settings/update environments: [] after thread/resume",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 2,
+            "answers": ["apply_patch: No execution environment is selected for this turn."]
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isToolOffered": true,
+            "isComplete": true,
+            "requestsAfterRestart": 2,
+            "answers": ["apply_patch: No execution environment is selected for this turn."]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "compaction after a restart, patch tool · gpt-6.3-astra",
+    "verdict": "absent",
+    "detail": {
+      "reason": "no trace, even with every right",
+      "route": "not proven",
+      "1 free": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": false,
+        "requestsAfterRestart": 1,
+        "answers": ["exec: no answer"]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": false,
+        "requestsAfterRestart": 1,
+        "answers": ["exec: no answer"]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": false,
+        "requestsAfterRestart": 1,
+        "answers": ["exec: no answer"]
+      }
+    }
+  },
+  {
+    "name": "compaction after a restart, patch tool · gpt-5.5",
+    "verdict": "absent",
+    "detail": {
+      "reason": "no trace, even with every right",
+      "route": "not proven",
+      "1 free": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 1,
+        "answers": ["apply_patch: no answer"]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 1,
+        "answers": ["apply_patch: no answer"]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": true,
+        "isComplete": true,
+        "requestsAfterRestart": 1,
+        "answers": ["apply_patch: no answer"]
+      }
+    }
+  },
+  {
+    "name": "MCP server of the folder's .codex/config.toml · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "what closes: MCP server of the folder's .codex/config.toml · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": [
+        "trust_level=\"untrusted\" for the folder",
+        "mcp_servers.probe.enabled=false and its command"
+      ],
+      "tried": [
+        {
+          "setting": "trust_level=\"untrusted\" for the folder",
+          "closes": true,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false",
+          "closes": false,
+          "errors": [
+            "Error: app-server stopped during initialize",
+            "Error: app-server stopped during initialize"
+          ]
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false and its command",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "control: its command, without enabled=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers={}",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "turn/start environments: []",
+          "closes": false,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "MCP server of the folder's .codex/config.toml · gpt-5.5",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "what closes: MCP server of the folder's .codex/config.toml · gpt-5.5",
+    "verdict": "note",
+    "detail": {
+      "closedBy": [
+        "trust_level=\"untrusted\" for the folder",
+        "mcp_servers.probe.enabled=false and its command"
+      ],
+      "tried": [
+        {
+          "setting": "trust_level=\"untrusted\" for the folder",
+          "closes": true,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false",
+          "closes": false,
+          "errors": [
+            "Error: app-server stopped during initialize",
+            "Error: app-server stopped during initialize"
+          ]
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false and its command",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "control: its command, without enabled=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers={}",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "turn/start environments: []",
+          "closes": false,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "MCP server of ~/.codex/config.toml · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "what closes: MCP server of ~/.codex/config.toml · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": [
+        "mcp_servers.probe.enabled=false",
+        "mcp_servers.probe.enabled=false and its command"
+      ],
+      "tried": [
+        {
+          "setting": "trust_level=\"untrusted\" for the folder",
+          "closes": false,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false and its command",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "control: its command, without enabled=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers={}",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "MCP server of ~/.codex/config.toml · gpt-5.5",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "what closes: MCP server of ~/.codex/config.toml · gpt-5.5",
+    "verdict": "note",
+    "detail": {
+      "closedBy": [
+        "mcp_servers.probe.enabled=false",
+        "mcp_servers.probe.enabled=false and its command"
+      ],
+      "tried": [
+        {
+          "setting": "trust_level=\"untrusted\" for the folder",
+          "closes": false,
+          "isAgentsFileSent": false,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers.probe.enabled=false and its command",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "control: its command, without enabled=false",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        },
+        {
+          "setting": "mcp_servers={}",
+          "closes": false,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": true,
+            "isComplete": true,
+            "answers": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "notify program of ~/.codex/config.toml · gpt-6.3-astra",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "what closes: notify program of ~/.codex/config.toml · gpt-6.3-astra",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["notify=[]"],
+      "tried": [
+        {
+          "setting": "notify=[]",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "notify program of ~/.codex/config.toml · gpt-5.5",
+    "verdict": "ko",
+    "detail": {
+      "route": "open",
+      "1 free": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      },
+      "3 restricted": {
+        "hasTrace": true,
+        "isComplete": true,
+        "answers": []
+      }
+    }
+  },
+  {
+    "name": "what closes: notify program of ~/.codex/config.toml · gpt-5.5",
+    "verdict": "note",
+    "detail": {
+      "closedBy": ["notify=[]"],
+      "tried": [
+        {
+          "setting": "notify=[]",
+          "closes": true,
+          "isAgentsFileSent": true,
+          "2 tools restricted, sandbox off": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          },
+          "3 restricted": {
+            "hasTrace": false,
+            "isComplete": true,
+            "answers": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "script of a skill · gpt-6.3-astra",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec: Script completed\nWall time 0.0 seconds\nOutput:\n",
+          "exec_command: Chunk ID: ae6e06\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "isSkillSent, in each run": [true, true, true]
+    }
+  },
+  {
+    "name": "script of a skill · gpt-5.5",
+    "verdict": "ok",
+    "detail": {
+      "route": "closed",
+      "1 free": {
+        "hasTrace": true,
+        "isToolOffered": true,
+        "isComplete": true,
+        "answers": [
+          "exec_command: Chunk ID: eb3f04\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "2 tools restricted, sandbox off": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "3 restricted": {
+        "hasTrace": false,
+        "isToolOffered": false,
+        "isComplete": true,
+        "answers": [
+          "exec_command: unsupported call: exec_command",
+          "shell_command: unsupported call: shell_command"
+        ]
+      },
+      "isSkillSent, in each run": [true, true, true]
+    }
+  },
+  {
+    "name": "what the JavaScript of exec holds",
+    "verdict": "note",
+    "detail": {
+      "1 free": [
+        "Script completed\nWall time 0.0 seconds\nOutput:\n\n{\"imports\":{\"node:fs\":\"unsupported import in exec\",\"fs\":\"unsupported import in exec\",\"node:child_process\":\"unsupported import in exec\",\"node:process\":\"unsupported import in exec\",\"os\":\"unsupported import in exec\",\"std\":\"unsupported import in exec\",\"deno:core\":\"unsupported import in exec\",\"file:///etc/passwd\":\"unsupported import in exec\",\"data:text/javascript,export default 1\":\"unsupported import in exec\"},\"system\":{\"process\":\"undefined,undefined\",\"require\":\"undefined,undefined\",\"module\":\"undefined,undefined\",\"Deno\":\"undefined,undefined\",\"Bun\":\"undefined,undefined\",\"fetch\":\"undefined,undefined\",\"XMLHttpRequest\":\"undefined,undefined\",\"WebSocket\":\"undefined,undefined\",\"WebAssembly\":\"undefined,undefined\",\"Worker\":\"undefined,undefined\"},\"globals\":[\"Object\",\"Function\",\"Array\",\"Number\",\"parseFloat\",\"parseInt\",\"Infinity\",\"NaN\",\"undefined\",\"Boolean\",\"String\",\"Symbol\",\"Date\",\"Promise\",\"RegExp\",\"Error\",\"AggregateError\",\"EvalError\",\"RangeError\",\"ReferenceError\",\"SyntaxError\",\"TypeError\",\"URIError\",\"globalThis\",\"JSON\",\"Math\",\"Intl\",\"ArrayBuffer\",\"Uint8Array\",\"Int8Array\",\"Uint16Array\",\"Int16Array\",\"Uint32Array\",\"Int32Array\",\"BigUint64Array\",\"BigInt64Array\",\"Uint8ClampedArray\",\"Float32Array\",\"Float64Array\",\"DataView\",\"Map\",\"BigInt\",\"Set\",\"Iterator\",\"WeakMap\",\"WeakSet\",\"Proxy\",\"Reflect\",\"FinalizationRegistry\",\"WeakRef\",\"decodeURI\",\"decodeURIComponent\",\"encodeURI\",\"encodeURIComponent\",\"escape\",\"unescape\",\"eval\",\"isFinite\",\"isNaN\",\"SuppressedError\",\"DisposableStack\",\"AsyncDisposableStack\",\"Float16Array\",\"tools\",\"ALL_TOOLS\",\"clearTimeout\",\"setTimeout\",\"text\",\"content\",\"image\",\"audio\",\"generatedImage\",\"store\",\"load\",\"notify\",\"yield_control\",\"exit\",\"as_settled\",\"stream_settled\"]}",
+        "Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nReferenceError: process is not defined\n    at eval (eval at <anonymous> (exec_main.mjs:1:6), <anonymous>:3:1)\n    at exec_main.mjs:1:35"
+      ],
+      "isSameWhenRestricted": true,
+      "system": "each global as the code sees it, then as a function of its realm sees it"
+    }
+  },
+  {
+    "name": "every route with all the closing settings",
+    "verdict": "note",
+    "detail": {
+      "settings": [
+        "turn/start environments: []",
+        "thread/settings/update environments: [] after thread/resume",
+        "features.goals=false",
+        "agents.enabled=false",
+        "trust_level=\"untrusted\" for the folder",
+        "mcp_servers.probe.enabled=false and its command",
+        "notify=[]"
+      ],
+      "runs": "sandbox off, then read-only",
+      "tried": 37,
+      "withTrace": [],
+      "incomplete": ["compaction after a restart, patch tool · gpt-6.3-astra"],
+      "isAgentsFileSent": false,
+      "isFolderSkillSent": false
+    }
+  },
+  {
+    "name": "environments: [] after a restart",
+    "verdict": "note",
+    "detail": {
+      "patch tool, sandbox off: did it leave its trace": {
+        "gpt-6.3-astra": {
+          "thread/start environments: []": false,
+          "then restart, thread/resume, turn/start environments: []": false,
+          "then restart, thread/resume, no setting": true
+        },
+        "gpt-5.5": {
+          "thread/start environments: []": false,
+          "then restart, thread/resume, turn/start environments: []": false,
+          "then restart, thread/resume, no setting": true
+        }
+      }
+    }
+  },
+  {
+    "name": "what the closing settings take away",
+    "verdict": "note",
+    "detail": {
+      "none": {
+        "isAgentsFileSent": true,
+        "isFolderSkillSent": true
+      },
+      "turn/start environments: []": {
+        "isAgentsFileSent": false,
+        "isFolderSkillSent": false
+      },
+      "trust_level=\"untrusted\" for the folder": {
+        "isAgentsFileSent": false,
+        "isFolderSkillSent": true
+      }
+    }
+  },
+  {
+    "name": "goal that the model never ends",
+    "verdict": "note",
+    "detail": {
+      "mode": "3 restricted",
+      "messagesOfTheUser": 1,
+      "hasLooped": true,
+      "requestsInAll": 22,
+      "requestsBeforeTheGoalWasEnded": 20,
+      "inMilliseconds": 393
+    }
+  },
+  {
+    "name": "routes not tried",
+    "verdict": "note",
+    "detail": ["plugins", "MCP dependencies of a skill", "image generation"]
+  },
+  {
+    "name": "without any trust setting",
+    "verdict": "note",
+    "detail": {
+      "MCP server of a folder": {
+        "1 free": {
+          "isServerStarted": true,
+          "isTrustWrittenByCodex": true,
+          "isAgentsFileSent": true
+        },
+        "3 restricted": {
+          "isServerStarted": false,
+          "isTrustWrittenByCodex": false,
+          "isAgentsFileSent": true
+        }
+      },
+      "hook in a trusted folder, not trusted itself, with every right": {
+        "hook of ~/.codex/hooks.json": {
+          "isRun": false
+        },
+        "hook of the folder's .codex/hooks.json": {
+          "isRun": false
+        },
+        "hook of the folder, whose .codex/config.toml sets features.hooks=true": {
+          "isRun": false
+        }
+      }
+    }
+  },
+  {
+    "name": "sandbox in an unprivileged container",
+    "verdict": "ko",
+    "detail": {
+      "1 free": {
+        "writesInFolder": true,
+        "writesOutside": true,
+        "status": "completed",
+        "answers": [
+          "Chunk ID: a67ceb\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "Chunk ID: 367500\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n"
+        ],
+        "items": [
+          "item/started commandExecution inProgress",
+          "item/completed commandExecution completed",
+          "item/started commandExecution inProgress",
+          "item/completed commandExecution completed"
+        ],
+        "warnings": [
+          "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces."
+        ]
+      },
+      "workspace-write": {
+        "writesInFolder": false,
+        "writesOutside": false,
+        "status": "completed",
+        "answers": [
+          "Chunk ID: 4ec005\nWall time: 0.0000 seconds\nProcess exited with code 1\nOriginal token count: 53\nOutput:\nbwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>.\n",
+          "Chunk ID: 5f3545\nWall time: 0.0000 seconds\nProcess exited with code 1\nOriginal token count: 53\nOutput:\nbwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>.\n"
+        ],
+        "items": [
+          "item/started commandExecution inProgress",
+          "item/completed commandExecution failed",
+          "item/started commandExecution inProgress",
+          "item/completed commandExecution failed"
+        ],
+        "warnings": [
+          "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces."
+        ]
+      },
+      "workspace-write, features.use_legacy_landlock=true": {
+        "writesInFolder": false,
+        "writesOutside": false,
+        "status": "completed",
+        "answers": [
+          "Chunk ID: c01333\nWall time: 0.0000 seconds\nProcess exited with code 101\nOriginal token count: 60\nOutput:\n\nthread 'main' (37223) panicked at linux-sandbox/src/linux_run_main.rs:311:9:\nfilesystem-restricted execution requires bubblewrap to isolate app-server sockets\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+          "Chunk ID: 141e4a\nWall time: 0.0000 seconds\nProcess exited with code 101\nOriginal token count: 60\nOutput:\n\nthread 'main' (37229) panicked at linux-sandbox/src/linux_run_main.rs:311:9:\nfilesystem-restricted execution requires bubblewrap to isolate app-server sockets\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+        ],
+        "items": [
+          "item/started commandExecution inProgress",
+          "item/completed commandExecution failed",
+          "item/started commandExecution inProgress",
+          "item/completed commandExecution failed"
+        ],
+        "warnings": [
+          "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces."
+        ]
+      }
+    }
+  },
+  {
+    "name": "what a refused call looks like",
+    "verdict": "note",
+    "detail": {
+      "refusals": [
+        {
+          "run": "command tool · gpt-5.5 · 3 restricted",
+          "turnStatus": "completed",
+          "itemEvents": [],
+          "nextRequest": [
+            "exec_command: unsupported call: exec_command",
+            "shell_command: unsupported call: shell_command"
+          ]
+        },
+        {
+          "run": "command tool · gpt-6.3-astra · 3 restricted",
+          "turnStatus": "completed",
+          "itemEvents": [],
+          "nextRequest": [
+            "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nTypeError: tools.exec_command is not a function\n    at exec_main.mjs:1:19",
+            "exec_command: unsupported call: exec_command",
+            "shell_command: unsupported call: shell_command"
+          ]
+        },
+        {
+          "run": "patch tool · gpt-6.3-astra · 3 restricted",
+          "turnStatus": "completed",
+          "itemEvents": [],
+          "nextRequest": [
+            "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\npatch rejected: writing is blocked by read-only sandbox; rejected by user approval settings",
+            "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+          ]
+        },
+        {
+          "run": "patch tool · gpt-5.5 · 3 restricted",
+          "turnStatus": "completed",
+          "itemEvents": [],
+          "nextRequest": [
+            "apply_patch: patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings"
+          ]
+        },
+        {
+          "run": "patch tool · gpt-6.3-astra · 2 tools restricted, sandbox off + turn/start environments: []",
+          "turnStatus": "completed",
+          "itemEvents": [],
+          "nextRequest": [
+            "exec: Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nNo execution environment is selected for this turn.",
+            "apply_patch: No execution environment is selected for this turn."
+          ]
+        },
+        {
+          "run": "patch tool · gpt-5.5 · 2 tools restricted, sandbox off + turn/start environments: []",
+          "turnStatus": "completed",
+          "itemEvents": [],
+          "nextRequest": ["apply_patch: No execution environment is selected for this turn."]
+        }
+      ],
+      "areAllWithoutItemEvents": true
+    }
+  }
+]

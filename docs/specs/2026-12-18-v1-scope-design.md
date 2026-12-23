@@ -7,6 +7,8 @@ December 18, 2026 · design · validated in the conversation. Rewritten after th
 > Plan for the first milestone: [`docs/plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md`](../plans/2026-12-18-shepod-milestone1-codex-app-server-prototype.md).
 >
 > Amended on December 21, 2026 by the [first conversation design](2026-12-21-first-conversation-design.md): the Codex prototype no longer comes before the Claude driver, an agent needs its Claude token to be ready, and svelte-streamdown highlights the code.
+>
+> Amended on December 23, 2026 by the [provider design](2026-12-22-agent-provider-design.md), which prevails here on everything about Codex: the login is made in the agent and `SHEPOD_CODEX_AUTH_JSON` no longer exists, so no Secret holds or imports the session; the disk of a Codex agent holds this session and is no longer disposable; Shepod's tools need no server on `127.0.0.1`.
 
 ## Intent
 
@@ -37,7 +39,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 | Core       | **NestJS** on Express (HTTP, SSE, cookies, security headers, body size limit, validation with the contracts' zod schemas). Agent WebSocket on **`ws`**, in a Nest provider                                                                                                                                                                 |
 | Database   | **Postgres**, with **TypeORM** (`@nestjs/typeorm`) for the schema and migrations, and **`@nestjs/terminus`** for its readiness check                                                                                                                                                                                                       |
 | Front end  | **SvelteKit (Svelte 5) in static mode** (`adapter-static`, no server rendering), built by Vite and served by the core. **shadcn-svelte** (Bits UI) + **Tailwind**. **Svelte AI Elements** for the chat components, copied and adapted. **svelte-streamdown** for streaming Markdown, highlighted code included, **xterm** for the terminal |
-| Agent      | **Claude Agent** SDK; for Codex, `codex app-server` or the **Codex SDK** depending on the prototype (milestone 1). HTTP status API on **NestJS**                                                                                                                                                                                           |
+| Agent      | **Claude Agent** SDK; for Codex, `codex app-server`, chosen after the prototype. HTTP status API on **NestJS**                                                                                                                                                                                                                             |
 | Tooling    | **Vitest** for tests, **ESLint** (typescript-eslint, rules that read the types) for lint, **Prettier** for formatting (ESLint and Prettier replaced Biome on 2026-12-21)                                                                                                                                                                   |
 | Deployment | **Kubernetes** (Kustomize, one Deployment per agent) **or Docker Compose** (one service per agent). Same images, same secret paths. A worker can also run in another image or on a VM, installed from the **npm package** `@jbwittner/shepod-agent`                                                                                        |
 
@@ -187,7 +189,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 - Turns in progress and the queue are in `turns`. On restart, the core reloads them. When an agent reconnects, it resends the events the core has not acknowledged, and the turns resume instead of being cancelled.
 - The core intercepts SIGTERM: it stops accepting turns, closes the SSE streams cleanly (the front end reconnects on its own) and waits for writes to finish.
 - An **agent** that restarts loses its turns in progress. The core marks them as failed with a clear message ("the agent restarted, turn lost").
-- **A question from the agent that waits for an answer** is stored in Postgres. After a core restart, the front end shows it again, and the user's answer goes to the agent when it reconnects. On the agent's side, the question keeps waiting while the connection is down, with no delay that makes it fail.
+- **A question from the agent that waits for an answer** is stored in Postgres. After a core restart, the front end shows it again, and the user's answer goes to the agent when it reconnects. On the agent's side, the question keeps waiting while the connection is down, with no delay that makes it fail. _Changed by the [questions design](2026-12-23-questions-design.md): the wait has a limit, which a variable of the agent sets._
 
 **The WebSocket between core and agent.**
 
@@ -254,7 +256,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - that quotas come through;
   - that `requestUserInput` does fire with `approvalPolicy: never`;
   - that `app-server` renews the ChatGPT session itself in its `CODEX_HOME`, on the agent's disk.
-- **If it succeeds,** the Codex driver uses `app-server`. **If it fails,** it uses the Codex SDK (see point 5 for the session).
+- **The choice: the Codex driver uses `app-server`** (owner's decision). The prototype's rule gave the Codex SDK, because an interrupted turn leaves its command running; a second, experimental call removes it. The [results](../../spikes/codex-app-server/RESULTS.md) hold the evidence and what changes in `AgentDriver`.
 - **The known risk:** `app-server` is marked `[experimental]` in the CLI.
 
 **The interface.**
@@ -357,7 +359,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **Repository instructions: followed by all agents** (user's decision). The agent reads the whole repository anyway, so ignoring these files would not protect it from a booby-trapped instruction.
 
-- Claude loads the repository's `CLAUDE.md` with `settingSources: ["project"]`. This setting also loads `.claude/settings.json`, and therefore the repository's hooks. This is accepted, since the agent already runs the repository's code.
+- Claude loads the repository's `CLAUDE.md` with `settingSources: ["project"]`. This setting also loads `.claude/settings.json`, and therefore the repository's hooks. This is accepted, since the agent already runs the repository's code. _Changed by the [provider design](2026-12-22-agent-provider-design.md#the-trusted-repositories): only for the repositories that the profile trusts._
 - Codex reads `AGENTS.md`.
 - The profile's `SOUL.md` and skills are added to these instructions.
 
@@ -389,11 +391,10 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
 
 **Codex's ChatGPT session.**
 
-- Codex renews its session by rewriting `auth.json`. Since the Secret is read-only, the agent **imports** `SHEPOD_CODEX_AUTH_JSON` into the agent's `CODEX_HOME`, on its disk: on first startup, and at each startup where its content changed (new `codex login`), detected by the hash of its content. Codex then renews the session in place.
-- **With `app-server`,** a single process uses this `CODEX_HOME`: a single renewal at a time.
-- **With the Codex SDK,** all of the agent's conversations share this `auth.json`. Accepted limitation: two simultaneous renewals can invalidate the session; you then have to run `codex login` again.
-- **Expired or invalid session:** the turn fails with a message that says to run `codex login` again and update the Secret.
-- **After losing the disk,** the agent imports the Secret again, but its session has probably been replaced by a renewal since. The first turn then fails with the message above. The front end announces it as soon as the agent reconnects, if the driver can detect it (for example with `account/read` at startup).
+- Codex renews its session by replacing `auth.json` with a new file. Since the Secret is read-only, the agent **imports** `SHEPOD_CODEX_AUTH_JSON` into the agent's `CODEX_HOME`, on its disk: on first startup, and at each startup where its content changed (new `codex login`), detected by the hash of its content. Codex then renews the session in place.
+- **With `app-server`, chosen after the prototype,** a single process uses this `CODEX_HOME`: a single renewal at a time. Codex replaces `auth.json` at each renewal, and the agent must not stop it meanwhile ([results](../../spikes/codex-app-server/RESULTS.md)). The [provider design](2026-12-22-agent-provider-design.md) replaces the import above with a login made in the agent.
+- **Expired or invalid session:** the turn fails with a message that says to run `codex login` again in the agent.
+- **After losing the disk,** the agent has no session left: it is not ready until a new login, and the front end says so.
 
 **GitHub token.**
 
