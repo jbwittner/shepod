@@ -15,7 +15,7 @@ export type KeyPage = {
   querySelector: (selector: string) => unknown;
 };
 
-/** The keys that choose an option: the digit is its position. */
+/** The keys that choose an option: the digit is the number that the card shows, from 1. */
 const OPTION_KEY = /^[1-9]$/;
 
 /** The elements in which a key writes or picks a value, as tagName gives them. */
@@ -40,18 +40,18 @@ export function choose(
   selection: number[][],
   questions: Question[],
   index: number,
-  option: number,
+  optionPosition: number,
 ): number[][] {
   const isMultiple = questions[index]?.isMultiple;
-  return selection.map((chosen, position) => {
+  return selection.map((chosen, questionIndex) => {
     let next = chosen;
-    if (position === index) {
+    if (questionIndex === index) {
       if (!isMultiple) {
-        next = [option];
-      } else if (chosen.includes(option)) {
-        next = chosen.filter((other) => other !== option);
+        next = [optionPosition];
+      } else if (chosen.includes(optionPosition)) {
+        next = chosen.filter((other) => other !== optionPosition);
       } else {
-        next = [...chosen, option];
+        next = [...chosen, optionPosition];
       }
     }
     return next;
