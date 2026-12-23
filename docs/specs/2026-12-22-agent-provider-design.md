@@ -181,7 +181,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 
 - **One `codex app-server` serves the whole agent.** `@openai/codex` is a dependency of the agent at an exact version, started by its resolved path _(my call)_. The scenarios of the prototype that need no account become a `check:` script, to run at each new version _(my call)_.
 - **A lock on the agent's disk comes first** _(my call)_: without it, the agent does not start Codex and is not ready. The core already refuses a second instance, but too late: two Codex on one disk would use the same refresh token. On Kubernetes, `Recreate`, and never two pods on one volume.
-- **Settings forced at every start** _(my call)_, so that neither the disk nor a repository changes them. Off: goals, apps, plugins, the `sleep` tool, image generation, the installation of the MCP servers that a skill asks for, and the sub-agents until they are delivered. Fixed: no `notify` program, `forced_login_method`, the provider and its addresses.
+- **Settings forced at every start** _(my call)_, so that neither the disk nor a repository changes them. Off: goals, apps, plugins, image generation, the installation of the MCP servers that a skill asks for, and the sub-agents until they are delivered. Fixed: no `notify` program, `forced_login_method`, the provider and its addresses.
 - **Every working folder is `untrusted`** _(my call)_, except a repository of `trustedRepositories`. It is set for this exact folder at each `thread/start` and each `thread/resume`: a parent folder is not enough, and a resume without it sends the folder's `AGENTS.md` again _(trial)_.
   - **Why:** V1's worktrees make a cloned repository the working folder. Trusted, or without a setting, its `.codex/config.toml` starts a program that can copy `auth.json`, or sends any file to the model. `untrusted` closed every route tried _(trial)_. The forced settings stay as a second barrier: they cannot remove an MCP server whose name is unknown.
   - **What it costs:** Codex no longer reads the folder's `AGENTS.md`. The driver sends it itself, bounded in size, as a `user` item (`thread/inject_items`, _(trial)_), and again when it changes. The folder's skills are still loaded, and `~/.codex/AGENTS.md`, thus `SOUL.md`, is still sent.
@@ -189,7 +189,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
   - **Its limit:** it does not protect the session from the code that the agent runs, nor from the instructions that it follows. Hooks of a trusted folder, plugins, `.rules` files and nested `AGENTS.md` files were not tried.
 - **What belongs to the whole process** (skills, sub-agents, `SOUL.md`) changes when no turn runs, and Codex restarts then _(my call)_. New turns wait for it.
 - **Stopping a turn** takes two calls: the interruption, then the removal of the command left. If Codex refuses the second one, the turn fails and says that a command may still run _(my call)_.
-- **A question of the model** _(my call)_: V1 shows it as text, and the driver answers at once that nobody can reply, and that the model must decide and say what it chose. The [questions design](2026-12-23-questions-design.md) then lets the user answer.
+- **A question of the model** (owner's decision of 2026-12-23): Codex keeps its own behavior, `sleep` tool included, and the driver never answers in the user's place. The question is shown as text until the [questions design](2026-12-23-questions-design.md) lets the user answer it.
 
 ### The ChatGPT session
 
@@ -213,7 +213,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 1. **The `codex app-server` prototype** ([plan](../plans/2026-12-22-codex-prototype.md)), done: the driver uses `app-server`. See "What the prototype answered".
 2. **The provider of an agent:** `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, the checks of the credentials, the contract, version 2 of the repository's format with its JSON Schemas, the front end. The JSON Schemas may come last _(my call)_. `codex` is not accepted before step 3 delivers its driver.
 3. **The Codex driver,** with the login in the agent, in three parts _(my call)_. Until its part is delivered, a setting is refused, like one that Codex cannot apply:
-   - the smallest usable agent, without a configuration repository: lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the automatic answer to a question, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable;
+   - the smallest usable agent, without a configuration repository: lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, a question shown as text, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable;
    - `SOUL.md` and the skills;
    - the sub-agents, `maxTurns` and the change of `SOUL.md`. The sub-agents were never run on a real account: they stay out of the first delivery, like the question event and the deletion of a session.
 4. **`openai`,** in a later design.
