@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- The code goes on its own branch, `feat/agent-provider`, from `main`, and its own pull request.
+- The code goes on its own branch, `feat/agent-provider`, and its own pull request: from `main` once the branch of this plan, `docs/codex-plan`, is merged, or stacked on it until then.
 - Every rule of `AGENTS.md`: a failing test first, one test file per method, one `return` at the end, a comment of two lines at most on every function, no magic value. `pnpm check` passes at the end of every task.
 - Providers: `claude-code` and `codex`, never `claude`. **An agent accepts only `claude-code` in this plan:** with `codex`, it is not ready.
 - `SHEPOD_PROVIDER` and `SHEPOD_MODEL` are required, without a default. A wrong one never stops the process: `/livez` answers 200, `/readyz` 503, and the front end shows the reason.
@@ -29,7 +29,7 @@
 - A core updated before its agents: a version 4 agent stays connected, shows "needs updating", and never receives a message that it cannot read (Task 3).
 - A core that starts on a database written by the previous one, while Git does not answer: it starts, and its agents say that the repository was not read (Task 4).
 - A credential to remove, then removed while the agent runs: the core takes messages again within seconds, without a restart (Task 3).
-- A sub-agent whose description holds `---` or a colon: its other limits still reach Claude Code (Task 5).
+- A sub-agent whose description holds a colon, a quote or a line break: its other limits still reach Claude Code; with `---`, the core refuses it and names the file (Task 5).
 
 ## Out of scope
 
@@ -109,7 +109,7 @@ expect(AgentMessageSchema.safeParse({ ...update, missing: undefined }).success).
   - `listForeignCredentials(provider: AgentProviderValue, secrets: AgentSecrets, home: string): string[]`: what to remove. The disk is looked at on each call.
   - `listMissingRequirements(config: Pick<AgentConfig, "provider" | "model" | "questionTimeout">, secrets, home): string[]`.
   - `helloMessage` takes the provider and the model, and leaves out one that is undefined.
-  - `DriverTurn.model: string`, always there: `turn_start.model`, else the agent's default. `TurnRunnerOptions.model: string`.
+  - `DriverTurn.model: string`, always there: `turn_start.model`, else the agent's default. `TurnRunnerOptions.model: string | undefined`, as in the configuration: a turn that finds neither fails, and never gets a model that nobody chose.
   - `profileOptions(profile, model, folder, canAsk)`: `options.model` is always `model`.
 
 - [ ] **Step 1: Write the failing tests of the settings and the credentials.** The exact items:
@@ -260,7 +260,7 @@ The version is read before the rest: a file of version 1 with an unknown setting
   - `providerLabel(provider: AgentProviderValue): string`: "Claude Code" or "Codex".
   - `SELECTABLE_MODELS`, `SelectableModelSchema` and `SelectableModel` disappear.
 
-- [ ] **Step 1: Write the failing tests:** the first choice is `claude-opus-5-6 (default)`, and this model is not listed twice; the choices are those of the agent only; a recorded model that the agent no longer offers selects the default; an agent without a repository has the same choices; a 409 `model_not_offered` shows the core's words, and the text stays in the message bar.
+- [ ] **Step 1: Write the failing tests:** the first choice is `claude-opus-5-6 (default)`, and this model is not listed twice; the choices are those of the agent only; a recorded model that the agent no longer offers selects the default; an agent without a repository has the same choices; a 409 `model_not_offered` shows the core's words, and the text stays in the message bar; `agentProblem` says `This agent is not ready, to correct: <items>.`, no longer "it misses".
 - [ ] **Step 2: Run them, see them fail, implement, see them pass.** The card shows `Claude Code · claude-opus-5-6` where it shows the model today, and nothing for an agent that never connected.
 - [ ] **Step 3: See it in a browser,** in both themes, at 375 and 1280 pixels, with a real core and an agent: the card, the selector with and without a repository, an agent without `SHEPOD_PROVIDER`, a version 4 agent that needs updating. The core and the agent run on ports of their own, never on 8080, 8081 nor 18080 to 18082.
 - [ ] **Step 4: Run `pnpm check`, then commit** — `feat: show the provider of each agent, and offer its own models`
@@ -272,7 +272,7 @@ The version is read before the rest: a file of version 1 with an unknown setting
 **Files:**
 
 - Create: `packages/core/src/configuration/json-schemas.ts`, `packages/core/scripts/write-schemas.ts`, `schemas/shepod.v2.schema.json`, `schemas/profile.v2.schema.json`
-- Modify: `packages/core/src/configuration/read-configuration.ts` (exports its two schemas of `shepod.yaml`), `packages/core/package.json` (script `schemas`), `examples/agents-config/` (first line of the three YAML files), `docs/profiles.md`
+- Modify: `packages/core/src/configuration/read-configuration.ts` (exports its two schemas of `shepod.yaml`), `packages/core/package.json` (script `schemas`), `packages/core/tsconfig.json` (`include` gains `scripts`), `examples/agents-config/` (first line of the three YAML files), `docs/profiles.md`
 - Test: `packages/core/test/configuration/json-schemas/{rootFileJsonSchema,profileJsonSchema}.test.ts`
 
 **Interfaces:**
