@@ -5,6 +5,7 @@
   import AccountControls from "#lib/components/AccountControls.svelte";
   import AppHeader from "#lib/components/AppHeader.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
+  import { countWaiting, menuLabel } from "#lib/conversations.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
   import { setWorkspace } from "#lib/workspace.ts";
   import { UNREAD_LISTS, type WorkspaceLists, WorkspaceReader } from "#lib/workspace-reader.ts";
@@ -29,6 +30,9 @@
 
   /** The page has several tabs, each at its own address. */
   const isInConfiguration = $derived(page.url.pathname.startsWith(resolve("/(app)/configuration")));
+
+  /** The closed sidebar hides the conversations that wait for an answer: its button tells of them. */
+  const waitingCount = $derived(countWaiting(lists.conversations));
 
   const actorName = $derived.by(() => {
     let name: string | undefined;
@@ -106,18 +110,24 @@
   {#if !isWide.current}
     <button
       type="button"
-      aria-label="Conversations"
+      aria-label={menuLabel(waitingCount)}
       aria-haspopup="dialog"
       aria-expanded={isMenuOpen}
       onclick={() => {
         menu?.showModal();
         isMenuOpen = true;
       }}
-      class="grid size-11 cursor-pointer place-items-center rounded-lg border border-line-strong bg-transparent text-ink hover:bg-surface"
+      class="relative grid size-11 cursor-pointer place-items-center rounded-lg border border-line-strong bg-transparent text-ink hover:bg-surface"
     >
       <svg width="18" height="18" viewBox="0 0 24 24" class="stroke-current" aria-hidden="true">
         <path d="M4 6h16M4 12h16M4 18h16" stroke-width="2" stroke-linecap="round" />
       </svg>
+      {#if waitingCount > 0}
+        <span
+          class="absolute -top-1 -right-1 size-3 rounded-full bg-warning ring-2 ring-canvas"
+          aria-hidden="true"
+        ></span>
+      {/if}
     </button>
   {/if}
 {/snippet}

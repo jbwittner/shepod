@@ -307,3 +307,19 @@ export function shownConversations(
   }
   return shown;
 }
+
+/** How many of these conversations wait for the user's answer. */
+export function countWaiting(conversations: Conversation[]): number {
+  return conversations.filter((one) => one.state === ConversationState.waiting).length;
+}
+
+/** Names the button that opens the list of conversations, and says how many wait for the user's answer. */
+export function menuLabel(waitingCount: number): string {
+  let label = "Conversations";
+  if (waitingCount === 1) {
+    label = `${label}, one waits for your answer`;
+  } else if (waitingCount > 1) {
+    label = `${label}, ${waitingCount} wait for your answer`;
+  }
+  return label;
+}
