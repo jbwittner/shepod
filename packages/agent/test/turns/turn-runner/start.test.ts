@@ -5,10 +5,13 @@ import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import {
+  askQuestion,
   configurationMessage,
   createRunner,
   FIRST,
+  lastQuestionId,
   OTHER,
+  QUESTION,
   SECOND,
   SETTINGS,
   settle,
@@ -52,6 +55,7 @@ describe("TurnRunner.start", () => {
       text: "Hello",
       hasHistory: true,
       folder: join(home, "sessions", FIRST.conversationId),
+      ask: expect.any(Function) as unknown,
     });
     expect(driver.runs[0]?.hadFolder).toBe(true);
   });
@@ -382,5 +386,85 @@ describe("TurnRunner.start", () => {
     driver.runs[0]?.end();
     await settle();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("sends the question a driver asks for its turn, while the driver waits", async () => {
+    const { runner, driver, sent } = createRunner({ questionTimeout: 60 });
+    runner.start(FIRST);
+    runner.start(OTHER);
+    await settle();
+    void askQuestion(driver.runs[1]);
+    expect(sent).toEqual([
+      {
+        type: "turn_event",
+        turnId: OTHER.turnId,
+        event: {
+          kind: "question_asked",
+          questionId: expect.any(String) as string,
+          questions: [QUESTION],
+          timeoutSeconds: 60,
+        },
+      },
+    ]);
+  });
+
+  it("does not let the driver ask with a time of 0", async () => {
+    const { runner, driver } = createRunner({ questionTimeout: 0 });
+    runner.start(FIRST);
+    await settle();
+    expect(driver.runs).toHaveLength(1);
+    expect(driver.runs[0]?.turn).not.toHaveProperty("ask");
+  });
+
+  it("closes the open question before the final event of the driver", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    const result = askQuestion(driver.runs[0]);
+    const questionId = lastQuestionId(eventsOf(FIRST));
+    driver.runs[0]?.give({ kind: "completed" });
+    driver.runs[0]?.end();
+    await expect(result).resolves.toEqual({ outcome: "cancelled" });
+    await settle();
+    expect(eventsOf(FIRST).slice(1)).toEqual([
+      { kind: "question_closed", questionId, outcome: "cancelled" },
+      { kind: "completed" },
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("closes the open question before the failure of a driver that throws", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    void askQuestion(driver.runs[0]);
+    driver.runs[0]?.fail(new Error("broken"));
+    await settle();
+    expect(eventsOf(FIRST).slice(1)).toMatchObject([
+      { kind: "question_closed", outcome: "cancelled" },
+      { kind: "failed", message: "broken" },
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels a question asked after the final event, and sends nothing", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    driver.runs[0]?.give({ kind: "completed" });
+    await settle();
+    await expect(askQuestion(driver.runs[0])).resolves.toEqual({ outcome: "cancelled" });
+    expect(eventsOf(FIRST)).toEqual([{ kind: "completed" }]);
+  });
+
+  it("refuses to the driver a question that the contract refuses, and lets the turn go on", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    const run = driver.runs[0];
+    await expect(run?.turn.ask?.([], run.signal)).rejects.toThrow();
+    run?.give({ kind: "completed" });
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "completed" }]);
   });
 });

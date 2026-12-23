@@ -9,7 +9,7 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { AgentModule, prepareApp } from "./agent.module.ts";
-import { readConfig } from "./config/config.ts";
+import { DEFAULT_QUESTION_TIMEOUT_SECONDS, readConfig } from "./config/config.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
 import { AgentSecretEnv, readClaudeToken, readCoreToken } from "./config/secrets.ts";
 import { announcedVersion } from "./config/version.ts";
@@ -53,7 +53,7 @@ function currentCoreToken(): string | undefined {
 
 /** Names of what this agent misses to work, checked on each call. */
 function currentMissing(): string[] {
-  return listMissingRequirements({ coreToken, claudeToken }, homedir());
+  return listMissingRequirements({ coreToken, claudeToken }, homedir(), config.questionTimeout);
 }
 
 clearRemovedFolders(homedir());
@@ -71,6 +71,8 @@ const runner = new TurnRunner({
   home: homedir(),
   profiles,
   missing: currentMissing,
+  // Never used when undefined: the runner refuses the turns while the variable is wrong.
+  questionTimeout: config.questionTimeout ?? DEFAULT_QUESTION_TIMEOUT_SECONDS,
   send: (event) => {
     connection.send(event);
   },
@@ -83,6 +85,8 @@ const connection = new CoreConnection({
   onMessage: (message) => {
     if (message.type === MessageType.turnStart) {
       runner.start(message);
+    } else if (message.type === MessageType.questionAnswer) {
+      runner.answer(message);
     } else {
       runner.stop(message.turnId);
     }

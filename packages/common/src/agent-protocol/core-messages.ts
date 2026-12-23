@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { MessageType } from "./message-type.ts";
 import { ConfigurationMessageSchema } from "./profile.ts";
+import { QuestionAnswerSchema } from "./questions.ts";
 import { TurnStartSchema, TurnStopSchema } from "./turns.ts";
 
 /** The core's answer to an accepted hello. */
@@ -19,6 +20,7 @@ export const CoreMessageSchema = z.discriminatedUnion("type", [
   ConfigurationMessageSchema,
   TurnStartSchema,
   TurnStopSchema,
+  QuestionAnswerSchema,
 ]);
 
 export type CoreMessage = z.infer<typeof CoreMessageSchema>;

@@ -7,13 +7,16 @@ import {
   isFinalEvent,
   log,
   MessageType,
+  type QuestionAnswer,
   type TurnEvent,
   type TurnStart,
 } from "@jbwittner/shepod-common";
 
+import { NO_QUESTION, type QuestionTimeout } from "../config/config.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
 import type { AgentDriver, DriverRules, DriverTurn } from "./agent-driver.ts";
 import { fitEvent } from "./fit-event.ts";
+import { QuestionDesk } from "./question-desk.ts";
 
 /** Folder of the agent's home that holds one folder per conversation. */
 const SESSIONS_FOLDER = "sessions";
@@ -39,6 +42,8 @@ export type TurnRunnerOptions = {
   profiles: ProfileStore;
   /** Names of what the agent misses to work, read before each turn; empty when ready. */
   missing: () => string[];
+  /** How long a question waits for the user, in seconds; with 0, the drivers cannot ask. */
+  questionTimeout: QuestionTimeout;
   /** Sends an event to the core; it must not throw, even when the connection is closed. */
   send: (event: TurnEvent) => void;
 };
@@ -50,6 +55,8 @@ type Turn = {
   rules: DriverRules | undefined;
   /** Aborted to ask the driver to stop. */
   controller: AbortController;
+  /** Holds the questions of its driver; closed as soon as the turn ends or is asked to stop. */
+  desk: QuestionDesk;
   /** False while the turn waits for the previous one of its conversation. */
   isDriverStarted: boolean;
   /** True once its final event is sent, or its connection lost: nothing more is sent. */
@@ -91,6 +98,9 @@ export class TurnRunner {
         start,
         rules,
         controller: new AbortController(),
+        desk: new QuestionDesk(this.#options.questionTimeout, (event) => {
+          this.#report(turn, event);
+        }),
         isDriverStarted: false,
         hasEnded: false,
         timer: undefined,
@@ -118,6 +128,14 @@ export class TurnRunner {
       } else {
         this.#report(turn, { kind: AgentEventKind.stopped });
       }
+    }
+  }
+
+  /** Gives the user's reply to the question of this turn; ignored if the turn or the question is over. */
+  answer(message: QuestionAnswer): void {
+    const turn = this.#turns.get(message.turnId);
+    if (turn !== undefined) {
+      turn.desk.answer(message.questionId, message.reply);
     }
   }
 
@@ -155,7 +173,7 @@ export class TurnRunner {
   /** Follows the driver until it ends, then ends the turn if the driver did not. */
   async #drive(turn: Turn): Promise<void> {
     const { conversationId, turnId, text, hasHistory, configurationId } = turn.start;
-    const { home, profiles } = this.#options;
+    const { home, profiles, questionTimeout } = this.#options;
     const { signal } = turn.controller;
     let failure = NO_FINAL_EVENT_MESSAGE;
     try {
@@ -171,6 +189,9 @@ export class TurnRunner {
             throw new Error("The agent has received no configuration.");
           }
           driverTurn.profile = { ...turn.rules, folder: profiles.prepare() };
+        }
+        if (questionTimeout !== NO_QUESTION) {
+          driverTurn.ask = (questions, askSignal) => turn.desk.ask(questions, askSignal);
         }
         for await (const event of this.#options.driver.runTurn(driverTurn, signal)) {
           if (turn.isGivenUp) {
@@ -221,6 +242,8 @@ export class TurnRunner {
       // First, since it throws on a malformed event: the turn can then still end as failed.
       const fittedEvents = fitEvent(event);
       if (isFinalEvent(event)) {
+        // Before the turn ends, since the end of an open question is sent too.
+        turn.desk.close();
         turn.hasEnded = true;
         const isDriverFreeToGoOn = turn.isDriverStarted && !turn.controller.signal.aborted;
         if (isDriverFreeToGoOn) {
@@ -242,7 +265,9 @@ export class TurnRunner {
   #abort(turn: Turn): void {
     if (!turn.controller.signal.aborted) {
       this.#limitTime(turn);
+      // In this order: the driver must know of the stop before its question is cancelled.
       turn.controller.abort();
+      turn.desk.close();
     }
   }
 

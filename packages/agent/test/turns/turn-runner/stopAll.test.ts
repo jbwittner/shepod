@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createRunner, FIRST, OTHER, SECOND, settle } from "../../helpers.ts";
+import { askQuestion, createRunner, FIRST, OTHER, SECOND, settle } from "../../helpers.ts";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -109,5 +109,18 @@ describe("TurnRunner.stopAll", () => {
     await settle();
     expect(eventsOf(FIRST)).toEqual([]);
     expect(eventsOf(SECOND)).toEqual([{ kind: "completed" }]);
+  });
+
+  it("cancels the open question for its driver, and sends nothing about it", async () => {
+    const { runner, driver, sent } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    const result = askQuestion(driver.runs[0]);
+    void runner.stopAll();
+    await expect(result).resolves.toEqual({ outcome: "cancelled" });
+    driver.runs[0]?.end();
+    await settle();
+    expect(sent.map((message) => message.event.kind)).toEqual(["question_asked"]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

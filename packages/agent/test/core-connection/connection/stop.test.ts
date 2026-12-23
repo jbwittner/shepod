@@ -1,6 +1,6 @@
-import type { TurnStart, TurnStop } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { CoreConnectionOptions } from "../../../src/core-connection/connection.ts";
 import {
   connectionTo,
   type FakeCore,
@@ -56,7 +56,7 @@ describe("CoreConnection.stop", () => {
 
   it("ignores a turn that arrives while the connection closes", async () => {
     core = await startFakeCore({ kind: "welcome" });
-    const onMessage = vi.fn<(message: TurnStart | TurnStop) => void>();
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
     const connection = connectionTo(core.url, { onMessage });
     connection.start();
     await vi.waitFor(() => {

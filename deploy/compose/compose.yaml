@@ -110,6 +110,8 @@ services:
       # Your Claude token, created by `claude setup-token` and added to .env by hand. Without it, the
       # agent starts but stays not ready, and so unhealthy: nothing else waits for it nor restarts it.
       SHEPOD_CLAUDE_OAUTH_TOKEN: ${SHEPOD_CLAUDE_OAUTH_TOKEN:-}
+      # How long a question of the agent waits for you: 30 to 86400 seconds, 0 (it never asks) or never.
+      SHEPOD_QUESTION_TIMEOUT: ${SHEPOD_QUESTION_TIMEOUT:-300}
     volumes:
       # The agent's disk: disposable, deleting the volume loses worktrees and sessions.
       - agent-demo-home:/home/node

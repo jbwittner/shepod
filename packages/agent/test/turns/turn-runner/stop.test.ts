@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
-import { createRunner, FIRST, SECOND, settle, THIRD } from "../../helpers.ts";
+import {
+  askQuestion,
+  createRunner,
+  FIRST,
+  lastQuestionId,
+  QUESTION,
+  SECOND,
+  settle,
+  THIRD,
+} from "../../helpers.ts";
 
 let output: MockInstance<typeof console.log>;
 
@@ -173,5 +182,38 @@ describe("TurnRunner.stop", () => {
     runner.stop(FIRST.turnId);
     await vi.advanceTimersByTimeAsync(4_000);
     expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+  });
+
+  it("cancels the open question at once, then gives stopped once the driver ends", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    const result = askQuestion(driver.runs[0]);
+    const questionId = lastQuestionId(eventsOf(FIRST));
+    const closed = { kind: "question_closed", questionId, outcome: "cancelled" };
+    runner.stop(FIRST.turnId);
+    expect(eventsOf(FIRST).slice(1)).toEqual([closed]);
+    await expect(result).resolves.toEqual({ outcome: "cancelled" });
+    driver.runs[0]?.end();
+    await settle();
+    expect(eventsOf(FIRST).slice(1)).toEqual([closed, { kind: "stopped" }]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("tells the driver of the stop before its question is cancelled", async () => {
+    const abortedAtClose: (boolean | undefined)[] = [];
+    const { runner, driver } = createRunner({
+      send: ({ event }) => {
+        if (event.kind === "question_closed") {
+          abortedAtClose.push(driver.runs[0]?.signal.aborted);
+        }
+      },
+    });
+    runner.start(FIRST);
+    await settle();
+    // With a signal of its own, only the runner can close the question.
+    void driver.runs[0]?.turn.ask?.([QUESTION], new AbortController().signal);
+    runner.stop(FIRST.turnId);
+    expect(abortedAtClose).toEqual([true]);
   });
 });

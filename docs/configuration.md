@@ -33,13 +33,28 @@ A restart of the core loses the turns in progress. To avoid it, put the entries 
 
 ## Agent
 
-| Variable                    | Secret | Default               | Meaning                                      |
-| --------------------------- | ------ | --------------------- | -------------------------------------------- |
-| `SHEPOD_AGENT_NAME`         | no     | required              | its name in `SHEPOD_CORE_TOKENS`             |
-| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it  | its token in `SHEPOD_CORE_TOKENS`            |
-| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | not ready without it  | your Claude token, from `claude setup-token` |
-| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081` | the core's WebSocket                         |
-| `SHEPOD_HTTP_PORT`          | no     | `8082`                | its status API                               |
+| Variable                    | Secret | Default               | Meaning                                                      |
+| --------------------------- | ------ | --------------------- | ------------------------------------------------------------ |
+| `SHEPOD_AGENT_NAME`         | no     | required              | its name in `SHEPOD_CORE_TOKENS`                             |
+| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it  | its token in `SHEPOD_CORE_TOKENS`                            |
+| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | not ready without it  | your Claude token, from `claude setup-token`                 |
+| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081` | the core's WebSocket                                         |
+| `SHEPOD_HTTP_PORT`          | no     | `8082`                | its status API                                               |
+| `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                 | how long a [question](#questions-of-the-agent) waits for you |
+
+### Questions of the agent
+
+During a turn, an agent may ask you a question. `SHEPOD_QUESTION_TIMEOUT` says how long it waits for your answer:
+
+| Value           | What happens                                  |
+| --------------- | --------------------------------------------- |
+| `30` to `86400` | seconds to wait, then the agent decides alone |
+| `0`             | the agent never waits: it decides at once     |
+| `never`         | it waits until you answer or stop the turn    |
+
+With any other value, the agent starts but is not ready: `/readyz` answers 503 and says what to correct.
+
+### Variables passed on to Claude
 
 **The agent's other variables reach Claude,** and its commands. For example, a proxy or a certificate:
 
@@ -56,12 +71,13 @@ environment:
 
 ## Docker Compose only
 
-| Variable              | Default             | Meaning                                                                                                    |
-| --------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`   | required            | goes into `SHEPOD_DATABASE_URL`                                                                            |
-| `SHEPOD_HTTP_PORT`    | `8080`              | port on your machine, on `127.0.0.1`                                                                       |
-| `SHEPOD_VERSION`      | `dev`               | tag of the images: a published one, or `dev` for a [local build](installation.md#build-the-images-locally) |
-| `SHEPOD_IMAGE_PREFIX` | `ghcr.io/jbwittner` | registry and owner of the images                                                                           |
+| Variable                  | Default             | Meaning                                                                                                    |
+| ------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`       | required            | goes into `SHEPOD_DATABASE_URL`                                                                            |
+| `SHEPOD_HTTP_PORT`        | `8080`              | port on your machine, on `127.0.0.1`                                                                       |
+| `SHEPOD_VERSION`          | `dev`               | tag of the images: a published one, or `dev` for a [local build](installation.md#build-the-images-locally) |
+| `SHEPOD_IMAGE_PREFIX`     | `ghcr.io/jbwittner` | registry and owner of the images                                                                           |
+| `SHEPOD_QUESTION_TIMEOUT` | `300`               | the demo agent's [waiting time](#questions-of-the-agent) of a question                                     |
 
 ## How secrets are protected
 

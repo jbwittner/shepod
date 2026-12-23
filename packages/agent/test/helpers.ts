@@ -23,6 +23,8 @@ import {
   MessageType,
   type ProfileFile,
   PROTOCOL_VERSION,
+  type Question,
+  type QuestionAnswer,
   type TurnEvent,
   TurnEventSchema,
   type TurnStart,
@@ -37,6 +39,7 @@ import { CoreConnection, type CoreConnectionOptions } from "../src/core-connecti
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
+import type { QuestionResult } from "../src/turns/question-desk.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
 /** The status a test agent "demo" gives, connected to the core. */
@@ -304,6 +307,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     home,
     profiles,
     missing: () => [],
+    questionTimeout: 300,
     send: (event) => {
       // Every event must be one the core accepts, whatever the test is about.
       sent.push(TurnEventSchema.parse(event));
@@ -317,6 +321,43 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
   }
 
   return { runner, driver, home, profiles, sent, eventsOf };
+}
+
+/** A question with two choices, that a driver may ask. */
+export const QUESTION: Question = {
+  question: "Which database?",
+  header: "Database",
+  isMultiple: false,
+  options: [
+    { label: "Postgres", description: "A server" },
+    { label: "SQLite", description: "A file" },
+  ],
+};
+
+/** Another question, to tell two of them apart. */
+export const NEXT_QUESTION: Question = { ...QUESTION, question: "Which port?", header: "Port" };
+
+/** The core gives the user's reply to this question of a turn. */
+export function questionAnswer(turn: TurnStart, questionId: string): QuestionAnswer {
+  const reply: QuestionAnswer["reply"] = { kind: "choices", choices: [["SQLite"]] };
+  return { type: MessageType.questionAnswer, turnId: turn.turnId, questionId, reply };
+}
+
+/** Makes this fake driver ask QUESTION during its turn, and gives the result to come. */
+export function askQuestion(run: FakeRun | undefined): Promise<QuestionResult> {
+  if (run?.turn.ask === undefined) {
+    throw new Error("this driver cannot ask");
+  }
+  return run.turn.ask([QUESTION], run.signal);
+}
+
+/** The identifier of the last question asked among these events; throws when there is none. */
+export function lastQuestionId(events: AgentEvent[]): string {
+  const asked = events.findLast((event) => event.kind === "question_asked");
+  if (asked === undefined) {
+    throw new Error("no question was asked");
+  }
+  return asked.questionId;
 }
 
 /** Lets everything that waits for no delay happen; needs fake timers. */
