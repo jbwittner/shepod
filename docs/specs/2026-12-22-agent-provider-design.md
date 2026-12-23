@@ -2,17 +2,25 @@
 
 December 22, 2026 · design · approved by the project owner in the conversation. Points marked _(my call)_ are the builder's proposals. It completes the [V1 design](2026-12-18-v1-scope-design.md) (points 4 and 5) and amends the [profiles design](2026-12-22-profiles-design.md) and the [model choice design](2026-12-22-choose-model-design.md).
 
-Amended on December 23, 2026, after the prototype and two architecture reviews; the points marked _(my call)_ wait for the owner.
+Amended on December 23, 2026, after the prototype and two architecture reviews.
 
-**To confirm by the owner:**
+**Confirmed by the owner on December 23, 2026:**
 
-- 90 seconds to stop a Codex agent whose session is being renewed;
-- a Codex agent is "not ready" after an expired session;
+- `SHEPOD_PROVIDER` and `SHEPOD_MODEL` are required, without a default value;
+- the core reads only version 2 of `shepod.yaml`;
+- up to 90 seconds to stop a Codex agent, only while its session is being renewed;
+- a Codex agent is "not ready" after an expired session, until a new login;
+- a changed `SOUL.md` also reaches the existing Codex conversations, through `~/.codex/AGENTS.md`;
 - an example profile made for Codex, since the present ones do not suit it;
-- a changed `SOUL.md` reaches existing conversations through `~/.codex/AGENTS.md`;
-- a cloned repository's own settings are ignored unless the profile trusts it, with Codex and with Claude Code, and the driver gives its `AGENTS.md` or `CLAUDE.md`;
-- the lifetime of the real access token, which the owner reads with the command given in the [results](../../spikes/codex-app-server/RESULTS.md#renewal-of-the-session);
-- one new `codex login` on an agent already logged in, to check that it takes the new account.
+- the questions of Codex have their card in the conversation from its first delivery;
+- two deliveries: the provider of an agent first, then the smallest usable Codex agent.
+
+The other points marked _(my call)_ remain the builder's proposals.
+
+**Still to check with the owner's account, or to confirm:**
+
+- the lifetime of the real access token, which the owner reads with the command given in the [results](../../spikes/codex-app-server/RESULTS.md#renewal-of-the-session), and one new `codex login` on an agent already logged in: both with the Codex driver;
+- a cloned repository's own settings are ignored unless the profile trusts it, with Codex and with Claude Code, and the driver gives its `AGENTS.md` or `CLAUDE.md`: with the worktrees.
 
 ## Intent
 
@@ -189,7 +197,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
   - **Its limit:** it does not protect the session from the code that the agent runs, nor from the instructions that it follows. Hooks of a trusted folder, plugins, `.rules` files and nested `AGENTS.md` files were not tried.
 - **What belongs to the whole process** (skills, sub-agents, `SOUL.md`) changes when no turn runs, and Codex restarts then _(my call)_. New turns wait for it.
 - **Stopping a turn** takes two calls: the interruption, then the removal of the command left. If Codex refuses the second one, the turn fails and says that a command may still run _(my call)_.
-- **A question of the model** (owner's decision of 2026-12-23): Codex keeps its own behavior while it waits, `sleep` tool included. The question is shown as text until the [questions design](2026-12-23-questions-design.md) is delivered: it lets the user answer, for a time that `SHEPOD_QUESTION_TIMEOUT` sets on the agent.
+- **A question of the model** (owner's decision of 2026-12-23): Codex keeps its own behavior while it waits, `sleep` tool included. The user answers it in the conversation, for a time that `SHEPOD_QUESTION_TIMEOUT` sets on the agent ([questions design](2026-12-23-questions-design.md)).
 
 ### The ChatGPT session
 
@@ -211,11 +219,11 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 ## Order of work
 
 1. **The `codex app-server` prototype** ([plan](../plans/2026-12-22-codex-prototype.md)), done: the driver uses `app-server`. See "What the prototype answered".
-2. **The provider of an agent:** `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, the checks of the credentials, the contract, version 2 of the repository's format with its JSON Schemas, the front end. The JSON Schemas may come last _(my call)_. `codex` is not accepted before step 3 delivers its driver.
+2. **The provider of an agent** ([plan](../plans/2026-12-23-agent-provider.md)): `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, the checks of the credentials, the contract, version 2 of the repository's format with its JSON Schemas, the front end. The JSON Schemas may come last _(my call)_. `codex` is not accepted before step 3 delivers its driver.
 3. **The Codex driver,** with the login in the agent, in three parts _(my call)_. Until its part is delivered, a setting is refused, like one that Codex cannot apply:
-   - the smallest usable agent, without a configuration repository: lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, a question shown as text, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable;
+   - the smallest usable agent, without a configuration repository: lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the questions with their card, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable;
    - `SOUL.md` and the skills;
-   - the sub-agents, `maxTurns` and the change of `SOUL.md`. The sub-agents were never run on a real account: they stay out of the first delivery, like the question event and the deletion of a session.
+   - the sub-agents, `maxTurns` and the change of `SOUL.md`. The sub-agents were never run on a real account: they stay out of the first delivery, like the deletion of a session.
 4. **`openai`,** in a later design.
 
 ## Later: continue with another agent
