@@ -31,7 +31,7 @@ const PARAGRAPH_BREAK = "\n\n";
 
 /**
  * The options of the SDK that depend on the profile, for a turn with this model, in this folder,
- * which can ask the user or not. The model that the profile names is ignored.
+ * which can ask the user or not.
  */
 export function profileOptions(
   profile: DriverProfile | undefined,

@@ -1,6 +1,7 @@
 import {
   AgentNameSchema,
   AgentProvider,
+  AgentProviderEnv,
   type AgentProviderValue,
   isModelOf,
   ModelNameSchema,
@@ -13,8 +14,8 @@ export const AgentEnv = {
   coreUrl: "SHEPOD_CORE_URL",
   httpPort: "SHEPOD_HTTP_PORT",
   questionTimeout: "SHEPOD_QUESTION_TIMEOUT",
-  provider: "SHEPOD_PROVIDER",
-  model: "SHEPOD_MODEL",
+  provider: AgentProviderEnv.provider,
+  model: AgentProviderEnv.model,
 } as const;
 
 /** The providers whose driver this agent has: the only ones that SHEPOD_PROVIDER may name. */

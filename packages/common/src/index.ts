@@ -50,13 +50,13 @@ export {
   ProfileFileSchema,
   ProfileFolder,
   ProfileSettingsSchema,
-  Provider,
   SOUL_MAX_LENGTH,
   type TurnConfiguration,
   TurnConfigurationSchema,
 } from "./agent-protocol/profile.ts";
 export {
   AgentProvider,
+  AgentProviderEnv,
   AgentProviderSchema,
   type AgentProviderValue,
   isModelOf,

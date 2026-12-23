@@ -18,7 +18,6 @@ import {
   isFinalEvent,
   MessageType,
   Permissions,
-  Provider,
   type Question,
   QuestionOutcome,
   type QuestionReply,
@@ -199,7 +198,7 @@ async function observe(scenario: Scenario): Promise<Observation> {
   profiles.install({
     type: MessageType.configuration,
     id: configurationId,
-    settings: { provider: Provider.claude, model: MODEL, effort: Effort.low, permissions },
+    settings: { effort: Effort.low, permissions },
     files: [],
   });
   const ended = Promise.withResolvers<undefined>();

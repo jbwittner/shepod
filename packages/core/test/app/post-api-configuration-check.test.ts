@@ -16,7 +16,7 @@ describe("POST /api/configuration/check", () => {
     };
 
     expect(await check()).toMatchObject({ outcome: "unchanged" });
-    const commit = host.commit({ "shepod.yaml": "version: 1\nagents: {}\n" }, "main");
+    const commit = host.commit({ "shepod.yaml": "version: 2\nagents: {}\n" }, "main");
     expect(await check()).toMatchObject({
       outcome: "new_version",
       configuration: { version: { commit } },

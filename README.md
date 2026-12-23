@@ -84,8 +84,6 @@ Two short files in a Git repository turn an agent into a specialist:
 ```yaml
 # profiles/researcher/profile.yaml
 description: Compares options and cites its sources
-provider: claude
-model: claude-sonnet-5-6
 effort: medium
 permissions: read-only # no command, no written file
 ```

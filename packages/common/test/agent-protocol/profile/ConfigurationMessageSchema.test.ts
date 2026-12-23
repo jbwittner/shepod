@@ -8,8 +8,6 @@ const MESSAGE: ConfigurationMessage = {
   type: "configuration",
   id: "b".repeat(64),
   settings: {
-    provider: "claude",
-    model: "claude-opus-5-6",
     effort: "high",
     permissions: "read-only",
   },
@@ -29,6 +27,13 @@ describe("ConfigurationMessageSchema", () => {
     expect(isAccepted({ files: [{ ...FILE, digest: "a" }] })).toBe(false);
     expect(isAccepted({ files: [{ ...FILE, digest: undefined }] })).toBe(false);
   });
+
+  it.each([{ provider: "claude" }, { model: "claude-opus-5-6" }])(
+    "refuses %j in its settings",
+    (setting) => {
+      expect(isAccepted({ settings: { ...MESSAGE.settings, ...setting } })).toBe(false);
+    },
+  );
 
   it("refuses a file outside the profile, missing permissions and an unknown field", () => {
     expect(isAccepted({ files: [{ ...FILE, path: "../x" }] })).toBe(false);

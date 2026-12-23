@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { FULL_MODEL_NAME_PATTERN } from "./profile.ts";
-
 /** Whose agent runs the turns. */
 export const AgentProvider = { claudeCode: "claude-code", codex: "codex" } as const;
 
@@ -10,9 +8,12 @@ export type AgentProviderValue = (typeof AgentProvider)[keyof typeof AgentProvid
 /** A provider, as an agent announces it. */
 export const AgentProviderSchema = z.enum(AgentProvider);
 
-/** The full name of a model of each provider. */
+/** The variables by which an agent is given its provider and its default model. */
+export const AgentProviderEnv = { provider: "SHEPOD_PROVIDER", model: "SHEPOD_MODEL" } as const;
+
+/** The full name of a model of each provider, which holds its version: an alias would change by itself. */
 const FULL_MODEL_NAME_PATTERNS: Record<AgentProviderValue, RegExp> = {
-  [AgentProvider.claudeCode]: FULL_MODEL_NAME_PATTERN,
+  [AgentProvider.claudeCode]: /^claude-(?![a-z0-9-]*latest)[a-z0-9-]*[0-9][a-z0-9-]*(\[1m\])?$/,
   [AgentProvider.codex]: /^gpt-[0-9][a-z0-9.-]*$/,
 };
 

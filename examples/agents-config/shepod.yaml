@@ -1,5 +1,5 @@
 # Which profile and which skills each agent uses. Every agent of the installation must be listed.
-version: 1
+version: 2
 agents:
   # The agent that Shepod's compose.yaml starts.
   demo:

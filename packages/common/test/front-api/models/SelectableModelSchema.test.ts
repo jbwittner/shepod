@@ -1,17 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  ProfileSettingsSchema,
-  SELECTABLE_MODELS,
-  SelectableModelSchema,
-} from "../../../src/index.ts";
+import { isModelOf, SELECTABLE_MODELS, SelectableModelSchema } from "../../../src/index.ts";
 
 describe("SelectableModelSchema", () => {
-  it("accepts every model of the list, each one also valid in a profile", () => {
+  it("accepts every model of the list, each one the full name of a model of Claude Code", () => {
     for (const model of SELECTABLE_MODELS) {
       expect(SelectableModelSchema.parse(model)).toBe(model);
-      const settings = { provider: "claude", model, effort: "high" };
-      expect(ProfileSettingsSchema.safeParse(settings).success).toBe(true);
+      expect(isModelOf("claude-code", model)).toBe(true);
     }
   });
 

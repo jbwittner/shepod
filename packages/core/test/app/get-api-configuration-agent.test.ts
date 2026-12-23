@@ -14,7 +14,7 @@ describe("GET /api/configuration/agents/<name>", () => {
     expect(response.status).toBe(200);
     expect(AgentProfileSchema.parse(await response.json())).toMatchObject({
       name: "demo",
-      settings: { model: "claude-opus-5-6" },
+      settings: { effort: "high" },
       soul: "Be kind.",
     });
   });

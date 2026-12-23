@@ -68,6 +68,10 @@ import {
 } from "../src/conversations/event-content.ts";
 import { EventStream } from "../src/conversations/event-stream.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
+import {
+  packConfiguration,
+  type PackedConfiguration,
+} from "../src/database/configuration-content.ts";
 import { databaseOptions } from "../src/database/database-options.ts";
 import { TypeormConversationStore } from "../src/database/typeorm-conversation-store.ts";
 
@@ -1022,14 +1026,12 @@ export function treeOf(contents: Record<string, TestFile>): RepositoryTree {
 
 /** The settings of a profile that says only what it must. */
 export const SETTINGS: AgentSettings = {
-  provider: "claude",
-  model: "claude-opus-5-6",
   effort: "high",
   permissions: "all",
 };
 
 /** The profile.yaml of these settings. */
-export const PROFILE_TEXT = "provider: claude\nmodel: claude-opus-5-6\neffort: high\n";
+export const PROFILE_TEXT = "effort: high\n";
 
 /** The profile named "base" that every repository of the tests holds. */
 export const BASE_PROFILE: Record<string, TestFile> = { "base/profile.yaml": PROFILE_TEXT };
@@ -1278,7 +1280,7 @@ export function configurationUnderTest(
   store = new InMemoryConfigurationStore(),
 ): ConfigurationUnderTest {
   const source = new FakeSource();
-  source.files = { ...BASE_PROFILE, "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files };
+  source.files = { ...BASE_PROFILE, "shepod.yaml": `version: 2\nagents: ${agents}\n`, ...files };
   const service = new ConfigurationService({ ...REPOSITORY, source }, store);
   onTestFinished(() => {
     service.onModuleDestroy();
@@ -1307,7 +1309,7 @@ export async function startConfiguredCore(
   files: Record<string, TestFile> = {},
 ): Promise<ConfiguredCore> {
   const host = await startGitHost();
-  const rootFile = `version: 1\nagents: ${agents}\n`;
+  const rootFile = `version: 2\nagents: ${agents}\n`;
   host.commit({ ...BASE_PROFILE, "shepod.yaml": rootFile, ...files }, "main");
   const configurationRepository = { url: host.url, branch: "main" };
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
@@ -1316,6 +1318,17 @@ export async function startConfiguredCore(
   // The check of the startup, or one more right after it: read either way.
   await core.app.get(ConfigurationService).check();
   return { core, host, url: host.url, headers: await signIn(core) };
+}
+
+/** The sharing version as an earlier core stored it, with `provider` and `model` in its settings. */
+export function packedWithProviderAndModel(): PackedConfiguration {
+  const packed = structuredClone(packConfiguration(sharingConfiguration()));
+  for (const { result } of packed.configuration.agents) {
+    if (result.kind === "ready") {
+      Object.assign(result.content.settings, { provider: "claude", model: "claude-opus-5-6" });
+    }
+  }
+  return packed;
 }
 
 /** A version where two agents share a file, and a third one is refused. */

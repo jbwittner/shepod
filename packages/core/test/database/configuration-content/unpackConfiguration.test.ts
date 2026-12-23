@@ -4,7 +4,7 @@ import {
   packConfiguration,
   unpackConfiguration,
 } from "../../../src/database/configuration-content.ts";
-import { sharingConfiguration } from "../../helpers.ts";
+import { packedWithProviderAndModel, sharingConfiguration } from "../../helpers.ts";
 
 describe("unpackConfiguration", () => {
   it("gives back what was packed", () => {
@@ -20,6 +20,17 @@ describe("unpackConfiguration", () => {
     expect(unpackConfiguration({ ...packed, configuration: { commit, agents } })?.skills).toEqual(
       [],
     );
+  });
+
+  it("gives nothing for a version stored with `provider` and `model` in its settings", () => {
+    expect(unpackConfiguration(packedWithProviderAndModel())).toBeUndefined();
+  });
+
+  it("gives nothing for a version stored before the providers left the profiles", () => {
+    const packed = packedWithProviderAndModel();
+    const { commit, agents } = packed.configuration;
+
+    expect(unpackConfiguration({ ...packed, configuration: { commit, agents } })).toBeUndefined();
   });
 
   it("gives nothing for what this core does not understand", () => {

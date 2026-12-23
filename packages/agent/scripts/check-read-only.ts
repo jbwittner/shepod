@@ -19,13 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import {
-  type AgentSettings,
-  Effort,
-  Permissions,
-  Provider,
-  QuestionOutcome,
-} from "@jbwittner/shepod-common";
+import { type AgentSettings, Effort, Permissions, QuestionOutcome } from "@jbwittner/shepod-common";
 
 import { claudeEnvironment } from "../src/drivers/claude-environment.ts";
 import { profileOptions } from "../src/drivers/claude-profile.ts";
@@ -255,8 +249,6 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   let hasEnded = false;
   try {
     const settings: AgentSettings = {
-      provider: Provider.claude,
-      model: MODEL,
       effort: Effort.low,
       permissions,
     };

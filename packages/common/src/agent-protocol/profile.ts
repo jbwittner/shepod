@@ -45,18 +45,8 @@ const FORBIDDEN_CHARACTERS = /[\\\0]/;
 /** A name or an alias of a model, which never looks like an option of a command. */
 const MODEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._:/@[\]-]*$/i;
 
-/** The full name of a model of Claude, which holds its version: an alias would change of model by itself. */
-export const FULL_MODEL_NAME_PATTERN =
-  /^claude-(?![a-z0-9-]*latest)[a-z0-9-]*[0-9][a-z0-9-]*(\[1m\])?$/;
-
-/** What the user reads for another name, after the name of the setting. */
-const FULL_MODEL_NAME_RULE = "must be a full name, such as claude-opus-5-6";
-
 /** A commit: SHA-1 or SHA-256, in full. */
 const COMMIT_PATTERN = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
-
-/** Whose agent runs the turns: one for each driver of the agent. */
-export const Provider = { claude: "claude" } as const;
 
 /** How much the model thinks. */
 export const Effort = {
@@ -79,20 +69,12 @@ export const ModelNameSchema = z.string().max(MODEL_NAME_MAX_LENGTH).regex(MODEL
 /** A limit of the model's steps in one message. */
 export const MaxTurnsSchema = z.number().int().min(1).max(MAX_TURNS_LIMIT);
 
-/** The model of a profile. */
-export const FullModelNameSchema = z
-  .string()
-  .max(MODEL_NAME_MAX_LENGTH)
-  .refine((name) => FULL_MODEL_NAME_PATTERN.test(name), { error: FULL_MODEL_NAME_RULE });
-
 /**
- * The settings of profile.yaml. Strict: a typo must never disable a limit. What runs the turns is
- * always written, so that no update of an SDK changes it in silence.
+ * The settings of profile.yaml. Strict: a typo must never disable a limit. The effort is always
+ * written, so that no update of an SDK changes it in silence.
  */
 export const ProfileSettingsSchema = z.strictObject({
   description: z.string().max(PROFILE_DESCRIPTION_MAX_LENGTH).optional(),
-  provider: z.enum(Provider),
-  model: FullModelNameSchema,
   effort: z.enum(Effort),
   maxTurns: MaxTurnsSchema.optional(),
   permissions: z.enum(Permissions).default(Permissions.all),

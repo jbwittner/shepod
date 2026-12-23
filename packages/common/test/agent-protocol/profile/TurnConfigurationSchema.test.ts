@@ -11,7 +11,7 @@ import {
 const FILE = { path: "skills/java/SKILL.md", content: "SGVsbG8=", isExecutable: false };
 const CONFIGURATION: TurnConfiguration = {
   commit: "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3",
-  settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
+  settings: { effort: "high", permissions: "all" },
   files: [FILE],
 };
 
@@ -30,6 +30,13 @@ describe("TurnConfigurationSchema", () => {
     expect(isAccepted({ token: "secret" })).toBe(false);
     expect(isAccepted({ files: [{ ...FILE, mode: 777 }] })).toBe(false);
   });
+
+  it.each([{ provider: "claude" }, { model: "claude-opus-5-6" }])(
+    "refuses %j in its settings",
+    (setting) => {
+      expect(isAccepted({ settings: { ...CONFIGURATION.settings, ...setting } })).toBe(false);
+    },
+  );
 
   it("requires the permissions, which an agent must never guess", () => {
     expect(isAccepted({ settings: {} })).toBe(false);

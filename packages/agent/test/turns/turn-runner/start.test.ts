@@ -99,8 +99,6 @@ describe("TurnRunner.start", () => {
 
     expect(driver.runs[0]?.turn.profile).toEqual({
       settings: {
-        provider: "claude",
-        model: "claude-opus-5-6",
         effort: "high",
         permissions: "all",
       },

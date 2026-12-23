@@ -677,15 +677,13 @@ export function configurationMessage(
   return {
     type: MessageType.configuration,
     id: digestOf(JSON.stringify(skills)),
-    settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
+    settings: { effort: "high", permissions: "all" },
     files,
   };
 }
 
 /** The settings of a profile that says only what it must. */
 export const SETTINGS: AgentSettings = {
-  provider: "claude",
-  model: "claude-opus-5-6",
   effort: "high",
   permissions: "all",
 };
