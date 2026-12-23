@@ -19,6 +19,18 @@ describe("AgentRegistry.modelsOf", () => {
     expect(registry.modelsOf("demo")).toEqual(["gpt-5.5"]);
   });
 
+  it.each(["claude-code", "codex"] as const)(
+    "gives a copy for %s: changing it does not change the registry",
+    (provider) => {
+      const registry = new AgentRegistry(agentTokens({ demo: "t" }));
+      registry.accept("demo", fakeConnection("i1", { provider, models: ["gpt-5.5"] }));
+      const models = registry.modelsOf("demo");
+      const expected = [...models];
+      models.push("added");
+      expect(registry.modelsOf("demo")).toEqual(expected);
+    },
+  );
+
   it("gives none without a known provider", () => {
     const registry = new AgentRegistry(agentTokens({ demo: "t", other: "u" }));
     registry.accept("demo", fakeConnection("i1", { provider: undefined, models: ["gpt-5.5"] }));

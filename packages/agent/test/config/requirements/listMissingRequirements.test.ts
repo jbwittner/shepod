@@ -1,4 +1,5 @@
 import { chmodSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 
 import { HelloSchema } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
@@ -85,6 +86,14 @@ describe("listMissingRequirements", () => {
     ]);
     rmSync(login);
     expect(missingWith({}, secrets, home)).toEqual([keyItem]);
+  });
+
+  it("names a Codex login in the folder that CODEX_HOME gives, until it is deleted", () => {
+    const login = writeCodexLogin(temporaryHome());
+    const variables = { CODEX_HOME: dirname(login) };
+    expect(missingWith(variables)).toEqual(["file $CODEX_HOME/auth.json to remove: a Codex login"]);
+    rmSync(login);
+    expect(missingWith(variables)).toEqual([]);
   });
 
   it("never quotes a value, such as a token given in the wrong variable", () => {

@@ -16,6 +16,8 @@ export const AgentEnv = {
   questionTimeout: "SHEPOD_QUESTION_TIMEOUT",
   provider: AgentProviderEnv.provider,
   model: AgentProviderEnv.model,
+  /** Read by Codex itself, which keeps its login in this folder. */
+  codexHome: "CODEX_HOME",
 } as const;
 
 /** The providers whose driver this agent has: the only ones that SHEPOD_PROVIDER may name. */
@@ -65,6 +67,8 @@ export type AgentConfig = {
   provider: AgentProviderValue | undefined;
   /** The model of the turns that name none; undefined when the variable is missing or wrong. */
   model: string | undefined;
+  /** The folder where Codex keeps its login; undefined when it is ~/.codex, its default one. */
+  codexHome: string | undefined;
 };
 
 /** Reads the agent's configuration from the environment; throws on an invalid name or port. */
@@ -82,6 +86,7 @@ export function readConfig(env: NodeJS.ProcessEnv): AgentConfig {
     questionTimeout: readQuestionTimeout(env),
     provider,
     model: readModel(env, provider),
+    codexHome: readText(env, AgentEnv.codexHome),
   };
   return config;
 }

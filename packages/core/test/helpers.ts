@@ -1351,11 +1351,18 @@ export function packedWithDescribedSubagents(): PackedConfiguration {
   return packed;
 }
 
-/** A version where two agents share a file, and a third one is refused. */
+/** A version where two agents share a file, the second one has a sub-agent, and a third one is refused. */
 export function sharingConfiguration(): RepositoryConfiguration {
   const shared = { path: "skills/a/SKILL.md", content: "c2hhcmVk", isExecutable: false };
   const own = { path: "skills/b/run.sh", content: "b3du", isExecutable: true };
   const content = { settings: SETTINGS, skills: [], subagents: [] };
+  const subagent = {
+    name: "reviewer",
+    description: "Reviews the code",
+    tools: ["Read", "Grep"],
+    maxTurns: 30,
+    instructions: "Review.",
+  };
   return {
     commit: COMMIT,
     agents: [
@@ -1367,7 +1374,10 @@ export function sharingConfiguration(): RepositoryConfiguration {
       {
         name: "b",
         skillFolders: [],
-        result: { kind: "ready", content: { ...content, files: [shared, own] } },
+        result: {
+          kind: "ready",
+          content: { ...content, subagents: [subagent], files: [shared, own] },
+        },
       },
       { name: "c", skillFolders: [], result: { kind: "refused", message: "wrong" } },
     ],

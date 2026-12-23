@@ -29,6 +29,12 @@ describe("helloMessage", () => {
     expect(hello).not.toHaveProperty("model");
   });
 
+  it("announces the provider alone when the model is missing or wrong", () => {
+    const hello = helloMessage("agent-1", "1.2.3", instanceId, [], "claude-code", undefined);
+    expect(hello.provider).toBe("claude-code");
+    expect(hello).not.toHaveProperty("model");
+  });
+
   it("leaves out the model without a provider: it may be a token given in the wrong variable", () => {
     const token = "sk-ant-oat01-made-up";
     const hello = helloMessage("agent-1", "1.2.3", instanceId, [], undefined, token);

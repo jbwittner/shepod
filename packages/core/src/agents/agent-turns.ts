@@ -9,7 +9,6 @@ import {
   MessageType,
   type QuestionAnswer,
   type TurnEvent,
-  TURNS_PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
 
 import {
@@ -22,7 +21,7 @@ import type {
   TurnGateway,
   TurnListener,
 } from "../conversations/conversations.service.ts";
-import type { AgentConnection, AgentRegistry } from "./registry.ts";
+import { type AgentConnection, type AgentRegistry, speaksTurnsContract } from "./registry.ts";
 
 /** A turn that runs: the connection it was given to, and who follows it. */
 type GivenTurn = { connection: AgentConnection; listener: TurnListener };
@@ -102,8 +101,7 @@ export class AgentTurns implements TurnGateway {
   configure(agent: string): void {
     const connection = this.#registry.find(agent);
     const resolved = this.configurationOf(agent);
-    const isRecent =
-      connection !== undefined && connection.protocolVersion >= TURNS_PROTOCOL_VERSION;
+    const isRecent = connection !== undefined && speaksTurnsContract(connection);
     if (isRecent && resolved.kind === ResolutionKind.ready) {
       try {
         connection.configure(resolved.configuration);
@@ -120,7 +118,7 @@ export class AgentTurns implements TurnGateway {
     const connection = this.#registry.find(agent);
     if (connection === undefined) {
       refusal = { code: ApiErrorCode.agentOffline, message: `The agent "${agent}" is offline.` };
-    } else if (connection.protocolVersion < TURNS_PROTOCOL_VERSION) {
+    } else if (!speaksTurnsContract(connection)) {
       const message = `The agent "${agent}" needs an update to run turns.`;
       refusal = { code: ApiErrorCode.agentNeedsUpdate, message };
     } else if (connection.missing.length > 0) {
@@ -141,8 +139,7 @@ export class AgentTurns implements TurnGateway {
   start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean {
     let isTaken = false;
     const connection = this.#registry.find(agent);
-    const isRecent =
-      connection !== undefined && connection.protocolVersion >= TURNS_PROTOCOL_VERSION;
+    const isRecent = connection !== undefined && speaksTurnsContract(connection);
     if (isRecent) {
       this.#turns.set(turn.turnId, { connection, listener });
       try {

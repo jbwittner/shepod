@@ -152,14 +152,14 @@ export class AgentRegistry {
     return this.#announced.get(agent)?.provider;
   }
 
-  /** The models this agent offers, even if it is offline now; none without a known provider. */
+  /** A copy of the models this agent offers, even if it is offline now; none without a known provider. */
   modelsOf(agent: string): string[] {
     let models: string[] = [];
     const announced = this.#announced.get(agent);
     if (announced?.provider === AgentProvider.claudeCode) {
       models = [...CLAUDE_CODE_MODELS];
     } else if (announced?.provider === AgentProvider.codex) {
-      models = announced.models;
+      models = [...announced.models];
     }
     return models;
   }
@@ -197,7 +197,7 @@ export class AgentRegistry {
         summary.state = AgentState.online;
         summary.since = online.since.toISOString();
         summary.agentVersion = online.connection.agentVersion;
-        summary.needsUpdate = online.connection.protocolVersion < TURNS_PROTOCOL_VERSION;
+        summary.needsUpdate = !speaksTurnsContract(online.connection);
         summary.missing = online.connection.missing;
       } else if (offlineSince !== undefined) {
         summary.since = offlineSince.toISOString();
@@ -213,6 +213,11 @@ export class AgentRegistry {
     }
     return summaries;
   }
+}
+
+/** Whether this connection speaks a contract recent enough for turns and configurations. */
+export function speaksTurnsContract(connection: AgentConnection): boolean {
+  return connection.protocolVersion >= TURNS_PROTOCOL_VERSION;
 }
 
 /** The tokens as bytes, by agent, ready to be compared. */

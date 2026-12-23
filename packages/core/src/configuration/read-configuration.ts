@@ -52,8 +52,11 @@ const PREVIOUS_ROOT_FILE_VERSION = 1;
 /** What the user does with a repository of the previous version. */
 const PREVIOUS_VERSION_MESSAGE = `\`${ROOT_FILE_NAME}\` is in version ${PREVIOUS_ROOT_FILE_VERSION}: move \`provider\` and \`model\` to the variables of each agent, then write \`version: ${ROOT_FILE_VERSION}\``;
 
+/** A setting of a profile that is now a variable of the agent. */
+type MovedSetting = { setting: string; variable: string };
+
 /** The settings of a profile that are now variables of the agent, in the order an error names them. */
-const MOVED_SETTINGS = [
+const MOVED_SETTINGS: MovedSetting[] = [
   { setting: "provider", variable: AgentProviderEnv.provider },
   { setting: "model", variable: AgentProviderEnv.model },
 ];

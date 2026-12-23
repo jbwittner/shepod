@@ -27,11 +27,11 @@ const MODEL_RULE = "a full name, such as claude-opus-5-6";
  * The disk is checked on each call: a volume mounted or a login deleted after startup is picked up.
  */
 export function listMissingRequirements(
-  config: Pick<AgentConfig, "provider" | "model" | "questionTimeout">,
+  config: Pick<AgentConfig, "provider" | "model" | "questionTimeout" | "codexHome">,
   secrets: AgentSecrets,
   home: string,
 ): string[] {
-  const { provider, model, questionTimeout } = config;
+  const { provider, model, questionTimeout, codexHome } = config;
   const missing: string[] = [];
 
   // Without its token, the agent can neither connect to the core nor check calls to /status.
@@ -53,7 +53,7 @@ export function listMissingRequirements(
     if (secrets.claudeToken === undefined) {
       missing.push(`variable ${AgentSecretEnv.claudeToken}`);
     }
-    missing.push(...listForeignCredentials(provider, secrets, home));
+    missing.push(...listForeignCredentials(provider, secrets, home, codexHome));
   }
 
   if (questionTimeout === undefined) {
