@@ -1,18 +1,17 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { DiskLock } from "../../../src/config/disk-lock.ts";
-import { holdDiskLockElsewhere, temporaryHome } from "../../helpers.ts";
+import { holdDiskLockElsewhere, lockOn, temporaryHome } from "../../helpers.ts";
 
-/** A lock on this home, freed at the end of the test. */
-function lockOn(home: string): DiskLock {
-  const lock = new DiskLock(home);
+/** Keeps the lines logged during the test out of its output, and gives them back. */
+function loggedLines(): () => string[] {
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
   onTestFinished(() => {
-    lock.release();
+    output.mockRestore();
   });
-  return lock;
+  return () => output.mock.calls.map((call) => String(call[0]));
 }
 
 describe("DiskLock.tryLock", () => {
@@ -61,5 +60,58 @@ describe("DiskLock.tryLock", () => {
     mkdirSync(join(home, ".shepod"));
     writeFileSync(join(home, ".shepod", "agent.lock"), "", { mode: 0o400 });
     expect(lockOn(home).tryLock()).toBe(false);
+  });
+
+  it("says why once, however often it retries a disk that cannot be written", () => {
+    const lines = loggedLines();
+    const home = temporaryHome();
+    chmodSync(home, 0o500);
+    const lock = lockOn(home);
+    lock.tryLock();
+    lock.tryLock();
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain('"level":"warn"');
+    expect(lines()[0]).toContain("EACCES");
+  });
+
+  it("says the new reason when the refusal changes", () => {
+    const lines = loggedLines();
+    const home = temporaryHome();
+    mkdirSync(join(home, ".shepod"));
+    const file = join(home, ".shepod", "agent.lock");
+    writeFileSync(file, "not a database ".repeat(100), { mode: 0o400 });
+    const lock = lockOn(home);
+    lock.tryLock();
+    chmodSync(file, 0o600);
+    lock.tryLock();
+    lock.tryLock();
+    expect(lines()).toHaveLength(2);
+    expect(lines()[1]).toContain("file is not a database");
+  });
+
+  it("says the same reason again after it has held the lock", () => {
+    const lines = loggedLines();
+    const home = temporaryHome();
+    const lock = lockOn(home);
+    chmodSync(home, 0o500);
+    lock.tryLock();
+    chmodSync(home, 0o700);
+    expect(lock.tryLock()).toBe(true);
+    lock.release();
+    rmSync(join(home, ".shepod"), { recursive: true });
+    chmodSync(home, 0o500);
+    lock.tryLock();
+    expect(lines()).toHaveLength(2);
+  });
+
+  it("says nothing when another holds the lock, here or in another process", async () => {
+    const lines = loggedLines();
+    const home = temporaryHome();
+    const holder = await holdDiskLockElsewhere(home);
+    expect(lockOn(home).tryLock()).toBe(false);
+    await holder.kill();
+    lockOn(home).tryLock();
+    expect(lockOn(home).tryLock()).toBe(false);
+    expect(lines()).toEqual([]);
   });
 });

@@ -57,7 +57,7 @@ Without a Claude token, `demo` is online but takes no message. To run real turns
 
 ### The agent's home
 
-From sources, the agent's disk is `~/.shepod-dev/<agent>`, a folder of your home that `pnpm dev` and `pnpm dev:agent` create. So it does not pick up your logins, such as Codex's: `CODEX_HOME` is removed from its environment too. This is **not a sandbox**: the agent still has your rights, and can read your home by its full path.
+From sources, the agent's disk is `~/.shepod-dev/<agent>`, a folder of your home that `pnpm dev` and `pnpm dev:agent` create. So it does not pick up your logins, such as Codex's: `CODEX_HOME` is emptied, whether your shell or `dev.env` sets it. This is **not a sandbox**: the agent still has your rights, and can read your home by its full path.
 
 - **The agent's name** comes from your shell's `SHEPOD_AGENT_NAME`, else `demo`: a name that you change only in `dev.env` keeps the home of `demo`.
 - **Older sessions** of an agent that ran in your own home stay there, in `~/sessions/` and `~/.claude/`: the agent no longer finds them.

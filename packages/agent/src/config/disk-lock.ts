@@ -2,6 +2,8 @@ import { accessSync, constants, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { log } from "@jbwittner/shepod-common";
+
 import { SHEPOD_FOLDER } from "../profile/profile-folder.ts";
 
 /** The SQLite file of Shepod's folder that carries the lock. It is never deleted nor opened otherwise. */
@@ -13,6 +15,12 @@ const NO_WAIT_MS = 0;
 /** Takes SQLite's exclusive lock on the file, which the open transaction then keeps. */
 const TAKE_LOCK_SQL = "PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE";
 
+/** SQLite's result code when another connection holds the lock: the one refusal that is expected. */
+const SQLITE_BUSY = 5;
+
+/** The bits of an extended result code of SQLite that hold its primary code. */
+const PRIMARY_RESULT_CODE = 0xff;
+
 /** The lock of an agent's disk, which one holder at a time has; the system frees it when its process dies. */
 export class DiskLock {
   readonly #folder: string;
@@ -20,11 +28,14 @@ export class DiskLock {
   /** The open lock file, only while this object holds the lock. */
   #database: DatabaseSync | undefined;
 
+  /** The last reason logged, so that the retries do not repeat it. */
+  #loggedReason: string | undefined;
+
   constructor(home: string) {
     this.#folder = join(home, SHEPOD_FOLDER);
   }
 
-  /** Takes the lock without waiting; false when another has it or the disk cannot be written. */
+  /** Takes the lock without waiting; false when another has it, or when the disk fails, which is logged. */
   tryLock(): boolean {
     if (this.#database === undefined) {
       let database: DatabaseSync | undefined;
@@ -36,9 +47,21 @@ export class DiskLock {
         accessSync(path, constants.W_OK);
         database.exec(TAKE_LOCK_SQL);
         this.#database = database;
-      } catch {
+        this.#loggedReason = undefined;
+      } catch (error: unknown) {
         // Closed, since the caller tries again and again.
         database?.close();
+        const reason = String(error);
+        const isHeldElsewhere =
+          error instanceof Error &&
+          "errcode" in error &&
+          typeof error.errcode === "number" &&
+          (error.errcode & PRIMARY_RESULT_CODE) === SQLITE_BUSY;
+        const isNewFailure = !isHeldElsewhere && reason !== this.#loggedReason;
+        if (isNewFailure) {
+          log("warn", "the disk was not locked", { reason });
+          this.#loggedReason = reason;
+        }
       }
     }
     return this.#database !== undefined;

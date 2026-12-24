@@ -38,6 +38,7 @@ import { onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
+import { DiskLock } from "../src/config/disk-lock.ts";
 import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
@@ -352,6 +353,15 @@ export async function holdDiskLockElsewhere(home: string): Promise<{ kill(): Pro
     });
   });
   return { kill };
+}
+
+/** A lock on the disk of this home, freed at the end of the test. */
+export function lockOn(home: string): DiskLock {
+  const lock = new DiskLock(home);
+  onTestFinished(() => {
+    lock.release();
+  });
+  return lock;
 }
 
 /** Leaves an empty file in this home where Codex keeps its login, and gives its path. */

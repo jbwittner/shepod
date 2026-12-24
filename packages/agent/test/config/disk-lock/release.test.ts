@@ -1,16 +1,6 @@
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { DiskLock } from "../../../src/config/disk-lock.ts";
-import { temporaryHome } from "../../helpers.ts";
-
-/** A lock on this home, freed at the end of the test. */
-function lockOn(home: string): DiskLock {
-  const lock = new DiskLock(home);
-  onTestFinished(() => {
-    lock.release();
-  });
-  return lock;
-}
+import { lockOn, temporaryHome } from "../../helpers.ts";
 
 describe("DiskLock.release", () => {
   it("frees the disk for another", () => {

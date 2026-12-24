@@ -1,5 +1,5 @@
 // Runs the agent from its sources with a home of its own, ~/.shepod-dev/<agent>, so that it does not
-// pick up your logins nor work in your files by default: no sandbox. Run by `pnpm dev` and `dev:agent`.
+// pick up your logins nor work in your files by default: no sandbox. It is the agent's `dev` script.
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { constants as osConstants, homedir } from "node:os";
@@ -50,8 +50,8 @@ const home = join(homedir(), DEV_HOMES_FOLDER, agentName);
 mkdirSync(home, { recursive: true });
 
 const environment: NodeJS.ProcessEnv = { ...process.env, HOME: home };
-// Codex would follow it to your own login.
-delete environment["CODEX_HOME"];
+// Codex would follow it to your own login. Empty, not deleted: dev.env cannot bring it back.
+environment["CODEX_HOME"] = "";
 
 console.log(`the home of the agent ${agentName} is ${home}`);
 const agent = spawn(process.execPath, AGENT_ARGUMENTS, {
