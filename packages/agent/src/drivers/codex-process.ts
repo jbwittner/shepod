@@ -1,13 +1,24 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 
 import { log } from "@jbwittner/shepod-common";
 
 import { CodexClient } from "./codex-rpc.ts";
-import { codexArguments, codexEnvironment, writeCodexConfig } from "./codex-settings.ts";
+import {
+  codexArguments,
+  codexEnvironment,
+  refuseMachineSettings,
+  writeCodexConfig,
+} from "./codex-settings.ts";
 
 /** The launcher of Codex in its npm package: found from here, never from the PATH. */
 const CODEX_PROGRAM = "@openai/codex/bin/codex.js";
+
+/** Where Codex looks for the settings of the whole machine. */
+const MACHINE_FOLDER = "/etc/codex";
+
+/** The error code of the system when nobody is left to receive a signal. */
+const NO_SUCH_PROCESS = "ESRCH";
 
 /**
  * How long Codex may take to end once its input is closed, before it is killed. It takes up to 5 s,
@@ -33,7 +44,10 @@ export type CodexProcess = {
   close(): Promise<void>;
 };
 
-/** Starts Codex with this home folder; rejects, once the process has ended, when it does not initialize. */
+/**
+ * Starts Codex with this home folder. Rejects when it is not started, with a CodexMachineSettingsError
+ * because of the machine's settings, or does not initialize; no process is left then.
+ */
 export type StartCodex = (home: string) => Promise<CodexProcess>;
 
 /** What a start of Codex needs. The agent gives the environment only. */
@@ -44,13 +58,19 @@ export type StartCodexOptions = {
   settings?: Record<string, string>;
   /** For the same check: variables added after the filter. */
   extraEnvironment?: Record<string, string>;
+  /** For the unit tests: a folder in place of /etc/codex. */
+  machineFolder?: string;
   /** For the unit tests, which never start Codex: the path of a Node program in its place. */
   program?: string;
 };
 
-/** Gives the function that starts Codex; nothing on the disk or in the environment changes its settings. */
+/**
+ * Gives the function that starts Codex. Before each start, it filters the variables, sets aside the
+ * files of `~/.codex` that change the settings, and refuses those of the machine; not what comes later.
+ */
 export function createStartCodex(options: StartCodexOptions): StartCodex {
   return async (home) => {
+    refuseMachineSettings(options.machineFolder ?? MACHINE_FOLDER);
     writeCodexConfig(home);
     const program = options.program ?? createRequire(import.meta.url).resolve(CODEX_PROGRAM);
     const child = spawn(process.execPath, [program, ...codexArguments(options.settings)], {
@@ -62,19 +82,44 @@ export function createStartCodex(options: StartCodexOptions): StartCodex {
       // Its errors may quote the user's words: they are not even read.
       stdio: ["pipe", "pipe", "ignore"],
     });
+    const starting = Promise.withResolvers<undefined>();
     const ending = Promise.withResolvers<undefined>();
     let closing: Promise<void> | undefined;
+    let hasExited = false;
+    let isLineTooLong = false;
+    let exitTimer: NodeJS.Timeout | undefined;
     let outputTimer: NodeJS.Timeout | undefined;
-    child.once("error", (error) => {
-      log("error", "codex was not started", { reason: error.message });
-      child.stdout.destroy();
-      ending.resolve(undefined);
+
+    /** Kills the process and all its group; does nothing once it has exited: its id may be another's. */
+    function killGroup(): void {
+      if (!hasExited && child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch (error: unknown) {
+          const { code } = error as NodeJS.ErrnoException;
+          if (code !== NO_SUCH_PROCESS) {
+            log("error", "the group of codex was not killed", { code });
+          }
+        }
+      }
+    }
+
+    child.once("spawn", () => {
+      starting.resolve(undefined);
+    });
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      log("error", "codex was not started", { code: error.code });
+      starting.reject(new Error(`codex was not started: ${error.code ?? error.name}`));
     });
     child.once("exit", (exitCode, signal) => {
-      if (closing === undefined) {
+      const hasEndedByItself = closing === undefined && !isLineTooLong;
+      if (hasEndedByItself) {
         log("warn", "codex ended by itself", { exitCode, signal });
       }
-      killGroup(child);
+      clearTimeout(exitTimer);
+      // What the launcher started may be left.
+      killGroup();
+      hasExited = true;
       outputTimer = setTimeout(() => {
         child.stdout.destroy();
       }, OUTPUT_END_TIMEOUT_MS);
@@ -84,23 +129,27 @@ export function createStartCodex(options: StartCodexOptions): StartCodex {
       clearTimeout(outputTimer);
       ending.resolve(undefined);
     });
+    // Without a process, Node may give no streams at all.
+    await starting.promise;
     const client = new CodexClient({
       input: child.stdin,
       output: child.stdout,
       onLineTooLong: () => {
-        killGroup(child);
+        isLineTooLong = true;
+        killGroup();
       },
     });
 
     /** Closes the input, then waits for the end, which a kill brings after CODEX_EXIT_TIMEOUT_MS. */
     async function endProcess(): Promise<void> {
       child.stdin.end();
-      const timer = setTimeout(() => {
-        log("warn", "codex did not end in time: killed");
-        killGroup(child);
-      }, CODEX_EXIT_TIMEOUT_MS);
+      if (!hasExited) {
+        exitTimer = setTimeout(() => {
+          log("warn", "codex did not end in time: killed");
+          killGroup();
+        }, CODEX_EXIT_TIMEOUT_MS);
+      }
       await ending.promise;
-      clearTimeout(timer);
     }
 
     /** Ends the process once, however many times it is called. */
@@ -120,15 +169,4 @@ export function createStartCodex(options: StartCodexOptions): StartCodex {
     client.notify("initialized");
     return { client, ended: ending.promise, close };
   };
-}
-
-/** Kills the process and all its group; does nothing when none of them is left, or none ever started. */
-function killGroup(child: ChildProcess): void {
-  if (child.pid !== undefined) {
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      // Nobody is left in the group.
-    }
-  }
 }

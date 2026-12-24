@@ -9,6 +9,9 @@ import { AgentSecretEnv, type AgentSecrets } from "./secrets.ts";
 /** The folder of Codex in the home folder, when CODEX_HOME names no other. */
 export const CODEX_FOLDER = ".codex";
 
+/** Permissions of that folder when Shepod creates it: the login that it holds is the agent's only. */
+export const CODEX_FOLDER_MODE = 0o700;
+
 /** The file of Codex's login, in its folder. */
 export const CODEX_LOGIN_FILE = "auth.json";
 

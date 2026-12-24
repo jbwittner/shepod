@@ -1,7 +1,10 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -11,15 +14,20 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createStartCodex } from "../../../src/drivers/codex-process.ts";
-import { codexArguments } from "../../../src/drivers/codex-settings.ts";
+import { codexArguments, CodexMachineSettingsError } from "../../../src/drivers/codex-settings.ts";
 import {
   type InspectedCodex,
   isRunning,
+  NO_MACHINE_FOLDER,
   spyOnLogs,
   startCodexProgram,
   temporaryHome,
   writeCodexProgram,
 } from "../../helpers.ts";
+
+// The real functions, which a test may replace for one call.
+vi.mock("node:child_process", { spy: true });
+vi.mock("node:fs", { spy: true });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -44,6 +52,7 @@ describe("StartCodex", () => {
     const home = temporaryHome();
     const startCodex = createStartCodex({
       environment: { ...process.env, CODEX_HOME: "/other", OPENAI_BASE_URL: "x", SHEPOD_X: "x" },
+      machineFolder: NO_MACHINE_FOLDER,
       program: writeCodexProgram(),
     });
     const codex = await startCodex(home);
@@ -63,6 +72,7 @@ describe("StartCodex", () => {
       environment: { CODEX_REFRESH_TOKEN_URL_OVERRIDE: "elsewhere" },
       settings,
       extraEnvironment: { CODEX_REFRESH_TOKEN_URL_OVERRIDE: "http://127.0.0.1" },
+      machineFolder: NO_MACHINE_FOLDER,
       program: writeCodexProgram(),
     });
     const codex = await startCodex(temporaryHome());
@@ -79,6 +89,7 @@ describe("StartCodex", () => {
     const home = temporaryHome();
     const startCodex = createStartCodex({
       environment: process.env,
+      machineFolder: NO_MACHINE_FOLDER,
       program: writeCodexProgram({ initialize: "refuses" }),
     });
     await expect(startCodex(home)).rejects.toThrow("not today");
@@ -95,6 +106,7 @@ describe("StartCodex", () => {
     chmodSync(folder, 0o500);
     const startCodex = createStartCodex({
       environment: process.env,
+      machineFolder: NO_MACHINE_FOLDER,
       program: writeCodexProgram({ initialize: "ends" }),
     });
     // The program would have it reject with "codex ended during initialize".
@@ -105,6 +117,7 @@ describe("StartCodex", () => {
     spyOnLogs();
     const startCodex = createStartCodex({
       environment: process.env,
+      machineFolder: NO_MACHINE_FOLDER,
       program: writeCodexProgram({ initialize: "ends" }),
     });
     await expect(startCodex(temporaryHome())).rejects.toThrow("codex ended during initialize");
@@ -113,10 +126,57 @@ describe("StartCodex", () => {
   it("rejects when the process cannot be created", async () => {
     const lines = spyOnLogs();
     vi.spyOn(process, "execPath", "get").mockReturnValue(join(temporaryHome(), "missing"));
-    const startCodex = createStartCodex({ environment: {}, program: "codex.mjs" });
-    await expect(startCodex(temporaryHome())).rejects.toThrow("codex ended during initialize");
+    const startCodex = createStartCodex({
+      environment: {},
+      machineFolder: NO_MACHINE_FOLDER,
+      program: "codex.mjs",
+    });
+    await expect(startCodex(temporaryHome())).rejects.toThrow("codex was not started: ENOENT");
     expect(lines()).toHaveLength(1);
     expect(lines()[0]).toContain("ENOENT");
+  });
+
+  it.each(["EMFILE", "ENFILE"])("rejects when no file can be opened any more: %s", async (code) => {
+    const lines = spyOnLogs();
+    const startCodex = createStartCodex({
+      environment: {},
+      machineFolder: NO_MACHINE_FOLDER,
+      program: "codex.mjs",
+    });
+    const home = temporaryHome();
+    vi.mocked(spawn).mockImplementationOnce(() => {
+      // As Node does: neither streams nor a process, then an event.
+      const child = new EventEmitter();
+      process.nextTick(() => {
+        child.emit("error", Object.assign(new Error(`spawn node ${code}`), { code }));
+      });
+      return child as ChildProcess;
+    });
+    await expect(startCodex(home)).rejects.toThrow(`codex was not started: ${code}`);
+    expect(lines()).toHaveLength(1);
+  });
+
+  it("does not start Codex while the machine has settings for it", async () => {
+    const machineFolder = temporaryHome();
+    writeFileSync(join(machineFolder, "managed_config.toml"), "");
+    const startCodex = createStartCodex({
+      environment: process.env,
+      machineFolder,
+      program: writeCodexProgram(),
+    });
+    vi.mocked(spawn).mockClear();
+    await expect(startCodex(temporaryHome())).rejects.toBeInstanceOf(CodexMachineSettingsError);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("looks for these settings in /etc/codex when no folder is given", async () => {
+    vi.mocked(readdirSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("denied"), { code: "EACCES" });
+    });
+    // The program would not even initialize, were it started.
+    const program = writeCodexProgram({ initialize: "ends" });
+    const startCodex = createStartCodex({ environment: process.env, program });
+    await expect(startCodex(temporaryHome())).rejects.toThrow("/etc/codex");
   });
 
   it("resolves ended when Codex ends by itself, with its last answer given and its group killed", async () => {
@@ -135,12 +195,38 @@ describe("StartCodex", () => {
     expect(lines()[0]).not.toContain("secret");
   });
 
-  it("kills a Codex whose line has no end", async () => {
-    spyOnLogs();
+  it("logs why the group was not killed, unless nobody was left in it", async () => {
+    const lines = spyOnLogs();
+    const { codex, inspected } = await startCodexProgram();
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => {
+      throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    });
+    await codex.client.request("end", {});
+    await vi.waitFor(() => {
+      expect(kill).toHaveBeenCalledWith(-inspected.processId, "SIGKILL");
+    });
+    kill.mockRestore();
+    expect(lines()).toHaveLength(2);
+    expect(lines()[1]).toContain('"code":"EPERM"');
+  });
+
+  it("logs nothing when nobody is left in the group", async () => {
+    const lines = spyOnLogs();
+    const { codex } = await startCodexProgram({ childLeavesGroup: true });
+    await codex.client.request("end", {});
+    await codex.ended;
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain("ended by itself");
+  });
+
+  it("kills a Codex whose line has no end, and does not say that it ended by itself", async () => {
+    const lines = spyOnLogs();
     const { codex, inspected } = await startCodexProgram();
     await expect(codex.client.request("flood", {})).rejects.toThrow("codex ended during flood");
     await codex.ended;
     expect(isRunning(inspected.processId)).toBe(false);
+    expect(lines()[0]).toContain("too long");
+    expect(lines().join()).not.toContain("by itself");
   });
 
   it("runs the launcher of the package that it depends on, with this Node", async () => {
@@ -150,7 +236,10 @@ describe("StartCodex", () => {
     const node = join(temporaryHome(), "node");
     writeFileSync(node, '#!/bin/sh\nprintf %s "$1" > "$HOME/program"\n', { mode: 0o755 });
     vi.spyOn(process, "execPath", "get").mockReturnValue(node);
-    const startCodex = createStartCodex({ environment: process.env });
+    const startCodex = createStartCodex({
+      environment: process.env,
+      machineFolder: NO_MACHINE_FOLDER,
+    });
     await expect(startCodex(home)).rejects.toThrow("codex ended during initialize");
     const program = readFileSync(join(home, "program"), "utf8");
     expect(program).toMatch(/@openai\/codex\/bin\/codex\.js$/);

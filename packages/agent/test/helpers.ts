@@ -952,12 +952,16 @@ export function writeCodexProgram(options: CodexProgramOptions = {}): string {
   return path;
 }
 
+/** A folder that is not there, in place of the settings that the machine of the test may have. */
+export const NO_MACHINE_FOLDER = "/nonexistent/codex";
+
 /** Starts this program in place of Codex, in a new home; it is closed at the end of the test. */
 export async function startCodexProgram(
   options: CodexProgramOptions = {},
 ): Promise<{ codex: CodexProcess; inspected: InspectedCodex }> {
   const startCodex = createStartCodex({
     environment: process.env,
+    machineFolder: NO_MACHINE_FOLDER,
     program: writeCodexProgram(options),
   });
   const codex = await startCodex(temporaryHome());

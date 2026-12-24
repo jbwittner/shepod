@@ -1,13 +1,17 @@
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { log } from "@jbwittner/shepod-common";
 
-/** Codex's folder in the agent's home: its login, its configuration and its sessions. */
-const CODEX_FOLDER = ".codex";
-
-/** Permissions of that folder when Shepod creates it: the login that it holds is the agent's only. */
-const CODEX_FOLDER_MODE = 0o700;
+import { CODEX_FOLDER, CODEX_FOLDER_MODE } from "../config/credentials.ts";
 
 /** Permissions of the configuration, which holds nothing secret but concerns the agent only. */
 const CONFIG_FILE_MODE = 0o600;
@@ -66,6 +70,47 @@ const SETTING_OPTION = "-c";
  * the tokens elsewhere, or show another program's secrets to the commands.
  */
 const REMOVED_PREFIXES = ["CODEX_", "OPENAI_", "ANTHROPIC_", "SHEPOD_", "CLAUDE_CODE_"];
+
+/**
+ * The files of Codex's settings for the whole machine. They can send the tokens elsewhere: the first
+ * one with a setting that is not forced, the second one even against `-c`.
+ */
+const MACHINE_FILES = ["config.toml", "managed_config.toml", "requirements.toml"];
+
+/** The error code of the system for a file or a folder that is not there. */
+const NOT_FOUND = "ENOENT";
+
+/** The error codes of the system when no more file can be opened: they say nothing of the folder. */
+const TOO_MANY_FILES = ["EMFILE", "ENFILE"];
+
+/** The refusal to start Codex on a machine that has settings for it, or may have some. */
+export class CodexMachineSettingsError extends Error {
+  /** Names the folder only: neither its files nor what they hold. */
+  constructor(folder: string) {
+    super(`Codex is not started while ${folder} holds settings for the whole machine`);
+    this.name = "CodexMachineSettingsError";
+  }
+}
+
+/**
+ * Throws a CodexMachineSettingsError when this folder holds settings of Codex for the whole machine,
+ * or cannot be read; the system's error when no file can be opened. A missing folder holds none.
+ */
+export function refuseMachineSettings(folder: string): void {
+  let mayHoldSettings: boolean;
+  try {
+    mayHoldSettings = readdirSync(folder).some((name) => MACHINE_FILES.includes(name));
+  } catch (error: unknown) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== undefined && TOO_MANY_FILES.includes(code)) {
+      throw error;
+    }
+    mayHoldSettings = code !== NOT_FOUND;
+  }
+  if (mayHoldSettings) {
+    throw new CodexMachineSettingsError(folder);
+  }
+}
 
 /** The environment of Codex's process: this one, with this home and without what could divert Codex. */
 export function codexEnvironment(environment: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {

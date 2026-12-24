@@ -42,6 +42,37 @@ describe("CodexProcess.close", () => {
     expect(String(log.mock.calls[0]?.[0])).toContain("killed");
   });
 
+  it("sends no signal once the process has exited, though its output is still held", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { codex } = await startCodexProgram({ childLeavesGroup: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const kill = vi.spyOn(process, "kill");
+    const closed = codex.close();
+    await vi.waitFor(() => {
+      expect(kill).toHaveBeenCalledTimes(1);
+    });
+    vi.advanceTimersByTime(EXIT_TIMEOUT_MS);
+    await closed;
+    expect(kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no signal either when it is called after the exit", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { codex } = await startCodexProgram({ childLeavesGroup: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const kill = vi.spyOn(process, "kill");
+    // Its last line has no end: it is only read once the output is let go.
+    const lastWords = codex.client.request("end", {});
+    await vi.waitFor(() => {
+      expect(kill).toHaveBeenCalledTimes(1);
+    });
+    const closed = codex.close();
+    vi.advanceTimersByTime(EXIT_TIMEOUT_MS);
+    await closed;
+    expect(await lastWords).toBe("last words");
+    expect(kill).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects the pending requests", async () => {
     const { codex } = await startCodexProgram();
     const pending = codex.client.request("turn/start", {});

@@ -5,11 +5,8 @@ import { join } from "node:path";
 import { log } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
-import { CODEX_FOLDER, CODEX_LOGIN_FILE } from "../config/credentials.ts";
+import { CODEX_FOLDER, CODEX_FOLDER_MODE, CODEX_LOGIN_FILE } from "../config/credentials.ts";
 import { describeError } from "../turns/describe-error.ts";
-
-/** Permissions of Codex's folder when it is created: the login that it holds is the agent's only. */
-const CODEX_FOLDER_MODE = 0o700;
 
 /** Between two looks at the login: some volumes give no event. */
 const LOOK_INTERVAL_MS = 5_000;
