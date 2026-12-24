@@ -9,6 +9,7 @@ import {
   OTHER,
   outcomeOf,
   settle,
+  TURN_START_DELAY_MS,
 } from "../../helpers.ts";
 
 // Only the regular looks see a change of the login: the events of the system come when they want.
@@ -30,9 +31,9 @@ describe("CodexDriver.close", () => {
   it("stops the turns in progress, and those that wait, like any stop", async () => {
     const bench = await benchCodexDriver();
     const running = collectTurn(bench.driver, codexDriverTurn());
-    await settle();
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
     const waiting = collectTurn(bench.driver, codexDriverTurn());
-    await settle();
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
     const closed = outcomeOf(bench.driver.close());
     expect(closed).toEqual({});
     await settle();
@@ -51,7 +52,7 @@ describe("CodexDriver.close", () => {
     const bench = await benchCodexDriver();
     bench.codex.answer("turn/interrupt", () => ({}));
     const turn = collectTurn(bench.driver, codexDriverTurn());
-    await settle();
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
     const closed = outcomeOf(bench.driver.close());
     await vi.advanceTimersByTimeAsync(5_999);
     expect(closed).toEqual({});
@@ -79,7 +80,7 @@ describe("CodexDriver.close", () => {
   it("is harmless twice, also while the first call waits", async () => {
     const bench = await benchCodexDriver();
     collectTurn(bench.driver, codexDriverTurn());
-    await settle();
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
     const first = outcomeOf(bench.driver.close());
     const second = outcomeOf(bench.driver.close());
     await settle();

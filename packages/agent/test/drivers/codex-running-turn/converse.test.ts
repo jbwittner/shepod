@@ -11,6 +11,7 @@ import {
   outcomeOf,
   readQueue,
   settle,
+  TURN_START_DELAY_MS,
 } from "../../helpers.ts";
 
 // Only the regular looks see a change of the login: the events of the system come when they want.
@@ -51,7 +52,7 @@ describe("RunningTurn.converse", () => {
   it("interrupts the turn that is asked to stop", async () => {
     const { running, stop, methods } = await benchRunningTurn();
     const last = outcomeOf(running.converse(threadId));
-    await settle();
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
     stop.abort();
     await settle();
     expect(last.value).toEqual([{ kind: "stopped" }]);

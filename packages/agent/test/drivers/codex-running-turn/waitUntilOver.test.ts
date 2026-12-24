@@ -2,7 +2,14 @@ import type * as Fs from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { benchRunningTurn, CODEX_TURN, codexEnd, outcomeOf, settle } from "../../helpers.ts";
+import {
+  benchRunningTurn,
+  CODEX_TURN,
+  codexEnd,
+  outcomeOf,
+  settle,
+  TURN_START_DELAY_MS,
+} from "../../helpers.ts";
 
 // Only the regular looks see a change of the login: the events of the system come when they want.
 vi.mock("node:fs", async (importOriginal) => {
@@ -41,7 +48,7 @@ describe("RunningTurn.waitUntilOver", () => {
       const { running, codex, stop } = await benchRunningTurn();
       codex.answer("turn/interrupt", () => ({}));
       const last = outcomeOf(running.converse(threadId));
-      await settle();
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
       stop.abort();
       await vi.advanceTimersByTimeAsync(6_000);
       expect(last).toHaveProperty("value");

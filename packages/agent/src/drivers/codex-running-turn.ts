@@ -4,6 +4,7 @@ import {
   cutText,
   FAILURE_MESSAGE_MAX_LENGTH,
   isFinalEvent,
+  log,
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
@@ -67,7 +68,11 @@ export class RunningTurn {
   #hasCodexEnded = false;
   /** Known from the answer of Codex or from its notifications, whichever comes first. */
   #turnId: string | undefined;
+  /** True once Codex said that the turn started: its answer to the request comes a little before. */
+  #hasTurnStarted = false;
   readonly #turnStart = Promise.withResolvers<undefined>();
+  /** The last interruption sent, and whether Codex accepted it. */
+  #interruption: Promise<boolean> | undefined;
   /** True once Codex ended the turn, or refused to start it. */
   #hasTurnEnded = false;
   /** The last events of the turn, the final one included, once Codex has ended it. */
@@ -164,6 +169,15 @@ export class RunningTurn {
   }
 
   /**
+   * Resolves to true once Codex runs the turn, or to false if it ended before. Until then, Codex
+   * refuses what is about its active turn, such as an interruption, even if the turn has an id.
+   */
+  async waitUntilStarted(): Promise<boolean> {
+    await Promise.race([this.#turnStart.promise, this.#turnEnd.promise, this.#pass.ended]);
+    return this.#hasTurnStarted && this.#isRunning();
+  }
+
+  /**
    * Starts the turn: its id is then known, unless Codex may still start it, which gives the reason.
    * Throws when Codex did not start it.
    */
@@ -202,6 +216,8 @@ export class RunningTurn {
     if (notified?.threadId === threadId) {
       if (method === CodexNotification.turnStarted) {
         this.#nameTurn(notified.turn.id);
+        this.#hasTurnStarted = true;
+        this.#turnStart.resolve(undefined);
       } else if (method === CodexNotification.turnCompleted) {
         this.#nameTurn(notified.turn.id);
         this.#endTurn();
@@ -213,7 +229,6 @@ export class RunningTurn {
   #nameTurn(turnId: string): void {
     if (this.#turnId === undefined) {
       this.#turnId = turnId;
-      this.#turnStart.resolve(undefined);
     }
   }
 
@@ -227,13 +242,14 @@ export class RunningTurn {
   async #followToEnd(threadId: string): Promise<void> {
     if (this.#isRunning()) {
       const end = Promise.race([this.#turnEnd.promise, this.#pass.ended]);
-      if (this.#turnId === undefined) {
-        // Nobody knows of this turn: it must not work alone.
-        await Promise.race([this.#turnStart.promise, end]);
-        await this.#interrupt(threadId);
-        if (this.#isRunning()) {
-          await this.#clean(threadId);
-        }
+      if (this.#interruption === undefined) {
+        // It had not started in time: nobody would follow it, and it must not work alone.
+        await this.#interruptLate(threadId);
+      }
+      const isAccepted = await Promise.race([this.#interruption, end]);
+      if (isAccepted === false) {
+        // Only once more: a Codex that refuses again would refuse for ever.
+        await this.#interruptLate(threadId);
       }
       await end;
       if (this.#turnId !== undefined) {
@@ -243,20 +259,50 @@ export class RunningTurn {
     }
   }
 
-  /** Interrupts the turn if Codex runs it, and waits for its end in a limited time. */
+  /** Interrupts the turn, however late it starts, and removes its commands if it goes on. */
+  async #interruptLate(threadId: string): Promise<void> {
+    await this.waitUntilStarted();
+    await this.#interrupt(threadId);
+    if (this.#isRunning()) {
+      await this.#clean(threadId);
+    }
+  }
+
+  /** Interrupts the turn once it has started, and waits for its end: both in the same limited time. */
   async #interrupt(threadId: string): Promise<void> {
-    if (this.#isRunning()) {
+    const deadline = Date.now() + INTERRUPTION_TIMEOUT_MS;
+    await waitAtMost(this.waitUntilStarted(), INTERRUPTION_TIMEOUT_MS);
+    const leftMs = Math.max(0, deadline - Date.now());
+    if (this.#hasTurnStarted && this.#isRunning()) {
       await this.#session.settled();
+      // Nothing between the two: Codex may start another renewal, which the interruption would cut.
+      if (this.#isRunning()) {
+        this.#interruption = this.#sendInterruption(threadId);
+        await waitAtMost(Promise.race([this.#turnEnd.promise, this.#pass.ended]), leftMs);
+      }
     }
-    // Nothing between the two: Codex may start another renewal, which the interruption would cut.
-    if (this.#isRunning()) {
-      const { client, ended } = this.#pass;
-      const params = { threadId, turnId: this.#turnId };
-      client.request(CodexMethod.interruptTurn, params, INTERRUPTION_TIMEOUT_MS).catch(() => {
-        // Only the end of the turn counts, and it may come all the same.
+  }
+
+  /** Asks Codex to interrupt the turn; false when it refuses or does not answer. Never rejects. */
+  async #sendInterruption(threadId: string): Promise<boolean> {
+    const params = { threadId, turnId: this.#turnId };
+    let isAccepted = false;
+    try {
+      const { client } = this.#pass;
+      await client.request(CodexMethod.interruptTurn, params, INTERRUPTION_TIMEOUT_MS);
+      isAccepted = true;
+    } catch (error: unknown) {
+      let code: number | undefined;
+      if (error instanceof CodexRequestError) {
+        code = error.code;
+      }
+      // Without the words of Codex, which may quote the conversation.
+      log("warn", "a turn of codex was not interrupted", {
+        error: describeError(error).name,
+        code,
       });
-      await waitAtMost(Promise.race([this.#turnEnd.promise, ended]), INTERRUPTION_TIMEOUT_MS);
     }
+    return isAccepted;
   }
 
   /** Removes the commands that the turn left; false when they may still run. */

@@ -1054,9 +1054,20 @@ export type FakeAppServer = {
   replay(transcript: TranscriptEntry[]): void;
   /** Sends a notification from the process that runs; throws when there is none. */
   notify(method: string, params: unknown): void;
+  /** Lets the test say itself that the next turns start, with a notification. */
+  holdTurnStarts(): void;
   /** Ends the process that runs, as if it died; throws when there is none. */
   end(): void;
 };
+
+/** How long after its answer to "turn/start" the fake Codex starts the turn, as the real one does. */
+export const TURN_START_DELAY_MS = 3;
+
+/** How Codex refuses to interrupt a turn that has not started, or that is over. */
+export const NO_ACTIVE_TURN = { code: -32_600, message: "no active turn to interrupt" };
+
+/** What the fake Codex reads of the messages that start, interrupt and end a turn. */
+type TurnFields = { threadId?: string; turn?: { id?: string } } | null | undefined;
 
 /** The request that every start sends first, answered by default. */
 const INITIALIZE_METHOD = "initialize";
@@ -1066,7 +1077,8 @@ const FAKE_ERROR_CODE = -32_603;
 
 /**
  * A Codex in memory, behind the real client. A method without an answer is refused by its name, so
- * that a test never waits for it; an answer that never comes is a promise that never resolves.
+ * that a test never waits for it; an answer that never comes is a promise that never resolves. As the
+ * real one, it starts a turn a little after its answer, and refuses to interrupt it before.
  */
 export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeAppServer {
   const chosenAnswers = new Map<string, FakeAnswer>([[INITIALIZE_METHOD, () => ({})]]);
@@ -1080,10 +1092,45 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
   let realIds = new Map<string | number, string | number>();
   /** The output of the process that runs. */
   let running: PassThrough | undefined;
+  /** The threads whose turn has started and has not ended. */
+  const activeThreads = new Set<string>();
+  /** The turns answered that start soon, by thread. */
+  const comingStarts = new Map<string, NodeJS.Timeout>();
+  let areStartsHeld = false;
+
+  /** Keeps which threads have an active turn, from what the process says. */
+  function noteTurn({ method, params }: CodexMessage): void {
+    const threadId = (params as TurnFields)?.threadId ?? "";
+    const isStart = method === "turn/started";
+    const isEnd = method === "turn/completed";
+    if (isStart) {
+      activeThreads.add(threadId);
+    } else if (isEnd) {
+      activeThreads.delete(threadId);
+    }
+    if (isStart || isEnd) {
+      clearTimeout(comingStarts.get(threadId));
+      comingStarts.delete(threadId);
+    }
+  }
+
+  /** Starts the turn of this answer after the delay, unless the test does it or it is over by then. */
+  function startSoon(output: PassThrough, params: unknown, result: unknown): void {
+    const threadId = (params as TurnFields)?.threadId;
+    const turn = (result as TurnFields)?.turn;
+    const isToStart = !areStartsHeld && threadId !== undefined && turn?.id !== undefined;
+    if (isToStart && !activeThreads.has(threadId)) {
+      const timer = setTimeout(() => {
+        write(output, { method: "turn/started", params: { threadId, turn } });
+      }, TURN_START_DELAY_MS);
+      comingStarts.set(threadId, timer);
+    }
+  }
 
   /** Writes a message of this process, unless it has ended. */
   function write(output: PassThrough, message: CodexMessage): void {
     if (output.writable) {
+      noteTurn(message);
       output.write(`${JSON.stringify(message)}\n`);
     }
   }
@@ -1100,6 +1147,10 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
       if (answer === undefined) {
         throw new Error(`the test gives no answer to ${method}`);
       }
+      const threadId = (params as TurnFields)?.threadId ?? "";
+      if (method === "turn/interrupt" && !activeThreads.has(threadId)) {
+        throw new CodexRequestError(method, NO_ACTIVE_TURN.code, NO_ACTIVE_TURN.message);
+      }
       reply = { id, result: (await answer(params)) ?? null };
     } catch (error: unknown) {
       let code = FAKE_ERROR_CODE;
@@ -1109,6 +1160,9 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
       reply = { id, error: { code, message: error instanceof Error ? error.message : "failed" } };
     }
     write(output, reply);
+    if (method === "turn/start") {
+      startSoon(output, params, reply.result);
+    }
   }
 
   /**
@@ -1178,6 +1232,7 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
     };
     starts.push(start);
     running = output;
+    activeThreads.clear();
     realIds = new Map();
     let unfinishedLine = "";
     input.setEncoding("utf8");
@@ -1243,6 +1298,9 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
         const isAnswer = message.method === undefined && message.id === initializeId;
         return message.method !== INITIALIZE_METHOD && !isAnswer;
       });
+    },
+    holdTurnStarts: () => {
+      areStartsHeld = true;
     },
     notify: (method, params) => {
       write(runningOutput(), { method, params });

@@ -32,6 +32,7 @@ import {
   settle,
   temporaryHome,
   THIRD,
+  TURN_START_DELAY_MS,
 } from "../../helpers.ts";
 
 // Only the regular looks see a change of the login: the events of the system come when they want.
@@ -114,7 +115,7 @@ async function startTurn(
   overrides: Parameters<typeof codexDriverTurn>[0] = {},
 ): Promise<ReturnType<typeof collectTurn>> {
   const turn = collectTurn(bench.driver, codexDriverTurn(overrides));
-  await settle();
+  await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
   return turn;
 }
 
@@ -469,7 +470,7 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.paramsOf(INTERRUPT)).toEqual([]);
     });
 
-    it("interrupts once the id is known when Codex had not answered the start", async () => {
+    it("interrupts once the turn has started when Codex had not answered the start", async () => {
       const bench = await benchCodexDriver();
       const start = Promise.withResolvers<unknown>();
       bench.codex.answer(TURN, () => start.promise);
@@ -479,8 +480,124 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.paramsOf(INTERRUPT)).toEqual([]);
       start.resolve({ turn: { id: "turn-7" } });
       await settle();
+      // Codex would refuse it: the turn has an id, but has not started.
+      expect(bench.paramsOf(INTERRUPT)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
       expect(bench.paramsOf(INTERRUPT)).toEqual([{ threadId: "thread-1", turnId: "turn-7" }]);
       expect(turn.events.at(-1)).toEqual(STOPPED);
+    });
+
+    it("waits for the start of a turn that Codex has only answered", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.holdTurnStarts();
+      const turn = await startTurn(bench);
+      turn.controller.abort();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(bench.methods()).toEqual([START, TURN]);
+      bench.codex.notify("turn/started", { threadId: "thread-1", turn: { id: "turn-1" } });
+      await settle();
+      expect(bench.methods()).toEqual([START, TURN, INTERRUPT, CLEAN]);
+      expect(turn.events).toEqual([MODEL_USED, STOPPED]);
+    });
+
+    it("counts in the same 6 s the wait for the start and the interruption", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.holdTurnStarts();
+      bench.codex.answer(INTERRUPT, () => ({}));
+      const turn = await startTurn(bench);
+      turn.controller.abort();
+      await vi.advanceTimersByTimeAsync(4_000);
+      bench.codex.notify("turn/started", { threadId: "thread-1", turn: { id: "turn-1" } });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(bench.methods()).toEqual([START, TURN, INTERRUPT]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(turn.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
+    });
+
+    it("interrupts a turn that starts after these 6 s, before the next one", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.holdTurnStarts();
+      const turn = await startTurn(bench);
+      turn.controller.abort();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(bench.methods()).toEqual([START, TURN, CLEAN]);
+      expect(turn.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
+      await startTurn(bench);
+      await vi.advanceTimersByTimeAsync(20_000);
+      bench.codex.notify("turn/started", { threadId: "thread-1", turn: { id: "turn-1" } });
+      await settle();
+      expect(bench.methods().slice(3)).toEqual([INTERRUPT, CLEAN, RESUME, TURN]);
+    });
+
+    it("does not wait for the start of a turn that ends without it", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.holdTurnStarts();
+      const turn = await startTurn(bench);
+      turn.controller.abort();
+      await settle();
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(turn.events).toEqual([MODEL_USED, COMPLETED]);
+      expect(bench.methods()).toEqual([START, TURN, CLEAN]);
+    });
+
+    it("looks at the login only once the turn has started, right before it interrupts", async () => {
+      const bench = await benchCodexDriver({ lifeMs: 40 * MINUTE_MS });
+      const renewal = Promise.withResolvers<unknown>();
+      bench.codex.holdTurnStarts();
+      const turn = await startTurn(bench);
+      bench.codex.answer("account/read", () => renewal.promise);
+      vi.setSystemTime(Date.now() + 36 * MINUTE_MS);
+      turn.controller.abort();
+      await settle();
+      expect(bench.renewalCount()).toBe(0);
+      bench.codex.notify("turn/started", { threadId: "thread-1", turn: { id: "turn-1" } });
+      await settle();
+      expect(bench.renewalCount()).toBe(1);
+      expect(bench.paramsOf(INTERRUPT)).toEqual([]);
+      renewal.resolve(CHATGPT_ACCOUNT);
+      await settle();
+      expect(turn.events.at(-1)).toEqual(STOPPED);
+    });
+
+    it.each([
+      ["refuses", refusal("secret words"), '"error":"CodexRequestError","code":-32600'],
+      ["does not answer", noAnswer, '"error":"Error"'],
+    ])(
+      "interrupts once more a turn when Codex %s, and logs it without its words",
+      async (_how, answer, logged) => {
+        const bench = await benchCodexDriver();
+        bench.codex.answer(INTERRUPT, answer);
+        const turn = await startTurn(bench);
+        turn.controller.abort();
+        await vi.advanceTimersByTimeAsync(3_600_000);
+        // Twice, not in a loop.
+        expect(bench.methods()).toEqual([START, TURN, INTERRUPT, CLEAN, INTERRUPT, CLEAN]);
+        expect(turn.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
+        const lines = bench.lines().filter((line) => line.includes("was not interrupted"));
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toContain(logged);
+        expect(bench.lines().join("")).not.toContain("secret words");
+      },
+    );
+
+    it("frees the conversation when the second interruption works", async () => {
+      const bench = await benchCodexDriver();
+      let count = 0;
+      bench.codex.answer(INTERRUPT, () => {
+        count += 1;
+        if (count === 1) {
+          throw new CodexRequestError("", -32_600, "not now");
+        }
+        bench.codex.notify(END, codexEnd("interrupted"));
+        return {};
+      });
+      const turn = await startTurn(bench);
+      turn.controller.abort();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(turn.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
+      await startTurn(bench);
+      expect(bench.methods().slice(2)).toEqual([INTERRUPT, CLEAN, INTERRUPT, CLEAN, RESUME, TURN]);
     });
 
     it("starts no turn when it comes before, whatever the driver waits for", async () => {
@@ -554,7 +671,7 @@ describe("CodexDriver.runTurn", () => {
       bench.codex.answer(CLEAN, noAnswer);
       const { runner, eventsOf } = createRunner({ driver: bench.driver, model: CODEX_TURN.model });
       runner.start(FIRST);
-      await settle();
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
       runner.stop(FIRST.turnId);
       await vi.advanceTimersByTimeAsync(8_999);
       expect(eventsOf(FIRST)).toEqual([MODEL_USED]);
@@ -565,10 +682,18 @@ describe("CodexDriver.runTurn", () => {
     it("goes to its end alone when nobody reads the turn any more", async () => {
       const bench = await benchCodexDriver();
       const { signal } = new AbortController();
-      for await (const event of bench.driver.runTurn(codexDriverTurn(), signal)) {
-        expect(event).toEqual(MODEL_USED);
-        break;
+      const events: AgentEvent[] = [];
+      /** Reads the first event only. */
+      async function readOne(): Promise<void> {
+        for await (const event of bench.driver.runTurn(codexDriverTurn(), signal)) {
+          events.push(event);
+          break;
+        }
       }
+      const reading = readOne();
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+      await reading;
+      expect(events).toEqual([MODEL_USED]);
       expect(bench.methods()).toEqual([START, TURN, INTERRUPT, CLEAN]);
       expect(await bench.isFree()).toBe(true);
     });
@@ -641,7 +766,7 @@ describe("CodexDriver.runTurn", () => {
     });
 
     it.each(["turn/started", "answer"])(
-      "interrupts a turn that starts after the 30 s, known by its %s",
+      "interrupts a turn that starts after the 30 s, first known by its %s",
       async (sign) => {
         const { bench, listenerCount } = await benchWithListeners();
         const start = Promise.withResolvers<unknown>();
@@ -657,10 +782,12 @@ describe("CodexDriver.runTurn", () => {
         expect(bench.methods()).toEqual([START, TURN]);
         bench.codex.answer(TURN, () => ({ turn: { id: CODEX_TURN.turnId } }));
         if (sign === "answer") {
+          bench.codex.holdTurnStarts();
           start.resolve({ turn });
-        } else {
-          bench.codex.notify("turn/started", { threadId: "thread-1", turn });
+          await vi.advanceTimersByTimeAsync(20_000);
+          expect(bench.methods()).toEqual([START, TURN]);
         }
+        bench.codex.notify("turn/started", { threadId: "thread-1", turn });
         await settle();
         expect(bench.paramsOf(INTERRUPT)).toEqual([{ threadId: "thread-1", turnId: "turn-9" }]);
         expect(bench.methods().slice(2)).toEqual([INTERRUPT, CLEAN, RESUME, TURN]);
@@ -757,7 +884,7 @@ describe("CodexDriver.runTurn", () => {
       const renewal = Promise.withResolvers<unknown>();
       const { runner, eventsOf } = createRunner({ driver: bench.driver, model: CODEX_TURN.model });
       runner.start(FIRST);
-      await settle();
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
       bench.codex.answer("account/read", () => renewal.promise);
       vi.setSystemTime(Date.now() + 36 * MINUTE_MS);
       runner.stop(FIRST.turnId);

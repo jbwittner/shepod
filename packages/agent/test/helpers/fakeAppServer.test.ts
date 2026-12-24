@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodexRequestError } from "../../src/drivers/codex-rpc.ts";
-import { fakeAppServer, settle, type TranscriptEntry } from "../helpers.ts";
+import {
+  fakeAppServer,
+  type Outcome,
+  outcomeOf,
+  settle,
+  type TranscriptEntry,
+  TURN_START_DELAY_MS,
+} from "../helpers.ts";
 
 /** Two conversations at once, as the prototype recorded them, reduced to their order. */
 const TRANSCRIPT: TranscriptEntry[] = [
@@ -78,6 +85,38 @@ describe("fakeAppServer", () => {
     await vi.waitFor(() => {
       expect(listener).toHaveBeenCalledWith("turn/started", { turn: 1 });
     });
+  });
+
+  it("refuses to interrupt a turn before it starts, a little after its answer, and once it ended", async () => {
+    vi.useFakeTimers();
+    const turn = { id: "turn-1" };
+    const server = fakeAppServer({ "turn/start": () => ({ turn }), "turn/interrupt": () => 1 });
+    const starting = server.startCodex("/home/a");
+    await settle();
+    const { client } = await starting;
+    const listener = vi.fn();
+    client.onNotification(listener);
+    const params = { threadId: "thread-1" };
+    /** Asks for the interruption, and gives its result. */
+    async function interrupt(): Promise<Outcome<unknown>> {
+      const outcome = outcomeOf(client.request("turn/interrupt", params));
+      await settle();
+      return outcome;
+    }
+    void client.request("turn/start", params);
+    await settle();
+    expect(await interrupt()).toEqual({ error: "no active turn to interrupt" });
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+    expect(listener.mock.calls).toEqual([["turn/started", { ...params, turn }]]);
+    expect(await interrupt()).toEqual({ value: 1 });
+    server.notify("turn/completed", { ...params, turn });
+    expect(await interrupt()).toEqual({ error: "no active turn to interrupt" });
+    server.holdTurnStarts();
+    void client.request("turn/start", params);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await interrupt()).toEqual({ error: "no active turn to interrupt" });
+    server.notify("turn/started", { ...params, turn });
+    expect(await interrupt()).toEqual({ value: 1 });
   });
 
   it("ends the process: the requests reject, and a later answer changes nothing", async () => {
