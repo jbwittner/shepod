@@ -32,6 +32,7 @@ const OTHER_LOGIN = 'ChatGPT login in place of the API key: run "codex login --d
 const REFUSED_LOGIN =
   'new ChatGPT login, the last one was refused: run "codex login --device-auth"';
 const DOES_NOT_START = "codex does not start: see the logs of this agent";
+const NOT_STARTED = "Codex, which the agent has not started yet";
 const DISK_IN_USE = "disk already in use by another instance of this agent";
 const DISK_UNUSABLE = "disk of this agent: ~/.shepod cannot be used, see the logs";
 const MACHINE_SETTINGS = "Codex settings of this machine to remove: /etc/codex";
@@ -39,6 +40,7 @@ const MACHINE_SETTINGS = "Codex settings of this machine to remove: /etc/codex";
 describe("CodexSession.missing", () => {
   it("gives only items that the contract accepts", () => {
     const items = [
+      NOT_STARTED,
       NO_LOGIN,
       OTHER_LOGIN,
       REFUSED_LOGIN,
@@ -50,6 +52,19 @@ describe("CodexSession.missing", () => {
     for (const item of items) {
       expect(item.length).toBeLessThanOrEqual(MISSING_ITEM_MAX_LENGTH);
     }
+  });
+
+  it("is never empty before the start, even with a login", () => {
+    const { session } = benchSession();
+    expect(session.missing()).toEqual([NOT_STARTED]);
+    session.start();
+    expect(session.missing()).toEqual([]);
+  });
+
+  it("asks for a login as soon as the session starts", () => {
+    const { session } = benchSession({ hasNoLogin: true });
+    session.start();
+    expect(session.missing()).toEqual([NO_LOGIN]);
   });
 
   it("says that the disk is in use, until it is free", async () => {

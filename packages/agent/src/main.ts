@@ -49,11 +49,11 @@ const PACKAGE_FILE = new URL("../package.json", import.meta.url);
  */
 const TURNS_END_TIMEOUT_MS = 11_000;
 
-/**
- * Longest wait for a graceful shutdown: 11 s for the turns, 51 s for a renewal of Codex's login, 12 s
- * for Codex to end, 1 s left.
- */
-const SHUTDOWN_TIMEOUT_MS = 75_000;
+/** Longest wait for a graceful shutdown: 11 s for the turns, 4 s left. */
+const SHUTDOWN_TIMEOUT_MS = 15_000;
+
+/** The same with Codex: 11 s for the turns, 51 s for a renewal of its login, 12 s for its end, 1 s left. */
+const CODEX_SHUTDOWN_TIMEOUT_MS = 75_000;
 
 /** Time between two checks of what the agent misses, which the core learns without a new connection. */
 const MISSING_CHECK_INTERVAL_MS = 5000;
@@ -179,17 +179,6 @@ const app: NestExpressApplication = await NestFactory.create<NestExpressApplicat
   { logger: new JsonLogger() },
 );
 prepareApp(app);
-await app.listen(config.httpPort);
-log("info", "agent started", {
-  agent: config.agent,
-  port: config.httpPort,
-  version,
-  instanceId,
-  core: config.coreUrl,
-});
-
-// After the HTTP API, which answers while the disk is another's or the login is still to make.
-session?.start();
 
 const missingTimer = setInterval(() => {
   // No models for Claude Code: the core knows them by itself.
@@ -204,11 +193,15 @@ async function shutdown(signal: string): Promise<void> {
     isShuttingDown = true;
     log("info", "shutting down", { signal });
     clearInterval(missingTimer);
+    let timeoutMs = SHUTDOWN_TIMEOUT_MS;
+    if (session !== undefined) {
+      timeoutMs = CODEX_SHUTDOWN_TIMEOUT_MS;
+    }
     setTimeout(() => {
       // In a container, Codex ends with it, even during a renewal. Elsewhere, its input is closed:
       // it then leaves by itself.
       process.exit(EXIT_CODE_FORCED);
-    }, SHUTDOWN_TIMEOUT_MS).unref();
+    }, timeoutMs).unref();
     // First, so that no turn starts any more; Nest's shutdown hook then finds it already closed.
     connection.stop();
     await endTurns(runner, driver, TURNS_END_TIMEOUT_MS);
@@ -235,3 +228,24 @@ process.on("SIGTERM", () => {
 process.on("SIGINT", () => {
   onSignal("SIGINT");
 });
+
+// Before /readyz and the core can ask what is missing, which would seem to be nothing; and after the
+// signals above, so that a shutdown never cuts a renewal that Codex makes at its start.
+session?.start();
+
+try {
+  await app.listen(config.httpPort);
+  log("info", "agent started", {
+    agent: config.agent,
+    port: config.httpPort,
+    version,
+    instanceId,
+    core: config.coreUrl,
+  });
+} catch (error: unknown) {
+  // The port may be taken: Codex is closed first, since it may be renewing its login.
+  log("error", "agent cannot start", { error: String(error) });
+  connection.stop();
+  await session?.close();
+  process.exit(EXIT_CODE_FORCED);
+}

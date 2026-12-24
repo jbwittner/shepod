@@ -45,6 +45,7 @@ const LOOK_INTERVAL_MS = 30_000;
 
 /** What the agent may miss, for the owner to correct. */
 const MissingItem = {
+  notStarted: "Codex, which the agent has not started yet",
   lock: "disk already in use by another instance of this agent",
   disk: "disk of this agent: ~/.shepod cannot be used, see the logs",
   machineSettings: "Codex settings of this machine to remove: /etc/codex",
@@ -192,7 +193,10 @@ export class CodexSession {
     }
   }
 
-  /** What the agent misses, from the last answer; empty when it is ready, or not known yet. */
+  /**
+   * What the agent misses, from the last answer; empty when it is ready, or once started when its
+   * account is not known yet.
+   */
   missing(): string[] {
     const missing: string[] = [];
     const isLockHeld = this.#lookTimer !== undefined;
@@ -200,7 +204,9 @@ export class CodexSession {
     if (this.#codex !== undefined && !this.#isReplaced(this.#codex)) {
       account = this.#codex.account;
     }
-    if (this.#phase === Phase.locking) {
+    if (this.#phase === Phase.new) {
+      missing.push(MissingItem.notStarted);
+    } else if (this.#phase === Phase.locking) {
       missing.push(this.#lock.hasFailed ? MissingItem.disk : MissingItem.lock);
     } else if (this.#hasMachineSettings) {
       missing.push(MissingItem.machineSettings);
@@ -363,10 +369,12 @@ export class CodexSession {
   #gate(): Gate {
     const codex = this.#codex;
     const [missingItem] = this.missing();
+    // Before the start, a turn waits: nobody has anything to correct yet.
+    const isToCorrect = missingItem !== undefined && this.#phase !== Phase.new;
     let gate: Gate;
     if (this.#phase === Phase.closing) {
       gate = { kind: "refused", message: CLOSING_MESSAGE };
-    } else if (missingItem !== undefined) {
+    } else if (isToCorrect) {
       gate = {
         kind: "refused",
         message: `The agent is not ready, to correct: ${missingItem}.`,
