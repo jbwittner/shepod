@@ -32,7 +32,7 @@ const ClaimsSchema = z.object({ exp: z.number().positive() });
 export type CodexLogin = {
   /** Changes whenever the file does. */
   id: string;
-  /** Every secret of the file. */
+  /** The tokens of ChatGPT, and any other token or API key of the file. */
   tokens: string[];
   /** When the access token expires, in milliseconds as Date.now(); undefined when it does not say. */
   expiresAt: number | undefined;

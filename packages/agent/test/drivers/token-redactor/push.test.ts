@@ -136,6 +136,14 @@ describe("TokenRedactor.push", () => {
     expect(redactor.push(" cut")).toBe("<token> cut");
   });
 
+  it("keeps the letters held back after a hidden token when another one becomes known", () => {
+    const tokens: string[] = [];
+    const redactor = new TokenRedactor(() => tokens);
+    const given = redactor.push(`${madeUpJwt({ sub: "undeclared" })}.`);
+    tokens.push(LOGIN.refreshToken);
+    expect(given + redactor.push(" There")).toBe("<token>. There");
+  });
+
   it("hides a JWT that nobody declared, wherever it is cut", () => {
     const token = madeUpJwt({ sub: "undeclared" });
     // From the second letter: the first one alone, which ends so many words, is shown at once.

@@ -259,14 +259,16 @@ export class TokenRedactor {
     if (!isSame) {
       this.#index = indexTokens(tokens);
       const letters = this.#beforeHeld + this.#held;
+      let holdsNewToken = false;
       for (const [length, pieces] of this.#index.fragments) {
         for (let end = this.#beforeHeld.length + 1; end <= letters.length; end += 1) {
           if (end >= length && pieces.has(letters.slice(end - length, end))) {
-            this.#isHiding = true;
+            holdsNewToken = true;
           }
         }
       }
-      if (this.#isHiding) {
+      if (holdsNewToken) {
+        this.#isHiding = true;
         this.#held = "";
         this.#beforeHeld = this.#recent;
       }
