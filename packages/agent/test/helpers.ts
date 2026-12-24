@@ -1159,3 +1159,9 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
     },
   };
 }
+
+/** Keeps the log lines of the test instead of printing them, and gives those written so far. */
+export function spyOnLogs(): () => string[] {
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  return () => output.mock.calls.map(([line]) => String(line));
+}

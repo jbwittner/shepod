@@ -1,17 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodexRequestError } from "../../../src/drivers/codex-rpc.ts";
-import { connectCodexClient, flushStreams } from "../../helpers.ts";
+import { connectCodexClient, flushStreams, spyOnLogs } from "../../helpers.ts";
 
 /** More than the longest line that the client keeps, in pieces of this size. */
 const PIECE = "a".repeat(1024 * 1024);
 const TOO_MANY_PIECES = 33;
-
-/** Keeps the log lines of the test, instead of printing them. */
-function spyOnLogs(): () => string[] {
-  const output = vi.spyOn(console, "log").mockImplementation(() => {});
-  return () => output.mock.calls.map(([line]) => String(line));
-}
 
 afterEach(() => {
   vi.restoreAllMocks();

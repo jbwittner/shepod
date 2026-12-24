@@ -8,16 +8,11 @@ import { codexArguments } from "../../../src/drivers/codex-settings.ts";
 import {
   type InspectedCodex,
   isRunning,
+  spyOnLogs,
   startCodexProgram,
   temporaryHome,
   writeCodexProgram,
 } from "../../helpers.ts";
-
-/** Keeps the log lines of the test, instead of printing them. */
-function spyOnLogs(): () => string[] {
-  const output = vi.spyOn(console, "log").mockImplementation(() => {});
-  return () => output.mock.calls.map(([line]) => String(line));
-}
 
 afterEach(() => {
   vi.restoreAllMocks();
