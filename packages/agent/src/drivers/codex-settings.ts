@@ -1,0 +1,124 @@
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** Codex's folder in the agent's home: its login, its configuration and its sessions. */
+const CODEX_FOLDER = ".codex";
+
+/** Permissions of that folder when Shepod creates it: the login that it holds is the agent's only. */
+const CODEX_FOLDER_MODE = 0o700;
+
+/** Permissions of the configuration, which holds nothing secret but concerns the agent only. */
+const CONFIG_FILE_MODE = 0o600;
+
+/** Codex's configuration, which belongs to Shepod. */
+const CONFIG_FILE = "config.toml";
+
+/** Where the new configuration is written, before it takes the place of the former one. */
+const NEW_CONFIG_FILE = "config.toml.shepod-new";
+
+/** The name given to a configuration that Shepod did not write; a number follows when it is taken. */
+const FORMER_CONFIG_FILE = "config.toml.before-shepod";
+
+/** The number of the second configuration kept; the first one has none. */
+const SECOND_FORMER_CONFIG = 2;
+
+/** First line of the configuration that Shepod writes, by which it knows its own file. */
+const CONFIG_HEADER = "# Written by Shepod at each start.";
+
+/** The settings of the login, by name, as TOML values: `codex login` reads them in the file only. */
+const LOGIN_SETTINGS: Record<string, string> = {
+  cli_auth_credentials_store: '"file"',
+  forced_login_method: '"chatgpt"',
+};
+
+/** The settings of every start of Codex, by name, as TOML values. */
+const FORCED_SETTINGS: Record<string, string> = {
+  ...LOGIN_SETTINGS,
+  model_provider: '"openai"',
+  chatgpt_base_url: '"https://chatgpt.com/backend-api"',
+  notify: "[]",
+  "agents.enabled": "false",
+  "features.goals": "false",
+  "features.apps": "false",
+  "features.plugins": "false",
+  "features.image_generation": "false",
+  "features.skill_mcp_dependency_install": "false",
+  "skills.bundled.enabled": "false",
+  "features.omit_skill_descriptions": "false",
+};
+
+/** The command of Codex that serves a client on its standard input and output. */
+const APP_SERVER_COMMAND = "app-server";
+
+/** The option of Codex that gives one setting, which wins over every configuration file. */
+const SETTING_OPTION = "-c";
+
+/**
+ * Starts of the names that are not passed on: they could change the account, send the requests or
+ * the tokens elsewhere, or show another program's secrets to the commands.
+ */
+const REMOVED_PREFIXES = ["CODEX_", "OPENAI_", "ANTHROPIC_", "SHEPOD_", "CLAUDE_CODE_"];
+
+/** The environment of Codex's process: this one, with this home and without what could divert Codex. */
+export function codexEnvironment(environment: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
+  const kept: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(environment)) {
+    const isRemoved = REMOVED_PREFIXES.some((prefix) => name.startsWith(prefix));
+    if (!isRemoved) {
+      kept[name] = value;
+    }
+  }
+  kept.HOME = home;
+  return kept;
+}
+
+/**
+ * The arguments that start app-server with the forced settings. Those given, as TOML values by name,
+ * come after them and win: only the check with the real Codex gives some.
+ */
+export function codexArguments(settings: Record<string, string> = {}): string[] {
+  const options = [...Object.entries(FORCED_SETTINGS), ...Object.entries(settings)];
+  return [
+    APP_SERVER_COMMAND,
+    ...options.flatMap(([name, value]) => [SETTING_OPTION, `${name}=${value}`]),
+  ];
+}
+
+/**
+ * Makes Codex's configuration file hold the settings of the login and nothing else. A file that
+ * Shepod did not write is renamed, never lost. Throws when the disk refuses it.
+ */
+export function writeCodexConfig(home: string): void {
+  const folder = join(home, CODEX_FOLDER);
+  const file = join(folder, CONFIG_FILE);
+  const newFile = join(folder, NEW_CONFIG_FILE);
+  mkdirSync(folder, { recursive: true, mode: CODEX_FOLDER_MODE });
+  if (isPresent(file) && !isWrittenByShepod(file)) {
+    let formerFile = join(folder, FORMER_CONFIG_FILE);
+    for (let number = SECOND_FORMER_CONFIG; isPresent(formerFile); number += 1) {
+      formerFile = join(folder, `${FORMER_CONFIG_FILE}.${number}`);
+    }
+    renameSync(file, formerFile);
+  }
+  const settings = Object.entries(LOGIN_SETTINGS).map(([name, value]) => `${name} = ${value}\n`);
+  // Written apart, then renamed: Codex never reads half of it, and no link is followed.
+  rmSync(newFile, { recursive: true, force: true });
+  writeFileSync(newFile, `${CONFIG_HEADER}\n${settings.join("")}`, { mode: CONFIG_FILE_MODE });
+  renameSync(newFile, file);
+}
+
+/** Tells whether something has this name, even a link that leads nowhere. */
+function isPresent(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+}
+
+/** Tells whether Shepod wrote this file; a link, a folder or a file that cannot be read is not its own. */
+function isWrittenByShepod(path: string): boolean {
+  let isOwn = false;
+  try {
+    isOwn = lstatSync(path).isFile() && readFileSync(path, "utf8").startsWith(`${CONFIG_HEADER}\n`);
+  } catch {
+    // Not readable: somebody else's.
+  }
+  return isOwn;
+}

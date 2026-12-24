@@ -43,6 +43,12 @@ import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import { subagentFiles } from "../src/drivers/claude-subagents.ts";
+import {
+  type CodexProcess,
+  createStartCodex,
+  type StartCodex,
+} from "../src/drivers/codex-process.ts";
+import { CodexClient, CodexRequestError } from "../src/drivers/codex-rpc.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import type { QuestionResult } from "../src/turns/question-desk.ts";
@@ -759,3 +765,397 @@ export const SETTINGS: AgentSettings = {
   effort: "high",
   permissions: "all",
 };
+
+/** A client on two streams in memory, and the side of Codex. */
+export type ConnectedClient = {
+  client: CodexClient;
+  /** What Codex writes: the test gives it whole lines, or pieces of them. */
+  output: PassThrough;
+  /** What Codex reads; ending it is what CodexProcess.close() does. */
+  input: PassThrough;
+  /** Every message that Codex got so far, in order. */
+  received(): unknown[];
+  /** How many times the client said that a line was too long. */
+  overflowCount(): number;
+};
+
+/** Connects a client to streams in memory, where nobody answers but the test. */
+export function connectCodexClient(): ConnectedClient {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let written = "";
+  let overflows = 0;
+  input.setEncoding("utf8");
+  input.on("data", (chunk: string) => {
+    written += chunk;
+  });
+  const client = new CodexClient({
+    input,
+    output,
+    onLineTooLong: () => {
+      overflows += 1;
+    },
+  });
+  return {
+    client,
+    input,
+    output,
+    received: () => readJsonLines(written),
+    overflowCount: () => overflows,
+  };
+}
+
+/** The messages of a text that holds one JSON object per line. */
+function readJsonLines(text: string): unknown[] {
+  const lines = text.split("\n").filter((line) => line !== "");
+  return lines.map((line) => JSON.parse(line) as unknown);
+}
+
+/** Lets the streams in memory deliver what was written; the timers may be fake. */
+export async function flushStreams(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+/** What the Node program that stands for Codex says of itself, to the request "inspect". */
+export type InspectedCodex = {
+  arguments: string[];
+  environment: Record<string, string>;
+  folder: string;
+  processId: number;
+  /** The process of its own group that it started, as the launcher of Codex may. */
+  childId: number;
+  /** The methods and parameters it received, in order. */
+  received: { method: string; params?: unknown }[];
+};
+
+/** How the program behaves where the real Codex may differ. */
+export type CodexProgramOptions = {
+  /** It goes on after the end of its input. */
+  ignoresInputEnd?: boolean;
+  /** Its child has a group of its own, as a command that Codex leaves behind. */
+  childLeavesGroup?: boolean;
+  /** What it does in place of answering "initialize". */
+  initialize?: "refuses" | "ends";
+};
+
+/** Writes a Node program that speaks like `codex app-server`, and gives its path; it lasts one test. */
+export function writeCodexProgram(options: CodexProgramOptions = {}): string {
+  const path = join(temporaryHome(), "codex.mjs");
+  // Its child keeps the output open, and would outlive it alone.
+  const source = `
+    import { spawn } from "node:child_process";
+    import { createInterface } from "node:readline";
+    const options = ${JSON.stringify(options)};
+    const keepAlive = "setInterval(() => {}, 1000)";
+    const child = spawn(process.execPath, ["--eval", keepAlive], {
+      detached: options.childLeavesGroup === true, stdio: ["ignore", "inherit", "ignore"],
+    });
+    const received = [];
+    const answer = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+    console.error("secret words");
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === "inspect") {
+        answer({ id, result: {
+          arguments: process.argv.slice(2), environment: process.env, folder: process.cwd(),
+          processId: process.pid, childId: child.pid, received,
+        } });
+      } else if (method === "end") {
+        process.stdout.write(JSON.stringify({ id, result: "last words" }), () => process.exit(3));
+      } else if (method === "flood") {
+        const piece = "a".repeat(1024 * 1024);
+        for (let count = 0; count < 40; count += 1) { process.stdout.write(piece); }
+      } else if (method === "initialize" && options.initialize === "refuses") {
+        answer({ id, error: { code: -32600, message: "not today" } });
+      } else if (method === "initialize" && options.initialize === "ends") {
+        process.exit(1);
+      } else {
+        received.push({ method, params });
+        if (method === "initialize") { answer({ id, result: {} }); }
+      }
+    }).on("close", () => {
+      if (options.ignoresInputEnd) { setInterval(() => {}, 1000); } else { process.exit(0); }
+    });
+  `;
+  writeFileSync(path, source);
+  return path;
+}
+
+/** Starts this program in place of Codex, in a new home; it is closed at the end of the test. */
+export async function startCodexProgram(
+  options: CodexProgramOptions = {},
+): Promise<{ codex: CodexProcess; inspected: InspectedCodex }> {
+  const startCodex = createStartCodex({
+    environment: process.env,
+    program: writeCodexProgram(options),
+  });
+  const codex = await startCodex(temporaryHome());
+  const inspected = (await codex.client.request("inspect", {})) as InspectedCodex;
+  onTestFinished(async () => {
+    for (const processId of [inspected.processId, inspected.childId]) {
+      if (isRunning(processId)) {
+        process.kill(processId, "SIGKILL");
+      }
+    }
+    await codex.ended;
+  });
+  return { codex, inspected };
+}
+
+/** Tells whether a process of this id is still there. */
+export function isRunning(processId: number): boolean {
+  let isThere = true;
+  try {
+    process.kill(processId, 0);
+  } catch {
+    isThere = false;
+  }
+  return isThere;
+}
+
+/** A message of Codex or of its client: which fields it has tells what it is. */
+type CodexMessage = {
+  id?: string | number;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string };
+};
+
+/** One line of a transcript of the prototype; "sent" is what the client wrote. */
+export type TranscriptEntry = { direction: "sent" | "received"; message: CodexMessage };
+
+/** The messages of a transcript of the prototype, in order. */
+export function readTranscript(file: URL): TranscriptEntry[] {
+  return readJsonLines(readFileSync(file, "utf8")) as TranscriptEntry[];
+}
+
+/** What gives the result of a request: a value, a promise that the test resolves, or a thrown error. */
+export type FakeAnswer = (params: unknown) => unknown;
+
+/** A request that the fake Codex received. */
+export type FakeRequest = { method: string; params: unknown };
+
+/** One start of the fake Codex. */
+export type FakeStart = {
+  home: string;
+  /** What this process received, without "initialize". */
+  requests: FakeRequest[];
+  /** Whether close() was called, or something else closed its input. */
+  wasClosed(): boolean;
+  isRunning(): boolean;
+};
+
+/** A Codex in memory, and what the test does with it. */
+export type FakeAppServer = {
+  startCodex: StartCodex;
+  /** Every start, in order, even one that failed. */
+  starts: FakeStart[];
+  /** The requests of every start, in the order received, without "initialize". */
+  requests: FakeRequest[];
+  /** Chooses the answer of a method from now on; a CodexRequestError thrown keeps its code. */
+  answer(method: string, answer: FakeAnswer): void;
+  /** Answers from this transcript first, as long as it has the method asked. */
+  replay(transcript: TranscriptEntry[]): void;
+  /** Sends a notification from the process that runs; throws when there is none. */
+  notify(method: string, params: unknown): void;
+  /** Ends the process that runs, as if it died; throws when there is none. */
+  end(): void;
+};
+
+/** The request that every start sends first, answered by default. */
+const INITIALIZE_METHOD = "initialize";
+
+/** The error code of a request that the test does not answer, or whose answer is another error. */
+const FAKE_ERROR_CODE = -32_603;
+
+/**
+ * A Codex in memory, behind the real client. A method without an answer is refused by its name, so
+ * that a test never waits for it; an answer that never comes is a promise that never resolves.
+ */
+export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeAppServer {
+  const chosenAnswers = new Map<string, FakeAnswer>([[INITIALIZE_METHOD, () => ({})]]);
+  for (const [method, answer] of Object.entries(answers)) {
+    chosenAnswers.set(method, answer);
+  }
+  const starts: FakeStart[] = [];
+  const requests: FakeRequest[] = [];
+  let transcript: TranscriptEntry[] = [];
+  /** The real id of each request of the transcript that the running process received. */
+  let realIds = new Map<string | number, string | number>();
+  /** The output of the process that runs. */
+  let running: PassThrough | undefined;
+
+  /** Writes a message of this process, unless it has ended. */
+  function write(output: PassThrough, message: CodexMessage): void {
+    if (output.writable) {
+      output.write(`${JSON.stringify(message)}\n`);
+    }
+  }
+
+  /** Answers a request as the test chose. */
+  async function answerRequest(
+    output: PassThrough,
+    id: string | number,
+    { method, params }: FakeRequest,
+  ): Promise<void> {
+    const answer = chosenAnswers.get(method);
+    let reply: CodexMessage;
+    try {
+      if (answer === undefined) {
+        throw new Error(`the test gives no answer to ${method}`);
+      }
+      reply = { id, result: (await answer(params)) ?? null };
+    } catch (error: unknown) {
+      let code = FAKE_ERROR_CODE;
+      if (error instanceof CodexRequestError) {
+        code = error.code;
+      }
+      reply = { id, error: { code, message: error instanceof Error ? error.message : "failed" } };
+    }
+    write(output, reply);
+  }
+
+  /**
+   * Gives what follows this request in the transcript, until the next request; false when the
+   * transcript has no such request left. Those before it that never came are passed over.
+   */
+  function replayRequest(output: PassThrough, id: string | number, method: string): boolean {
+    const position = transcript.findIndex(
+      ({ direction, message }) =>
+        direction === "sent" && message.id !== undefined && message.method === method,
+    );
+    const isFound = position !== -1;
+    if (isFound) {
+      const transcriptId = transcript[position]?.message.id;
+      if (transcriptId !== undefined) {
+        realIds.set(transcriptId, id);
+      }
+      const next = transcript.findIndex(
+        ({ direction, message }, index) =>
+          index > position &&
+          direction === "sent" &&
+          message.id !== undefined &&
+          message.method !== undefined,
+      );
+      const end = next === -1 ? transcript.length : next;
+      for (const { direction, message } of transcript.slice(0, end)) {
+        const isAnswer = message.method === undefined;
+        const realId = realIds.get(message.id ?? "");
+        if (direction === "received" && !isAnswer) {
+          write(output, message);
+        } else if (direction === "received" && realId !== undefined) {
+          write(output, { ...message, id: realId });
+        }
+      }
+      transcript = transcript.slice(end);
+    }
+    return isFound;
+  }
+
+  /** Records a request, then answers it; what is not a request is ignored. */
+  function receive(output: PassThrough, start: FakeStart, message: CodexMessage): void {
+    const { id, method, params } = message;
+    if (id !== undefined && method !== undefined) {
+      const request: FakeRequest = { method, params };
+      let isReplayed = false;
+      if (method !== INITIALIZE_METHOD) {
+        start.requests.push(request);
+        requests.push(request);
+        isReplayed = replayRequest(output, id, method);
+      }
+      if (!isReplayed) {
+        void answerRequest(output, id, request);
+      }
+    }
+  }
+
+  /** Starts a process in memory, and initializes it as the real one. */
+  async function startCodex(home: string): Promise<CodexProcess> {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const ending = Promise.withResolvers<undefined>();
+    const start: FakeStart = {
+      home,
+      requests: [],
+      wasClosed: () => input.writableEnded,
+      isRunning: () => output.writable,
+    };
+    starts.push(start);
+    running = output;
+    realIds = new Map();
+    let unfinishedLine = "";
+    input.setEncoding("utf8");
+    input.on("data", (chunk: string) => {
+      const lines = `${unfinishedLine}${chunk}`.split("\n");
+      unfinishedLine = lines.pop() ?? "";
+      for (const line of lines) {
+        receive(output, start, JSON.parse(line) as CodexMessage);
+      }
+    });
+    input.on("end", () => {
+      output.end();
+    });
+    const client = new CodexClient({
+      input,
+      output,
+      onLineTooLong: () => {
+        output.destroy();
+      },
+    });
+    output.on("close", () => {
+      ending.resolve(undefined);
+    });
+
+    /** Closes the input, unless the process has ended, then waits for the end. */
+    async function close(): Promise<void> {
+      if (output.writable) {
+        input.end();
+      }
+      await ending.promise;
+    }
+
+    try {
+      await client.request(INITIALIZE_METHOD, {});
+    } catch (error: unknown) {
+      await close();
+      throw error;
+    }
+    client.notify("initialized");
+    return { client, ended: ending.promise, close };
+  }
+
+  /** The output of the process that runs; throws when there is none. */
+  function runningOutput(): PassThrough {
+    if (running?.writable !== true) {
+      throw new Error("no Codex runs");
+    }
+    return running;
+  }
+
+  return {
+    startCodex,
+    starts,
+    requests,
+    answer: (method, answer) => {
+      chosenAnswers.set(method, answer);
+    },
+    replay: (entries) => {
+      const initialize = entries.find(({ message }) => message.method === INITIALIZE_METHOD);
+      const initializeId = initialize?.message.id;
+      // Every start is initialized by itself: only what follows is replayed.
+      transcript = entries.filter(({ message }) => {
+        const isAnswer = message.method === undefined && message.id === initializeId;
+        return message.method !== INITIALIZE_METHOD && !isAnswer;
+      });
+    },
+    notify: (method, params) => {
+      write(runningOutput(), { method, params });
+    },
+    end: () => {
+      runningOutput().end();
+    },
+  };
+}

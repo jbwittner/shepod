@@ -387,6 +387,9 @@ importers:
       '@nestjs/platform-express':
         specifier: 'catalog:'
         version: 12.7.3(@nestjs/common@12.7.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.7.3)(rxjs@7.8.2)
+      '@openai/codex':
+        specifier: 'catalog:'
+        version: 0.179.0
       reflect-metadata:
         specifier: 'catalog:'
         version: 0.2.2
