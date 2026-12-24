@@ -2,12 +2,11 @@ import { type AgentModel, log } from "@jbwittner/shepod-common";
 
 import type { DiskLock } from "../config/disk-lock.ts";
 import { describeError } from "../turns/describe-error.ts";
-import { waitAtMost } from "../turns/wait-at-most.ts";
 import { CodexAccount, type CodexAccountValue, listModels, readAccount } from "./codex-account.ts";
 import type { CodexLogin } from "./codex-login.ts";
 import { CodexLoginTracker, isSameLogin, isSameWorkspace } from "./codex-login-tracker.ts";
 import type { CodexProcess, StartCodex } from "./codex-process.ts";
-import { type CodexClient, CodexRequestError } from "./codex-rpc.ts";
+import { type CodexClient, CodexRequestError, waitForEnd } from "./codex-rpc.ts";
 import { CodexMachineSettingsError } from "./codex-settings.ts";
 import { StartFailures } from "./start-failures.ts";
 import { StateLog } from "./state-log.ts";
@@ -44,9 +43,6 @@ const CODEX_RENEWS_MS = 5 * MINUTE_MS;
 /** Between two looks at the clock, the login and an account not checked: no timer is set for later. */
 const LOOK_INTERVAL_MS = 30_000;
 
-/** How long the end of the process may come after the failure of a request that it did not answer. */
-const END_GRACE_MS = 1_000;
-
 /** What the agent may miss, for the owner to correct. */
 const MissingItem = {
   lock: "disk already in use by another instance of this agent",
@@ -64,8 +60,10 @@ const ACCOUNT_UNKNOWN_MESSAGE =
 const HELD_BY_TURNS_MESSAGE =
   "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
 const STILL_STARTING_MESSAGE = "Codex is still starting. Try again in a moment.";
-const CLOSING_MESSAGE = "The agent is stopping.";
 const STOPPED_MESSAGE = "The turn was stopped before it started.";
+
+/** What the user reads when a turn comes while the agent shuts down. */
+export const CLOSING_MESSAGE = "The agent is stopping.";
 
 /** Where the session is. Only a start, its failure, an end of Codex, a new login and close() move it. */
 const Phase = {
@@ -95,7 +93,10 @@ export type CodexPass = {
   client: CodexClient;
   /** Resolves when this Codex ends: it answers nothing any more. */
   ended: Promise<void>;
-  /** Says that the turn uses Codex no more; to call whatever its end, and harmless twice. */
+  /**
+   * Gives the place of the turn back; to call whatever its end, and harmless twice. Codex may still
+   * run a turn that was given up: it can then be restarted, which ends that turn.
+   */
   leave(): void;
 };
 
@@ -688,8 +689,8 @@ export class CodexSession {
       reason = `${reason} ${error.code}`;
       this.#onAnswer(codex);
     } else {
-      // When Codex ends, its requests fail just before: no turn may enter it meanwhile.
-      await waitAtMost(codex.process.ended, END_GRACE_MS);
+      // No turn may enter a Codex that is ending.
+      await waitForEnd(codex.process.ended);
     }
     if (this.#codex === codex) {
       const message = "the ChatGPT account could not be checked";

@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import { type FSWatcher, mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 
-import { log } from "@jbwittner/shepod-common";
+import { DIGEST_ALGORITHM, log } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
 import { CODEX_FOLDER, CODEX_FOLDER_MODE, CODEX_LOGIN_FILE } from "../config/credentials.ts";
 import { describeError } from "../turns/describe-error.ts";
 
 /** Between two looks at the login: some volumes give no event. */
-const LOOK_INTERVAL_MS = 5_000;
+const LOGIN_LOOK_INTERVAL_MS = 5_000;
 
 /** The end of the names under which the file holds a secret: `refresh_token`, `OPENAI_API_KEY`. */
 const SECRET_NAME = /_(?:token|api_key)$/i;
@@ -70,9 +70,9 @@ export function readLogin(home: string): CodexLogin | undefined {
   return login;
 }
 
-/** The SHA-256 of this content, in hexadecimal. */
+/** The digest of this content, in hexadecimal. */
 function digestOf(content: string | Buffer): string {
-  return createHash("sha256").update(content).digest("hex");
+  return createHash(DIGEST_ALGORITHM).update(content).digest("hex");
 }
 
 /** When this access token expires, in milliseconds; undefined when it is not a JWT that says it. */
@@ -131,7 +131,7 @@ export function watchLogin(home: string, onChange: () => void): () => void {
     }
   }
 
-  const timer = setInterval(look, LOOK_INTERVAL_MS);
+  const timer = setInterval(look, LOGIN_LOOK_INTERVAL_MS);
   return () => {
     isStopped = true;
     clearInterval(timer);

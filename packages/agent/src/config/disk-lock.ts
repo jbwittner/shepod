@@ -31,6 +31,7 @@ export class DiskLock {
   /** Why the disk refused the last try, already logged; undefined when it did not. */
   #failureReason: string | undefined;
 
+  /** The lock of the disk that holds this home folder; it is not taken yet. */
   constructor(home: string) {
     this.#home = home;
   }

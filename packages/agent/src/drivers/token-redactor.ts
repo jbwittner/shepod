@@ -144,7 +144,10 @@ export class TokenRedactor {
   #isHiding = false;
 
   /** A redactor that holds nothing back yet; the function gives the tokens to hide at each call. */
-  constructor(tokens: () => readonly string[], { isAnyJwtHidden = false }: TokenRedactorOptions = {}) {
+  constructor(
+    tokens: () => readonly string[],
+    { isAnyJwtHidden = false }: TokenRedactorOptions = {},
+  ) {
     this.#tokens = tokens;
     this.#isAnyJwtHidden = isAnyJwtHidden;
     this.#index = indexTokens([], isAnyJwtHidden);

@@ -8,6 +8,7 @@ import {
   type AgentModel,
   AgentProvider,
   cutText,
+  DIGEST_ALGORITHM,
   isModelOfAnother,
   unsupportedSetting,
   unsupportedSettingMessage,
@@ -18,25 +19,17 @@ import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { waitAtMost } from "../turns/wait-at-most.ts";
 import { CodexEvents } from "./codex-events.ts";
-import { CodexRequestError } from "./codex-rpc.ts";
+import { CodexMethod, CodexRequestError } from "./codex-rpc.ts";
 import { RunningTurn } from "./codex-running-turn.ts";
-import type { CodexPass, CodexSession } from "./codex-session.ts";
+import { CLOSING_MESSAGE, type CodexPass, type CodexSession } from "./codex-session.ts";
 import { type CodexThread, CodexThreads } from "./codex-threads.ts";
 import { EventQueue } from "./event-queue.ts";
 import { whenAborted } from "./when-aborted.ts";
 
-/** What the driver asks Codex for before a turn. */
-const CodexMethod = {
-  startThread: "thread/start",
-  resumeThread: "thread/resume",
-  injectItems: "thread/inject_items",
-} as const;
-
 /** How long a turn waits for the former one of its conversation, which the runner may have given up. */
 const FORMER_TURN_TIMEOUT_MS = 60_000;
 
-/** What the user reads when a turn fails for a reason that is not in the words of Codex. */
-const CLOSING_MESSAGE = "The agent is stopping.";
+/** What the user reads when the former turn did not end in time. */
 const FORMER_TURN_MESSAGE =
   "The former turn of this conversation has not ended yet. Try again in a moment.";
 
@@ -48,9 +41,6 @@ const INSTRUCTIONS_FILE = "AGENTS.md";
 
 /** Longest part of these instructions that is sent. */
 const INSTRUCTIONS_MAX_LENGTH = 40_000;
-
-/** How the digest of these instructions is computed. */
-const DIGEST_ALGORITHM = "sha256";
 
 /** The answer to the start of a thread, or to its resumption. */
 const ThreadAnswerSchema = z.object({ thread: z.object({ id: z.string().min(1) }) });

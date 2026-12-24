@@ -3,8 +3,24 @@ import type { Readable, Writable } from "node:stream";
 import { log } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
+import { waitAtMost } from "../turns/wait-at-most.ts";
+
 /** How long Codex may take to answer when the caller does not say. */
-const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+/** What a turn asks Codex for: its thread, then the turn itself. */
+export const CodexMethod = {
+  startThread: "thread/start",
+  resumeThread: "thread/resume",
+  injectItems: "thread/inject_items",
+  startTurn: "turn/start",
+  steerTurn: "turn/steer",
+  interruptTurn: "turn/interrupt",
+  cleanTerminals: "thread/backgroundTerminals/clean",
+} as const;
+
+/** How long the end of Codex may come after the failure of a request that it did not answer. */
+const END_GRACE_MS = 1_000;
 
 /**
  * Longest line kept without its end, in characters. The longest one of the prototype has 15,000; the
@@ -232,6 +248,20 @@ export class CodexClient {
       }
       this.#pendingRequests.clear();
     }
+  }
+}
+
+/**
+ * Waits a little for the end of Codex, after a request that it did not answer: when Codex ends, its
+ * requests fail just before. No longer than this time, and not at all when none is left.
+ */
+export async function waitForEnd(
+  ended: Promise<void>,
+  longestMs: number = END_GRACE_MS,
+): Promise<void> {
+  const delayMs = Math.min(END_GRACE_MS, longestMs);
+  if (delayMs > 0) {
+    await waitAtMost(ended, delayMs);
   }
 }
 

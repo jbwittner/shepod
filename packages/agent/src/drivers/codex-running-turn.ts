@@ -13,22 +13,11 @@ import { describeError } from "../turns/describe-error.ts";
 import { waitAtMost } from "../turns/wait-at-most.ts";
 import { type CodexEvents, CodexNotification, type CodexOutput } from "./codex-events.ts";
 import { CODEX_QUESTION } from "./codex-questions.ts";
-import { CodexRequestError } from "./codex-rpc.ts";
+import { CodexMethod, CodexRequestError, REQUEST_TIMEOUT_MS, waitForEnd } from "./codex-rpc.ts";
 import type { CodexPass, CodexSession } from "./codex-session.ts";
 import { CodexTurnQuestions } from "./codex-turn-questions.ts";
 import type { EventQueue, QueueEntry } from "./event-queue.ts";
 import { whenAborted } from "./when-aborted.ts";
-
-/** What a turn asks Codex for once its thread is open. */
-const CodexMethod = {
-  startTurn: "turn/start",
-  steerTurn: "turn/steer",
-  interruptTurn: "turn/interrupt",
-  cleanTerminals: "thread/backgroundTerminals/clean",
-} as const;
-
-/** How long Codex may take to answer an ordinary request. */
-const REQUEST_TIMEOUT_MS = 30_000;
 
 /** How long Codex may take to end an interrupted turn, then to remove its commands: within the runner's 10 s. */
 const INTERRUPTION_TIMEOUT_MS = 6_000;
@@ -36,9 +25,6 @@ const CLEAN_TIMEOUT_MS = 3_000;
 
 /** How long Codex may only say that it tries again: it never ends such a turn by itself. */
 const NETWORK_TIMEOUT_MS = 120_000;
-
-/** How long the end of Codex may come after the failure of a request that it did not answer. */
-const END_GRACE_MS = 1_000;
 
 /** What the user reads when a turn ends for a reason that is not in the words of Codex. */
 const NETWORK_LOST_MESSAGE = "Codex lost the network.";
@@ -429,12 +415,10 @@ export class RunningTurn {
     try {
       result = await this.#pass.client.request(method, params, timeoutMs);
     } catch (error: unknown) {
-      // Never past the limit of the request: a turn must end before the runner gives it up.
-      const graceMs = Math.min(END_GRACE_MS, deadline - Date.now());
-      const mayHaveEnded = !(error instanceof CodexRequestError) && graceMs > 0;
+      const mayHaveEnded = !(error instanceof CodexRequestError);
       if (mayHaveEnded) {
-        // When Codex ends, its requests fail a little before or after it is known.
-        await waitAtMost(this.#pass.ended, graceMs);
+        // Never past the limit of the request: a turn must end before the runner gives it up.
+        await waitForEnd(this.#pass.ended, deadline - Date.now());
       }
       if (this.#hasCodexEnded) {
         throw new Error(CODEX_ENDED_MESSAGE, { cause: error });
