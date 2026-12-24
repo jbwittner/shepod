@@ -108,6 +108,8 @@ type RunningCodex = {
   isChecking: boolean;
   /** The renewal in progress, which never rejects. */
   renewal: Promise<void> | undefined;
+  /** The models are to be read; cleared once they were. */
+  areModelsWanted: boolean;
   isListingModels: boolean;
   /** One entry for each turn that has not left. */
   turns: Set<symbol>;
@@ -251,7 +253,7 @@ export class CodexSession {
 
   /**
    * Resolves when nothing would be lost by an interruption: at once, except around a renewal, for
-   * 50 s at most. Interrupt right after, without waiting for anything else.
+   * 51 s at most. Interrupt right after, without waiting for anything else.
    */
   async settled(): Promise<void> {
     const codex = this.#codex;
@@ -435,6 +437,7 @@ export class CodexSession {
         isCheckWanted: true,
         isChecking: false,
         renewal: undefined,
+        areModelsWanted: false,
         isListingModels: false,
         turns: new Set(),
       };
@@ -505,12 +508,15 @@ export class CodexSession {
     });
   }
 
-  /** Looks again at the login, the clock and an account that is not known. */
+  /** Looks again at the login, the clock, and what Codex could not say: its account, its models. */
   #look(): void {
     this.#login.read();
     const codex = this.#codex;
     if (codex?.account === undefined && codex?.isChecking === false) {
       codex.isCheckWanted = true;
+    }
+    if (codex?.areModelsWanted === true) {
+      void this.#listModels(codex);
     }
     this.#update();
   }
@@ -538,13 +544,7 @@ export class CodexSession {
       const account = await readAccount(codex.process.client, false, ACCOUNT_TIMEOUT_MS);
       this.#receiveAccount(codex, account);
     } catch (error: unknown) {
-      if (error instanceof CodexRequestError) {
-        this.#onAnswer(codex);
-      } else {
-        // When Codex ended, its requests fail just before: this is not the network.
-        await waitAtMost(codex.process.ended, END_GRACE_MS);
-      }
-      this.#reportUnknownAccount(codex, error);
+      await this.#receiveFailure(codex, error);
     }
     codex.isChecking = false;
     if (this.#codex === codex) {
@@ -553,18 +553,24 @@ export class CodexSession {
     }
   }
 
-  /** Asks Codex to renew its login, if the disk can take the new one. */
+  /** Asks Codex to renew its login, if the disk can take the new one; restarts it for another login. */
   #renew(codex: RunningCodex): void {
-    this.#lastRenewal = { at: Date.now(), hasSucceeded: false };
-    // A full disk would lose the session: the server takes the former token, and the new one is lost.
-    const errorCode = this.#login.tryWrite();
-    if (errorCode === undefined) {
-      this.#states.recover("disk", "the codex folder can be written again");
-      this.#login.changeCount = 0;
-      codex.renewal = this.#finishRenewal(codex);
+    // Now: a login made just before would be lost under the tokens of the former one.
+    this.#login.read();
+    if (this.#isReplaced(codex)) {
+      this.#advance();
     } else {
-      const message = "the ChatGPT login is not renewed: its folder cannot be written";
-      this.#states.report("disk", "error", message, { errorCode });
+      this.#lastRenewal = { at: Date.now(), hasSucceeded: false };
+      // A full disk would lose the session: the server takes the former token, the new one is lost.
+      const errorCode = this.#login.tryWrite();
+      if (errorCode === undefined) {
+        this.#states.recover("disk", "the codex folder can be written again");
+        this.#login.changeCount = 0;
+        codex.renewal = this.#finishRenewal(codex);
+      } else {
+        const message = "the ChatGPT login is not renewed: its folder cannot be written";
+        this.#states.report("disk", "error", message, { errorCode });
+      }
     }
   }
 
@@ -574,7 +580,7 @@ export class CodexSession {
     try {
       account = await readAccount(codex.process.client, true, RENEWAL_TIMEOUT_MS);
     } catch (error: unknown) {
-      this.#reportUnknownAccount(codex, error);
+      await this.#receiveFailure(codex, error);
     }
     // Now: the event of the folder may come later.
     this.#login.read();
@@ -615,6 +621,7 @@ export class CodexSession {
       }
       if (account === CodexAccount.confirmed) {
         this.#states.report("account", "info", "the ChatGPT account is confirmed");
+        codex.areModelsWanted = true;
         void this.#listModels(codex);
       } else if (account === CodexAccount.other) {
         this.#states.report("account", "warn", "the login of codex is not one of ChatGPT");
@@ -634,16 +641,19 @@ export class CodexSession {
     }
   }
 
-  /** Logs that the account is not known, without the words of Codex. */
-  #reportUnknownAccount(codex: RunningCodex, error: unknown): void {
+  /** Logs that the account is not known, without the words of Codex, unless Codex ended. */
+  async #receiveFailure(codex: RunningCodex, error: unknown): Promise<void> {
+    let reason = describeError(error).name;
+    if (error instanceof CodexRequestError) {
+      reason = `${reason} ${error.code}`;
+      this.#onAnswer(codex);
+    } else {
+      // When Codex ends, its requests fail just before: no turn may enter it meanwhile.
+      await waitAtMost(codex.process.ended, END_GRACE_MS);
+    }
     if (this.#codex === codex) {
-      let reason = describeError(error).name;
-      if (error instanceof CodexRequestError) {
-        reason = `${reason} ${error.code}`;
-      }
-      this.#states.report("account", "warn", "the ChatGPT account could not be checked", {
-        reason,
-      });
+      const message = "the ChatGPT account could not be checked";
+      this.#states.report("account", "warn", message, { reason });
     }
   }
 
@@ -655,6 +665,7 @@ export class CodexSession {
         const models = await listModels(codex.process.client);
         if (this.#codex === codex) {
           this.#models = models;
+          codex.areModelsWanted = false;
           this.#states.recover("models", "the models of codex were read");
         }
       } catch (error: unknown) {

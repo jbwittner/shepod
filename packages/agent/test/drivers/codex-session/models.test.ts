@@ -2,7 +2,7 @@ import type * as Fs from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { benchSession, settle } from "../../helpers.ts";
+import { benchSession, enterTurn, settle } from "../../helpers.ts";
 
 // Only the regular looks see a change of the login: the events of the system come when they want.
 vi.mock("node:fs", async (importOriginal) => {
@@ -40,6 +40,27 @@ describe("CodexSession.models", () => {
     await settle();
     expect(session.models()).toBeUndefined();
     expect(codex.requests.map(({ method }) => method)).toEqual(["account/read"]);
+  });
+
+  it("tries again while the last read failed, then stops, and never holds a turn for it", async () => {
+    const { session, codex } = benchSession({
+      answers: {
+        "model/list": () => {
+          throw new Error("no network");
+        },
+      },
+    });
+    session.start();
+    await settle();
+    const turn = enterTurn(session);
+    await settle();
+    expect(turn.value).toBeDefined();
+    codex.answer("model/list", () => page("gpt-6.3"));
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(session.models()).toEqual([{ name: "gpt-6.3", efforts: ["low"] }]);
+    const { length } = codex.requests;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(codex.requests).toHaveLength(length);
   });
 
   it("reads the list again after each confirmed account, and keeps the last one", async () => {

@@ -2,6 +2,7 @@ import type * as Fs from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { StartCodex } from "../../../src/drivers/codex-process.ts";
 import {
   benchSession,
   CHATGPT_ACCOUNT,
@@ -43,6 +44,19 @@ function noNetwork(): never {
 /** The number of times that the account was asked for. */
 function checkCount({ codex }: SessionBench): number {
   return codex.requests.filter(({ method }) => method === "account/read").length;
+}
+
+/** Says the end of Codex half a second after its requests failed: the real one is late too. */
+function withLateEnd(startCodex: StartCodex): StartCodex {
+  return async (home) => {
+    const running = await startCodex(home);
+    const ended = running.ended.then(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 500);
+      });
+    });
+    return { ...running, ended };
+  };
 }
 
 describe("CodexSession.enter", () => {
@@ -245,15 +259,7 @@ describe("CodexSession.enter", () => {
   it("goes on waiting when Codex ends during the check, although its requests fail first", async () => {
     const { session, codex } = benchSession({
       answers: { "account/read": () => new Promise(() => {}) },
-      wrapStart: (startCodex) => async (home) => {
-        const running = await startCodex(home);
-        const ended = running.ended.then(async () => {
-          await new Promise<void>((resolve) => {
-            setTimeout(resolve, 500);
-          });
-        });
-        return { ...running, ended };
-      },
+      wrapStart: withLateEnd,
     });
     session.start();
     const turn = enterTurn(session);
@@ -264,5 +270,26 @@ describe("CodexSession.enter", () => {
     expect(turn).toEqual({});
     await vi.advanceTimersByTimeAsync(1_000);
     expect(turn.value).toBeDefined();
+  });
+
+  it("does not enter a Codex that died during a renewal", async () => {
+    const bench = benchSession({ lifeMs: 40 * MINUTE_MS, wrapStart: withLateEnd });
+    bench.codex.answer("account/read", (params) => {
+      let result: unknown = CHATGPT_ACCOUNT;
+      if ((params as { refreshToken: boolean }).refreshToken) {
+        result = new Promise(() => {});
+      }
+      return result;
+    });
+    bench.session.start();
+    await vi.advanceTimersByTimeAsync(10.5 * MINUTE_MS);
+    expect(bench.renewalCount()).toBe(1);
+    const held = enterTurn(bench.session);
+    bench.codex.end();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(held).toEqual({});
+    await vi.advanceTimersByTimeAsync(1_200);
+    expect(bench.codex.starts).toHaveLength(2);
+    await expect(held.value?.client.request("model/list", {})).resolves.toBeDefined();
   });
 });

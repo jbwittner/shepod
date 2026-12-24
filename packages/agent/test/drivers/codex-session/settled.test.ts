@@ -78,7 +78,8 @@ describe("CodexSession.settled", () => {
     expect(bench.renewalCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(49_000);
     expect([first, second]).toEqual([{}, {}]);
-    await vi.advanceTimersByTimeAsync(1_000);
+    // The 50 s of the renewal, and 1 s to know whether Codex ended.
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(first).toHaveProperty("value");
     expect(second).toHaveProperty("value");
   });
@@ -97,6 +98,17 @@ describe("CodexSession.settled", () => {
     await vi.advanceTimersByTimeAsync(31_000);
     expect(await outcomeAfterSettle(bench)).toHaveProperty("value");
     expect(bench.renewalCount()).toBe(0);
+  });
+
+  it("asks nothing for a former login, even before the change was seen, then restarts", async () => {
+    const { bench } = await benchWithTurn(600 * MINUTE_MS);
+    vi.setSystemTime(Date.now() + 596 * MINUTE_MS);
+    bench.writeLogin("second");
+    expect(await outcomeAfterSettle(bench)).toHaveProperty("value");
+    expect(bench.renewalCount()).toBe(0);
+    const held = enterTurn(bench.session);
+    await settle();
+    expect(held).toEqual({});
   });
 
   it("does not renew again a token that was just renewed, however short", async () => {

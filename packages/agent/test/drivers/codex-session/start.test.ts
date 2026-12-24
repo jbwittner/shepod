@@ -316,6 +316,21 @@ describe("CodexSession.start", () => {
       expect(bench.renewalCount()).toBe(2);
     });
 
+    it("restarts, and renews nothing, when a new login is seen only as the last turn leaves", async () => {
+      const bench = benchSession({ lifeMs: 20 * MINUTE_MS });
+      bench.session.start();
+      const turn = enterTurn(bench.session);
+      await settle();
+      expect(turn.value).toBeDefined();
+      const former = bench.renewalCount();
+      vi.setSystemTime(Date.now() + 10.5 * MINUTE_MS - 1);
+      bench.writeLogin("second");
+      turn.value?.leave();
+      await settle();
+      expect(bench.renewalCount()).toBe(former);
+      expect(bench.codex.starts).toHaveLength(2);
+    });
+
     it("restarts too when the token was already expired at the start", async () => {
       const bench = benchSession({ lifeMs: -MINUTE_MS });
       bench.codex.answer("account/read", (params) => {
