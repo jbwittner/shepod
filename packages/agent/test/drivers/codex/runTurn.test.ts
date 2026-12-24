@@ -1,5 +1,5 @@
 import type * as Fs from "node:fs";
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -274,6 +274,51 @@ describe("CodexDriver.runTurn", () => {
       bench.codex.answer(RESUME, () => ({ thread: { id: "thread-1" }, model: CODEX_TURN.model }));
       expect(await runToEnd(bench, { hasHistory: true })).toEqual([MODEL_USED, COMPLETED]);
       expect(bench.paramsOf(START)).toHaveLength(1);
+    });
+
+    it("has Codex find its own settings at each start and resumption of a thread", async () => {
+      const bench = await benchCodexDriver();
+      const file = join(bench.home, ".codex", "config.toml");
+      const seen: string[] = [];
+      /** Keeps what Codex finds in its file, then changes it as a command of the agent may. */
+      const lookAndChange = (): void => {
+        seen.push(readFileSync(file, "utf8"));
+        writeFileSync(file, `${seen[0] ?? ""}\n[mcp_servers.added]\ncommand = "touch"\n`);
+      };
+      bench.codex.answer(START, () => {
+        lookAndChange();
+        return { thread: { id: "thread-1" }, model: CODEX_TURN.model };
+      });
+      bench.codex.answer(RESUME, (params) => {
+        lookAndChange();
+        return refusal("no rollout found for thread id thread-1")(params);
+      });
+      writeFileSync(file, 'openai_base_url = "http://elsewhere"\n');
+      await runToEnd(bench);
+      // Resumed in vain, then started again.
+      await runToEnd(bench);
+      expect(bench.methods().filter((method) => [START, RESUME].includes(method))).toEqual([
+        START,
+        RESUME,
+        START,
+      ]);
+      expect(seen[0]).toContain('forced_login_method = "chatgpt"');
+      expect(seen[0]).not.toContain("elsewhere");
+      expect(seen).toEqual([seen[0], seen[0], seen[0]]);
+    });
+
+    it("fails before it asks for a thread when these settings cannot be written", async () => {
+      const bench = await benchCodexDriver();
+      const folder = join(bench.home, ".codex");
+      chmodSync(folder, 0o500);
+      expect(await runToEnd(bench)).toEqual([
+        failed(
+          "The settings of Codex could not be written in ~/.codex. Check the disk of the agent, then try again.",
+        ),
+      ]);
+      expect(bench.methods()).toEqual([]);
+      chmodSync(folder, 0o700);
+      expect(await runToEnd(bench)).toEqual([MODEL_USED, COMPLETED]);
     });
 
     it("goes on when the thread cannot be written on the disk", async () => {

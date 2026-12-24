@@ -34,7 +34,7 @@ const FORMER_SUFFIX = ".before-shepod";
 /** The number of the second file kept under the same name; the first one has none. */
 const SECOND_FORMER_FILE = 2;
 
-/** First line of the configuration that Shepod writes, by which it knows its own file. */
+/** First line of the configuration that Shepod writes, by which it knows its own file: never changed. */
 const CONFIG_HEADER = "# Written by Shepod at each start.";
 
 /** The settings of the login, by name, as TOML values: `codex login` reads them in the file only. */
@@ -138,25 +138,38 @@ export function codexArguments(settings: Record<string, string> = {}): string[] 
 }
 
 /**
- * Leaves in Codex's folder no setting but those of the login. A configuration that Shepod did not
- * write and any `.env` are renamed, never lost. Throws when the disk refuses it.
+ * Leaves in Codex's folder no setting but those of the login, before a start of Codex: its `.env` is
+ * renamed, never lost, and its configuration restored. Throws when the disk refuses it.
  */
 export function writeCodexConfig(home: string): void {
   const folder = join(home, CODEX_FOLDER);
-  const file = join(folder, CONFIG_FILE);
-  const newFile = join(folder, NEW_CONFIG_FILE);
-  mkdirSync(folder, { recursive: true, mode: CODEX_FOLDER_MODE });
   if (isPresent(join(folder, VARIABLES_FILE))) {
     setAside(folder, VARIABLES_FILE);
   }
-  if (isPresent(file) && !isWrittenByShepod(file)) {
-    setAside(folder, CONFIG_FILE);
-  }
+  restoreCodexConfig(home);
+}
+
+/**
+ * Gives Codex's configuration its content again, unless nothing changed: Codex reads it at each thread
+ * too. One that Shepod did not write is renamed, never lost. Throws when the disk refuses it.
+ */
+export function restoreCodexConfig(home: string): void {
+  const folder = join(home, CODEX_FOLDER);
+  const file = join(folder, CONFIG_FILE);
   const settings = Object.entries(LOGIN_SETTINGS).map(([name, value]) => `${name} = ${value}\n`);
-  // Written apart, then renamed: Codex never reads half of it, and no link is followed.
-  rmSync(newFile, { recursive: true, force: true });
-  writeFileSync(newFile, `${CONFIG_HEADER}\n${settings.join("")}`, { mode: CONFIG_FILE_MODE });
-  renameSync(newFile, file);
+  const content = `${CONFIG_HEADER}\n${settings.join("")}`;
+  const present = readOwnConfig(file);
+  if (present !== content) {
+    mkdirSync(folder, { recursive: true, mode: CODEX_FOLDER_MODE });
+    if (present === undefined && isPresent(file)) {
+      setAside(folder, CONFIG_FILE);
+    }
+    const newFile = join(folder, NEW_CONFIG_FILE);
+    // Written apart, then renamed: Codex never reads half of it, and no link is followed.
+    rmSync(newFile, { recursive: true, force: true });
+    writeFileSync(newFile, content, { mode: CONFIG_FILE_MODE });
+    renameSync(newFile, file);
+  }
 }
 
 /** Renames this file of Codex's folder, or the link itself, to a name that nothing has yet. */
@@ -174,13 +187,18 @@ function isPresent(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
-/** Tells whether Shepod wrote this file; a link, a folder or a file that cannot be read is not its own. */
-function isWrittenByShepod(path: string): boolean {
-  let isOwn = false;
+/** What Shepod's own file holds; undefined for any other: a link, a folder, one that cannot be read. */
+function readOwnConfig(path: string): string | undefined {
+  let ownContent: string | undefined;
   try {
-    isOwn = lstatSync(path).isFile() && readFileSync(path, "utf8").startsWith(`${CONFIG_HEADER}\n`);
+    if (lstatSync(path).isFile()) {
+      const content = readFileSync(path, "utf8");
+      if (content.startsWith(`${CONFIG_HEADER}\n`)) {
+        ownContent = content;
+      }
+    }
   } catch {
-    // Not readable: somebody else's.
+    // Not there, or not readable: somebody else's.
   }
-  return isOwn;
+  return ownContent;
 }

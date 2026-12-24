@@ -7,7 +7,7 @@ import type { CodexLogin } from "./codex-login.ts";
 import { CodexLoginTracker, isSameLogin, isSameWorkspace } from "./codex-login-tracker.ts";
 import type { CodexProcess, StartCodex } from "./codex-process.ts";
 import { type CodexClient, CodexRequestError, waitForEnd } from "./codex-rpc.ts";
-import { CodexMachineSettingsError } from "./codex-settings.ts";
+import { CodexMachineSettingsError, restoreCodexConfig } from "./codex-settings.ts";
 import { StartFailures } from "./start-failures.ts";
 import { StateLog } from "./state-log.ts";
 
@@ -59,6 +59,8 @@ const ACCOUNT_UNKNOWN_MESSAGE =
   "Codex could not check the ChatGPT account. Try again when the network is back.";
 const HELD_BY_TURNS_MESSAGE =
   "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
+const SETTINGS_MESSAGE =
+  "The settings of Codex could not be written in ~/.codex. Check the disk of the agent, then try again.";
 const STILL_STARTING_MESSAGE = "Codex is still starting. Try again in a moment.";
 const STOPPED_MESSAGE = "The turn was stopped before it started.";
 
@@ -93,6 +95,11 @@ export type CodexPass = {
   client: CodexClient;
   /** Resolves when this Codex ends: it answers nothing any more. */
   ended: Promise<void>;
+  /**
+   * Writes Codex's settings again if they changed; to call right before each start or resumption of a
+   * thread, which reads them. Throws what the user must read when the disk refuses it.
+   */
+  restoreSettings(): void;
   /**
    * Gives the place of the turn back; to call whatever its end, and harmless twice. Codex may still
    * run a turn that was given up: it can then be restarted, which ends that turn.
@@ -381,12 +388,28 @@ export class CodexSession {
     return {
       client: codex.process.client,
       ended: codex.process.ended,
+      restoreSettings: () => {
+        this.#restoreSettings();
+      },
       leave: () => {
         if (codex.turns.delete(turn)) {
           this.#update();
         }
       },
     };
+  }
+
+  /** Writes Codex's settings again; throws SETTINGS_MESSAGE, and logs why, when the disk refuses it. */
+  #restoreSettings(): void {
+    try {
+      restoreCodexConfig(this.#home);
+      this.#states.recover("settings", "the settings of codex can be written again");
+    } catch (error: unknown) {
+      const errorCode = (error as NodeJS.ErrnoException).code ?? describeError(error).name;
+      const message = "the settings of codex were not written again: a turn failed";
+      this.#states.report("settings", "error", message, { errorCode });
+      throw new Error(SETTINGS_MESSAGE, { cause: error });
+    }
   }
 
   /** The only place that acts on a Codex that runs: at most one action, the most urgent first. */

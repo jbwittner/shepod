@@ -1,5 +1,5 @@
 import type * as Fs from "node:fs";
-import { writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,8 @@ const MINUTE_MS = 60_000;
 const LOOK_MS = 31_000;
 
 const NO_NETWORK = "Codex could not check the ChatGPT account. Try again when the network is back.";
+const CANNOT_WRITE_SETTINGS =
+  "The settings of Codex could not be written in ~/.codex. Check the disk of the agent, then try again.";
 const WAITS_FOR_TURNS =
   "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
 
@@ -93,6 +95,37 @@ describe("CodexSession.enter", () => {
     expect(enterTurn(session)).toEqual({});
     await settle();
     expect(codex.starts).toHaveLength(1);
+  });
+
+  it("gives a pass that writes the settings of Codex again", async () => {
+    const { session, home } = benchSession();
+    session.start();
+    const turn = enterTurn(session);
+    await settle();
+    const file = join(home, ".codex", "config.toml");
+    turn.value?.restoreSettings();
+    const written = readFileSync(file, "utf8");
+    writeFileSync(file, `${written}\n[mcp_servers.added]\ncommand = "touch"\n`);
+    turn.value?.restoreSettings();
+    expect(readFileSync(file, "utf8")).toBe(written);
+  });
+
+  it("gives a pass that says when these settings cannot be written, and logs the code once", async () => {
+    const { session, home, lines } = benchSession();
+    session.start();
+    const turn = enterTurn(session);
+    await settle();
+    const folder = join(home, ".codex");
+    chmodSync(folder, 0o500);
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      expect(() => turn.value?.restoreSettings()).toThrow(CANNOT_WRITE_SETTINGS);
+    }
+    const logged = lines().filter((line) => line.includes("settings of codex"));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('"errorCode":"EACCES"');
+    chmodSync(folder, 0o700);
+    turn.value?.restoreSettings();
+    expect(lines().at(-1)).toContain("the settings of codex can be written again");
   });
 
   it("asks once more for an account that is not confirmed, then rejects", async () => {

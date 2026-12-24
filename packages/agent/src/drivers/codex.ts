@@ -152,7 +152,7 @@ export class CodexDriver implements AgentDriver {
       pass = await session.enter(stop);
       refuseWrongEffort(turn, session.models());
       running = new RunningTurn(turn, session, pass, events, stop, queue);
-      const threadId = await this.#openThread(turn, running);
+      const threadId = await this.#openThread(turn, pass, running);
       lastEvents = await running.converse(threadId);
     } catch (error: unknown) {
       let final: AgentEvent = { kind: AgentEventKind.stopped };
@@ -191,7 +191,7 @@ export class CodexDriver implements AgentDriver {
    * Resumes the thread of the conversation, or starts one, and gives it the instructions of the folder
    * that it does not have yet. Gives its id; throws when Codex refuses, which keeps the known thread.
    */
-  async #openThread(turn: DriverTurn, running: RunningTurn): Promise<string> {
+  async #openThread(turn: DriverTurn, pass: CodexPass, running: RunningTurn): Promise<string> {
     const { conversationId, folder, model, hasHistory } = turn;
     const settings = {
       cwd: folder,
@@ -205,6 +205,8 @@ export class CodexDriver implements AgentDriver {
     let thread = this.#threads.read(conversationId);
     if (thread !== undefined) {
       const params = { threadId: thread.threadId, excludeTurns: true, ...settings };
+      // Outside the try: this failure says nothing of the thread.
+      pass.restoreSettings();
       try {
         await running.ask(CodexMethod.resumeThread, params, ThreadAnswerSchema);
       } catch (error: unknown) {
@@ -220,6 +222,8 @@ export class CodexDriver implements AgentDriver {
       if (hasHistory) {
         running.give([{ kind: AgentEventKind.contextLost }]);
       }
+      // Again after a resumption in vain: a command of another turn may have changed them since.
+      pass.restoreSettings();
       const answer = await running.ask(CodexMethod.startThread, settings, ThreadAnswerSchema);
       thread = { threadId: answer.thread.id };
       // Now, so that the thread is found again even if this turn is stopped.
