@@ -4,6 +4,11 @@ import { AgentProvider, type AgentProviderValue } from "./provider.ts";
 /** What a configuration imposes on a turn. */
 export type ProviderSettings = Pick<TurnConfiguration, "settings" | "soul" | "subagents" | "files">;
 
+/** What the user reads for a setting of unsupportedSetting(): only Codex lacks some today. */
+export function unsupportedSettingMessage(setting: string): string {
+  return `Codex agents cannot apply ${setting} yet.`;
+}
+
 /**
  * The first setting that this provider cannot apply yet, as the user reads it: the core and the
  * agent refuse it with the same words. Undefined when it applies them all.

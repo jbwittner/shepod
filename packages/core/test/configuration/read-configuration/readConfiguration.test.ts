@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { unsupportedSetting } from "@jbwittner/shepod-common";
 import { describe, expect, it, vi } from "vitest";
 
 import { readConfiguration } from "../../../src/configuration/read-configuration.ts";
@@ -95,7 +96,23 @@ describe("readConfiguration", () => {
         skills: ["decision-note"],
         subagents: [],
       },
+      { name: "codex", permissions: "all", skills: [], subagents: [] },
     ]);
+  });
+
+  it("gives the example's Codex agent nothing that Codex cannot apply", async () => {
+    const configuration = await readConfiguration(treeOf(await readExample()), COMMIT);
+    const codex = configuration.agents.find((agent) => agent.name === "codex");
+    if (codex?.result.kind !== "ready") {
+      throw new Error("the example has no usable Codex agent");
+    }
+
+    expect(unsupportedSetting("codex", codex.result.content)).toBeUndefined();
+    expect(codex.result.content.settings).toEqual({
+      description: "Writes code with Codex",
+      effort: "medium",
+      permissions: "all",
+    });
   });
 
   it("gives each agent its profile and its skills, and nothing of the others", async () => {

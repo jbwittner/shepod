@@ -38,4 +38,25 @@ describe("AgentRegistry.accept", () => {
 
     expect(registry.providerOf("demo")).toBe("claude-code");
   });
+
+  it("keeps the last models over a new hello of the same provider", () => {
+    const registry = new AgentRegistry(agentTokens({ demo: "t" }));
+    const first = fakeConnection("i1", { provider: "codex", models: ["gpt-5.5"] });
+    registry.accept("demo", first);
+    registry.release("demo", first);
+    const second = fakeConnection("i2", { provider: "codex" });
+    registry.accept("demo", second);
+
+    expect(registry.modelsOf("demo")).toEqual(["gpt-5.5"]);
+    expect(second.models).toEqual(["gpt-5.5"]);
+  });
+
+  it("empties the models for another provider, also once the first one comes back", () => {
+    const registry = new AgentRegistry(agentTokens({ demo: "t" }));
+    registry.accept("demo", fakeConnection("i1", { provider: "codex", models: ["gpt-5.5"] }));
+    registry.accept("demo", fakeConnection("i1"));
+    registry.accept("demo", fakeConnection("i1", { provider: "codex" }));
+
+    expect(registry.modelsOf("demo")).toEqual([]);
+  });
 });

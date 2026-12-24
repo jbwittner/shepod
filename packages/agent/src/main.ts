@@ -71,7 +71,7 @@ function currentMissing(): string[] {
 }
 
 clearRemovedFolders(homedir());
-const profiles = new ProfileStore(homedir(), subagentFiles);
+const profiles = new ProfileStore(homedir(), subagentFiles, config.provider);
 
 const driver = new ClaudeDriver({
   // Never used when empty: the runner refuses the turns while the token is missing.
@@ -147,7 +147,8 @@ log("info", "agent started", {
 });
 
 const missingTimer = setInterval(() => {
-  connection.announceMissing(currentMissing());
+  // No models until Task 9 wires Codex's session, which alone knows them.
+  connection.announce(currentMissing(), undefined);
 }, MISSING_CHECK_INTERVAL_MS);
 
 let isShuttingDown = false;

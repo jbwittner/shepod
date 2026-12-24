@@ -199,7 +199,7 @@ describe("CoreConnection.start", () => {
   it("installs the configuration it receives, and tells the core what it holds", async () => {
     core = await startFakeCore({ kind: "welcome" });
     const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
-    const profiles = new ProfileStore(temporaryHome(), subagentFiles);
+    const profiles = new ProfileStore(temporaryHome(), subagentFiles, "claude-code");
     connection = connectionTo(core.url, { onMessage, profiles });
     connection.start();
     await vi.waitFor(() => {

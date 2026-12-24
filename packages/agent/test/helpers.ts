@@ -203,7 +203,7 @@ export function connectionTo(
     readToken: () => "t",
     onMessage: () => {},
     onLost: () => {},
-    profiles: new ProfileStore(temporaryHome(), subagentFiles),
+    profiles: new ProfileStore(temporaryHome(), subagentFiles, "claude-code"),
     ...overrides,
   });
 }
@@ -480,7 +480,7 @@ export const DEFAULT_MODEL = "claude-sonnet-5-6";
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
   const home = temporaryHome();
-  const profiles = new ProfileStore(home, subagentFiles);
+  const profiles = new ProfileStore(home, subagentFiles, "claude-code");
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,

@@ -6,6 +6,7 @@ Who my agents are, and what they know how to do. [Shepod](https://github.com/jbw
 | ------------ | ----------------------------------- | ----------------- |
 | `demo`       | writes code, tests it, commits it   | everything        |
 | `researcher` | compares options, cites its sources | reads files + web |
+| `codex`      | writes code, with Codex             | everything        |
 
 ## Layout
 
@@ -17,7 +18,8 @@ Who my agents are, and what they know how to do. [Shepod](https://github.com/jbw
 │   │   ├── SOUL.md             # who the agent is
 │   │   ├── agents/             # its sub-agents
 │   │   └── skills/             # skills of this profile only
-│   └── researcher/
+│   ├── researcher/
+│   └── codex-developer/        # a Codex agent: profile.yaml only, for now
 └── skills/                     # skills that profiles share
     ├── engineering/
     └── writing/

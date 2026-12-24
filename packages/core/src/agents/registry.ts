@@ -31,7 +31,7 @@ export type AgentConnection = {
   provider: AgentProviderValue | undefined;
   /** The agent's default model; undefined when the hello names none. */
   model: string | undefined;
-  /** The models that the agent sent with its last agent_update to name some; empty until then. */
+  /** The models of the agent's last agent_update to name some, kept from a former connection of its provider. */
   models: string[];
   /** Sends a turn's message to the agent, after its configuration if this changed; throws when the socket is not open. */
   send(message: ConfiguredTurn | TurnStop | QuestionAnswer): void;
@@ -106,8 +106,8 @@ export class AgentRegistry {
   }
 
   /**
-   * Binds a connection to its agent: the same instance replaces its previous connection,
-   * another instance is refused while the first one is online.
+   * Binds a connection to its agent, with the models last sent for its provider: the same instance
+   * replaces its previous connection, another one is refused while the first is online.
    */
   accept(agent: string, connection: AgentConnection): AcceptResult {
     let result: AcceptResult;
@@ -124,8 +124,13 @@ export class AgentRegistry {
       }
       this.#online.set(agent, { connection, since: new Date() });
       this.#offlineSince.delete(agent);
-      const { provider, model, models } = connection;
-      this.#announced.set(agent, { provider, model, models });
+      const { provider, model } = connection;
+      const former = this.#announced.get(agent);
+      if (former !== undefined && former.provider === provider) {
+        // An agent sends its list only once it knows it: the former one holds until then.
+        connection.models = former.models;
+      }
+      this.#announced.set(agent, { provider, model, models: connection.models });
       result = { ok: true };
     }
     return result;
