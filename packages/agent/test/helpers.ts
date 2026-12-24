@@ -49,6 +49,7 @@ import {
   type StartCodex,
 } from "../src/drivers/codex-process.ts";
 import { CodexClient, CodexRequestError } from "../src/drivers/codex-rpc.ts";
+import { type CodexPass, CodexSession } from "../src/drivers/codex-session.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import type { QuestionResult } from "../src/turns/question-desk.ts";
@@ -1237,4 +1238,95 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
 export function spyOnLogs(): () => string[] {
   const output = vi.spyOn(console, "log").mockImplementation(() => {});
   return () => output.mock.calls.map(([line]) => String(line));
+}
+
+/** How long the access token of a test lives by default: no renewal is near. */
+const LONG_LIFE_MS = 10 * 24 * 3_600_000;
+
+/** What the bench of a session may do differently. */
+export type SessionBenchOptions = {
+  /** No login on the disk at first. */
+  hasNoLogin?: boolean;
+  /** How long the access token of the first login still lives. */
+  lifeMs?: number;
+  /** Answers of Codex that replace those of an account that works. */
+  answers?: Record<string, FakeAnswer>;
+  /** Changes how Codex starts. */
+  wrapStart?: (startCodex: StartCodex) => StartCodex;
+};
+
+/** A session on a made-up login and a Codex in memory; needs fake timers. */
+export type SessionBench = {
+  home: string;
+  codex: FakeAppServer;
+  lock: DiskLock;
+  session: CodexSession;
+  /** The log lines written so far. */
+  lines(): string[];
+  /** Puts a login of this name on the disk, whose access token lives this long. */
+  writeLogin(name: string, lifeMs?: number): MadeUpLogin;
+  /** How many renewals Codex was asked for. */
+  renewalCount(): number;
+};
+
+/** What Codex answers when the login is the one wanted. */
+export const CHATGPT_ACCOUNT = { account: { type: "chatgpt", email: "nobody@example.org" } };
+
+/** Prepares a session that is not started; Codex confirms the account, and has no model, by default. */
+export function benchSession(options: SessionBenchOptions = {}): SessionBench {
+  const home = temporaryHome();
+  const lines = spyOnLogs();
+  const codex = fakeAppServer({
+    "account/read": () => CHATGPT_ACCOUNT,
+    "model/list": () => ({ data: [], nextCursor: null }),
+    ...options.answers,
+  });
+  /** Replaces the login of the disk. */
+  function writeLogin(name: string, lifeMs = LONG_LIFE_MS): MadeUpLogin {
+    const login = madeUpLogin(name, (Date.now() + lifeMs) / 1000);
+    writeCodexLogin(home, login.file);
+    return login;
+  }
+  if (options.hasNoLogin !== true) {
+    writeLogin("first", options.lifeMs);
+  }
+  const lock = lockOn(home);
+  let { startCodex } = codex;
+  if (options.wrapStart !== undefined) {
+    startCodex = options.wrapStart(startCodex);
+  }
+  const session = new CodexSession({ home, lock, startCodex });
+  return {
+    home,
+    codex,
+    lock,
+    session,
+    lines,
+    writeLogin,
+    renewalCount: () =>
+      codex.requests.filter(({ params }) => JSON.stringify(params) === '{"refreshToken":true}')
+        .length,
+  };
+}
+
+/** What became of a promise so far; empty while it is pending. */
+export type Outcome<Value> = { value?: Value; error?: string };
+
+/** Follows a promise without waiting for it. */
+export function outcomeOf<Value>(promise: Promise<Value>): Outcome<Value> {
+  const outcome: Outcome<Value> = {};
+  promise.then(
+    (value) => {
+      outcome.value = value;
+    },
+    (error: unknown) => {
+      outcome.error = error instanceof Error ? error.message : String(error);
+    },
+  );
+  return outcome;
+}
+
+/** Enters a turn that nobody stops. */
+export function enterTurn(session: CodexSession): Outcome<CodexPass> {
+  return outcomeOf(session.enter(new AbortController().signal));
 }

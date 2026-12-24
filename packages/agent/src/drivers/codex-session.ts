@@ -1,0 +1,696 @@
+import { type AgentModel, log } from "@jbwittner/shepod-common";
+
+import type { DiskLock } from "../config/disk-lock.ts";
+import { describeError } from "../turns/describe-error.ts";
+import { CodexAccount, type CodexAccountValue, listModels, readAccount } from "./codex-account.ts";
+import type { CodexLogin } from "./codex-login.ts";
+import { CodexLoginTracker, isSameLogin } from "./codex-login-tracker.ts";
+import type { CodexProcess, StartCodex } from "./codex-process.ts";
+import { type CodexClient, CodexRequestError } from "./codex-rpc.ts";
+import { CodexMachineSettingsError } from "./codex-settings.ts";
+import { StartFailures } from "./start-failures.ts";
+import { StateLog } from "./state-log.ts";
+
+const MINUTE_MS = 60_000;
+
+/** Between two tries for the lock of the disk, or to start despite the settings of the machine. */
+const LOCK_RETRY_MS = 5_000;
+
+/** How long Codex may take to say its account. */
+const ACCOUNT_TIMEOUT_MS = 20_000;
+
+/** How long a turn waits before it may start. */
+const HOLD_TIMEOUT_MS = 300_000;
+
+/** How long a renewal may take: the 45 s that Codex waits for its server, and a margin. */
+const RENEWAL_TIMEOUT_MS = 50_000;
+
+/** The least time between two renewals. */
+const RENEWAL_RETRY_MS = 600_000;
+
+/** Time left to the access token from which it is renewed, when no turn runs. */
+const RENEW_WHEN_IDLE_MS = 30 * MINUTE_MS;
+
+/** The same, even while turns run. */
+const RENEW_ANYWAY_MS = 10 * MINUTE_MS;
+
+/** The same, from which Codex may renew by itself, at its start or during a turn. */
+const CODEX_RENEWS_MS = 5 * MINUTE_MS;
+
+/** Between two looks at the clock, the login and an account not checked: no timer is set for later. */
+const LOOK_INTERVAL_MS = 30_000;
+
+/** How long the end of the process may come after the failure of a request that it did not answer. */
+const END_GRACE_MS = 1_000;
+
+/** What the agent may miss, for the owner to correct. */
+const MissingItem = {
+  lock: "disk already in use by another instance of this agent",
+  machineSettings: "Codex settings of this machine to remove: /etc/codex",
+  start: "codex does not start: see the logs of this agent",
+  login: 'ChatGPT login: run "codex login --device-auth" in this agent',
+  otherLogin: 'ChatGPT login in place of the API key: run "codex login --device-auth"',
+  refusedLogin: 'new ChatGPT login, the last one was refused: run "codex login --device-auth"',
+} as const;
+
+/** What the user reads when a turn cannot start. */
+const ACCOUNT_UNKNOWN_MESSAGE =
+  "Codex could not check the ChatGPT account. Try again when the network is back.";
+const HELD_BY_TURNS_MESSAGE =
+  "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
+const STILL_STARTING_MESSAGE = "Codex is still starting. Try again in a moment.";
+const CLOSING_MESSAGE = "The agent is stopping.";
+const STOPPED_MESSAGE = "The turn was stopped before it started.";
+
+/** Where the session is. Only a start, its failure, an end of Codex, a new login and close() move it. */
+const Phase = {
+  /** Not started. */
+  new: "new",
+  /** Another instance holds the disk. */
+  locking: "locking",
+  /** Codex is being started. */
+  starting: "starting",
+  /** Codex failed or ended: a timer will start it. */
+  pausing: "pausing",
+  /** Codex answers requests. */
+  running: "running",
+  /** Codex is being closed, to be started with the new login. */
+  stopping: "stopping",
+  /** close() was called; nothing starts any more. */
+  closing: "closing",
+} as const;
+
+type PhaseValue = (typeof Phase)[keyof typeof Phase];
+
+/** Whether a turn may start now; a refusal says why. */
+type Gate = { kind: "open" | "held" | "unconfirmed" } | { kind: "refused"; message: string };
+
+/** What a turn holds from its start to its end. */
+export type CodexPass = {
+  client: CodexClient;
+  /** Resolves when this Codex ends: it answers nothing any more. */
+  ended: Promise<void>;
+  /** Says that the turn uses Codex no more; to call whatever its end, and harmless twice. */
+  leave(): void;
+};
+
+/** One Codex that runs. A late answer, or a late end of a turn, only changes its own object. */
+type RunningCodex = {
+  process: CodexProcess;
+  /** The login that it uses. */
+  held: CodexLogin | undefined;
+  /** True until its first answer when it may have renewed its login by itself as it started. */
+  mayHaveRenewed: boolean;
+  /** Undefined while it is not known, after an error for example. */
+  account: CodexAccountValue | undefined;
+  /** The account is to be asked for; cleared when the request leaves. */
+  isCheckWanted: boolean;
+  isChecking: boolean;
+  /** The renewal in progress, which never rejects. */
+  renewal: Promise<void> | undefined;
+  isListingModels: boolean;
+  /** One entry for each turn that has not left. */
+  turns: Set<symbol>;
+};
+
+/** A turn that waits to start. */
+type Waiter = {
+  /** How many checks of the account had ended when it came. */
+  endedChecks: number;
+  admit: (pass: CodexPass) => void;
+  refuse: (message: string) => void;
+};
+
+/** What a session needs. */
+export type CodexSessionOptions = {
+  /** The agent's disk. */
+  home: string;
+  lock: DiskLock;
+  startCodex: StartCodex;
+};
+
+/**
+ * Owns the only Codex of an agent, its login and its renewal, and alone decides when a turn may
+ * start. Every event changes the state, then calls #update(), which starts one action at most.
+ */
+export class CodexSession {
+  readonly #home: string;
+  readonly #lock: DiskLock;
+  readonly #startCodex: StartCodex;
+
+  #phase: PhaseValue = Phase.new;
+  /** The Codex that runs; undefined in every phase but running, and closing at first. */
+  #codex: RunningCodex | undefined;
+  /** The start or the stop of Codex in progress, which never rejects. */
+  #transition: Promise<void> = Promise.resolve();
+  /** What close() returns. */
+  #closed: Promise<void> | undefined;
+  readonly #waiters = new Set<Waiter>();
+  #retryTimer: NodeJS.Timeout | undefined;
+  #lookTimer: NodeJS.Timeout | undefined;
+  readonly #login: CodexLoginTracker;
+  #models: AgentModel[] | undefined;
+
+  /** The checks of the account that ended, whatever the answer. */
+  #endedChecks = 0;
+  /** When the last renewal was tried, and whether it gave a new login. */
+  #lastRenewal: { at: number; hasSucceeded: boolean } | undefined;
+  readonly #failures = new StartFailures();
+  #hasMachineSettings = false;
+  readonly #states = new StateLog();
+
+  /** A session that does nothing until start(). */
+  constructor({ home, lock, startCodex }: CodexSessionOptions) {
+    this.#home = home;
+    this.#lock = lock;
+    this.#startCodex = startCodex;
+    this.#login = new CodexLoginTracker(home);
+  }
+
+  /** Takes the lock, starts Codex and asks for the account; never rejects, and tries again by itself. */
+  start(): void {
+    if (this.#phase === Phase.new) {
+      this.#takeLock();
+    }
+  }
+
+  /** What the agent misses, from the last answer; empty when it is ready, or not known yet. */
+  missing(): string[] {
+    const missing: string[] = [];
+    const isLockHeld = this.#lookTimer !== undefined;
+    let account: CodexAccountValue | undefined;
+    if (this.#codex !== undefined && !this.#isReplaced(this.#codex)) {
+      account = this.#codex.account;
+    }
+    if (this.#phase === Phase.locking) {
+      missing.push(MissingItem.lock);
+    } else if (this.#hasMachineSettings) {
+      missing.push(MissingItem.machineSettings);
+    } else if (this.#failures.areTooMany) {
+      missing.push(MissingItem.start);
+    } else if (isLockHeld && !this.#login.hasFile) {
+      missing.push(MissingItem.login);
+    } else if (account === CodexAccount.other) {
+      missing.push(MissingItem.otherLogin);
+    } else if (account === CodexAccount.none) {
+      missing.push(MissingItem.refusedLogin);
+    }
+    return missing;
+  }
+
+  /** The models of the account; undefined before the first confirmed one. */
+  models(): AgentModel[] | undefined {
+    return this.#models;
+  }
+
+  /** The tokens in use and the former ones, for the redaction; the same list while none is new. */
+  tokens(): readonly string[] {
+    return this.#login.tokens;
+  }
+
+  /**
+   * Waits until a turn may start, 5 minutes at most; rejects with what the user must read, or at
+   * once when the signal is aborted.
+   */
+  enter(signal: AbortSignal): Promise<CodexPass> {
+    return new Promise((resolve, reject) => {
+      /** Ends the wait, whatever its result. */
+      const stopWaiting = (): void => {
+        this.#waiters.delete(waiter);
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+      };
+      const waiter: Waiter = {
+        endedChecks: this.#endedChecks,
+        admit: (pass) => {
+          stopWaiting();
+          resolve(pass);
+        },
+        refuse: (message) => {
+          stopWaiting();
+          reject(new Error(message));
+        },
+      };
+      /** Stops waiting for a turn that is no longer wanted. */
+      const onAbort = (): void => {
+        waiter.refuse(STOPPED_MESSAGE);
+      };
+      const timer = setTimeout(() => {
+        const isHeldByTurns = this.#codex !== undefined && this.#isReplaced(this.#codex);
+        waiter.refuse(isHeldByTurns ? HELD_BY_TURNS_MESSAGE : STILL_STARTING_MESSAGE);
+      }, HOLD_TIMEOUT_MS);
+      signal.addEventListener("abort", onAbort);
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        this.#waiters.add(waiter);
+        this.#update();
+      }
+    });
+  }
+
+  /**
+   * Resolves when nothing would be lost by an interruption: at once, except around a renewal, for
+   * 50 s at most. Interrupt right after, without waiting for anything else.
+   */
+  async settled(): Promise<void> {
+    const codex = this.#codex;
+    if (codex !== undefined) {
+      const wasJustRenewed = this.#lastRenewal?.hasSucceeded === true && this.#isRenewalRecent();
+      // Codex may be renewing by itself, which it does not say: asking makes the end of it known.
+      const isRenewalNeeded =
+        this.#canRenew(codex) && this.#login.timeLeft() < CODEX_RENEWS_MS && !wasJustRenewed;
+      if (isRenewalNeeded) {
+        this.#renew(codex);
+      }
+      await codex.renewal;
+    }
+  }
+
+  /** The login was refused during a turn: asks for the account again, and holds the new turns. */
+  refused(): void {
+    const codex = this.#codex;
+    if (codex !== undefined) {
+      const isRefusalNew = codex.account === CodexAccount.confirmed;
+      if (isRefusalNew) {
+        codex.account = undefined;
+        codex.isCheckWanted = !codex.isChecking;
+        this.#update();
+      }
+    }
+  }
+
+  /**
+   * Refuses the turns that wait, then waits for a start or a renewal in progress, closes Codex and
+   * frees the lock. Nothing starts afterwards; never rejects.
+   */
+  close(): Promise<void> {
+    if (this.#closed === undefined) {
+      this.#phase = Phase.closing;
+      this.#closed = this.#shutDown();
+    }
+    return this.#closed;
+  }
+
+  /** Ends everything, in an order that never cuts a renewal nor frees the disk of a running Codex. */
+  async #shutDown(): Promise<void> {
+    clearTimeout(this.#retryTimer);
+    clearInterval(this.#lookTimer);
+    this.#update();
+    await this.#transition;
+    await this.settled();
+    await this.#codex?.process.close();
+    this.#codex = undefined;
+    this.#login.stop();
+    this.#lock.release();
+  }
+
+  /** Applies a change: starts the action that it calls for, then answers the turns that wait. */
+  #update(): void {
+    this.#advance();
+    let isCheckWanted = false;
+    for (const waiter of this.#waiters) {
+      const gate = this.#gate();
+      if (gate.kind === "refused") {
+        waiter.refuse(gate.message);
+      } else if (gate.kind === "open" && this.#codex !== undefined) {
+        waiter.admit(this.#admit(this.#codex));
+      } else if (gate.kind === "unconfirmed") {
+        if (this.#endedChecks > waiter.endedChecks) {
+          waiter.refuse(ACCOUNT_UNKNOWN_MESSAGE);
+        } else {
+          isCheckWanted = true;
+        }
+      }
+    }
+    if (isCheckWanted && this.#codex?.isChecking === false) {
+      this.#codex.isCheckWanted = true;
+      this.#advance();
+    }
+  }
+
+  /** The only place that decides whether a turn may start. */
+  #gate(): Gate {
+    const codex = this.#codex;
+    const [missingItem] = this.missing();
+    let gate: Gate;
+    if (this.#phase === Phase.closing) {
+      gate = { kind: "refused", message: CLOSING_MESSAGE };
+    } else if (missingItem !== undefined) {
+      gate = {
+        kind: "refused",
+        message: `The agent is not ready, to correct: ${missingItem}.`,
+      };
+    } else if (codex === undefined || codex.renewal !== undefined || this.#isReplaced(codex)) {
+      gate = { kind: "held" };
+    } else if (codex.account === CodexAccount.confirmed) {
+      gate = { kind: "open" };
+    } else {
+      gate = { kind: "unconfirmed" };
+    }
+    return gate;
+  }
+
+  /** Counts a turn on this Codex, and gives its pass. */
+  #admit(codex: RunningCodex): CodexPass {
+    const turn = Symbol("turn");
+    codex.turns.add(turn);
+    return {
+      client: codex.process.client,
+      ended: codex.process.ended,
+      leave: () => {
+        if (codex.turns.delete(turn)) {
+          this.#update();
+        }
+      },
+    };
+  }
+
+  /** The only place that acts on a Codex that runs: at most one action, the most urgent first. */
+  #advance(): void {
+    const codex = this.#codex;
+    const isFree =
+      this.#phase === Phase.running && codex !== undefined && codex.renewal === undefined;
+    if (isFree) {
+      if (this.#isReplaced(codex)) {
+        // No renewal meanwhile: Codex would write the tokens of the former login over the new one.
+        this.#states.report(
+          "login",
+          "info",
+          "a new ChatGPT login: codex restarts once no turn runs",
+        );
+        if (codex.turns.size === 0) {
+          this.#replaceCodex(codex);
+        }
+      } else if (codex.isCheckWanted) {
+        void this.#check(codex);
+      } else if (!codex.isChecking && this.#isRenewalDue(codex)) {
+        // Not during a check: the first one ends after the renewal that Codex makes at its start.
+        this.#renew(codex);
+      }
+    }
+  }
+
+  /** Takes the lock, then starts what needs the disk; tries again later when another has it. */
+  #takeLock(): void {
+    if (this.#lock.tryLock()) {
+      this.#states.recover("lock", "the disk is free: codex starts");
+      this.#lookTimer = setInterval(() => {
+        this.#look();
+      }, LOOK_INTERVAL_MS);
+      this.#launch();
+    } else {
+      this.#phase = Phase.locking;
+      this.#states.report("lock", "warn", "codex waits for the disk, which another instance uses");
+      this.#retryTimer = setTimeout(() => {
+        this.#takeLock();
+      }, LOCK_RETRY_MS);
+    }
+  }
+
+  /** Starts Codex, and says so by the phase at once. */
+  #launch(): void {
+    this.#phase = Phase.starting;
+    this.#transition = this.#startProcess();
+  }
+
+  /** Starts Codex with the login of the disk; never rejects: a failure is tried again later. */
+  async #startProcess(): Promise<void> {
+    try {
+      this.#login.watch(() => {
+        this.#update();
+      });
+      this.#login.changeCount = 0;
+      const held = this.#login.login;
+      const mayHaveRenewed = this.#login.timeLeft() < CODEX_RENEWS_MS;
+      const process = await this.#startCodex(this.#home);
+      const codex: RunningCodex = {
+        process,
+        held,
+        mayHaveRenewed,
+        account: undefined,
+        isCheckWanted: true,
+        isChecking: false,
+        renewal: undefined,
+        isListingModels: false,
+        turns: new Set(),
+      };
+      this.#codex = codex;
+      this.#hasMachineSettings = false;
+      void process.ended.then(() => {
+        this.#onEnd(codex);
+      });
+      if (this.#phase === Phase.starting) {
+        this.#phase = Phase.running;
+      }
+    } catch (error: unknown) {
+      this.#onStartFailure(error);
+    }
+    this.#update();
+  }
+
+  /** Logs why Codex did not start, and arms the next try. */
+  #onStartFailure(error: unknown): void {
+    this.#hasMachineSettings = error instanceof CodexMachineSettingsError;
+    const { name, message } = describeError(error);
+    if (this.#hasMachineSettings) {
+      this.#states.report("start", "error", message);
+      this.#pause(LOCK_RETRY_MS);
+    } else {
+      let reason = message;
+      if (error instanceof CodexRequestError) {
+        // Its message is Codex's own.
+        reason = `${name} ${error.code}`;
+      }
+      this.#states.report("start", "error", "codex did not start: tried again", { reason });
+      this.#pause(this.#failures.add());
+    }
+  }
+
+  /** Starts Codex again when it ended by itself; does nothing for one that Shepod closed. */
+  #onEnd(codex: RunningCodex): void {
+    if (this.#codex === codex) {
+      this.#codex = undefined;
+      if (this.#phase === Phase.running) {
+        this.#states.report("start", "warn", "codex ended: started again");
+        this.#pause(this.#failures.add());
+        this.#update();
+      }
+    }
+  }
+
+  /** Starts Codex after this delay, unless the session is closed. */
+  #pause(delayMs: number): void {
+    if (this.#phase !== Phase.closing) {
+      this.#phase = Phase.pausing;
+      this.#retryTimer = setTimeout(() => {
+        this.#launch();
+      }, delayMs);
+    }
+  }
+
+  /** Closes this Codex, which no turn uses, then starts another one. */
+  #replaceCodex(codex: RunningCodex): void {
+    this.#phase = Phase.stopping;
+    this.#codex = undefined;
+    this.#states.forget("account");
+    this.#transition = codex.process.close().then(() => {
+      if (this.#phase === Phase.stopping) {
+        this.#states.forget("login");
+        this.#launch();
+      }
+    });
+  }
+
+  /** Looks again at the login, the clock and an account that is not known. */
+  #look(): void {
+    this.#login.read();
+    const codex = this.#codex;
+    if (codex?.account === undefined && codex?.isChecking === false) {
+      codex.isCheckWanted = true;
+    }
+    this.#update();
+  }
+
+  /** Tells whether the login of the disk is another one than Codex uses. */
+  #isReplaced(codex: RunningCodex): boolean {
+    // Its first answer tells whether the change is its own.
+    const isUndecided = codex.mayHaveRenewed && this.#login.login !== undefined;
+    return !isUndecided && !isSameLogin(this.#login.login, codex.held);
+  }
+
+  /** Takes the login of the disk for the one that Codex uses, after a renewal that it made. */
+  #adoptLogin(codex: RunningCodex): void {
+    // Two changes: the owner logged in meanwhile, and nobody knows which login came last.
+    if (this.#login.login !== undefined && this.#login.changeCount <= 1) {
+      codex.held = this.#login.login;
+    }
+  }
+
+  /** Asks Codex for its account; an error leaves it unknown. Never rejects. */
+  async #check(codex: RunningCodex): Promise<void> {
+    codex.isCheckWanted = false;
+    codex.isChecking = true;
+    try {
+      const account = await readAccount(codex.process.client, false, ACCOUNT_TIMEOUT_MS);
+      this.#receiveAccount(codex, account);
+    } catch (error: unknown) {
+      if (error instanceof CodexRequestError) {
+        this.#onAnswer(codex);
+      } else {
+        // When Codex ended, its requests fail just before: this is not the network.
+        await waitAtMost(codex.process.ended, END_GRACE_MS);
+      }
+      this.#reportUnknownAccount(codex, error);
+    }
+    codex.isChecking = false;
+    if (this.#codex === codex) {
+      this.#endedChecks += 1;
+      this.#update();
+    }
+  }
+
+  /** Asks Codex to renew its login, if the disk can take the new one. */
+  #renew(codex: RunningCodex): void {
+    this.#lastRenewal = { at: Date.now(), hasSucceeded: false };
+    // A full disk would lose the session: the server takes the former token, and the new one is lost.
+    const errorCode = this.#login.tryWrite();
+    if (errorCode === undefined) {
+      this.#states.recover("disk", "the codex folder can be written again");
+      this.#login.changeCount = 0;
+      codex.renewal = this.#finishRenewal(codex);
+    } else {
+      const message = "the ChatGPT login is not renewed: its folder cannot be written";
+      this.#states.report("disk", "error", message, { errorCode });
+    }
+  }
+
+  /** Waits for the renewal, then checks that the login changed. Never rejects. */
+  async #finishRenewal(codex: RunningCodex): Promise<void> {
+    let account: CodexAccountValue | undefined;
+    try {
+      account = await readAccount(codex.process.client, true, RENEWAL_TIMEOUT_MS);
+    } catch (error: unknown) {
+      this.#reportUnknownAccount(codex, error);
+    }
+    // Now: the event of the folder may come later.
+    this.#login.read();
+    const hasChanged = this.#login.changeCount > 0;
+    if (account !== undefined) {
+      this.#receiveAccount(codex, account);
+    }
+    // From now on, a change that nobody explains is a new login.
+    codex.mayHaveRenewed = false;
+    if (account === CodexAccount.confirmed) {
+      this.#adoptLogin(codex);
+    }
+    const hasSucceeded = hasChanged && !this.#isReplaced(codex);
+    this.#lastRenewal = { at: Date.now(), hasSucceeded };
+    if (hasSucceeded) {
+      log("info", "the ChatGPT login was renewed");
+    } else if (!hasChanged) {
+      log("warn", "the ChatGPT login did not change after its renewal: asked again later");
+    }
+    codex.renewal = undefined;
+    if (this.#codex === codex) {
+      this.#endedChecks += 1;
+      this.#update();
+    }
+  }
+
+  /** Keeps what Codex says of its account, and reads its models again when it is confirmed. */
+  #receiveAccount(codex: RunningCodex, account: CodexAccountValue): void {
+    if (this.#codex === codex) {
+      this.#onAnswer(codex);
+      codex.account = account;
+      if (codex.mayHaveRenewed) {
+        this.#login.read();
+        codex.mayHaveRenewed = false;
+        if (account === CodexAccount.confirmed) {
+          this.#adoptLogin(codex);
+        }
+      }
+      if (account === CodexAccount.confirmed) {
+        this.#states.report("account", "info", "the ChatGPT account is confirmed");
+        void this.#listModels(codex);
+      } else if (account === CodexAccount.other) {
+        this.#states.report("account", "warn", "the login of codex is not one of ChatGPT");
+      } else if (this.#login.hasFile) {
+        this.#states.report("account", "warn", "the ChatGPT login was refused: log in again");
+      } else {
+        this.#states.report("account", "warn", "codex waits for a ChatGPT login");
+      }
+    }
+  }
+
+  /** Forgets the failures of the start: Codex answered, even by a refusal. */
+  #onAnswer(codex: RunningCodex): void {
+    if (this.#codex === codex) {
+      this.#failures.clear();
+      this.#states.recover("start", "codex answers");
+    }
+  }
+
+  /** Logs that the account is not known, without the words of Codex. */
+  #reportUnknownAccount(codex: RunningCodex, error: unknown): void {
+    if (this.#codex === codex) {
+      let reason = describeError(error).name;
+      if (error instanceof CodexRequestError) {
+        reason = `${reason} ${error.code}`;
+      }
+      this.#states.report("account", "warn", "the ChatGPT account could not be checked", {
+        reason,
+      });
+    }
+  }
+
+  /** Reads the models of the account; a failure keeps the last list. Never rejects. */
+  async #listModels(codex: RunningCodex): Promise<void> {
+    if (!codex.isListingModels) {
+      codex.isListingModels = true;
+      try {
+        const models = await listModels(codex.process.client);
+        if (this.#codex === codex) {
+          this.#models = models;
+          this.#states.recover("models", "the models of codex were read");
+        }
+      } catch (error: unknown) {
+        if (this.#codex === codex) {
+          const reason = describeError(error).name;
+          this.#states.report("models", "warn", "the models of codex could not be read", {
+            reason,
+          });
+        }
+      }
+      codex.isListingModels = false;
+    }
+  }
+
+  /** Tells whether a renewal may be asked: none is in progress, and Codex holds the login of the disk. */
+  #canRenew(codex: RunningCodex): boolean {
+    const mayWork = codex.account === undefined || codex.account === CodexAccount.confirmed;
+    return codex.renewal === undefined && mayWork && !this.#isReplaced(codex);
+  }
+
+  /** Tells whether the last renewal is too recent for another one; not when the clock went back. */
+  #isRenewalRecent(): boolean {
+    const elapsedMs = Date.now() - (this.#lastRenewal?.at ?? Number.NEGATIVE_INFINITY);
+    return elapsedMs >= 0 && elapsedMs < RENEWAL_RETRY_MS;
+  }
+
+  /** Tells whether to renew now: early when no turn runs, later whatever runs. */
+  #isRenewalDue(codex: RunningCodex): boolean {
+    const marginMs = codex.turns.size === 0 ? RENEW_WHEN_IDLE_MS : RENEW_ANYWAY_MS;
+    return this.#canRenew(codex) && this.#login.timeLeft() <= marginMs && !this.#isRenewalRecent();
+  }
+}
+
+/** Waits for this promise, but not longer than this delay; leaves no timer behind. */
+async function waitAtMost(promise: Promise<void>, delayMs: number): Promise<void> {
+  const delay = Promise.withResolvers<undefined>();
+  const timer = setTimeout(() => {
+    delay.resolve(undefined);
+  }, delayMs);
+  await Promise.race([promise, delay.promise]);
+  clearTimeout(timer);
+}

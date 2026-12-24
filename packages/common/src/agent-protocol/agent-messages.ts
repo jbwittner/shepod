@@ -28,5 +28,7 @@ export const AgentMessageSchema = z.discriminatedUnion("type", [
   AgentUpdateSchema,
 ]);
 
+/** A model an agent offers, with the efforts it takes. */
+export type AgentModel = z.infer<typeof AgentModelSchema>;
 export type AgentUpdate = z.infer<typeof AgentUpdateSchema>;
 export type AgentMessage = z.infer<typeof AgentMessageSchema>;

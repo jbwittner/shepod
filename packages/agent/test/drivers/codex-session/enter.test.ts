@@ -1,0 +1,245 @@
+import type * as Fs from "node:fs";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  benchSession,
+  CHATGPT_ACCOUNT,
+  enterTurn,
+  outcomeOf,
+  type SessionBench,
+  settle,
+} from "../../helpers.ts";
+
+// Only the regular looks see a change of the login: the events of the system come when they want.
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof Fs>();
+  return { ...fs, watch: () => ({ on: vi.fn(), close: vi.fn() }) };
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const MINUTE_MS = 60_000;
+
+/** Longer than the time between two looks at the login. */
+const LOOK_MS = 31_000;
+
+const NO_NETWORK = "Codex could not check the ChatGPT account. Try again when the network is back.";
+const WAITS_FOR_TURNS =
+  "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
+
+/** Refuses a request as Codex does without network. */
+function noNetwork(): never {
+  throw new Error("no network");
+}
+
+/** The number of times that the account was asked for. */
+function checkCount({ codex }: SessionBench): number {
+  return codex.requests.filter(({ method }) => method === "account/read").length;
+}
+
+describe("CodexSession.enter", () => {
+  it("gives the client of the Codex that runs, once the account is confirmed", async () => {
+    const { session, codex } = benchSession();
+    const early = enterTurn(session);
+    await settle();
+    expect(early).toEqual({});
+    session.start();
+    await settle();
+    await expect(early.value?.client.request("model/list", {})).resolves.toBeDefined();
+    expect(enterTurn(session)).toEqual({});
+    await settle();
+    expect(codex.starts).toHaveLength(1);
+  });
+
+  it("asks once more for an account that is not confirmed, then rejects", async () => {
+    const bench = benchSession({ answers: { "account/read": noNetwork } });
+    bench.session.start();
+    await settle();
+    expect(checkCount(bench)).toBe(1);
+    const turns = [enterTurn(bench.session), enterTurn(bench.session)];
+    await settle();
+    expect(checkCount(bench)).toBe(2);
+    expect(turns).toEqual([{ error: NO_NETWORK }, { error: NO_NETWORK }]);
+    bench.codex.answer("account/read", () => CHATGPT_ACCOUNT);
+    const later = enterTurn(bench.session);
+    await settle();
+    expect(later.value).toBeDefined();
+  });
+
+  it("waits 20 seconds for the account, no more", async () => {
+    const { session } = benchSession({ answers: { "account/read": () => new Promise(() => {}) } });
+    session.start();
+    const turn = enterTurn(session);
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(turn).toEqual({});
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(turn).toEqual({ error: NO_NETWORK });
+  });
+
+  it("rejects with what the agent misses", async () => {
+    const { session } = benchSession({ hasNoLogin: true });
+    session.start();
+    const turn = enterTurn(session);
+    await settle();
+    expect(turn.error).toContain('ChatGPT login: run "codex login --device-auth" in this agent');
+  });
+
+  it("holds the new turns after a new login, until the last one leaves", async () => {
+    const { session, codex, writeLogin } = benchSession();
+    session.start();
+    await settle();
+    const first = enterTurn(session);
+    const second = enterTurn(session);
+    await settle();
+    writeLogin("second");
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    const held = enterTurn(session);
+    first.value?.leave();
+    first.value?.leave();
+    await settle();
+    expect(held).toEqual({});
+    expect(codex.starts).toHaveLength(1);
+    second.value?.leave();
+    await settle();
+    expect(codex.starts).toHaveLength(2);
+    expect(held.value).toBeDefined();
+    expect(held.value?.client).not.toBe(first.value?.client);
+  });
+
+  it("lets a held turn leave at once when it is stopped", async () => {
+    const { session } = benchSession();
+    const controller = new AbortController();
+    const held = outcomeOf(session.enter(controller.signal));
+    await settle();
+    controller.abort();
+    await settle();
+    expect(held.error).toBeDefined();
+    const stopped = outcomeOf(session.enter(controller.signal));
+    await settle();
+    expect(stopped.error).toBeDefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("holds a turn 5 minutes at most, and says why", async () => {
+    const { session, writeLogin } = benchSession();
+    session.start();
+    await settle();
+    enterTurn(session);
+    await settle();
+    writeLogin("second");
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    const held = enterTurn(session);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS - 1);
+    expect(held).toEqual({});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(held).toEqual({ error: WAITS_FOR_TURNS });
+  });
+
+  it("does not speak of turns in progress when it waits for something else", async () => {
+    const { session } = benchSession();
+    const held = enterTurn(session);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+    expect(held).toEqual({ error: "Codex is still starting. Try again in a moment." });
+  });
+
+  it("holds the new turns during a renewal", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const bench = benchSession({ lifeMs: 40 * MINUTE_MS });
+    bench.codex.answer("account/read", (params) => {
+      let result: unknown = CHATGPT_ACCOUNT;
+      if ((params as { refreshToken: boolean }).refreshToken) {
+        result = answer.promise;
+      }
+      return result;
+    });
+    bench.session.start();
+    await vi.advanceTimersByTimeAsync(10.5 * MINUTE_MS);
+    expect(bench.renewalCount()).toBe(1);
+    const held = enterTurn(bench.session);
+    await settle();
+    expect(held).toEqual({});
+    answer.resolve(CHATGPT_ACCOUNT);
+    await settle();
+    expect(held.value).toBeDefined();
+  });
+
+  it("asks for the renewal first when the clock jumped just before", async () => {
+    const bench = benchSession({ lifeMs: 600 * MINUTE_MS });
+    bench.session.start();
+    await settle();
+    vi.setSystemTime(Date.now() + 599 * MINUTE_MS);
+    enterTurn(bench.session);
+    await settle();
+    expect(bench.renewalCount()).toBe(1);
+  });
+
+  it("tells a turn that Codex ended, and lets the next ones enter the new one", async () => {
+    const { session, codex } = benchSession();
+    session.start();
+    await settle();
+    const former = enterTurn(session);
+    await settle();
+    const ended = outcomeOf(former.value?.ended ?? Promise.reject(new Error("not entered")));
+    await settle();
+    expect(ended).toEqual({});
+    codex.end();
+    await settle();
+    expect(ended).toHaveProperty("value");
+    const next = enterTurn(session);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(next.value).toBeDefined();
+    expect(codex.starts).toHaveLength(2);
+  });
+
+  it("does not count the late end of a turn of a former Codex", async () => {
+    const { session, codex, writeLogin } = benchSession();
+    session.start();
+    await settle();
+    const former = enterTurn(session);
+    await settle();
+    codex.end();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const next = enterTurn(session);
+    await settle();
+    writeLogin("second");
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    former.value?.leave();
+    await settle();
+    expect(codex.starts).toHaveLength(2);
+    next.value?.leave();
+    await settle();
+    expect(codex.starts).toHaveLength(3);
+  });
+
+  it("goes on waiting when Codex ends during the check, although its requests fail first", async () => {
+    const { session, codex } = benchSession({
+      answers: { "account/read": () => new Promise(() => {}) },
+      wrapStart: (startCodex) => async (home) => {
+        const running = await startCodex(home);
+        const ended = running.ended.then(async () => {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 500);
+          });
+        });
+        return { ...running, ended };
+      },
+    });
+    session.start();
+    const turn = enterTurn(session);
+    await settle();
+    codex.answer("account/read", () => CHATGPT_ACCOUNT);
+    codex.end();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(turn).toEqual({});
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(turn.value).toBeDefined();
+  });
+});

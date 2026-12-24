@@ -2,6 +2,7 @@ export {
   AGENT_MODELS_MAX,
   type AgentMessage,
   AgentMessageSchema,
+  type AgentModel,
   type AgentUpdate,
   AgentUpdateSchema,
 } from "./agent-protocol/agent-messages.ts";
