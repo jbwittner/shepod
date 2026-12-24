@@ -85,7 +85,7 @@ const ItemParamsSchema = z.object({ item: ItemSchema });
 type CodexItem = z.infer<typeof ItemSchema>;
 type CodexError = z.infer<typeof CodexErrorSchema>;
 
-/** The turn that is followed, and the model that Codex announced for it. */
+/** The turn that is followed, and the model that it was started with. */
 export type FollowedTurn = { threadId: string; turnId: string; model: string };
 
 /**

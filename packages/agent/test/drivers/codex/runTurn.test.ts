@@ -159,6 +159,16 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.paramsOf(RESUME)).toEqual([resumed, resumed]);
     });
 
+    it("names the model of the turn, even when a resumed thread still has the former one", async () => {
+      const bench = await benchCodexDriver();
+      await runToEnd(bench);
+      expect(await runToEnd(bench, { hasHistory: true, model: "gpt-5.5" })).toEqual([
+        { kind: "model_used", model: "gpt-5.5" },
+        COMPLETED,
+      ]);
+      expect(bench.paramsOf(TURN).at(-1)).toMatchObject({ model: "gpt-5.5" });
+    });
+
     it("listens to Codex no more once the turn is over", async () => {
       let listenerCount = 0;
       const bench = await benchCodexDriver({
@@ -513,14 +523,27 @@ describe("CodexDriver.runTurn", () => {
       bench.codex.answer(CLEAN, answer);
       const stopped = await startTurn(bench);
       stopped.controller.abort();
-      // The 3 s of the clean, and 1 s to know whether Codex ended.
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(3_000);
       expect(stopped.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
       const ended = await startTurn(bench);
       bench.codex.notify(END, codexEnd("completed"));
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(3_000);
       expect(ended.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
       expect(await bench.isFree()).toBe(true);
+    });
+
+    it("tells the user that a command may run before the runner gives up a Codex that hangs", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(INTERRUPT, () => ({}));
+      bench.codex.answer(CLEAN, noAnswer);
+      const { runner, eventsOf } = createRunner({ driver: bench.driver, model: CODEX_TURN.model });
+      runner.start(FIRST);
+      await settle();
+      runner.stop(FIRST.turnId);
+      await vi.advanceTimersByTimeAsync(8_999);
+      expect(eventsOf(FIRST)).toEqual([MODEL_USED]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(eventsOf(FIRST)).toEqual([MODEL_USED, MAY_STILL_RUN]);
     });
 
     it("goes to its end alone when nobody reads the turn any more", async () => {
@@ -654,7 +677,7 @@ describe("CodexDriver.runTurn", () => {
       const bench = await benchCodexDriver();
       bench.codex.answer(START, noAnswer);
       const turn = await startTurn(bench);
-      await vi.advanceTimersByTimeAsync(31_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(turn.events).toEqual([failed("codex did not answer thread/start in 30000 ms")]);
       expect(await bench.isFree()).toBe(true);
     });
@@ -664,7 +687,7 @@ describe("CodexDriver.runTurn", () => {
       bench.codex.answer(TURN, noAnswer);
       const turn = await startTurn(bench);
       bench.codex.notify("turn/started", { threadId: "thread-1", turn: { id: "turn-1" } });
-      await vi.advanceTimersByTimeAsync(31_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(turn.events).toEqual([MODEL_USED]);
       bench.codex.notify(END, codexEnd("completed"));
       await settle();

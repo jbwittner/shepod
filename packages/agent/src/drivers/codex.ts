@@ -69,10 +69,7 @@ const INSTRUCTIONS_MAX_LENGTH = 40_000;
 const DIGEST_ALGORITHM = "sha256";
 
 /** The answer to the start of a thread, or to its resumption. */
-const ThreadAnswerSchema = z.object({
-  thread: z.object({ id: z.string().min(1) }),
-  model: z.string(),
-});
+const ThreadAnswerSchema = z.object({ thread: z.object({ id: z.string().min(1) }) });
 
 /** The answer to the start of a turn. */
 const TurnAnswerSchema = z.object({ turn: z.object({ id: z.string().min(1) }) });
@@ -172,8 +169,8 @@ export class CodexDriver implements AgentDriver {
       pass = await session.enter(stop);
       refuseWrongEffort(turn, session.models());
       const running = new RunningTurn(turn, session, pass, events, stop, queue);
-      const thread = await this.#openThread(turn, running);
-      lastEvents = await running.converse(thread);
+      const threadId = await this.#openThread(turn, running);
+      lastEvents = await running.converse(threadId);
     } catch (error: unknown) {
       let final: AgentEvent = { kind: AgentEventKind.stopped };
       if (!stop.aborted) {
@@ -208,9 +205,9 @@ export class CodexDriver implements AgentDriver {
 
   /**
    * Resumes the thread of the conversation, or starts one, and gives it the instructions of the folder
-   * that it does not have yet. Throws when Codex refuses, which keeps the known thread.
+   * that it does not have yet. Gives its id; throws when Codex refuses, which keeps the known thread.
    */
-  async #openThread(turn: DriverTurn, running: RunningTurn): Promise<OpenThread> {
+  async #openThread(turn: DriverTurn, running: RunningTurn): Promise<string> {
     const { conversationId, folder, model, hasHistory } = turn;
     const settings = {
       cwd: folder,
@@ -222,12 +219,10 @@ export class CodexDriver implements AgentDriver {
       config: { projects: { [folder]: { trust_level: "untrusted" } } },
     };
     let thread = this.#threads.read(conversationId);
-    let usedModel = model;
     if (thread !== undefined) {
       const params = { threadId: thread.threadId, excludeTurns: true, ...settings };
       try {
-        const answer = await running.ask(CodexMethod.resumeThread, params, ThreadAnswerSchema);
-        usedModel = answer.model;
+        await running.ask(CodexMethod.resumeThread, params, ThreadAnswerSchema);
       } catch (error: unknown) {
         const isLost =
           error instanceof CodexRequestError && error.message.includes(LOST_THREAD_WORDS);
@@ -242,13 +237,12 @@ export class CodexDriver implements AgentDriver {
         running.give([{ kind: AgentEventKind.contextLost }]);
       }
       const answer = await running.ask(CodexMethod.startThread, settings, ThreadAnswerSchema);
-      usedModel = answer.model;
       thread = { threadId: answer.thread.id };
       // Now, so that the thread is found again even if this turn is stopped.
       this.#threads.write(conversationId, thread);
     }
     await this.#giveInstructions(turn, thread, running);
-    return { threadId: thread.threadId, model: usedModel };
+    return thread.threadId;
   }
 
   /** Gives the folder's AGENTS.md to this thread as a message of the user, unless it has the same already. */
@@ -266,9 +260,6 @@ export class CodexDriver implements AgentDriver {
     }
   }
 }
-
-/** The thread that a turn runs in, and the model that Codex announced for it. */
-type OpenThread = { threadId: string; model: string };
 
 /** A turn that has entered the session: its requests, its events as they come, and its end. */
 class RunningTurn {
@@ -329,10 +320,10 @@ class RunningTurn {
    * Runs the turn in this thread until its end, whatever ends it, and removes the commands that it
    * left. Resolves to its last events, the final one included; throws when Codex did not start it.
    */
-  async converse({ threadId, model }: OpenThread): Promise<AgentEvent[]> {
-    const { text, model: wantedModel, profile } = this.#turn;
+  async converse(threadId: string): Promise<AgentEvent[]> {
+    const { text, model, profile } = this.#turn;
     const input = [{ type: "text", text, text_elements: [] }];
-    const params: Record<string, unknown> = { threadId, input, model: wantedModel };
+    const params: Record<string, unknown> = { threadId, input, model };
     if (profile !== undefined) {
       params["effort"] = profile.settings.effort;
     }
@@ -342,6 +333,7 @@ class RunningTurn {
     });
     try {
       const turnId = await this.#startTurn(threadId, params);
+      // Not the model that a resumed thread announces: it may be the one of the turn before.
       this.#receive(this.#events.begin({ threadId, turnId, model }));
       await Promise.race([
         this.#turnEnd.promise,
@@ -465,13 +457,17 @@ class RunningTurn {
 
   /** Sends a request; throws the refusal of Codex, that it did not answer in time, or that it ended. */
   async #request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+    const deadline = Date.now() + timeoutMs;
     let result: unknown;
     try {
       result = await this.#pass.client.request(method, params, timeoutMs);
     } catch (error: unknown) {
-      if (!(error instanceof CodexRequestError)) {
+      // Never past the limit of the request: a turn must end before the runner gives it up.
+      const graceMs = Math.min(END_GRACE_MS, deadline - Date.now());
+      const mayHaveEnded = !(error instanceof CodexRequestError) && graceMs > 0;
+      if (mayHaveEnded) {
         // When Codex ends, its requests fail a little before or after it is known.
-        await waitAtMost(this.#pass.ended, END_GRACE_MS);
+        await waitAtMost(this.#pass.ended, graceMs);
       }
       if (this.#hasCodexEnded) {
         throw new Error(CODEX_ENDED_MESSAGE, { cause: error });
