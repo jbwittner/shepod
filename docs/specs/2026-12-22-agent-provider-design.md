@@ -221,7 +221,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 1. **The `codex app-server` prototype** ([plan](../plans/2026-12-22-codex-prototype.md)), done: the driver uses `app-server`. See "What the prototype answered".
 2. **The provider of an agent** ([plan](../plans/2026-12-23-agent-provider.md)), done: `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, the checks of the credentials, the contract, version 2 of the repository's format with its JSON Schemas, the front end. The JSON Schemas may come last _(my call)_. `codex` is not accepted before step 3 delivers its driver.
 3. **The Codex driver,** with the login in the agent, in three parts _(my call)_. Until its part is delivered, a setting is refused, like one that Codex cannot apply:
-   - the smallest usable agent, without a configuration repository: lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the questions with their card, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable;
+   - the smallest usable agent ([plan](../plans/2026-12-24-codex-agent.md)), without a configuration repository: lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the questions with their card, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable;
    - `SOUL.md` and the skills;
    - the sub-agents, `maxTurns` and the change of `SOUL.md`. The sub-agents were never run on a real account: they stay out of the first delivery, like the deletion of a session.
 4. **`openai`,** in a later design.
@@ -257,6 +257,6 @@ The evidence, the limits and what changes in `AgentDriver` are in the [results o
 
 - The exact texts of the errors, and how the front end shows the provider.
 - The models offered for Codex: `model/list` names them, and its answer depends on the login.
-- The lock of the disk: a file lock on the volume, which holds between two containers and ends with its process. To be tried on Docker and on Kubernetes storage.
+- The lock of the disk: a file lock on the volume, which holds between two containers and ends with its process. Tried on a Docker volume on December 24, with SQLite's lock; still to be tried on Kubernetes storage.
 - `claude-code`, then `codex`, then `claude-code` again: the old Claude session is resumed, without what was said in between.
 - The size of the image, which Codex increases by about 309 MB; the login of an agent installed with npm, and what `init-secrets.sh` says for a Codex agent.
