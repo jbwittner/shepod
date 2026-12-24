@@ -65,7 +65,8 @@ sequenceDiagram
 flowchart LR
     variables["SHEPOD_PROVIDER<br/>SHEPOD_MODEL"] --> checks["listMissingRequirements<br/>in the agent"]
     credentials["credentials, on the disk<br/>and in the variables"] --> checks
-    checks -->|"/readyz, hello, agent_update"| registry["AgentRegistry<br/>in the core"]
+    checks -->|"hello, agent_update"| registry["AgentRegistry<br/>in the core"]
+    checks --> readyz["/readyz<br/>of the agent"]
     registry -->|"provider, models"| front["Front end"]
 ```
 

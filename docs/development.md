@@ -57,7 +57,7 @@ Without a Claude token, `demo` is online but takes no message. To run real turns
 
 ### Give the agent a home of its own
 
-From sources, the agent's disk is **your own home folder**. If you use Codex on this machine, the agent finds your login, `~/.codex/auth.json`, and is "not ready". **Keep your login:** give the agent another home, in `.dev/`, which git ignores.
+From sources, the agent's disk is **your own home folder**. If you use Codex on this machine, the agent finds your login, `auth.json` in `~/.codex` or in `$CODEX_HOME`, and is "not ready". **Keep your login:** give the agent another home, without `CODEX_HOME`.
 
 `pnpm dev` cannot do it, since it starts everything with one home. Start each piece in its own terminal, and the agent with `HOME`:
 
@@ -65,8 +65,12 @@ From sources, the agent's disk is **your own home folder**. If you use Codex on 
 pnpm dev:db
 pnpm dev:core
 pnpm dev:front
-mkdir -p .dev/agent-home && HOME="$PWD/.dev/agent-home" pnpm dev:agent
+
+mkdir -p "$HOME/.shepod-dev/demo"
+env -u CODEX_HOME HOME="$HOME/.shepod-dev/demo" pnpm dev:agent
 ```
+
+> **Never choose a folder of this repository.** The agent works in `<home>/sessions/`: Claude would read Shepod's own `AGENTS.md` as its instructions, and its `git` commands would act on your checkout.
 
 `HOME` has no effect in `dev.env`: the shell always sets it, and wins.
 
@@ -81,8 +85,9 @@ mkdir -p .dev/agent-home && HOME="$PWD/.dev/agent-home" pnpm dev:agent
 2. Start it, with a home of its own, since an agent keeps its profile there:
 
    ```bash
-   mkdir -p .dev/other-home
-   HOME="$PWD/.dev/other-home" SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other \
+   mkdir -p "$HOME/.shepod-dev/other"
+   env -u CODEX_HOME HOME="$HOME/.shepod-dev/other" \
+     SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other \
      SHEPOD_HTTP_PORT=8083 SHEPOD_PROVIDER=claude-code SHEPOD_MODEL=claude-sonnet-5-6 pnpm dev:agent
    ```
 
