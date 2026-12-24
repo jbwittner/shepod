@@ -262,6 +262,8 @@ A new `SHEPOD_VERSION` does not update these agents.
 2. Build it, under a new tag: `docker build -t my-agent:<tag> .`
 3. Write this name in `image:`, in the agent's service of `compose.yaml`.
 
+With a [local build](#build-the-images-locally), run `docker compose build` first: your image starts from `shepod-agent:dev`, which must already be the new one.
+
 **Installed with npm,** once the core is updated:
 
 1. Install the new version, the one of the same commit as the core: `npm install --global @jbwittner/shepod-agent@<version>`.

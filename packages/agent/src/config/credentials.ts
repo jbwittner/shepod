@@ -53,7 +53,7 @@ function findFile(path: string): string | undefined {
   try {
     realPath = realpathSync(path);
   } catch {
-    // Missing, or out of reach for the agent, and so for its commands.
+    // Missing, or in a folder that the agent cannot open.
   }
   return realPath;
 }
