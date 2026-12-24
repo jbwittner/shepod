@@ -2,6 +2,7 @@ import { type AgentModel, log } from "@jbwittner/shepod-common";
 
 import type { DiskLock } from "../config/disk-lock.ts";
 import { describeError } from "../turns/describe-error.ts";
+import { waitAtMost } from "../turns/wait-at-most.ts";
 import { CodexAccount, type CodexAccountValue, listModels, readAccount } from "./codex-account.ts";
 import type { CodexLogin } from "./codex-login.ts";
 import { CodexLoginTracker, isSameLogin, isSameWorkspace } from "./codex-login-tracker.ts";
@@ -10,7 +11,6 @@ import { type CodexClient, CodexRequestError } from "./codex-rpc.ts";
 import { CodexMachineSettingsError } from "./codex-settings.ts";
 import { StartFailures } from "./start-failures.ts";
 import { StateLog } from "./state-log.ts";
-import { waitAtMost } from "./wait-at-most.ts";
 
 const MINUTE_MS = 60_000;
 

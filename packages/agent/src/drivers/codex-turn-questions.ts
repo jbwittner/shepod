@@ -2,13 +2,13 @@ import { type AgentEvent, log, QuestionOutcome } from "@jbwittner/shepod-common"
 
 import type { DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
+import { waitAtMost } from "../turns/wait-at-most.ts";
 import {
   answerText,
   type CodexQuestion,
   type CodexQuestionItem,
   unansweredText,
 } from "./codex-questions.ts";
-import { waitAtMost } from "./wait-at-most.ts";
 import { whenAborted } from "./when-aborted.ts";
 
 /** How long Codex may take, once the turn is over, to say whether it took the last reply. */

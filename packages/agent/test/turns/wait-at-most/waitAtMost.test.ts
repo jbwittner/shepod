@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { waitAtMost } from "../../../src/drivers/wait-at-most.ts";
+import { waitAtMost } from "../../../src/turns/wait-at-most.ts";
 import { outcomeOf, settle } from "../../helpers.ts";
 
 beforeEach(() => {

@@ -1,9 +1,9 @@
 import { log } from "@jbwittner/shepod-common";
 
-import { waitAtMost } from "../drivers/wait-at-most.ts";
 import type { AgentDriver } from "./agent-driver.ts";
 import { describeError } from "./describe-error.ts";
 import type { TurnRunner } from "./turn-runner.ts";
+import { waitAtMost } from "./wait-at-most.ts";
 
 /**
  * Stops the turns, then closes their driver, when the agent shuts down. Both are given up after this
