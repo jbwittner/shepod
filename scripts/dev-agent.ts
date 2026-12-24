@@ -1,5 +1,5 @@
-// Runs the agent from its sources with a home of its own, ~/.shepod-dev/<agent>, so that it never
-// sees your logins nor works in your files. Run by `pnpm dev` and `pnpm dev:agent`.
+// Runs the agent from its sources with a home of its own, ~/.shepod-dev/<agent>, so that it does not
+// pick up your logins nor work in your files by default: no sandbox. Run by `pnpm dev` and `dev:agent`.
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { constants as osConstants, homedir } from "node:os";
@@ -23,8 +23,15 @@ const AGENT_ARGUMENTS = [
   "src/main.ts",
 ];
 
-/** The signals that stop this script, and that it passes on to the agent. */
-const FORWARDED_SIGNALS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+/**
+ * The signal the agent is sent for each one that stops this script. A closed terminal gives SIGHUP,
+ * which Node's --watch does not pass on: it would leave the agent running alone.
+ */
+const FORWARDED_SIGNALS: readonly [received: NodeJS.Signals, sent: NodeJS.Signals][] = [
+  ["SIGINT", "SIGINT"],
+  ["SIGTERM", "SIGTERM"],
+  ["SIGHUP", "SIGTERM"],
+];
 
 /** Exit code when the agent's name cannot name its home, or when a signal ended the agent. */
 const EXIT_CODE_FAILED = 1;
@@ -53,9 +60,9 @@ const agent = spawn(process.execPath, AGENT_ARGUMENTS, {
   stdio: "inherit",
 });
 
-for (const signal of FORWARDED_SIGNALS) {
-  process.on(signal, () => {
-    agent.kill(signal);
+for (const [received, sent] of FORWARDED_SIGNALS) {
+  process.on(received, () => {
+    agent.kill(sent);
   });
 }
 
