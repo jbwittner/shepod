@@ -17,6 +17,7 @@
 - **No test, script or check ever starts Codex with the real `HOME`,** reads `~/.codex`, or uses a real login: only made-up tokens, in a temporary folder. The unit tests never start Codex.
 - **Stop and ask the owner** before a real `codex login`, a turn on their quota, or reading the lifetime of their token. The prototype's renewal scenario is never run again.
 - `@openai/codex` stays at 0.179.0, the version of the prototype. Code of `spikes/` is copied and adapted, never imported.
+- **A made-up token is never written as such in a file:** tests and scripts build it from pieces at run time, as `spikes/codex-app-server/login-file.ts` does. The CI scans the whole history for secrets, and a pushed branch is not rewritten.
 - No token, claim, login file, `turn/moderationMetadata` or content of a conversation in a log or an error. Only `exp` is read from the access token.
 - No environment variable of the agent can change where Codex sends its requests or its tokens. What the tests replace is an option of a constructor.
 - `PROTOCOL_VERSION` stays 5.
@@ -37,7 +38,7 @@ Not in the design, or different from it. All are the builder's calls.
 
 - **One owner of "may a turn start":** unconfirmed account, renewal, restart after a new login. A held turn stops at once when asked.
 - **A held turn waits 5 minutes at most,** then fails and says why.
-- **A renewal does not wait for ever for a quiet moment:** 10 minutes before the expiry it is asked even while turns run, and their interruptions wait for its end. The design only asks for it between turns.
+- **A renewal does not wait for ever for a quiet moment:** 10 minutes before the expiry it is asked even while turns run, and their interruptions wait for its end. The design only asks for it between turns. Tried on December 24 with made-up tokens and a fake login server, while the model answered, while a command ran, and still in progress at the next request: the turn ended well each time.
 - **`CODEX_HOME` is refused** on a Codex agent: `codex login` would follow it, and the agent would not.
 - **`~/.codex/config.toml` belongs to Shepod,** which writes it at each start. A file that it did not write is renamed `config.toml.before-shepod`.
 - **`item/tool/requestUserInput` is refused** like every request of Codex to its client: its feature is off, and `isSecret` only exists there.
@@ -84,7 +85,7 @@ Not in the design, or different from it. All are the builder's calls.
 - Produces:
   - `class CodexClient`: `request(method: string, params: unknown, timeoutMs?: number): Promise<unknown>`, `notify(method: string): void`, `onNotification(listener: (method: string, params: unknown) => void): void`. Every request **from** Codex is refused with a JSON-RPC error. `class CodexRequestError extends Error { code: number; method: string }`.
   - `type CodexProcess = { client: CodexClient; ended: Promise<void>; close(): Promise<void> }`. `close()` closes the input, waits `CODEX_EXIT_TIMEOUT_MS = 10_000`, then kills the group.
-  - `type StartCodex = (home: string) => Promise<CodexProcess>`; `createStartCodex(options: { environment: NodeJS.ProcessEnv; settings?: Record<string, string> }): StartCodex`. `settings` is added after the forced ones, for `check:codex` only; `main.ts` never gives it.
+  - `type StartCodex = (home: string) => Promise<CodexProcess>`; `createStartCodex(options: { environment: NodeJS.ProcessEnv; settings?: Record<string, string>; extraEnvironment?: Record<string, string> }): StartCodex`. The last two are for `check:codex` only, and `main.ts` never gives them: `settings` comes after the forced ones, `extraEnvironment` after the filter, for the address of a fake login server (`CODEX_REFRESH_TOKEN_URL_OVERRIDE`).
   - `codexEnvironment(environment, home)`: without any variable that starts with `CODEX_`, `OPENAI_`, `ANTHROPIC_`, `SHEPOD_` or `CLAUDE_CODE_`, and with this `HOME`. The proxy and certificate variables stay.
   - `codexArguments(settings?): string[]`, `writeCodexConfig(home: string): void`.
   - `fakeAppServer()` in `test/helpers.ts`: a `StartCodex` in memory, which replays a transcript or answers each method with a function, and records what it receives.
@@ -107,7 +108,7 @@ skills.bundled.enabled = false
 features.omit_skill_descriptions = false
 ```
 
-`features.sleep_tool` is **not** changed (owner's decision).
+`features.sleep_tool` is **not** changed (owner's decision). `openai_base_url` and the other addresses that Codex knows are not in this list: only `~/.codex/config.toml` could set them, and `writeCodexConfig` replaces it before each start of Codex.
 
 - [ ] **Step 1: Write the failing tests of the client:** an answer cut in several chunks; a text that holds U+2028 stays one line; a line that is not JSON is ignored, and logged once without its content; a refused request rejects with its code; a request without an answer rejects after its time; every pending request rejects when the process ends; `item/commandExecution/requestApproval` and `item/tool/requestUserInput` get an error.
 - [ ] **Step 2: Run them, see them fail, implement, see them pass.**
@@ -138,7 +139,7 @@ features.omit_skill_descriptions = false
   - each token cut at any place between two `push` never shows;
   - a token that the function gives only from the second `push` is masked from then on;
   - a JWT that nobody declared (`eyJ….eyJ….…`) is masked too, also cut between two `push`;
-  - the header that all JWTs share, alone, is not masked: `eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9` stays in a text;
+  - the header that all JWTs share, alone, is not masked: the base64url of `{"alg":"RS256","typ":"JWT"}` stays in a text;
   - a long text without a token, such as 10,000 letters of base64, comes out whole after `flush`, and what is held back never exceeds the longest token plus 16,384 characters.
 - [ ] **Step 4: Run them, see them fail, implement, see them pass.**
 - [ ] **Step 5: Run `pnpm check` and `check:questions`,** since Claude's redaction changed, then commit — `feat: hide the tokens of a login that changes`
@@ -152,6 +153,7 @@ The most delicate part of the plan. Everything that holds a turn is here, and no
 **Files:**
 
 - Create: `packages/agent/src/drivers/codex-session.ts`
+- Modify: `packages/common/src/agent-protocol/agent-messages.ts` (exports `type AgentModel = z.infer<typeof AgentModelSchema>`)
 - Test: `packages/agent/test/drivers/codex-session/{start,enter,missing,settled,close}.test.ts`
 
 **Interfaces:**
@@ -209,7 +211,7 @@ Times: `LOCK_RETRY_MS = 5_000`, `ACCOUNT_TIMEOUT_MS = 20_000`, `HOLD_TIMEOUT_MS 
   - the write fails: the renewal is not asked, and one error is logged;
   - the file did not change after the answer: logged, asked again after `RENEWAL_RETRY_MS`, never in a loop. A token that lives less than 30 minutes is not renewed more often than that;
   - the change of `auth.json` that it asked for does not restart Codex;
-  - `settled()` waits for a renewal in progress, 50 s at most, and otherwise resolves at once;
+  - `settled()` waits for a renewal in progress. With less than 5 minutes left, when Codex may be renewing by itself, it first asks for the renewal, then waits. 50 s at most in both cases; otherwise it resolves at once;
   - `close()` waits for `settled()`, then closes Codex, then frees the lock, in this order.
 - [ ] **Step 6: Run them, see them fail, implement, see them pass.**
 - [ ] **Step 7: Run `pnpm check`, then commit** — `feat: keep the ChatGPT session of a Codex agent alive`
@@ -220,14 +222,15 @@ Times: `LOCK_RETRY_MS = 5_000`, `ACCOUNT_TIMEOUT_MS = 20_000`, `HOLD_TIMEOUT_MS 
 
 **Files:**
 
-- Create: `packages/agent/src/drivers/{codex,codex-events,codex-threads}.ts`, `packages/agent/test/recordings/codex/` (copied from `spikes/codex-app-server/transcripts/`, already redacted)
+- Create: `packages/common/src/agent-protocol/provider-support.ts`, `packages/agent/src/drivers/{codex,codex-events,codex-threads}.ts`, `packages/agent/test/recordings/codex/` (copied from `spikes/codex-app-server/transcripts/`, already redacted)
 - Modify: `packages/agent/src/turns/agent-driver.ts`, `packages/agent/src/drivers/claude.ts`
-- Test: `packages/agent/test/drivers/codex/{runTurn,close}.test.ts`, `packages/agent/test/drivers/codex-events/receive.test.ts`, `packages/agent/test/drivers/codex-threads/{read,write}.test.ts`
+- Test: `packages/common/test/agent-protocol/provider-support/unsupportedSetting.test.ts`, `packages/agent/test/drivers/codex/{runTurn,close}.test.ts`, `packages/agent/test/drivers/codex-events/receive.test.ts`, `packages/agent/test/drivers/codex-threads/{read,write}.test.ts`
 
 **Interfaces:**
 
 - Consumes: `CodexSession`, `TokenRedactor`.
 - Produces:
+  - `unsupportedSetting(provider: AgentProviderValue, configuration: Pick<TurnConfiguration, "settings" | "soul" | "subagents" | "files">): string | undefined`: the first of `` `permissions: read-only` ``, `` `maxTurns` ``, `` `SOUL.md` ``, `the skills`, `the sub-agents`. Never one for `claude-code`.
   - `AgentDriver.close(): Promise<void>`, after which it runs no turn. Claude's does nothing.
   - `class CodexDriver implements AgentDriver { constructor(options: { session: CodexSession; home: string }) }`.
   - `class CodexThreads`: `read(conversationId)` and `write(conversationId, { threadId, instructionsDigest? })`, one file per conversation, `<home>/.shepod/codex/<conversationId>.json`, replaced by a rename.
@@ -243,10 +246,11 @@ At each turn: `enter`, `thread/resume` (with `excludeTurns: true`) or `thread/st
 - [ ] **Step 2: Run them, see them fail, implement, see them pass.**
 - [ ] **Step 3: Write the failing tests of the conversation:**
   - the second turn resumes the thread, also after a restart of the agent; `untrusted` names the exact folder both times;
-  - `hasHistory` without a known thread, or `no rollout found for thread id`: `context_lost`, then a new thread. Any other refusal of `thread/resume` fails the turn and keeps the thread;
+  - `hasHistory` without a known thread, or `no rollout found for thread id`: `context_lost`, then a new thread. A known thread is resumed even without `hasHistory`, as after a first turn that was stopped; if it is not found then, a new thread without `context_lost`. Any other refusal of `thread/resume` fails the turn and keeps the thread;
   - `AGENTS.md` of the folder is sent with `thread/inject_items`, as a `user` item cut at 40,000 characters; not again while it is the same, also after a restart; again when it changes, and in a new thread;
-  - an effort that `models()` does not list for this model fails the turn: `The model gpt-5.5 does not take the effort max.` A model that is not in the list is left to Codex, which refuses an unknown one;
-  - a model of another provider fails it too, before any request (`isModelOfAnother`).
+  - an effort that `models()` does not list for this model fails the turn: `The model gpt-6.3-astra does not take the effort max.` A model that is not in the list is left to Codex, which refuses an unknown one;
+  - a model of another provider fails it too, before any request (`isModelOfAnother`);
+  - a turn whose own `profile` is `read-only`, or has `maxTurns` or a `soul`, fails before any request, with `Codex agents cannot apply <setting> yet.` `ProfileStore` checks the configuration installed now, which may have changed while the turn waited.
 - [ ] **Step 4: Run them, see them fail, implement, see them pass.**
 - [ ] **Step 5: Write the failing tests of the ends:**
   - stop: `settled()`, `turn/interrupt`, `turn/completed`, `thread/backgroundTerminals/clean`, open tools closed as failed, then `stopped`. The interruption gets 6 s and the clean 3 s, within the runner's 10 s;
@@ -254,7 +258,7 @@ At each turn: `enter`, `thread/resume` (with `excludeTurns: true`) or `thread/st
   - the clean is refused: the turn fails with `A command of this turn may still run in the agent.` The same clean follows a normal end;
   - the runner gave the turn up: the next turn of this conversation waits for the end of the former one, 60 s at most, then fails and says so. Another conversation does not wait;
   - `unauthorized`: `ChatGPT refused the login of this agent: run "codex login --device-auth" in it.`, and `session.refused()` is called. Any other failure gives Codex's message, redacted;
-  - `error` with `willRetry: true`, then nothing for 120 s: `Codex lost the network.`, after an interruption. Any other event of the turn cancels this delay, and **an hour of silence without such an error ends nothing**;
+  - 120 s after the first `error` with `willRetry: true`: `Codex lost the network.`, after an interruption. Another such error does not start the delay again: test one every 10 s. Any other event of the turn cancels it, and **an hour of silence without such an error ends nothing**;
   - Codex ends: every turn in progress fails with `Codex stopped, turn lost.`, and the next turn works;
   - a token in the text, a tool's summary or an error is masked; the pass is always given back, whatever the end.
 - [ ] **Step 6: Run them, see them fail, implement, see them pass.**
@@ -275,7 +279,7 @@ At each turn: `enter`, `thread/resume` (with `excludeTurns: true`) or `thread/st
 - Consumes: a question of Codex is an `item/completed` of an `agentMessage` with `questions: { title: string; options: string[] | null }[]` and its `text`, without a delta.
 - Produces:
   - `ask(questions, signal, deliver?: (reply: QuestionReply) => Promise<void>)`, on the desk and on `DriverTurn`. With `deliver`, the desk reports `answered` only once it resolved, and `cancelled` if it rejects. Without it, as today. The core already turns `cancelled` into a refusal of the answer: neither it nor the contract changes.
-  - `readQuestions(item): Question[]` and `answerText(questions, reply): string`.
+  - `readQuestions(item): Question[]` and `answerText(item, reply): string`.
 
 - [ ] **Step 1: Write the failing tests of the desk:** the time stops when the answer arrives, and a second answer is ignored meanwhile; `deliver` resolves: `answered`; it rejects: `cancelled`, and the next question opens; the desk is closed during `deliver`: `cancelled`, once, whatever `deliver` gives later.
 - [ ] **Step 2: Run them, see them fail, implement, see them pass.** Claude's questions do not change: its tests stay as they are.
@@ -283,12 +287,13 @@ At each turn: `enter`, `thread/resume` (with `excludeTurns: true`) or `thread/st
   - `{ title: "Red or blue?", options: ["red", "blue"] }` gives one question with two choices, an empty `header` and `description`;
   - `options: null` gives a question without a choice;
   - more than 4 questions, more than 10 choices, or a text that the contract refuses: one question without a choice, whose text is the item's `text`, cut. `QuestionSchema` accepts every result;
-  - the answers are `Red or blue?: red`, one line per question, or the user's own words.
+  - the answers are `Red or blue?: red`, one line per question, or the user's own words. `answerText` takes the labels of the **original** item, not those shown, which may be cut or masked.
 - [ ] **Step 4: Run them, see them fail, implement, see them pass.**
 - [ ] **Step 5: Write the failing tests of the turn:**
   - the answer is sent with `turn/steer` and `expectedTurnId`; text and tools that come while the question is open are given at once;
   - `turn/steer` refused, or the turn completed first: the question closes as `cancelled`, and the turn ends as Codex said;
   - end of the wait: `timed_out`, then `turn/steer` with `Nobody answered. Decide by yourself, and say what you chose.` Its refusal changes nothing;
+  - a token in a title, a choice or the text of a question is masked before `ask`, which does not pass through the events of `runTurn`;
   - a second question while one is open: its text is in the conversation at once, and its card opens when the first closes;
   - time `0`: the text of the question is in the conversation, and the same `turn/steer` leaves at once.
 - [ ] **Step 6: Run them, see them fail, implement, see them pass.**
@@ -300,15 +305,15 @@ At each turn: `enter`, `thread/resume` (with `excludeTurns: true`) or `thread/st
 
 **Files:**
 
-- Create: `packages/common/src/agent-protocol/provider-support.ts`, `examples/agents-config/profiles/codex-developer/profile.yaml`
-- Modify: `packages/core/src/agents/{agent-turns,registry}.ts`, `packages/agent/src/profile/profile-store.ts`, `packages/agent/src/core-connection/connection.ts`, `examples/agents-config/{shepod.yaml,README.md}`, `docs/profiles.md`
-- Test: `packages/common/test/agent-protocol/provider-support/unsupportedSetting.test.ts`, `packages/core/test/agents/agent-turns/configurationOf.test.ts`, `packages/core/test/agents/registry/accept.test.ts`, `packages/agent/test/profile/profile-store/prepare.test.ts`, `packages/agent/test/core-connection/connection/announce.test.ts`
+- Create: `examples/agents-config/profiles/codex-developer/profile.yaml`
+- Modify: `packages/core/src/agents/{agent-turns,registry}.ts`, `packages/agent/src/profile/profile-store.ts`, `packages/agent/src/core-connection/connection.ts`, `packages/agent/src/main.ts`, `examples/agents-config/{shepod.yaml,README.md}`, `docs/profiles.md`
+- Test: `packages/core/test/agents/agent-turns/configurationOf.test.ts`, `packages/core/test/agents/registry/accept.test.ts`, `packages/agent/test/profile/profile-store/prepare.test.ts`, `packages/agent/test/core-connection/connection/announce.test.ts` (in place of `announceMissing.test.ts`)
 
 **Interfaces:**
 
+- Consumes: `unsupportedSetting` (Task 5), `CodexSession.models()` (Task 4).
 - Produces:
-  - `unsupportedSetting(provider: AgentProviderValue, configuration: Pick<TurnConfiguration, "settings" | "soul" | "subagents" | "files">): string | undefined`: the first of `` `permissions: read-only` ``, `` `maxTurns` ``, `` `SOUL.md` ``, `the skills`, `the sub-agents`. Never one for `claude-code`.
-  - The core and the agent both say: `Codex agents cannot apply <setting> yet.`
+  - The core says the same words as the driver: `Codex agents cannot apply <setting> yet.`
   - `new ProfileStore(home, writeSubagents, provider)`: `prepare()` throws these words, so that the turn fails and `/readyz` stays at 200.
   - `CoreConnection.announce(missing: string[], models: AgentModel[] | undefined)` replaces `announceMissing`. It also sends the models again after each welcome.
 
@@ -362,7 +367,7 @@ At each turn: `enter`, `thread/resume` (with `excludeTurns: true`) or `thread/st
 | `SHEPOD_CLAUDE_OAUTH_TOKEN` set                     | `variable SHEPOD_CLAUDE_OAUTH_TOKEN to remove: another provider's credential`        |
 | `<home>/.claude/.credentials.json` exists           | `file ~/.claude/.credentials.json to remove: a Claude Code login`; gone once deleted |
 | `CODEX_HOME` set                                    | `variable CODEX_HOME to remove: the login must stay in ~/.codex`                     |
-| `SHEPOD_MODEL=claude-opus-5-6`, or missing          | `variable SHEPOD_MODEL: a full name, such as gpt-5.5`                                |
+| `SHEPOD_MODEL=claude-opus-5-6`, or missing          | `variable SHEPOD_MODEL: a full name, such as gpt-6.3-astra`                          |
 
 - [ ] **Step 2: Run them, see them fail, implement, see them pass.** The results for `claude-code` do not change.
 - [ ] **Step 3: Wire `main.ts`:** the provider chooses the driver; without one, a driver whose `runTurn` throws, since the runner refuses the turns before. The session starts after the HTTP API. At shutdown: `connection.stop()`, `runner.stopAll()`, `driver.close()`, `app.close()`. `SHUTDOWN_TIMEOUT_MS = 75_000`, more than the 50 s of a renewal, the 10 s of the runner and the 10 s of Codex; an agent without a renewal in progress stops as fast as today.
@@ -402,18 +407,18 @@ At each turn: `enter`, `thread/resume` (with `excludeTurns: true`) or `thread/st
 }
 ```
 
-The model's requests go to a provider of the test with `requires_openai_auth = true`; with `false`, `account/read` answers `null`. Both addresses come from the `settings` of `createStartCodex`.
+The model's requests go to a provider of the test with `requires_openai_auth = true`; with `false`, `account/read` answers `null`. Both addresses come from the `settings` of `createStartCodex`. **Every case also sets `CODEX_REFRESH_TOKEN_URL_OVERRIDE` to a local address,** so that no made-up token ever reaches OpenAI.
 
 - [ ] **Step 1: Write `check:codex`,** which runs the real driver with the real Codex, in a temporary home, and prints one line per case. Independent cases run at the same time; the whole takes about a minute:
   - a turn with a command, then its resume after a restart of Codex; a stop that leaves no process behind;
   - a question answered with `turn/steer`, and one whose time ends: the fake model receives both texts;
-  - in an `untrusted` folder whose `.codex/config.toml` has an MCP server that writes a file: no file, and its `AGENTS.md` reaches the model once;
+  - in an `untrusted` folder whose `.codex/config.toml` has an MCP server that writes a file: no file, and its `AGENTS.md` reaches the model once, also after a restart of Codex and a resume;
   - none of the removed variables is in the environment of a command;
   - the made-up tokens appear in no event nor log;
   - the agent killed with SIGKILL leaves no Codex behind after 30 s;
-  - a renewal asked while a turn runs, against a fake login server: the turn ends well. If it does not, stop: the 10-minute rule of Task 4 must be decided again with the owner.
+  - a renewal asked while the model answers, while a command runs, and still in progress at the next request: the turn ends well, `auth.json` changed, and the next request that follows the renewal carries the new token.
 - [ ] **Step 2: Run it:** exit code 0. Break one forced setting on purpose, see it fail, and put it back.
-- [ ] **Step 3: Run the whole path** with the images of this branch, a throwaway Compose project on ports of its own, never the owner's `shepod` project. The agent's image extends ours with the fake servers of `check-codex`; since no variable can redirect Codex, `dist/main.js` is edited in this image only, to give their addresses as `settings`:
+- [ ] **Step 3: Run the whole path** with the images of this branch, a throwaway Compose project on ports of its own, never the owner's `shepod` project. The agent's image extends ours with the fake servers of `check-codex`; since no variable can redirect Codex, `dist/main.js` is edited in this image only, to give their addresses as `settings` and `extraEnvironment`:
 
 | Case                                                   | Expected                                                                    |
 | ------------------------------------------------------ | --------------------------------------------------------------------------- |
