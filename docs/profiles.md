@@ -51,7 +51,7 @@ The "Configuration" page has two tabs:
 The only file with a fixed place. It gives each agent its folders:
 
 ```yaml
-version: 1
+version: 2
 agents:
   demo:
     profile: profiles/developer
@@ -77,25 +77,29 @@ agents:
 
 ```yaml
 description: Compares options and cites its sources
-provider: claude
-model: claude-sonnet-5-6
 effort: medium
 maxTurns: 60
 permissions: read-only
 ```
 
-| Setting       | Values                                     | Default  |
-| ------------- | ------------------------------------------ | -------- |
-| `provider`    | `claude`                                   | required |
-| `model`       | a full name, never an alias such as `opus` | required |
-| `effort`      | `low`, `medium`, `high`, `xhigh`, `max`    | required |
-| `description` | shown on the agent's card, 200 characters  | none     |
-| `maxTurns`    | steps for one message, from 1 to 1,000     | no limit |
-| `permissions` | `all`, or `read-only`                      | `all`    |
+| Setting       | Values                                    | Default  |
+| ------------- | ----------------------------------------- | -------- |
+| `effort`      | `low`, `medium`, `high`, `xhigh`, `max`   | required |
+| `description` | shown on the agent's card, 200 characters | none     |
+| `maxTurns`    | steps for one message, from 1 to 1,000    | no limit |
+| `permissions` | `all`, or `read-only`                     | `all`    |
 
 **`read-only`** means files and the web, nothing else: no command, no written file, not even through a sub-agent or a skill. A skill that runs a script does not work with it.
 
-**`model` is a default.** The message bar can choose another one for a conversation, from the next message; choosing "(profile)" follows the profile again. The effort, the permissions and the sub-agents' own models stay those of the profile.
+### The model
+
+A profile names no model, and no provider. Both belong to the agent: its [`SHEPOD_PROVIDER` and `SHEPOD_MODEL`](configuration.md#provider-and-model) variables.
+
+- **The default** is `SHEPOD_MODEL`.
+- **The message bar** can choose another model for a conversation, from the next message; its first choice follows the default again.
+- **A sub-agent** may name its own `model`. One of another provider, such as a `gpt-…` model for a `claude-code` agent, is refused: the agent takes no message. Without `model`, it uses the conversation's one.
+
+The effort and the permissions stay those of the profile.
 
 ### A sub-agent
 
@@ -126,6 +130,32 @@ Follow Conventional Commits: `<type>: <what changes for the user>`.
 ```
 
 Claude chooses a skill from its `description`: **say when to use it**, not what it contains.
+
+## In your editor
+
+The first line of each YAML file of the example names its [JSON Schema](../schemas/). Keep it: an editor that reads it, such as VS Code with the YAML extension, completes the settings and marks an unknown one or a wrong value before you commit.
+
+**The core remains the only judge.** A file without any mark can still be refused: the schemas see neither a missing folder, nor a path that leaves the repository, nor the number of agents, nor the headers of the skills and sub-agents. The "Configuration" page says why.
+
+## From version 1
+
+Version 1 named the provider and the model in each `profile.yaml`. The core now reads version 2 only:
+
+1. Give each agent its [`SHEPOD_PROVIDER` and `SHEPOD_MODEL`](configuration.md#provider-and-model) variables, then remove `provider` and `model` from every `profile.yaml`.
+2. Write `version: 2` in `shepod.yaml`.
+3. For [your editor](#in-your-editor), add this first line to `shepod.yaml`:
+
+   ```yaml
+   # yaml-language-server: $schema=https://raw.githubusercontent.com/jbwittner/shepod/main/schemas/shepod.v2.schema.json
+   ```
+
+   and this one to every `profile.yaml`:
+
+   ```yaml
+   # yaml-language-server: $schema=https://raw.githubusercontent.com/jbwittner/shepod/main/schemas/profile.v2.schema.json
+   ```
+
+Update Shepod itself [in this order](installation.md#update-to-the-provider-of-an-agent): the core, the agents, then this repository.
 
 ## When something is wrong
 

@@ -19,6 +19,10 @@ import {
   treeOf,
 } from "../../helpers.ts";
 
+/** What the user reads for a repository of version 1. */
+const OLD_VERSION_ERROR =
+  "`shepod.yaml` is in version 1: move `provider` and `model` to the variables of each agent, then write `version: 2`";
+
 /** The agents of a repository that holds these files. */
 async function agentsOf(files: Record<string, TestFile>): Promise<AgentConfiguration[]> {
   const configuration = await readConfiguration(treeOf({ ...BASE_PROFILE, ...files }), COMMIT);
@@ -29,7 +33,7 @@ async function agentsOf(files: Record<string, TestFile>): Promise<AgentConfigura
 /** What the agent "demo" receives, whose entry in shepod.yaml is this one; throws its error. */
 async function contentOf(entry: string, files: Record<string, TestFile>): Promise<AgentContent> {
   const [agent] = await agentsOf({
-    "shepod.yaml": `version: 1\nagents:\n  demo: ${entry}\n`,
+    "shepod.yaml": `version: 2\nagents:\n  demo: ${entry}\n`,
     ...files,
   });
   if (agent?.result.kind !== "ready") {
@@ -97,7 +101,7 @@ describe("readConfiguration", () => {
   it("gives each agent its profile and its skills, and nothing of the others", async () => {
     const agents = await agentsOf({
       "shepod.yaml": [
-        "version: 1",
+        "version: 2",
         "agents:",
         "  dev: { profile: profiles/dev, skills: [skills/java] }",
         "  po: { profile: base, skills: [skills/stories] }",
@@ -137,15 +141,8 @@ describe("readConfiguration", () => {
             folder: "skills/java/migrations",
           },
         ],
-        subagents: [{ name: "reviewer", description: "Reviews" }],
+        subagents: [{ name: "reviewer", description: "Reviews", instructions: "Review." }],
         files: [
-          {
-            path: "agents/reviewer.md",
-            content: Buffer.from(
-              "---\nname: reviewer\ndescription: Reviews\n---\nReview.",
-            ).toString("base64"),
-            isExecutable: false,
-          },
           {
             path: "skills/notes/SKILL.md",
             content: Buffer.from(skillDocument("notes")).toString("base64"),
@@ -207,7 +204,7 @@ describe("readConfiguration", () => {
   it("lists the skills, and lets no wrong one that is unused stop an agent", async () => {
     const files = {
       ...BASE_PROFILE,
-      "shepod.yaml": "version: 1\nagents:\n  demo: { profile: base, skills: [skills/java] }\n",
+      "shepod.yaml": "version: 2\nagents:\n  demo: { profile: base, skills: [skills/java] }\n",
       "skills/java/SKILL.md": skillDocument("java"),
       "skills/wrong/SKILL.md": "Nothing",
     };
@@ -241,14 +238,48 @@ describe("readConfiguration", () => {
   });
 
   it.each([
+    ["provider: claude\n", "`provider` is now the variable `SHEPOD_PROVIDER` of the agent"],
+    ["model: claude-opus-5-6\n", "`model` is now the variable `SHEPOD_MODEL` of the agent"],
+    ["model:\n", "`model` is now the variable `SHEPOD_MODEL` of the agent"],
+    [
+      "model: x\nprovider: claude\n",
+      "`provider` is now the variable `SHEPOD_PROVIDER` of the agent",
+    ],
+    ["modle: x\nmodel: x\n", "`model` is now the variable `SHEPOD_MODEL` of the agent"],
+  ])("refuses the agents of a profile that holds %j, and only them", async (settings, error) => {
+    const agents = await agentsOf({
+      "shepod.yaml": [
+        "version: 2",
+        "agents:",
+        "  dev: { profile: profiles/developer }",
+        "  demo: { profile: base }",
+      ].join("\n"),
+      "base/profile.yaml": "effort: high\n",
+      "profiles/developer/profile.yaml": `effort: high\n${settings}`,
+    });
+
+    expect(agents.map(({ name, result }) => [name, result.kind])).toEqual([
+      ["dev", "refused"],
+      ["demo", "ready"],
+    ]);
+    expect(agents[0]?.result).toEqual({
+      kind: "refused",
+      message: `\`profiles/developer/profile.yaml\`: ${error}`,
+    });
+  });
+
+  it.each([
     [{}, "`shepod.yaml` is missing"],
     [{ "shepod.yaml": { link: "x" } }, "`shepod.yaml` is a symbolic link, which is not supported"],
-    [{ "shepod.yaml": "version: 2\nagents: {}\n" }, "`shepod.yaml`: `version` must be 1"],
+    [{ "shepod.yaml": "version: 3\nagents: {}\n" }, "`shepod.yaml`: `version` must be 2"],
+    [{ "shepod.yaml": "version: 3\nagent: {}\n" }, "`shepod.yaml`: `version` must be 2"],
+    [{ "shepod.yaml": "version: 1\nagents: {}\n" }, OLD_VERSION_ERROR],
+    [{ "shepod.yaml": "version: 1\nagent: {}\n" }, OLD_VERSION_ERROR],
     [{ "shepod.yaml": "agents: {}\n" }, "`shepod.yaml`: `version` is missing"],
-    [{ "shepod.yaml": "version: 1\n" }, "`shepod.yaml`: `agents` is missing"],
+    [{ "shepod.yaml": "version: 2\n" }, "`shepod.yaml`: `agents` is missing"],
     [{ "shepod.yaml": "a: [" }, "`shepod.yaml`: invalid YAML at line 1"],
     [
-      { "shepod.yaml": "version: 1\nagents: {}\nagent: {}\n" },
+      { "shepod.yaml": "version: 2\nagents: {}\nagent: {}\n" },
       "`shepod.yaml`: unknown setting `agent`",
     ],
   ])("refuses the whole version for %j", async (files, error) => {
@@ -265,7 +296,7 @@ describe("readConfiguration", () => {
     ["", {}, "`shepod.yaml`: `agents.demo` holds no settings"],
     ["{}", {}, "`shepod.yaml`: `agents.demo.profile` is missing"],
     ["{ skills: [s] }", {}, "`shepod.yaml`: `agents.demo.profile` is missing"],
-    ["{ profile: p }", { "p/profile.yaml": "" }, "`p/profile.yaml`: `provider` is missing"],
+    ["{ profile: p }", { "p/profile.yaml": "" }, "`p/profile.yaml`: `effort` is missing"],
     ["{ profile: ../x }", {}, "`shepod.yaml`: `agents.demo.profile` leaves the repository"],
     ["{ profile: /x }", {}, "`shepod.yaml`: `agents.demo.profile` leaves the repository"],
     [
@@ -344,7 +375,7 @@ describe("readConfiguration", () => {
     "refuses only the agent whose entry is %s, with %j",
     async (entry, files, message) => {
       const agents = await agentsOf({
-        "shepod.yaml": `version: 1\nagents:\n  demo: ${entry}\n  other: { profile: base }\n`,
+        "shepod.yaml": `version: 2\nagents:\n  demo: ${entry}\n  other: { profile: base }\n`,
         ...files,
       });
 
@@ -402,9 +433,22 @@ describe("readConfiguration", () => {
     );
   });
 
+  it("bounds the size of the sub-agents once read, which an alias makes larger than their files", async () => {
+    const list = `[&tool ${"x".repeat(10_000)}${", *tool".repeat(60)}]`;
+    const header = `description: d\ntools: ${list}\n---\n`;
+
+    await expect(
+      contentOf("{ profile: p }", {
+        "p/profile.yaml": PROFILE_TEXT,
+        "p/agents/a.md": `---\nname: a\n${header}`,
+        "p/agents/b.md": `---\nname: b\n${header}`,
+      }),
+    ).rejects.toThrow("`p/agents/b.md`: the sub-agents hold more than 1 MiB");
+  });
+
   it("ignores what no agent uses, even a link", async () => {
     const agents = await agentsOf({
-      "shepod.yaml": "version: 1\nagents: { demo: { profile: base, skills: [s] } }",
+      "shepod.yaml": "version: 2\nagents: { demo: { profile: base, skills: [s] } }",
       "s/SKILL.md": skillDocument("s"),
       "other/link": { link: "x" },
       vendor: { submodule: true },
@@ -414,7 +458,7 @@ describe("readConfiguration", () => {
   });
 
   it("rejects when the repository can no longer be read, which is no fault of an agent", async () => {
-    const tree = treeOf({ "shepod.yaml": "version: 1\nagents: {}" });
+    const tree = treeOf({ "shepod.yaml": "version: 2\nagents: {}" });
     const broken = { files: tree.files, read: () => Promise.reject(new Error("gone")) };
 
     await expect(readConfiguration(broken, COMMIT)).rejects.toThrow("gone");
@@ -423,7 +467,7 @@ describe("readConfiguration", () => {
   it("reads each content once, and all those of an agent together: each read starts a program", async () => {
     const tree = treeOf({
       "shepod.yaml": [
-        "version: 1",
+        "version: 2",
         "agents:",
         "  one: { profile: p, skills: [skills] }",
         "  two: { profile: p, skills: [skills] }",

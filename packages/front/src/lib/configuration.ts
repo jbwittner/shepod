@@ -165,14 +165,12 @@ export function configurationWarning(
 
 /** The settings of an agent in words, a limit that is not set included. */
 export function describeSettings(settings: AgentProfile["settings"]): SettingLine[] {
-  const { provider, model, effort, maxTurns, permissions } = settings;
+  const { effort, maxTurns, permissions } = settings;
   let steps = "no limit";
   if (maxTurns !== undefined) {
     steps = `${COUNT_FORMAT.format(maxTurns)} at most`;
   }
   return [
-    { label: "Provider", value: provider },
-    { label: "Model", value: model },
     { label: "Effort", value: effort },
     { label: "Steps per message", value: steps },
     { label: "Permissions", value: permissions },

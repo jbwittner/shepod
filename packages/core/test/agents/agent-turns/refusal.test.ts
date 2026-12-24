@@ -2,7 +2,7 @@ import {
   API_ERROR_MESSAGE_MAX_LENGTH,
   MISSING_ITEM_MAX_LENGTH,
   MISSING_ITEMS_MAX,
-  PROFILES_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
@@ -13,6 +13,7 @@ import {
   agentTokens,
   configurationUnderTest,
   defaultConfiguration,
+  profileWithSubagent,
   turnsUnderTest,
 } from "../../helpers.ts";
 
@@ -44,11 +45,11 @@ describe("AgentTurns.refusal", () => {
     });
   });
 
-  it("refuses an agent that is not ready, naming what it misses", () => {
+  it("refuses an agent that is not ready, naming what to correct", () => {
     const { turns } = turnsUnderTest({ missing: ["SHEPOD_CLAUDE_OAUTH_TOKEN", "HOME"] });
     expect(turns.refusal("demo")).toEqual({
       code: "agent_not_ready",
-      message: 'The agent "demo" is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN, HOME.',
+      message: 'The agent "demo" is not ready, to correct: SHEPOD_CLAUDE_OAUTH_TOKEN, HOME.',
     });
   });
 
@@ -62,14 +63,26 @@ describe("AgentTurns.refusal", () => {
     });
   });
 
-  it("refuses an agent that would ignore its profile, only when there is a repository", async () => {
-    const connection = { protocolVersion: PROFILES_PROTOCOL_VERSION - 1 };
+  it("refuses an agent whose sub-agent uses the model of another provider", async () => {
+    const files = profileWithSubagent("model: gpt-5.5");
+    const { service } = configurationUnderTest("{ demo: { profile: p } }", files);
+    await service.check();
+    const { turns } = turnsUnderTest({}, service);
+    expect(turns.refusal("demo")).toEqual({
+      code: "agent_not_configured",
+      message:
+        'The agent "demo" cannot be used: The sub-agent `code-reviewer` uses the model `gpt-5.5`, which claude-code does not have.',
+    });
+  });
+
+  it("refuses an agent of the previous version, with and without a repository", async () => {
+    const connection = { protocolVersion: PROTOCOL_VERSION - 1 };
     const { service } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
-    expect(turnsUnderTest(connection).turns.refusal("demo")).toBeUndefined();
-    expect(turnsUnderTest(connection, service).turns.refusal("demo")?.code).toBe(
-      "agent_needs_update",
-    );
+    for (const configuration of [defaultConfiguration(), service]) {
+      const { turns } = turnsUnderTest(connection, configuration);
+      expect(turns.refusal("demo")?.code).toBe("agent_needs_update");
+    }
   });
 
   it("cuts a message that names too much to fit an API error", () => {

@@ -1,11 +1,13 @@
 import { z } from "zod";
 
+import { AGENT_MODELS_MAX } from "../agent-protocol/agent-messages.ts";
 import {
   AgentNameSchema,
   MissingItemsSchema,
   VERSION_MAX_LENGTH,
 } from "../agent-protocol/hello.ts";
 import { ModelNameSchema, PROFILE_DESCRIPTION_MAX_LENGTH } from "../agent-protocol/profile.ts";
+import { AgentProviderSchema } from "../agent-protocol/provider.ts";
 import { FailureMessageSchema } from "../agent-protocol/turns.ts";
 
 /** Most agents the list may hold. */
@@ -28,8 +30,12 @@ export const AgentSummarySchema = z.strictObject({
   missing: MissingItemsSchema.optional(),
   /** What the agent is for, from its profile. */
   description: z.string().max(PROFILE_DESCRIPTION_MAX_LENGTH).optional(),
-  /** The model its profile chooses. */
+  /** Whose agent runs its turns, as it announced it last; absent if it never did since startup. */
+  provider: AgentProviderSchema.optional(),
+  /** Its default model, announced with its provider. */
   model: ModelNameSchema.optional(),
+  /** The models it offers for a message, by full name; empty without a known provider. */
+  models: z.array(ModelNameSchema).max(AGENT_MODELS_MAX),
   /** Why the configuration repository keeps this agent from taking a message. */
   configurationError: FailureMessageSchema.optional(),
 });

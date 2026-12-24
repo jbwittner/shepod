@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 
 import {
+  AgentProviderEnv,
   type AgentSettings,
   API_ERROR_MESSAGE_MAX_LENGTH,
   CONFIGURED_AGENTS_MAX,
@@ -15,6 +16,7 @@ import {
   ProfileSettingsSchema,
   SKILL_FOLDERS_MAX,
   SOUL_MAX_LENGTH,
+  type Subagent,
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
@@ -42,7 +44,22 @@ const SOUL_FILE_NAME = "SOUL.md";
 const SUBAGENT_EXTENSION = ".md";
 
 /** The version of shepod.yaml that this core reads. */
-const ROOT_FILE_VERSION = 1;
+const ROOT_FILE_VERSION = 2;
+
+/** The version whose profiles still named the provider and the model. */
+const PREVIOUS_ROOT_FILE_VERSION = 1;
+
+/** What the user does with a repository of the previous version. */
+const PREVIOUS_VERSION_MESSAGE = `\`${ROOT_FILE_NAME}\` is in version ${PREVIOUS_ROOT_FILE_VERSION}: move \`provider\` and \`model\` to the variables of each agent, then write \`version: ${ROOT_FILE_VERSION}\``;
+
+/** A setting of a profile that is now a variable of the agent. */
+type MovedSetting = { setting: string; variable: string };
+
+/** The settings of a profile that are now variables of the agent, in the order an error names them. */
+const MOVED_SETTINGS: MovedSetting[] = [
+  { setting: "provider", variable: AgentProviderEnv.provider },
+  { setting: "model", variable: AgentProviderEnv.model },
+];
 
 /** The root of the repository, as normalize() writes it. */
 const ROOT_FOLDER = ".";
@@ -56,14 +73,20 @@ const REPLACED_CHARACTERS = /[^a-z0-9_-]/gi;
 /** The start of a path that leaves the folder it is relative to. */
 const PARENT_FOLDER = "..";
 
+/** A shepod.yaml of the previous version, whatever else it holds. */
+const PreviousRootFileSchema = z.object({ version: z.literal(PREVIOUS_ROOT_FILE_VERSION) });
+
+/** The version of shepod.yaml alone: it is read first, since it says what the rest may hold. */
+const RootVersionSchema = z.object({ version: z.literal(ROOT_FILE_VERSION) });
+
 /** shepod.yaml, whose agents are checked one by one: a wrong entry only concerns its own. */
-const RootFileSchema = z.strictObject({
+export const RootFileSchema = z.strictObject({
   version: z.literal(ROOT_FILE_VERSION),
   agents: z.record(z.string(), z.unknown()),
 });
 
 /** The entry of an agent in shepod.yaml. */
-const AgentEntrySchema = z.strictObject({
+export const AgentEntrySchema = z.strictObject({
   profile: z.string().min(1).max(PROFILE_PATH_MAX_LENGTH),
   skills: z
     .array(z.string().min(1).max(PROFILE_PATH_MAX_LENGTH))
@@ -155,7 +178,9 @@ async function readRootFile(tree: RepositoryTree): Promise<[string, unknown][]> 
     throw new ConfigurationError(`\`${ROOT_FILE_NAME}\` is missing`);
   }
   const text = await readFileText(tree, file);
-  const root = checkSettings(ROOT_FILE_NAME, RootFileSchema, readYaml(ROOT_FILE_NAME, text));
+  const value = readYaml(ROOT_FILE_NAME, text);
+  checkVersion(value);
+  const root = checkSettings(ROOT_FILE_NAME, RootFileSchema, value);
   const entries = Object.entries(root.agents);
   if (entries.length > CONFIGURED_AGENTS_MAX) {
     throw new ConfigurationError(
@@ -163,6 +188,15 @@ async function readRootFile(tree: RepositoryTree): Promise<[string, unknown][]> 
     );
   }
   return entries;
+}
+
+/** Throws ConfigurationError when shepod.yaml is not in the version that this core reads. */
+function checkVersion(value: unknown): void {
+  const isPreviousVersion = PreviousRootFileSchema.safeParse(value).success;
+  if (isPreviousVersion) {
+    throw new ConfigurationError(PREVIOUS_VERSION_MESSAGE);
+  }
+  checkSettings(ROOT_FILE_NAME, RootVersionSchema, value);
 }
 
 /** One agent of shepod.yaml, with its content or what is wrong with it. */
@@ -320,16 +354,17 @@ async function readContent(tree: KnownTree, files: AgentFiles): Promise<AgentCon
     content.soul = soul;
   }
   const subagentPaths = new Map<string, string>();
+  let subagentsSize = 0;
   for (const file of files.subagents) {
     const text = await readFileText(tree, file);
-    const { name, description, document } = readSubagent(file.path, text);
-    claimName(subagentPaths, name, file.path, "sub-agent");
-    content.subagents.push({ name, description });
-    content.files.push({
-      path: posix.join(ProfileFolder.subagents, `${name}${SUBAGENT_EXTENSION}`),
-      content: Buffer.from(document).toString("base64"),
-      isExecutable: false,
-    });
+    const subagent = readSubagent(file.path, text);
+    claimName(subagentPaths, subagent.name, file.path, "sub-agent");
+    subagentsSize += sizeOf(subagent);
+    // Checked again: a header that repeats a value by its alias is much larger once read.
+    if (subagentsSize > PROFILE_BYTES_MAX) {
+      throw new ConfigurationError(`\`${file.path}\`: the sub-agents hold more than 1 MiB`);
+    }
+    content.subagents.push(subagent);
   }
   const skillFolders = new Map<string, string>();
   for (const skillFiles of files.skills) {
@@ -347,11 +382,30 @@ async function readContent(tree: KnownTree, files: AgentFiles): Promise<AgentCon
   return content;
 }
 
+/** The size of a sub-agent as it is sent, in bytes, without the escapes of its instructions. */
+function sizeOf({ instructions, ...settings }: Subagent): number {
+  return Buffer.byteLength(JSON.stringify(settings)) + Buffer.byteLength(instructions);
+}
+
 /** The settings of a profile.yaml; throws ConfigurationError when one is missing or wrong. */
 async function readSettings(tree: RepositoryTree, file: TreeFile): Promise<AgentSettings> {
   // An empty file has no value: the first missing setting is then named.
   const value = readYaml(file.path, await readFileText(tree, file)) ?? {};
+  checkMovedSettings(file.path, value);
   return checkSettings(file.path, ProfileSettingsSchema, value);
+}
+
+/** Throws ConfigurationError for a setting that is now a variable of the agent, to say where it goes. */
+function checkMovedSettings(path: string, value: unknown): void {
+  const isGroup = typeof value === "object" && value !== null;
+  if (isGroup) {
+    const moved = MOVED_SETTINGS.find(({ setting }) => Object.hasOwn(value, setting));
+    if (moved !== undefined) {
+      throw new ConfigurationError(
+        `\`${path}\`: \`${moved.setting}\` is now the variable \`${moved.variable}\` of the agent`,
+      );
+    }
+  }
 }
 
 /** The text of a SOUL.md; undefined when there is none or when it is blank. */

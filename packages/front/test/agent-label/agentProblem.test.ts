@@ -1,17 +1,28 @@
+import type { AgentSummary } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { agentProblem } from "../../src/lib/agent-label.ts";
 
-const READY = { name: "demo", state: "online", agentVersion: "1.2.0", missing: [] } as const;
+const READY: AgentSummary = {
+  name: "demo",
+  state: "online",
+  models: [],
+  agentVersion: "1.2.0",
+  missing: [],
+};
 
 describe("agentProblem", () => {
   it("is undefined for an agent that can take a message", () => {
     expect(agentProblem({ ...READY, missing: [] })).toBeUndefined();
-    expect(agentProblem({ name: "demo", state: "online", needsUpdate: false })).toBeUndefined();
+    expect(
+      agentProblem({ name: "demo", state: "online", models: [], needsUpdate: false }),
+    ).toBeUndefined();
   });
 
   it("says that the agent is offline", () => {
-    expect(agentProblem({ name: "demo", state: "offline" })).toBe("This agent is offline.");
+    expect(agentProblem({ name: "demo", state: "offline", models: [] })).toBe(
+      "This agent is offline.",
+    );
   });
 
   it("says that the agent needs updating", () => {
@@ -20,9 +31,9 @@ describe("agentProblem", () => {
     );
   });
 
-  it("names what an agent that is not ready misses", () => {
+  it("names what to correct on an agent that is not ready", () => {
     expect(agentProblem({ ...READY, missing: ["SHEPOD_CLAUDE_OAUTH_TOKEN", "HOME"] })).toBe(
-      "This agent is not ready, it misses: SHEPOD_CLAUDE_OAUTH_TOKEN, HOME.",
+      "This agent is not ready, to correct: SHEPOD_CLAUDE_OAUTH_TOKEN, HOME.",
     );
   });
 
@@ -31,7 +42,7 @@ describe("agentProblem", () => {
     expect(agentProblem({ ...READY, missing: [], configurationError })).toBe(
       "This agent cannot be used: `p/profile.yaml` is missing",
     );
-    expect(agentProblem({ name: "demo", state: "offline", configurationError })).toBe(
+    expect(agentProblem({ name: "demo", state: "offline", models: [], configurationError })).toBe(
       "This agent is offline.",
     );
   });

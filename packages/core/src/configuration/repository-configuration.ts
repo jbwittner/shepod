@@ -5,6 +5,7 @@ import {
   PROFILE_FILES_MAX,
   ProfileFileSchema,
   SOUL_MAX_LENGTH,
+  SubagentSchema,
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
@@ -21,7 +22,9 @@ const AgentContentSchema = z.strictObject({
   skills: z.array(
     z.strictObject({ name: z.string(), description: z.string(), folder: z.string() }),
   ),
-  subagents: z.array(z.strictObject({ name: z.string(), description: z.string() })),
+  /** In full, limits included: the front end is shown their name and their description only. */
+  subagents: z.array(SubagentSchema).max(PROFILE_FILES_MAX),
+  /** The files of the skills. */
   files: z.array(ProfileFileSchema).max(PROFILE_FILES_MAX),
 });
 

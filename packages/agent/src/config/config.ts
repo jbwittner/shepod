@@ -1,4 +1,12 @@
-import { AgentNameSchema, QUESTION_TIMEOUT_MAX_SECONDS } from "@jbwittner/shepod-common";
+import {
+  AgentNameSchema,
+  AgentProvider,
+  AgentProviderEnv,
+  type AgentProviderValue,
+  isModelOf,
+  ModelNameSchema,
+  QUESTION_TIMEOUT_MAX_SECONDS,
+} from "@jbwittner/shepod-common";
 
 /** Environment variables of the agent's configuration: names and addresses; its secrets are in secrets.ts. */
 export const AgentEnv = {
@@ -6,7 +14,14 @@ export const AgentEnv = {
   coreUrl: "SHEPOD_CORE_URL",
   httpPort: "SHEPOD_HTTP_PORT",
   questionTimeout: "SHEPOD_QUESTION_TIMEOUT",
+  provider: AgentProviderEnv.provider,
+  model: AgentProviderEnv.model,
+  /** Read by Codex itself, which keeps its login in this folder. */
+  codexHome: "CODEX_HOME",
 } as const;
+
+/** The providers whose driver this agent has: the only ones that SHEPOD_PROVIDER may name. */
+export const AVAILABLE_PROVIDERS: AgentProviderValue[] = [AgentProvider.claudeCode];
 
 /** Address of the core's WebSocket when SHEPOD_CORE_URL is not set: a core on the same machine. */
 export const DEFAULT_CORE_URL = "ws://localhost:8081";
@@ -48,6 +63,12 @@ export type AgentConfig = {
   httpPort: number;
   /** How long a question waits for the user; undefined when the variable is wrong. */
   questionTimeout: QuestionTimeout | undefined;
+  /** Whose agent runs the turns; undefined when the variable is missing or wrong. */
+  provider: AgentProviderValue | undefined;
+  /** The model of the turns that name none; undefined when the variable is missing or wrong. */
+  model: string | undefined;
+  /** The folder where Codex keeps its login; undefined when it is ~/.codex, its default one. */
+  codexHome: string | undefined;
 };
 
 /** Reads the agent's configuration from the environment; throws on an invalid name or port. */
@@ -57,11 +78,15 @@ export function readConfig(env: NodeJS.ProcessEnv): AgentConfig {
     const rule = "a DNS label (lowercase letters, digits and dashes)";
     throw new Error(`${AgentEnv.agentName} must be set to ${rule}`);
   }
+  const provider = readProvider(env);
   const config: AgentConfig = {
     agent: agent.data,
     coreUrl: readText(env, AgentEnv.coreUrl) ?? DEFAULT_CORE_URL,
     httpPort: readPort(env, AgentEnv.httpPort, DEFAULT_HTTP_PORT),
     questionTimeout: readQuestionTimeout(env),
+    provider,
+    model: readModel(env, provider),
+    codexHome: readText(env, AgentEnv.codexHome),
   };
   return config;
 }
@@ -83,6 +108,32 @@ export function readQuestionTimeout(env: NodeJS.ProcessEnv): QuestionTimeout | u
     }
   }
   return timeout;
+}
+
+/** Whose agent runs the turns; undefined when not set, unknown, or without a driver here. */
+export function readProvider(env: NodeJS.ProcessEnv): AgentProviderValue | undefined {
+  const text = readText(env, AgentEnv.provider);
+  return AVAILABLE_PROVIDERS.find((provider) => provider === text);
+}
+
+/**
+ * The default model; undefined when not set, or not the full name of a model of this provider.
+ * Without a provider, any name of the right form is kept: only the provider is then to correct.
+ */
+export function readModel(
+  env: NodeJS.ProcessEnv,
+  provider: AgentProviderValue | undefined,
+): string | undefined {
+  let model: string | undefined;
+  // First, since it limits the length: the contract would refuse the hello, and the agent not start.
+  const name = ModelNameSchema.safeParse(readText(env, AgentEnv.model));
+  if (name.success) {
+    const suitsProvider = provider === undefined || isModelOf(provider, name.data);
+    if (suitsProvider) {
+      model = name.data;
+    }
+  }
+  return model;
 }
 
 /** The value of an environment variable; undefined when it is missing or empty. */

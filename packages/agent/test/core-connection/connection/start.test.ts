@@ -5,6 +5,7 @@ import type {
   CoreConnection,
   CoreConnectionOptions,
 } from "../../../src/core-connection/connection.ts";
+import { subagentFiles } from "../../../src/drivers/claude-subagents.ts";
 import { ProfileStore } from "../../../src/profile/profile-store.ts";
 import {
   configurationMessage,
@@ -198,7 +199,7 @@ describe("CoreConnection.start", () => {
   it("installs the configuration it receives, and tells the core what it holds", async () => {
     core = await startFakeCore({ kind: "welcome" });
     const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
-    const profiles = new ProfileStore(temporaryHome());
+    const profiles = new ProfileStore(temporaryHome(), subagentFiles);
     connection = connectionTo(core.url, { onMessage, profiles });
     connection.start();
     await vi.waitFor(() => {

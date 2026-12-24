@@ -6,6 +6,7 @@ import {
   fakeConnection,
   postJson,
   type RunningCore,
+  SETTINGS,
   startConfiguredCore,
   startConversationCore,
 } from "../helpers.ts";
@@ -39,7 +40,7 @@ describe("POST /api/conversations", () => {
     ["with a blank text", { agent: "demo", text: " \n" }],
     ["with a text of 20,001 characters", { agent: "demo", text: "a".repeat(20_001) }],
     ["with an unknown field", { agent: "demo", text: "Hi", extra: true }],
-    ["with an unknown model", { agent: "demo", text: "Hi", model: "sonnet" }],
+    ["with a malformed model", { agent: "demo", text: "Hi", model: "--help" }],
   ])("answers 400 to a body %s, and stores nothing", async (_case, body) => {
     const { store, headers, ...started } = await startConversationCore();
     core = started.core;
@@ -61,18 +62,22 @@ describe("POST /api/conversations", () => {
     expect(conversation.model).toBe("claude-haiku-5-5");
     await vi.waitFor(() => {
       expect(vi.mocked(connection.send).mock.calls[0]?.[0]).toMatchObject({
-        configuration: { settings: { model: "claude-haiku-5-5" } },
+        model: "claude-haiku-5-5",
+        configuration: { settings: SETTINGS },
       });
     });
   });
 
-  it("answers 409 to a chosen model without a repository, and stores nothing", async () => {
+  it("answers 409 to a model that the agent does not offer, and stores nothing", async () => {
     const { store, headers, ...started } = await startConversationCore();
     core = started.core;
-    const body = { agent: "demo", text: "Hi", model: "claude-haiku-5-5" };
+    const body = { agent: "demo", text: "Hi", model: "gpt-5.5" };
     const response = await postJson(`${core.url}/api/conversations`, headers, body);
     expect(response.status).toBe(409);
-    expect(ApiErrorSchema.parse(await response.json()).code).toBe("agent_not_configured");
+    expect(ApiErrorSchema.parse(await response.json())).toEqual({
+      code: "model_not_offered",
+      message: 'The agent "demo" does not offer the model gpt-5.5.',
+    });
     expect(store.storedIds()).toEqual([]);
   });
 

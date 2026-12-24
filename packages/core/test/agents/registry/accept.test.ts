@@ -20,4 +20,22 @@ describe("AgentRegistry.accept", () => {
     expect(registry.accept("demo", fakeConnection("i1")).ok).toBe(true);
     expect(first.close).toHaveBeenCalled();
   });
+
+  it("forgets what the agent announced before, even when its new hello names nothing", () => {
+    const registry = new AgentRegistry(agentTokens({ demo: "t" }));
+    registry.accept("demo", fakeConnection("i1"));
+    const nothing = { provider: undefined, model: undefined };
+    registry.accept("demo", fakeConnection("i1", nothing));
+
+    expect(registry.providerOf("demo")).toBeUndefined();
+    expect(registry.modelsOf("demo")).toEqual([]);
+  });
+
+  it("keeps what the agent announced when it refuses another instance", () => {
+    const registry = new AgentRegistry(agentTokens({ demo: "t" }));
+    registry.accept("demo", fakeConnection("i1"));
+    registry.accept("demo", fakeConnection("i2", { provider: "codex", model: "gpt-5.5" }));
+
+    expect(registry.providerOf("demo")).toBe("claude-code");
+  });
 });

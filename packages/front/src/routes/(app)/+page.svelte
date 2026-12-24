@@ -15,14 +15,14 @@
   const workspace = getWorkspace();
 
   let chosenName = $state<string | undefined>(requestedAgent(page.url));
-  /** The model picked for the chosen agent; undefined for its profile's. */
+  /** The model picked for the chosen agent; undefined for its default. */
   let pickedModel = $state<string | undefined>(undefined);
   let messageField = $state<HTMLTextAreaElement | undefined>(undefined);
   let hasLeft = false;
 
   const agents = $derived(workspace.agents ?? []);
   const chosen = $derived(agents.find((agent) => agent.name === chosenName));
-  const chosenModel = $derived(selectedModel(pickedModel, undefined, chosen?.model));
+  const chosenModel = $derived(selectedModel(pickedModel, undefined, chosen));
   /** Why the chosen agent can no longer take a message; undefined while it can. */
   const chosenProblem = $derived.by(() => {
     let problem: string | undefined;
@@ -128,7 +128,7 @@
       placeholder="Describe the task…"
       rows={4}
       agent={chosenName}
-      models={modelOptions(chosen?.model)}
+      models={modelOptions(chosen)}
       model={chosenModel}
       onmodel={(value: string) => {
         pickedModel = value;

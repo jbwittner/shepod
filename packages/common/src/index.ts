@@ -1,3 +1,10 @@
+export {
+  AGENT_MODELS_MAX,
+  type AgentMessage,
+  AgentMessageSchema,
+  type AgentUpdate,
+  AgentUpdateSchema,
+} from "./agent-protocol/agent-messages.ts";
 export { AUTHORIZATION_HEADER, BEARER_PREFIX, readBearerToken } from "./agent-protocol/auth.ts";
 export {
   CloseCode,
@@ -43,11 +50,24 @@ export {
   ProfileFileSchema,
   ProfileFolder,
   ProfileSettingsSchema,
-  Provider,
+  SKILL_DESCRIPTION_MAX_LENGTH,
+  SKILL_NAME_MAX_LENGTH,
+  SKILL_NAME_PATTERN,
   SOUL_MAX_LENGTH,
+  type Subagent,
+  SUBAGENT_NAMES_MAX,
+  SubagentSchema,
   type TurnConfiguration,
   TurnConfigurationSchema,
 } from "./agent-protocol/profile.ts";
+export {
+  AgentProvider,
+  AgentProviderEnv,
+  AgentProviderSchema,
+  type AgentProviderValue,
+  isModelOf,
+  isModelOfAnother,
+} from "./agent-protocol/provider.ts";
 export {
   OPTION_DESCRIPTION_MAX_LENGTH,
   OPTION_LABEL_MAX_LENGTH,
@@ -101,7 +121,6 @@ export {
 } from "./agent-protocol/turns.ts";
 export {
   isSupportedProtocolVersion,
-  PROFILES_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "./agent-protocol/version.ts";
@@ -130,10 +149,8 @@ export {
   REPOSITORY_URL_MAX_LENGTH,
   type RepositorySkill,
   RepositorySkillSchema,
-  SKILL_DESCRIPTION_MAX_LENGTH,
   SKILL_FOLDERS_MAX,
   SKILL_LIST_MAX,
-  SKILL_NAME_MAX_LENGTH,
   type SkillDocument,
   SkillDocumentSchema,
 } from "./front-api/configuration.ts";
@@ -162,11 +179,7 @@ export {
   TITLE_MAX_LENGTH,
 } from "./front-api/conversations.ts";
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
-export {
-  SELECTABLE_MODELS,
-  type SelectableModel,
-  SelectableModelSchema,
-} from "./front-api/models.ts";
+export { CLAUDE_CODE_MODELS } from "./front-api/models.ts";
 export {
   ConfigurationPath,
   ConversationPath,

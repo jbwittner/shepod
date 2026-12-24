@@ -118,6 +118,8 @@ Here, an agent named `researcher`.
          SHEPOD_AGENT_NAME: researcher
          SHEPOD_CORE_URL: ws://core:8081
          SHEPOD_CORE_TOKEN: ${SHEPOD_CORE_TOKEN_RESEARCHER}
+         SHEPOD_PROVIDER: claude-code
+         SHEPOD_MODEL: claude-sonnet-5-6
          SHEPOD_CLAUDE_OAUTH_TOKEN: ${SHEPOD_CLAUDE_OAUTH_TOKEN:-}
        volumes:
          - agent-researcher-home:/home/node
@@ -133,6 +135,7 @@ Here, an agent named `researcher`.
    ```
 
 - In variable names, dashes become underscores: `dev-java` → `SHEPOD_CORE_TOKEN_DEV_JAVA`.
+- `SHEPOD_PROVIDER` and `SHEPOD_MODEL` are [required](configuration.md#provider-and-model): each agent has its own default model.
 - For another Claude account, read another variable, such as `${SHEPOD_CLAUDE_OAUTH_TOKEN_RESEARCHER:-}`.
 - If you use a [configuration repository](profiles.md), list the agent there too.
 
@@ -183,15 +186,20 @@ docker compose up -d --build
 
 **Update the core first:** it accepts agents of the previous version, but refuses newer ones.
 
+If your agents have no `SHEPOD_PROVIDER` yet, follow [the next section](#update-to-the-provider-of-an-agent) instead of these steps.
+
 1. Choose a newer tag, and replace `SHEPOD_VERSION` in `.env`.
-2. Download `compose.yaml` and `init-secrets.sh` again, from the new tag. Put back the agents you added to `compose.yaml`.
-3. Apply:
+2. Download `compose.yaml` and `init-secrets.sh` again, from the new tag. Put back the agents you added to `compose.yaml`: their token in `SHEPOD_CORE_TOKENS`, their service and their volume.
+3. For an agent with its own image, [build this image again](#an-agent-with-its-own-image-or-installed-with-npm).
+4. Update the core, then the agents:
 
    ```bash
    ./init-secrets.sh demo                  # adds the new secrets, keeps the others
    docker compose up -d --wait core
    docker compose up -d
    ```
+
+5. Update the agents [installed with npm](#an-agent-with-its-own-image-or-installed-with-npm).
 
 With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git pull`, and add `--build` to both `up` commands.
 
@@ -200,6 +208,67 @@ With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git
 ```bash
 docker compose exec postgres pg_dump --username=shepod shepod > shepod.sql
 ```
+
+### Update to the provider of an agent
+
+Each agent now says which provider runs it, and with which default model. When you update from a version without `SHEPOD_PROVIDER`, keep this order:
+
+1. **Edit the files.** Nothing changes yet for what runs:
+   - `.env`: the new tag in `SHEPOD_VERSION`. If a `profile.yaml` named a model for `demo`, write it in `SHEPOD_MODEL`, by its full name.
+   - `compose.yaml` and `init-secrets.sh`: download them again, from the new tag. This `compose.yaml` sets both variables for `demo`.
+   - The agents that you added: put back their token in `SHEPOD_CORE_TOKENS`, their service and their volume, with two more variables, and the model that their `profile.yaml` named:
+
+     ```yaml
+     SHEPOD_PROVIDER: claude-code
+     SHEPOD_MODEL: claude-opus-5-6
+     ```
+
+   - For an agent with its own image, [build this image again](#an-agent-with-its-own-image-or-installed-with-npm).
+
+2. **Update the core, and only the core:**
+
+   ```bash
+   ./init-secrets.sh demo                  # adds the new secrets, keeps the others
+   docker compose up -d --wait core
+   ```
+
+   Stop here, and sign in: your conversations are there, and each agent shows "needs updating".
+
+3. **Then the agents,** with those [installed with npm](#an-agent-with-its-own-image-or-installed-with-npm):
+
+   ```bash
+   docker compose up -d
+   ```
+
+4. **Last, your configuration repository,** if you have one: [move it to version 2](profiles.md#from-version-1). The new core reads version 2 only, and the old one version 1 only.
+
+With a [local build](#build-the-images-locally), `git pull` replaces the new tag and the downloads, and both `up` commands take `--build`.
+
+Your conversations stay. Until an agent has gone through every step, it takes no message, and the web screen says why:
+
+| You see                                                 | What is left to do                             |
+| ------------------------------------------------------- | ---------------------------------------------- |
+| "needs updating", or "offline" for an agent older still | step 3: it still runs the old image or package |
+| "not ready", with the name of a variable                | set this variable, then step 3 again           |
+| "`shepod.yaml` is in version 1: …"                      | step 4; it is then used within a minute or so  |
+
+### An agent with its own image, or installed with npm
+
+A new `SHEPOD_VERSION` does not update these agents.
+
+**With [its own image](#extend-the-agent-image),** before the first `docker compose up`:
+
+1. Write the new tag in the `FROM` line of its `Dockerfile`.
+2. Build it, under a new tag: `docker build -t my-agent:<tag> .`
+3. Write this name in `image:`, in the agent's service of `compose.yaml`.
+
+With a [local build](#build-the-images-locally), run `docker compose build` first: your image starts from `shepod-agent:dev`, which must already be the new one.
+
+**Installed with npm,** once the core is updated:
+
+1. Install the new version, the one of the same commit as the core: `npm install --global @jbwittner/shepod-agent@<version>`.
+2. Give it the new variables, such as `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, where its other variables are.
+3. Restart it.
 
 ## Known limits
 

@@ -13,7 +13,7 @@ Who my agents are, and what they know how to do. [Shepod](https://github.com/jbw
 ├── shepod.yaml                 # which agent uses which folders
 ├── profiles/
 │   ├── developer/
-│   │   ├── profile.yaml        # model, effort, permissions
+│   │   ├── profile.yaml        # effort, permissions
 │   │   ├── SOUL.md             # who the agent is
 │   │   ├── agents/             # its sub-agents
 │   │   └── skills/             # skills of this profile only
@@ -28,12 +28,13 @@ Who my agents are, and what they know how to do. [Shepod](https://github.com/jbw
 | I want to…               | Do this                                         |
 | ------------------------ | ----------------------------------------------- |
 | change an agent's role   | edit its `SOUL.md`                              |
-| change its model         | edit `model` in its `profile.yaml`              |
 | teach a skill            | add `skills/<group>/<name>/SKILL.md`            |
 | give a skill to an agent | list its folder, or its group, in `shepod.yaml` |
 | add an agent             | add it to Shepod first, then to `shepod.yaml`   |
 
 Merge to `main`: it applies from the next message, without a restart. The "Configuration" page of Shepod shows any error.
+
+**An agent's model is not in this repository:** set its `SHEPOD_MODEL` variable, where Shepod is installed, then recreate its container. This ends its messages in progress.
 
 ## Two rules
 

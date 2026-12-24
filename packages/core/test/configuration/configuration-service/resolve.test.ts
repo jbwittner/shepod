@@ -28,6 +28,7 @@ describe("ConfigurationService.resolve", () => {
     const { service } = configurationUnderTest("{ demo: { profile: p, skills: [s] } }", {
       "p/profile.yaml": `${PROFILE_TEXT}permissions: read-only`,
       "p/SOUL.md": "Be kind.",
+      "p/agents/a.md": "---\nname: reviewer\ndescription: Reviews\ntools: Read\n---\nReview.",
       "s/SKILL.md": skillDocument("java"),
     });
     await service.check();
@@ -38,6 +39,9 @@ describe("ConfigurationService.resolve", () => {
         commit: COMMIT,
         settings: { ...SETTINGS, permissions: "read-only" },
         soul: "Be kind.",
+        subagents: [
+          { name: "reviewer", description: "Reviews", tools: "Read", instructions: "Review." },
+        ],
         files: [
           {
             path: "skills/java/SKILL.md",
@@ -55,7 +59,7 @@ describe("ConfigurationService.resolve", () => {
 
     expect(service.resolve("demo")).toEqual({
       kind: "ready",
-      configuration: { commit: COMMIT, settings: SETTINGS, files: [] },
+      configuration: { commit: COMMIT, settings: SETTINGS, subagents: [], files: [] },
     });
   });
 

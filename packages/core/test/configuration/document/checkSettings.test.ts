@@ -5,7 +5,7 @@ import { z } from "zod";
 import { checkSettings } from "../../../src/configuration/document.ts";
 
 /** The settings that a profile must hold. */
-const REQUIRED = { provider: "claude", model: "claude-opus-5-6", effort: "high" };
+const REQUIRED = { effort: "high" };
 
 /** Checks these settings of a profile. */
 function check(value: unknown): unknown {
@@ -18,12 +18,8 @@ describe("checkSettings", () => {
   });
 
   it.each([
-    [{ provider: "claude", modle: "claude-opus-5-6" }, "unknown setting `modle`"],
-    [{}, "`provider` is missing"],
-    [{ provider: "claude" }, "`model` is missing"],
-    [{ ...REQUIRED, effort: undefined }, "`effort` is missing"],
-    [{ ...REQUIRED, model: "opus" }, "`model` must be a full name, such as claude-opus-5-6"],
-    [{ ...REQUIRED, provider: "SECRET" }, "`provider` must be claude"],
+    [{ effrot: "high" }, "unknown setting `effrot`"],
+    [{}, "`effort` is missing"],
     [{ ...REQUIRED, effort: "SECRET" }, "`effort` must be low, medium, high, xhigh or max"],
     [{ ...REQUIRED, permission: "read-only" }, "unknown setting `permission`"],
     [{ ...REQUIRED, maxTurns: 5000 }, "`maxTurns` must be at most 1000"],
@@ -33,7 +29,6 @@ describe("checkSettings", () => {
       { ...REQUIRED, description: "SECRET".repeat(100) },
       "`description` must hold at most 200 characters",
     ],
-    [{ ...REQUIRED, model: "--SECRET" }, "`model` must be a full name, such as claude-opus-5-6"],
     ["SECRET", "settings are expected"],
   ])("explains %j without quoting the value", (value, message) => {
     expect(() => check(value)).toThrow(`\`profiles/sre/profile.yaml\`: ${message}`);

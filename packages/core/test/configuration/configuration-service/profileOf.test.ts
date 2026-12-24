@@ -8,7 +8,7 @@ describe("ConfigurationService.profileOf", () => {
     const { service } = configurationUnderTest("{ demo: { profile: p, skills: [s] } }", {
       "p/profile.yaml": PROFILE_TEXT,
       "p/SOUL.md": "Be kind.",
-      "p/agents/a.md": "---\nname: reviewer\ndescription: Reviews\n---\n",
+      "p/agents/a.md": "---\nname: reviewer\ndescription: Reviews\ntools: Read\n---\nReview.",
       "s/SKILL.md": skillDocument("java"),
       "s/run.sh": { script: "#!/bin/sh" },
     });

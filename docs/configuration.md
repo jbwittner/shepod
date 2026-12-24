@@ -33,14 +33,27 @@ A restart of the core loses the turns in progress. To avoid it, put the entries 
 
 ## Agent
 
-| Variable                    | Secret | Default               | Meaning                                                      |
-| --------------------------- | ------ | --------------------- | ------------------------------------------------------------ |
-| `SHEPOD_AGENT_NAME`         | no     | required              | its name in `SHEPOD_CORE_TOKENS`                             |
-| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it  | its token in `SHEPOD_CORE_TOKENS`                            |
-| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | not ready without it  | your Claude token, from `claude setup-token`                 |
-| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081` | the core's WebSocket                                         |
-| `SHEPOD_HTTP_PORT`          | no     | `8082`                | its status API                                               |
-| `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                 | how long a [question](#questions-of-the-agent) waits for you |
+| Variable                    | Secret | Default               | Meaning                                                                                           |
+| --------------------------- | ------ | --------------------- | ------------------------------------------------------------------------------------------------- |
+| `SHEPOD_AGENT_NAME`         | no     | required              | its name in `SHEPOD_CORE_TOKENS`                                                                  |
+| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it  | its token in `SHEPOD_CORE_TOKENS`                                                                 |
+| `SHEPOD_PROVIDER`           | no     | not ready without it  | whose agent runs the turns: `claude-code`, the only [provider](#provider-and-model) today         |
+| `SHEPOD_MODEL`              | no     | not ready without it  | the default [model](#provider-and-model), by its full name, such as `claude-opus-5-6`             |
+| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | not ready without it  | your Claude token, from `claude setup-token`                                                      |
+| `SHEPOD_OPENAI_API_KEY`     | yes    | must not be set       | another provider's credential: with it, a `claude-code` agent is [not ready](#provider-and-model) |
+| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081` | the core's WebSocket                                                                              |
+| `SHEPOD_HTTP_PORT`          | no     | `8082`                | its status API                                                                                    |
+| `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                 | how long a [question](#questions-of-the-agent) waits for you                                      |
+| `CODEX_HOME`                | no     | none                  | read by Codex: the agent also looks there for a login [to remove](#provider-and-model)            |
+
+### Provider and model
+
+Both variables are **required**: no default chooses an account or a model for you. When one is missing or wrong, the agent starts but is not ready: `/readyz` answers 503 and says what to correct.
+
+- `SHEPOD_MODEL` takes a full name: an alias such as `opus`, or the model of another provider, is refused.
+- **Beside the Claude token, another provider's credential is refused,** since the agent's commands could read it. The agent is not ready until you remove:
+  - the `SHEPOD_OPENAI_API_KEY` variable, then recreate the container;
+  - a Codex login on its disk, `~/.codex/auth.json`, or `$CODEX_HOME/auth.json` when `CODEX_HOME` is set: once the file is deleted, the agent is ready without a restart. When you run it [from sources](development.md), these may be your own files: keep your login, and [give the agent another home](development.md#give-the-agent-a-home-of-its-own).
 
 ### Questions of the agent
 
@@ -67,6 +80,7 @@ environment:
 ```
 
 - Those that would change the account or send the token elsewhere are removed: `ANTHROPIC_*` (except the model's), `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_*`… Full list in [`claude-environment.ts`](../packages/agent/src/drivers/claude-environment.ts).
+- `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`, another provider's credentials, are removed too.
 - `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is always `1`.
 - `CLAUDE_CONFIG_DIR`, if set, is where Claude keeps its sessions.
 - Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`: the token could go to anyone.
@@ -79,6 +93,7 @@ environment:
 | `SHEPOD_HTTP_PORT`        | `8080`              | port on your machine, on `127.0.0.1`                                                                       |
 | `SHEPOD_VERSION`          | `dev`               | tag of the images: a published one, or `dev` for a [local build](installation.md#build-the-images-locally) |
 | `SHEPOD_IMAGE_PREFIX`     | `ghcr.io/jbwittner` | registry and owner of the images                                                                           |
+| `SHEPOD_MODEL`            | `claude-opus-5-6`   | the demo agent's [default model](#provider-and-model)                                                      |
 | `SHEPOD_QUESTION_TIMEOUT` | `300`               | the demo agent's [waiting time](#questions-of-the-agent) of a question                                     |
 
 ## How secrets are protected

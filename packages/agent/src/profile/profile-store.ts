@@ -5,13 +5,19 @@ import {
   DIGEST_ALGORITHM,
   log,
   type ProfileFile,
+  type Subagent,
 } from "@jbwittner/shepod-common";
 
 import type { DriverRules } from "../turns/agent-driver.ts";
 import { readProfileFolder, updateProfileFolder } from "./profile-folder.ts";
 
 /** The last configuration received, with all its contents. */
-type Installed = Pick<ConfigurationMessage, "id" | "settings" | "soul"> & { files: ProfileFile[] };
+type Installed = Pick<ConfigurationMessage, "id" | "settings" | "soul" | "subagents"> & {
+  files: ProfileFile[];
+};
+
+/** Writes the sub-agents in the format of a driver. Its errors are logged: they must quote nothing. */
+type SubagentWriter = (subagents: readonly Subagent[]) => ProfileFile[];
 
 /**
  * The agent's profile: installed on its disk, where it stays, and kept in memory to put back what a
@@ -19,13 +25,15 @@ type Installed = Pick<ConfigurationMessage, "id" | "settings" | "soul"> & { file
  */
 export class ProfileStore {
   readonly #home: string;
+  readonly #writeSubagents: SubagentWriter;
   /** The contents of the last configuration, or those found on the disk before the first; by digest, in base64. */
   #contents: ReadonlyMap<string, string>;
   #installed: Installed | undefined;
 
-  /** The profile of this home folder, whose files an earlier process may have installed. */
-  constructor(home: string) {
+  /** The profile of this home folder, whose files an earlier process may have installed, for the driver of this writer. */
+  constructor(home: string, writeSubagents: SubagentWriter) {
     this.#home = home;
+    this.#writeSubagents = writeSubagents;
     this.#contents = new Map(
       readProfileFolder(home).map((content) => [
         createHash(DIGEST_ALGORITHM).update(content).digest("hex"),
@@ -56,10 +64,10 @@ export class ProfileStore {
 
   /**
    * Installs a configuration in place of the previous one. Throws, and changes nothing, when the
-   * core left out a content that is not held; a refusal of the disk is told by prepare().
+   * core left out a content that is not held; prepare() tells a refusal of the disk or of a sub-agent.
    */
   install(message: ConfigurationMessage): void {
-    const { id, settings, soul } = message;
+    const { id, settings, soul, subagents } = message;
     const contents = new Map<string, string>();
     const files: ProfileFile[] = [];
     for (const { path, isExecutable, digest, content: received } of message.files) {
@@ -71,10 +79,10 @@ export class ProfileStore {
       files.push({ path, isExecutable, content });
     }
     this.#contents = contents;
-    this.#installed = { id, settings, soul, files };
+    this.#installed = { id, settings, soul, subagents, files };
     try {
       this.prepare();
-      log("info", "profile installed", { files: files.length });
+      log("info", "profile installed", { files: files.length, subagents: subagents.length });
     } catch (error: unknown) {
       log("warn", "the profile was not installed", { reason: String(error) });
     }
@@ -85,7 +93,8 @@ export class ProfileStore {
     if (this.#installed === undefined) {
       throw new Error("The agent has received no configuration.");
     }
-    const { soul, files } = this.#installed;
-    return updateProfileFolder(this.#home, soul, files);
+    const { soul, subagents, files } = this.#installed;
+    const allFiles = [...files, ...this.#writeSubagents(subagents)];
+    return updateProfileFolder(this.#home, soul, allFiles);
   }
 }

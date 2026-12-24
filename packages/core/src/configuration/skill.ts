@@ -4,6 +4,7 @@ import {
   cutText,
   SKILL_DESCRIPTION_MAX_LENGTH,
   SKILL_NAME_MAX_LENGTH,
+  SKILL_NAME_PATTERN,
 } from "@jbwittner/shepod-common";
 
 import { ConfigurationError } from "./configuration-error.ts";
@@ -12,9 +13,6 @@ import type { AgentContent } from "./repository-configuration.ts";
 
 /** The file that makes a folder a skill. */
 export const SKILL_FILE_NAME = "SKILL.md";
-
-/** A name that is also one of a folder, which gives the skill its name in Claude Code. */
-export const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/i;
 
 /** Quotes around a value, which YAML would have removed. */
 const QUOTES = /^(["'])(.*)\1$/;

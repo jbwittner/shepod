@@ -6,6 +6,8 @@ import {
   PROFILE_BYTES_MAX,
   PROFILE_FILES_MAX,
   PROFILE_PATH_MAX_LENGTH,
+  SKILL_DESCRIPTION_MAX_LENGTH,
+  SKILL_NAME_MAX_LENGTH,
   SOUL_MAX_LENGTH,
 } from "../agent-protocol/profile.ts";
 import { FailureMessageSchema } from "../agent-protocol/turns.ts";
@@ -27,12 +29,6 @@ export const SKILL_LIST_MAX = 200;
 
 /** Longest name of an agent in shepod.yaml, where it may be anything. */
 export const CONFIGURED_NAME_MAX_LENGTH = 200;
-
-/** Longest name of a skill or a sub-agent. */
-export const SKILL_NAME_MAX_LENGTH = 64;
-
-/** Longest description of a skill or a sub-agent, as the front end shows it. */
-export const SKILL_DESCRIPTION_MAX_LENGTH = 1_024;
 
 /** A path of the repository. */
 const RepositoryPathSchema = z.string().max(PROFILE_PATH_MAX_LENGTH);

@@ -1,4 +1,15 @@
-import { AgentState, type AgentSummary } from "@jbwittner/shepod-common";
+import {
+  AgentProvider,
+  type AgentProviderValue,
+  AgentState,
+  type AgentSummary,
+} from "@jbwittner/shepod-common";
+
+/** The name of each provider, as its users know it. */
+const PROVIDER_LABELS: Record<AgentProviderValue, string> = {
+  [AgentProvider.claudeCode]: "Claude Code",
+  [AgentProvider.codex]: "Codex",
+};
 
 /** The line shown next to an agent: its state, its version when known, and what keeps it from working. */
 export function describeAgent(agent: AgentSummary): string {
@@ -17,7 +28,7 @@ export function describeAgent(agent: AgentSummary): string {
 
 /**
  * Why this agent cannot take a message, as the core would refuse it; undefined when it can.
- * Its missing items are named, so that its owner knows what to add.
+ * What it lacks or must remove is named, so that its owner knows what to correct.
  */
 export function agentProblem(agent: AgentSummary): string | undefined {
   let problem: string | undefined;
@@ -27,7 +38,7 @@ export function agentProblem(agent: AgentSummary): string | undefined {
   } else if (agent.needsUpdate === true) {
     problem = "This agent needs updating before it can answer.";
   } else if (missing.length > 0) {
-    problem = `This agent is not ready, it misses: ${missing.join(", ")}.`;
+    problem = `This agent is not ready, to correct: ${missing.join(", ")}.`;
   } else if (agent.configurationError !== undefined) {
     problem = `This agent cannot be used: ${agent.configurationError}`;
   }
@@ -38,4 +49,9 @@ export function agentProblem(agent: AgentSummary): string | undefined {
 export function isAgentAvailable(agents: AgentSummary[], name: string): boolean {
   const agent = agents.find((one) => one.name === name);
   return agent !== undefined && agentProblem(agent) === undefined;
+}
+
+/** The name of this provider to show to the user. */
+export function providerLabel(provider: AgentProviderValue): string {
+  return PROVIDER_LABELS[provider];
 }

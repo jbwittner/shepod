@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { MessageTextSchema } from "./message-text.ts";
 import { MessageType } from "./message-type.ts";
-import { DigestSchema, MODEL_NAME_MAX_LENGTH } from "./profile.ts";
+import { DigestSchema, MODEL_NAME_MAX_LENGTH, ModelNameSchema } from "./profile.ts";
 import { QUESTION_ASKED_FIELDS, QUESTION_CLOSED_FIELDS } from "./questions.ts";
 
 /** Longest text of one event. */
@@ -96,8 +96,10 @@ export const TurnStartSchema = z.strictObject({
   text: MessageTextSchema,
   /** True when an earlier turn completed, so the agent should still remember it. */
   hasHistory: z.boolean(),
-  /** The configuration sent before, set when the core has a repository; an older agent refuses this field. */
+  /** The configuration sent before, set when the core has a repository. */
   configurationId: DigestSchema.optional(),
+  /** The model chosen for this message; an agent before version 5 refuses this field. */
+  model: ModelNameSchema.optional(),
 });
 
 /** The core asks an agent to stop a turn. */

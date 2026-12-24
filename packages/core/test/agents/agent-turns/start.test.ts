@@ -32,8 +32,18 @@ describe("AgentTurns.start", () => {
     expect(turns.start("demo", turnStartOf(), spyListener())).toBe(false);
   });
 
-  it("does not take a turn that refusal() would refuse", () => {
-    const { turns, connection } = turnsUnderTest({ protocolVersion: TURNS_PROTOCOL_VERSION - 1 });
+  it("gives the turn to an agent that is not ready, which says why it fails", () => {
+    const { turns, connection } = turnsUnderTest({ missing: ["HOME"] });
+    const turn = turnStartOf();
+    expect(turns.start("demo", turn, spyListener())).toBe(true);
+    expect(connection.send).toHaveBeenCalledExactlyOnceWith(turn);
+  });
+
+  it("does not take a turn for an agent that is too old, ready or not", () => {
+    const { turns, connection } = turnsUnderTest({
+      protocolVersion: TURNS_PROTOCOL_VERSION - 1,
+      missing: ["HOME"],
+    });
     expect(turns.start("demo", turnStartOf(), spyListener())).toBe(false);
     expect(connection.send).not.toHaveBeenCalled();
   });

@@ -12,8 +12,9 @@ describe("AgentListSchema", () => {
           since: "2026-12-20T10:00:00.000Z",
           agentVersion: "0.0.0",
           needsUpdate: false,
+          models: [],
         },
-        { name: "other", state: "offline" },
+        { name: "other", state: "offline", models: [] },
       ],
     };
     expect(AgentListSchema.parse(list)).toEqual(list);

@@ -82,7 +82,7 @@ export class ClaudeDriver implements AgentDriver {
       }
       if (!signal.aborted) {
         const options: ClaudeSdk.Options = {
-          ...profileOptions(profile, turn.folder, canAsk),
+          ...profileOptions(profile, turn.model, turn.folder, canAsk),
           // The agent's container is the boundary: nobody could answer a permission request.
           permissionMode: "bypassPermissions",
           allowDangerouslySkipPermissions: true,

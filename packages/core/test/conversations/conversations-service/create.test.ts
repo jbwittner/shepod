@@ -47,7 +47,7 @@ describe("ConversationsService.create", () => {
   });
 
   it("gives the turn the configuration of that moment, and records its commit", async () => {
-    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
+    const configuration = { commit: COMMIT, settings: SETTINGS, subagents: [], files: [] };
     tested.gateway.configuration = { kind: "ready", configuration };
     const { id } = await tested.service.create("demo", "Hello");
     await settle();
@@ -58,33 +58,48 @@ describe("ConversationsService.create", () => {
     });
   });
 
-  it("replaces the profile's model with the chosen one, for this turn only", async () => {
-    const configuration = { commit: COMMIT, settings: SETTINGS, files: [] };
+  it("gives the chosen model with the turn, and leaves the profile's settings unchanged", async () => {
+    const configuration = { commit: COMMIT, settings: SETTINGS, subagents: [], files: [] };
     tested.gateway.configuration = { kind: "ready", configuration };
     const chosen = await tested.service.create("demo", "Hello", "claude-haiku-5-5");
     await tested.service.create("demo", "Hello");
     await settle();
     expect(chosen.model).toBe("claude-haiku-5-5");
-    expect(tested.gateway.turnAt(0).turn.configuration).toEqual({
-      ...configuration,
-      settings: { ...SETTINGS, model: "claude-haiku-5-5" },
-    });
-    expect(tested.gateway.turnAt(1).turn.configuration).toEqual(configuration);
+    const [first, second] = tested.gateway.given.map((given) => given.turn);
+    expect(first).toMatchObject({ model: "claude-haiku-5-5", configuration });
+    expect(second?.configuration).toEqual(configuration);
+    expect(second).not.toHaveProperty("model");
   });
 
-  it("refuses a chosen model without a repository, and stores nothing", async () => {
+  it("gives the chosen model without a repository too", async () => {
+    await tested.service.create("demo", "Hello", "claude-haiku-5-5");
+    await settle();
+    expect(tested.gateway.turnAt(0).turn.model).toBe("claude-haiku-5-5");
+  });
+
+  it("refuses a model that the agent does not offer, and stores nothing", async () => {
+    tested.gateway.notOffered.add("gpt-5.5");
     const failure: unknown = await tested.service
-      .create("demo", "Hello", "claude-haiku-5-5")
+      .create("demo", "Hello", "gpt-5.5")
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(TurnRefusedError);
-    expect(failure).toMatchObject({ reason: { code: "agent_not_configured" } });
+    expect(failure).toMatchObject({ reason: { code: "model_not_offered" } });
     expect(await tested.service.list()).toEqual([]);
   });
 
-  it("adds nothing to the turn without a repository, which an older agent would refuse", async () => {
+  it("says first why the agent takes no turn at all, whatever the model", async () => {
+    tested.gateway.refused = { code: "agent_not_ready", message: "demo is not ready" };
+    tested.gateway.notOffered.add("gpt-5.5");
+    await expect(tested.service.create("demo", "Hello", "gpt-5.5")).rejects.toThrow(
+      "demo is not ready",
+    );
+  });
+
+  it("adds neither a configuration nor a model to the turn when there is none", async () => {
     await tested.service.create("demo", "Hello");
     await settle();
     expect(tested.gateway.turnAt(0).turn).not.toHaveProperty("configuration");
+    expect(tested.gateway.turnAt(0).turn).not.toHaveProperty("model");
   });
 
   it("titles the conversation with the first line that is not blank, cut at 80 characters", async () => {

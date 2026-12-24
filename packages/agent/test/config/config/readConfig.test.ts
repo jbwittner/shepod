@@ -9,21 +9,30 @@ describe("readConfig", () => {
       coreUrl: "ws://localhost:8081",
       httpPort: 8082,
       questionTimeout: 300,
+      provider: undefined,
+      model: undefined,
+      codexHome: undefined,
     });
   });
 
-  it("reads the core address, the port and the time of a question from the environment", () => {
+  it("reads the core address, the port, the time of a question, the provider, the model and the folder of Codex", () => {
     const env = {
       SHEPOD_AGENT_NAME: "demo",
       SHEPOD_CORE_URL: "ws://core:8081",
       SHEPOD_HTTP_PORT: "9082",
       SHEPOD_QUESTION_TIMEOUT: "60",
+      SHEPOD_PROVIDER: "claude-code",
+      SHEPOD_MODEL: "claude-opus-5-6",
+      CODEX_HOME: "/data/codex",
     };
     expect(readConfig(env)).toEqual({
       agent: "demo",
       coreUrl: "ws://core:8081",
       httpPort: 9082,
       questionTimeout: 60,
+      provider: "claude-code",
+      model: "claude-opus-5-6",
+      codexHome: "/data/codex",
     });
   });
 
@@ -37,8 +46,17 @@ describe("readConfig", () => {
   });
 
   it("treats empty values as not set", () => {
-    const env = { SHEPOD_AGENT_NAME: "demo", SHEPOD_CORE_URL: "", SHEPOD_HTTP_PORT: "" };
-    expect(readConfig(env)).toMatchObject({ coreUrl: "ws://localhost:8081", httpPort: 8082 });
+    const env = {
+      SHEPOD_AGENT_NAME: "demo",
+      SHEPOD_CORE_URL: "",
+      SHEPOD_HTTP_PORT: "",
+      CODEX_HOME: "",
+    };
+    expect(readConfig(env)).toMatchObject({
+      coreUrl: "ws://localhost:8081",
+      httpPort: 8082,
+      codexHome: undefined,
+    });
   });
 
   it("rejects a missing or invalid agent name", () => {
@@ -54,5 +72,19 @@ describe("readConfig", () => {
   it("does not throw on a wrong time of a question, which the agent reports as missing", () => {
     const env = { SHEPOD_AGENT_NAME: "demo", SHEPOD_QUESTION_TIMEOUT: "5m" };
     expect(readConfig(env).questionTimeout).toBeUndefined();
+  });
+
+  it("does not throw on a wrong provider or model, which the agent reports as missing", () => {
+    const env = { SHEPOD_AGENT_NAME: "demo", SHEPOD_PROVIDER: "claude", SHEPOD_MODEL: "--opus" };
+    expect(readConfig(env)).toMatchObject({ provider: undefined, model: undefined });
+  });
+
+  it("checks the model against the provider", () => {
+    const env = {
+      SHEPOD_AGENT_NAME: "demo",
+      SHEPOD_PROVIDER: "claude-code",
+      SHEPOD_MODEL: "gpt-5.5",
+    };
+    expect(readConfig(env)).toMatchObject({ provider: "claude-code", model: undefined });
   });
 });

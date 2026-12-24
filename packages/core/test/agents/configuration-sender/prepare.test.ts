@@ -1,4 +1,4 @@
-import { ConfigurationMessageSchema } from "@jbwittner/shepod-common";
+import { ConfigurationMessageSchema, type Subagent } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { ConfigurationSender } from "../../../src/agents/configuration-sender.ts";
@@ -48,6 +48,26 @@ describe("ConfigurationSender.prepare", () => {
     expect(withSoul.message?.soul).toBe("Be kind.");
     expect(contentsOf(withSoul.message)).toEqual([undefined]);
     expect(readOnly.message?.settings).toEqual({ ...SETTINGS, permissions: "read-only" });
+  });
+
+  it("sends again without contents when only a sub-agent changed, in any of its fields", () => {
+    const sender = new ConfigurationSender([]);
+    const subagent: Subagent = { name: "a", description: "d", tools: "Read", instructions: "One" };
+    const configuration = { ...configurationWithFiles("one"), subagents: [subagent] };
+    const { id, message } = sender.prepare(configuration);
+    expect(message?.subagents).toEqual([subagent]);
+    expect(sender.prepare(structuredClone(configuration)).message).toBeUndefined();
+
+    const ids = new Set([id]);
+    for (const change of [{ tools: "Grep" }, { maxTurns: 5 }, { instructions: "Two" }]) {
+      const changed = { ...subagent, ...change };
+      const next = sender.prepare({ ...configuration, subagents: [changed] });
+      expect(ConfigurationMessageSchema.parse(next.message)).toEqual(next.message);
+      expect(next.message?.subagents).toEqual([changed]);
+      expect(contentsOf(next.message)).toEqual([undefined]);
+      ids.add(next.id);
+    }
+    expect(ids.size).toBe(4);
   });
 
   it("sends once a content that two files share", () => {

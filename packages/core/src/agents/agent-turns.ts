@@ -4,9 +4,9 @@ import {
   ApiErrorCode,
   cutText,
   isFinalEvent,
+  isModelOfAnother,
   log,
   MessageType,
-  PROFILES_PROTOCOL_VERSION,
   type QuestionAnswer,
   type TurnEvent,
 } from "@jbwittner/shepod-common";
@@ -21,16 +21,13 @@ import type {
   TurnGateway,
   TurnListener,
 } from "../conversations/conversations.service.ts";
-import type { AgentConnection, AgentRegistry } from "./registry.ts";
+import { type AgentConnection, type AgentRegistry, speaksTurnsContract } from "./registry.ts";
 
 /** A turn that runs: the connection it was given to, and who follows it. */
 type GivenTurn = { connection: AgentConnection; listener: TurnListener };
 
 /** What the turns need of the configuration. */
-type AgentsConfiguration = Pick<
-  ConfigurationService,
-  "resolve" | "requiredProtocolVersion" | "onVersion"
->;
+type AgentsConfiguration = Pick<ConfigurationService, "resolve" | "onVersion">;
 
 /**
  * The turns the agents run over their WebSocket, each bound to the connection it was given to:
@@ -66,17 +63,45 @@ export class AgentTurns implements TurnGateway {
     return refusal;
   }
 
-  /** What the repository gives this agent now, or why it gives nothing usable. */
+  /**
+   * Why this agent cannot answer with this model; undefined when it offers it, when it is its default
+   * one, or when the agent is offline, which refusal() tells.
+   */
+  modelRefusal(agent: string, model: string): ApiError | undefined {
+    let refusal: ApiError | undefined;
+    const connection = this.#registry.find(agent);
+    const isOffered = connection?.model === model || this.#registry.modelsOf(agent).includes(model);
+    if (connection !== undefined && !isOffered) {
+      const message = `The agent "${agent}" does not offer the model ${model}.`;
+      refusal = { code: ApiErrorCode.modelNotOffered, message };
+    }
+    return refusal;
+  }
+
+  /**
+   * What the repository gives this agent now, or why it gives nothing usable, such as a sub-agent
+   * whose model is not of the last provider that the agent announced.
+   */
   configurationOf(agent: string): ResolvedConfiguration {
-    return this.#configuration.resolve(agent);
+    let resolved = this.#configuration.resolve(agent);
+    const provider = this.#registry.providerOf(agent);
+    if (resolved.kind === ResolutionKind.ready && provider !== undefined) {
+      const wrong = resolved.configuration.subagents.find(
+        ({ model }) => model !== undefined && isModelOfAnother(provider, model),
+      );
+      if (wrong !== undefined) {
+        const message = `The sub-agent \`${wrong.name}\` uses the model \`${wrong.model}\`, which ${provider} does not have.`;
+        resolved = { kind: ResolutionKind.refused, message };
+      }
+    }
+    return resolved;
   }
 
   /** Installs its configuration on an agent that is online, ahead of its turns; does nothing without a usable one. */
   configure(agent: string): void {
     const connection = this.#registry.find(agent);
     const resolved = this.configurationOf(agent);
-    const isRecent =
-      connection !== undefined && connection.protocolVersion >= PROFILES_PROTOCOL_VERSION;
+    const isRecent = connection !== undefined && speaksTurnsContract(connection);
     if (isRecent && resolved.kind === ResolutionKind.ready) {
       try {
         connection.configure(resolved.configuration);
@@ -93,12 +118,12 @@ export class AgentTurns implements TurnGateway {
     const connection = this.#registry.find(agent);
     if (connection === undefined) {
       refusal = { code: ApiErrorCode.agentOffline, message: `The agent "${agent}" is offline.` };
-    } else if (connection.protocolVersion < this.#configuration.requiredProtocolVersion) {
+    } else if (!speaksTurnsContract(connection)) {
       const message = `The agent "${agent}" needs an update to run turns.`;
       refusal = { code: ApiErrorCode.agentNeedsUpdate, message };
     } else if (connection.missing.length > 0) {
       const missing = connection.missing.join(", ");
-      const message = `The agent "${agent}" is not ready, it misses: ${missing}.`;
+      const message = `The agent "${agent}" is not ready, to correct: ${missing}.`;
       refusal = {
         code: ApiErrorCode.agentNotReady,
         message: cutText(message, API_ERROR_MESSAGE_MAX_LENGTH),
@@ -107,11 +132,15 @@ export class AgentTurns implements TurnGateway {
     return refusal;
   }
 
-  /** Sends the turn to the agent's connection; false, and the listener is never called, when it cannot. */
+  /**
+   * Sends the turn to the agent's connection; false, and the listener is never called, when it is
+   * offline or too old. An agent that is not ready takes the turn, and fails it with the reason.
+   */
   start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean {
     let isTaken = false;
     const connection = this.#registry.find(agent);
-    if (connection !== undefined && this.#connectionRefusal(agent) === undefined) {
+    const isRecent = connection !== undefined && speaksTurnsContract(connection);
+    if (isRecent) {
       this.#turns.set(turn.turnId, { connection, listener });
       try {
         connection.send(turn);

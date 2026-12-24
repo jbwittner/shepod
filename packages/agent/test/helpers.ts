@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -26,6 +26,7 @@ import {
   PROTOCOL_VERSION,
   type Question,
   type QuestionAnswer,
+  type Subagent,
   type TurnEvent,
   TurnEventSchema,
   type TurnStart,
@@ -36,8 +37,10 @@ import { onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
+import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
+import { subagentFiles } from "../src/drivers/claude-subagents.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import type { QuestionResult } from "../src/turns/question-desk.ts";
@@ -189,7 +192,7 @@ export function connectionTo(
     readToken: () => "t",
     onMessage: () => {},
     onLost: () => {},
-    profiles: new ProfileStore(temporaryHome()),
+    profiles: new ProfileStore(temporaryHome(), subagentFiles),
     ...overrides,
   });
 }
@@ -302,11 +305,30 @@ export function temporaryHome(): string {
   return home;
 }
 
+/** Leaves an empty file in this home where Codex keeps its login, and gives its path. */
+export function writeCodexLogin(home: string): string {
+  const folder = join(home, ".codex");
+  mkdirSync(folder);
+  const login = join(folder, "auth.json");
+  writeFileSync(login, "");
+  return login;
+}
+
+/** The secrets of a Claude Code agent that has them all, and no other. */
+export const SECRETS: AgentSecrets = {
+  coreToken: "core",
+  claudeToken: "claude",
+  openaiKey: undefined,
+};
+
+/** The default model of the test runners; not the one of SETTINGS, to tell them apart. */
+export const DEFAULT_MODEL = "claude-sonnet-5-6";
+
 /** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
   const home = temporaryHome();
-  const profiles = new ProfileStore(home);
+  const profiles = new ProfileStore(home, subagentFiles);
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,
@@ -314,6 +336,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     profiles,
     missing: () => [],
     questionTimeout: 300,
+    model: DEFAULT_MODEL,
     send: (event) => {
       // Every event must be one the core accepts, whatever the test is about.
       sent.push(TurnEventSchema.parse(event));
@@ -656,15 +679,24 @@ export function configurationMessage(
   return {
     type: MessageType.configuration,
     id: digestOf(JSON.stringify(skills)),
-    settings: { provider: "claude", model: "claude-opus-5-6", effort: "high", permissions: "all" },
+    settings: { effort: "high", permissions: "all" },
+    subagents: [],
     files,
+  };
+}
+
+/** A sub-agent that says only what it must, with the given fields replaced. */
+export function subagentOf(overrides: Partial<Subagent> = {}): Subagent {
+  return {
+    name: "reviewer",
+    description: "Reviews",
+    instructions: "You review.\n",
+    ...overrides,
   };
 }
 
 /** The settings of a profile that says only what it must. */
 export const SETTINGS: AgentSettings = {
-  provider: "claude",
-  model: "claude-opus-5-6",
   effort: "high",
   permissions: "all",
 };

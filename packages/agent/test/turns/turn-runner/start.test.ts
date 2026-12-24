@@ -8,6 +8,7 @@ import {
   askQuestion,
   configurationMessage,
   createRunner,
+  DEFAULT_MODEL,
   FIRST,
   lastQuestionId,
   OTHER,
@@ -53,11 +54,37 @@ describe("TurnRunner.start", () => {
     expect(driver.runs[0]?.turn).toEqual({
       conversationId: FIRST.conversationId,
       text: "Hello",
+      model: DEFAULT_MODEL,
       hasHistory: true,
       folder: join(home, "sessions", FIRST.conversationId),
       ask: expect.any(Function) as unknown,
     });
     expect(driver.runs[0]?.hadFolder).toBe(true);
+  });
+
+  it("gives the driver the model of the turn, or the agent's default one", async () => {
+    const { runner, driver } = createRunner();
+    runner.start(turnStart({ model: "claude-opus-5-5" }));
+    runner.start(OTHER);
+    await settle();
+    expect(driver.runs.map((run) => run.turn.model)).toEqual(["claude-opus-5-5", DEFAULT_MODEL]);
+  });
+
+  it("fails a turn without any model, without starting the driver", async () => {
+    const { runner, driver, eventsOf } = createRunner({ model: undefined });
+    runner.start(FIRST);
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([
+      { kind: "failed", message: "No model was chosen, and the agent has no default one." },
+    ]);
+    expect(driver.runs).toHaveLength(0);
+  });
+
+  it("runs a turn that names its model on an agent without a default one", async () => {
+    const { runner, driver } = createRunner({ model: undefined });
+    runner.start(turnStart({ model: "claude-opus-5-5" }));
+    await settle();
+    expect(driver.runs[0]?.turn.model).toBe("claude-opus-5-5");
   });
 
   it("gives the driver the installed profile, which stays on the disk after the turn", async () => {
@@ -72,8 +99,6 @@ describe("TurnRunner.start", () => {
 
     expect(driver.runs[0]?.turn.profile).toEqual({
       settings: {
-        provider: "claude",
-        model: "claude-opus-5-6",
         effort: "high",
         permissions: "all",
       },
@@ -296,7 +321,7 @@ describe("TurnRunner.start", () => {
     expect(eventsOf(FIRST)).toEqual([
       {
         kind: "failed",
-        message: "The agent is not ready, it misses: variable SHEPOD_A, variable SHEPOD_B.",
+        message: "The agent is not ready, to correct: variable SHEPOD_A, variable SHEPOD_B.",
       },
     ]);
     expect(driver.runs).toHaveLength(0);

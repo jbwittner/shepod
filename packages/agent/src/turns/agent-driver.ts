@@ -20,6 +20,8 @@ export type DriverTurn = {
   conversationId: string;
   /** What the user wrote. */
   text: string;
+  /** The model that answers: the one chosen for the message, or the agent's default one. */
+  model: string;
   /** True when an earlier turn completed, so the driver should find a session to resume. */
   hasHistory: boolean;
   /** The conversation's own folder, which exists already. */

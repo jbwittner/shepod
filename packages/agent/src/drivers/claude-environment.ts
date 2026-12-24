@@ -22,7 +22,7 @@ const REMOVED_PREFIXES = [
   "CLAUDE_CODE_HOST_",
 ];
 
-/** Other names that are not passed on, for the same reason. */
+/** Other names that are not passed on, for the same reason unless said. */
 const REMOVED_NAMES = [
   "CLAUDE_CODE_API_BASE_URL",
   "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
@@ -32,6 +32,10 @@ const REMOVED_NAMES = [
   "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
   // Its minimal mode does not read the token.
   "CLAUDE_CODE_SIMPLE",
+  // Another provider's credentials, which Claude's commands could read.
+  "OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "CODEX_ACCESS_TOKEN",
 ];
 
 /** Names that only choose a model, such as ANTHROPIC_MODEL: they are passed on. */

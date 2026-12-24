@@ -1,7 +1,20 @@
 import { log } from "@jbwittner/shepod-common";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { configurationUnderTest, NEXT_COMMIT } from "../../helpers.ts";
+import { ConfigurationService } from "../../../src/configuration/configuration.service.ts";
+import { CONFIGURATION_ID, ConfigurationEntity } from "../../../src/database/entities.ts";
+import { TypeormConfigurationStore } from "../../../src/database/typeorm-configuration-store.ts";
+import {
+  configurationUnderTest,
+  FakeSource,
+  NEXT_COMMIT,
+  packedWithProviderAndModel,
+  REPOSITORY,
+  startStore,
+} from "../../helpers.ts";
+
+/** Longest wait for a real Postgres: starting a container takes a few seconds. */
+const POSTGRES_TEST_TIMEOUT_MS = 120_000;
 
 vi.mock("@jbwittner/shepod-common", { spy: true });
 
@@ -159,4 +172,34 @@ describe("ConfigurationService.check", () => {
       .map(([, , fields]) => fields);
     expect(reasons).toEqual([{ reason: "One." }, { reason: "Two." }]);
   });
+
+  it(
+    "starts on a version that an earlier core stored, as if it had read nothing",
+    async () => {
+      const running = await startStore();
+      onTestFinished(() => running.stop());
+      await running.dataSource.getRepository(ConfigurationEntity).save({
+        id: CONFIGURATION_ID,
+        ...REPOSITORY,
+        readAt: new Date(),
+        failingSince: null,
+        content: packedWithProviderAndModel(),
+      });
+      const source = new FakeSource();
+      source.failure = "The Git host cannot be reached.";
+      const store = new TypeormConfigurationStore(running.dataSource);
+      const service = new ConfigurationService({ ...REPOSITORY, source }, store);
+      onTestFinished(() => {
+        service.onModuleDestroy();
+      });
+
+      expect(await service.check()).toBe("failed");
+
+      expect(service.resolve("a")).toEqual({
+        kind: "refused",
+        message: "The configuration repository has not been read yet.",
+      });
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
 });

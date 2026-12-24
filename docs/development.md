@@ -47,13 +47,32 @@ Every change reloads by itself, and no build is needed between modules. `Ctrl+C`
 SHEPOD_HTTP_PORT=9080 pnpm dev:core     # the shell wins over the file, for one run
 ```
 
-After an update that changes an example, delete your `dev.env` to start again from it.
+After an update that changes an example, delete your `dev.env` to start again from it. To keep the values you added, copy the missing variables instead: a `packages/agent/dev.env` without `SHEPOD_PROVIDER` and `SHEPOD_MODEL` leaves the agent "not ready".
 
 ### Talk to the agent
 
 Without a Claude token, `demo` is online but takes no message. To run real turns, add `SHEPOD_CLAUDE_OAUTH_TOKEN` to `packages/agent/dev.env`.
 
 > **Careful:** this agent runs outside any container. Claude would act on **your machine**, with your rights, without asking. Prefer [Docker Compose](installation.md).
+
+### Give the agent a home of its own
+
+From sources, the agent's disk is **your own home folder**. If you use Codex on this machine, the agent finds your login, `auth.json` in `~/.codex` or in `$CODEX_HOME`, and is "not ready". **Keep your login:** give the agent another home, without `CODEX_HOME`.
+
+`pnpm dev` cannot do it, since it starts everything with one home. Start each piece in its own terminal, and the agent with `HOME`:
+
+```bash
+pnpm dev:db
+pnpm dev:core
+pnpm dev:front
+
+mkdir -p "$HOME/.shepod-dev/demo"
+env -u CODEX_HOME HOME="$HOME/.shepod-dev/demo" pnpm dev:agent
+```
+
+> **Never choose a folder of this repository.** The agent works in `<home>/sessions/`: Claude would read Shepod's own `AGENTS.md` as its instructions, and its `git` commands would act on your checkout.
+
+`HOME` has no effect in `dev.env`: the shell always sets it, and wins.
 
 ### Add a second agent
 
@@ -63,11 +82,16 @@ Without a Claude token, `demo` is online but takes no message. To run real turns
    SHEPOD_CORE_TOKENS=demo=dev-token-demo,other=dev-token-other
    ```
 
-2. Start it:
+2. Start it, with a home of its own, since an agent keeps its profile there:
 
    ```bash
-   SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other SHEPOD_HTTP_PORT=8083 pnpm dev:agent
+   mkdir -p "$HOME/.shepod-dev/other"
+   env -u CODEX_HOME HOME="$HOME/.shepod-dev/other" \
+     SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other \
+     SHEPOD_HTTP_PORT=8083 SHEPOD_PROVIDER=claude-code SHEPOD_MODEL=claude-sonnet-5-6 pnpm dev:agent
    ```
+
+What you leave out, such as the Claude token, comes from the same `packages/agent/dev.env`.
 
 ## Test
 
@@ -107,6 +131,7 @@ The CI then runs:
 
 - **Add a library:** its version in the catalog of `pnpm-workspace.yaml`, `"<name>": "catalog:"` in the module, then `pnpm install`.
 - **Add a variable:** update `dev.env.example` and [Configuration](configuration.md) in the same commit.
+- **Change a setting of `shepod.yaml` or `profile.yaml`:** write their [JSON Schemas](../schemas/) again with `pnpm --filter @jbwittner/shepod-core schemas`, then `pnpm format`. `pnpm check` fails while they differ from the code.
 - **Empty the database:** `docker compose --file compose.dev.yaml down -v`.
 - **Build one image:** `docker build --target core -t ghcr.io/jbwittner/shepod-core:dev .`, or `--target agent`.
 

@@ -3,26 +3,35 @@ import { accessSync, constants } from "node:fs";
 import { QUESTION_TIMEOUT_MAX_SECONDS } from "@jbwittner/shepod-common";
 
 import {
+  type AgentConfig,
   AgentEnv,
+  AVAILABLE_PROVIDERS,
   NO_QUESTION,
   NO_TIME_LIMIT,
   QUESTION_TIMEOUT_MIN_SECONDS,
-  type QuestionTimeout,
 } from "./config.ts";
+import { listForeignCredentials } from "./credentials.ts";
 import { AgentSecretEnv, type AgentSecrets } from "./secrets.ts";
 
 /** The values accepted for the time of a question, for the user to correct a wrong one. */
 const QUESTION_TIMEOUT_RULE = `${QUESTION_TIMEOUT_MIN_SECONDS} to ${QUESTION_TIMEOUT_MAX_SECONDS} seconds, ${NO_QUESTION} or ${NO_TIME_LIMIT}`;
 
+/** The values accepted for the provider. */
+const PROVIDER_RULE = `must be ${AVAILABLE_PROVIDERS.join(" or ")}`;
+
+/** The values accepted for the default model. */
+const MODEL_RULE = "a full name, such as claude-opus-5-6";
+
 /**
- * Lists by name what this agent misses to work, for /readyz and /status; empty when ready.
- * The home folder is checked on each call, so that a volume mounted after startup is picked up.
+ * Lists what this agent misses to work, or must remove, for /readyz and /status; empty when ready.
+ * The disk is checked on each call: a volume mounted or a login deleted after startup is picked up.
  */
 export function listMissingRequirements(
+  config: Pick<AgentConfig, "provider" | "model" | "questionTimeout" | "codexHome">,
   secrets: AgentSecrets,
   home: string,
-  questionTimeout: QuestionTimeout | undefined,
 ): string[] {
+  const { provider, model, questionTimeout, codexHome } = config;
   const missing: string[] = [];
 
   // Without its token, the agent can neither connect to the core nor check calls to /status.
@@ -30,12 +39,23 @@ export function listMissingRequirements(
     missing.push(`variable ${AgentSecretEnv.coreToken}`);
   }
 
-  // Without this one, Claude refuses every turn.
-  if (secrets.claudeToken === undefined) {
-    missing.push(`variable ${AgentSecretEnv.claudeToken}`);
+  // Reported rather than thrown at startup, so that the user reads in the front end what to correct.
+  if (provider === undefined) {
+    missing.push(`variable ${AgentEnv.provider}: ${PROVIDER_RULE}`);
+  }
+  if (model === undefined) {
+    missing.push(`variable ${AgentEnv.model}: ${MODEL_RULE}`);
   }
 
-  // Reported rather than thrown at startup, so that the user reads in the front end what to correct.
+  // Without a provider, nobody knows which credential is the right one.
+  if (provider !== undefined) {
+    // Without this one, Claude refuses every turn.
+    if (secrets.claudeToken === undefined) {
+      missing.push(`variable ${AgentSecretEnv.claudeToken}`);
+    }
+    missing.push(...listForeignCredentials(provider, secrets, home, codexHome));
+  }
+
   if (questionTimeout === undefined) {
     missing.push(`variable ${AgentEnv.questionTimeout}: ${QUESTION_TIMEOUT_RULE}`);
   }

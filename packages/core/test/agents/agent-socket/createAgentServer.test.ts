@@ -7,7 +7,6 @@ import {
   CloseCode,
   ConfigurationMessageSchema,
   PROTOCOL_VERSION,
-  TURNS_PROTOCOL_VERSION,
   TurnStartSchema,
   WelcomeSchema,
 } from "@jbwittner/shepod-common";
@@ -25,6 +24,7 @@ import {
   configurationUnderTest,
   connectAgent,
   contentsOf,
+  DEFAULT_MODEL,
   exchange,
   helloOf,
   InMemoryConversationStore,
@@ -34,6 +34,7 @@ import {
   readyConfiguration,
   roundTrip,
   type RunningAgentServer,
+  SETTINGS,
   skillDocument,
   spyListener,
   startAgentServer,
@@ -71,9 +72,7 @@ describe("createAgentServer", () => {
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
     });
-    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
-      { name: "demo", state: "online" },
-    ]);
+    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
   });
 
   it("refuses an unknown token with 401", async () => {
@@ -94,7 +93,7 @@ describe("createAgentServer", () => {
     const result = await exchange(running.url, "token-other", other);
     expect(WelcomeSchema.parse(result.welcome).type).toBe("welcome");
     await roundTrip(demo);
-    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
+    expect(running.registry.list()).toMatchObject([
       { name: "demo", state: "online" },
       { name: "other", state: "online" },
     ]);
@@ -163,9 +162,7 @@ describe("createAgentServer", () => {
     const secondPing = nextPingOrClose(agent);
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
     expect(await secondPing).toBe("ping");
-    expect(running.registry.list(TURNS_PROTOCOL_VERSION)).toMatchObject([
-      { name: "demo", state: "online" },
-    ]);
+    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
   });
 
   it("cuts an agent that did not answer the previous ping", async () => {
@@ -203,6 +200,44 @@ describe("createAgentServer", () => {
     expect(running.registry.find("demo")?.missing).toEqual(["HOME"]);
     await connectAgent(running.url, "token-demo", helloOf(), true);
     expect(running.registry.find("demo")?.missing).toEqual([]);
+  });
+
+  it("keeps the provider and the model that the hello names", async () => {
+    running = await startAgentServer();
+    const hello = helloOf({ provider: "claude-code", model: DEFAULT_MODEL });
+    await connectAgent(running.url, "token-demo", hello, true);
+    expect(running.registry.list()).toMatchObject([
+      { provider: "claude-code", model: DEFAULT_MODEL },
+    ]);
+  });
+
+  it("takes the turns of an agent as soon as it says that nothing is missing any more", async () => {
+    running = await startAgentServer();
+    const hello = helloOf({ missing: ["SHEPOD_CLAUDE_OAUTH_TOKEN"] });
+    const agent = await connectAgent(running.url, "token-demo", hello, true);
+    const connection = running.registry.find("demo");
+    expect(running.turns.refusal("demo")?.code).toBe("agent_not_ready");
+
+    agent.send(JSON.stringify({ type: "agent_update", missing: [] }));
+    await roundTrip(agent);
+    expect(running.turns.refusal("demo")).toBeUndefined();
+    expect(running.registry.find("demo")).toBe(connection);
+  });
+
+  it("logs a malformed update once, without its content, and changes nothing", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const hello = helloOf({ missing: ["HOME"] });
+    const agent = await connectAgent(running.url, "token-demo", hello, true);
+    const malformed = { type: "agent_update", missing: [], models: ["a-private-text"] };
+    agent.send(JSON.stringify(malformed));
+    agent.send(JSON.stringify(malformed));
+    await roundTrip(agent);
+
+    const lines = output.mock.calls.map(([line]) => String(line));
+    expect(lines.filter((line) => line.includes("invalid message from agent"))).toHaveLength(1);
+    expect(lines.join()).not.toContain("a-private-text");
+    expect(running.registry.find("demo")?.missing).toEqual(["HOME"]);
   });
 
   it("logs the first invalid message without its content, and keeps the connection", async () => {
@@ -485,7 +520,31 @@ describe("createAgentServer", () => {
     expect(contentsOf(changed)).toEqual([skillDocument("s", "Changed")]);
   });
 
-  it("gives each turn a configuration with its own model, for two conversations at once", async () => {
+  it("sends an agent of the previous version nothing but the welcome, even for a new version", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
+    await service.check();
+    running = await startAgentServer(service);
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    const messages = collectMessages(agent);
+    agent.once("open", () => {
+      agent.send(JSON.stringify(helloOf({ protocolVersion: PROTOCOL_VERSION - 1 })));
+    });
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(1);
+    });
+    source.commit = NEXT_COMMIT;
+    source.files["base/SOUL.md"] = "Changed";
+    expect(await service.check()).toBe("new_version");
+    expect(running.turns.start("demo", turnStartOf(), spyListener())).toBe(false);
+    await roundTrip(agent);
+
+    expect(messages).toEqual([{ type: "welcome", protocolVersion: PROTOCOL_VERSION }]);
+    expect(running.registry.list()).toMatchObject([{ state: "online", needsUpdate: true }]);
+    expect(running.turns.refusal("demo")?.code).toBe("agent_needs_update");
+  });
+
+  it("gives each turn its own model, and sends once the configuration that they share", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { service } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
@@ -498,7 +557,7 @@ describe("createAgentServer", () => {
     const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
     const messages = collectMessages(agent);
     agent.once("open", () => {
-      agent.send(JSON.stringify(helloOf()));
+      agent.send(JSON.stringify(helloOf({ provider: "claude-code", model: DEFAULT_MODEL })));
     });
     await vi.waitFor(() => {
       expect(messages).toHaveLength(2);
@@ -507,27 +566,56 @@ describe("createAgentServer", () => {
     await conversations.create("demo", "Two", "claude-sonnet-5-6");
     await conversations.create("demo", "Three");
     await vi.waitFor(() => {
-      expect(messages).toHaveLength(8);
+      expect(messages).toHaveLength(5);
     });
     conversations.close();
 
-    // As the agent does: a turn runs with the last configuration received, which it must name.
-    const models: Record<string, string> = {};
-    let installed = ConfigurationMessageSchema.parse(messages[1]);
-    for (const message of messages.slice(2)) {
-      const turn = TurnStartSchema.safeParse(message);
-      if (turn.success) {
-        expect(turn.data.configurationId).toBe(installed.id);
-        models[turn.data.text] = installed.settings.model;
-      } else {
-        installed = ConfigurationMessageSchema.parse(message);
-      }
-    }
+    const { id, settings } = ConfigurationMessageSchema.parse(messages[1]);
+    const turns = messages.slice(2).map((message) => TurnStartSchema.parse(message));
+    expect(settings).toEqual(SETTINGS);
+    expect(turns.map((turn) => turn.configurationId)).toEqual([id, id, id]);
+    const models = Object.fromEntries(turns.map((turn) => [turn.text, turn.model]));
     expect(models).toEqual({
       One: "claude-haiku-5-5",
       Two: "claude-sonnet-5-6",
-      Three: "claude-opus-5-6",
+      Three: undefined,
     });
+  });
+
+  it("fails a waiting message with the words of an agent no longer ready, then gives the next one", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const store = new InMemoryConversationStore();
+    const conversations = new ConversationsService(store, running.turns, new EventStream());
+    const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const messages = collectMessages(agent);
+
+    /** Waits for the turn at this position, from 0, and gives its text and its identifier. */
+    async function turnAt(index: number): Promise<{ text: string; turnId: string }> {
+      await vi.waitFor(() => {
+        expect(messages).toHaveLength(index + 1);
+      });
+      return TurnStartSchema.parse(messages[index]);
+    }
+
+    const { id } = await conversations.create("demo", "One");
+    await conversations.addTurn(id, "Two");
+    await conversations.addTurn(id, "Three");
+    const first = await turnAt(0);
+    agent.send(JSON.stringify({ type: "agent_update", missing: ["HOME"] }));
+    const completed = { kind: "completed" };
+    agent.send(JSON.stringify({ type: "turn_event", turnId: first.turnId, event: completed }));
+    const second = await turnAt(1);
+    const message = "The agent is not ready, to correct: HOME.";
+    const failed = { kind: "failed", message };
+    agent.send(JSON.stringify({ type: "turn_event", turnId: second.turnId, event: failed }));
+    const third = await turnAt(2);
+    conversations.close();
+
+    expect([first.text, second.text, third.text]).toEqual(["One", "Two", "Three"]);
+    const failures = store.storedEvents(id).filter((event) => event.kind === "turn_failed");
+    expect(failures).toMatchObject([{ turnId: second.turnId, message }]);
+    expect(running.turns.refusal("demo")?.code).toBe("agent_not_ready");
   });
 
   it("sends no content that the agent kept on its disk", async () => {

@@ -1,12 +1,17 @@
 import { timingSafeEqual } from "node:crypto";
 
 import {
+  AgentProvider,
+  type AgentProviderValue,
   AgentState,
   type AgentSummary,
+  type AgentUpdate,
+  CLAUDE_CODE_MODELS,
   log,
   type QuestionAnswer,
   StandardCloseCode,
   type TurnConfiguration,
+  TURNS_PROTOCOL_VERSION,
   type TurnStop,
 } from "@jbwittner/shepod-common";
 
@@ -20,8 +25,14 @@ export type AgentConnection = {
   instanceId: string;
   agentVersion: string;
   protocolVersion: number;
-  /** What the agent lacks to work, by name; empty when it can take turns. */
+  /** What the agent lacks to work, by name; empty when it can take turns. An agent_update changes it. */
   missing: string[];
+  /** Whose agent runs the turns; undefined when the hello names none. */
+  provider: AgentProviderValue | undefined;
+  /** The agent's default model; undefined when the hello names none. */
+  model: string | undefined;
+  /** The models that the agent sent with its last agent_update to name some; empty until then. */
+  models: string[];
   /** Sends a turn's message to the agent, after its configuration if this changed; throws when the socket is not open. */
   send(message: ConfiguredTurn | TurnStop | QuestionAnswer): void;
   /** Sends this configuration to the agent, unless it has it already; throws when the socket is not open. */
@@ -31,6 +42,9 @@ export type AgentConnection = {
 
 /** An agent online: its connection, and since when. */
 type Online = { connection: AgentConnection; since: Date };
+
+/** What an agent said of its provider, kept once it is offline. */
+type Announced = Pick<AgentConnection, "provider" | "model" | "models">;
 
 /** Answer of accept(): accepted, or refused with a reason for the agent. */
 export type AcceptResult = { ok: true } | { ok: false; reason: string };
@@ -44,6 +58,8 @@ export class AgentRegistry {
   readonly #rereadTokens: (() => ReadonlyMap<string, string>) | undefined;
   readonly #online = new Map<string, Online>();
   readonly #offlineSince = new Map<string, Date>();
+  /** By agent, from its last accepted connection; in memory only. */
+  readonly #announced = new Map<string, Announced>();
 
   /** A registry of the agents of these tokens, by agent name, read again at each connection when it can be. */
   constructor(
@@ -108,9 +124,44 @@ export class AgentRegistry {
       }
       this.#online.set(agent, { connection, since: new Date() });
       this.#offlineSince.delete(agent);
+      const { provider, model, models } = connection;
+      this.#announced.set(agent, { provider, model, models });
       result = { ok: true };
     }
     return result;
+  }
+
+  /**
+   * Records what the agent now lacks and the models it offers, which stay when it names none. Does
+   * nothing when this connection is no longer the agent's.
+   */
+  update(agent: string, connection: AgentConnection, update: AgentUpdate): void {
+    const announced = this.#announced.get(agent);
+    const isCurrentConnection = this.find(agent) === connection;
+    if (isCurrentConnection && announced !== undefined) {
+      connection.missing = update.missing;
+      if (update.models !== undefined) {
+        connection.models = update.models.map((model) => model.name);
+        announced.models = connection.models;
+      }
+    }
+  }
+
+  /** The last provider that this agent announced, even if it is offline now; undefined without one. */
+  providerOf(agent: string): AgentProviderValue | undefined {
+    return this.#announced.get(agent)?.provider;
+  }
+
+  /** A copy of the models this agent offers, even if it is offline now; none without a known provider. */
+  modelsOf(agent: string): string[] {
+    let models: string[] = [];
+    const announced = this.#announced.get(agent);
+    if (announced?.provider === AgentProvider.claudeCode) {
+      models = [...CLAUDE_CODE_MODELS];
+    } else if (announced?.provider === AgentProvider.codex) {
+      models = [...announced.models];
+    }
+    return models;
   }
 
   /** Marks the agent offline when this connection closes, unless a newer one replaced it. */
@@ -128,34 +179,45 @@ export class AgentRegistry {
   }
 
   /**
-   * Every known agent for the front end: online with its version, or offline and since when. One
-   * that speaks a contract older than this version needs an update.
+   * Every known agent for the front end, online or offline, with what it announced last. One that
+   * speaks a contract older than TURNS_PROTOCOL_VERSION needs an update.
    */
-  list(requiredProtocolVersion: number): AgentSummary[] {
+  list(): AgentSummary[] {
     const summaries: AgentSummary[] = [];
     for (const name of this.knownAgents()) {
+      const summary: AgentSummary = {
+        name,
+        state: AgentState.offline,
+        models: this.modelsOf(name),
+      };
       const online = this.#online.get(name);
+      // Absent for an agent that has not connected since the core started.
+      const offlineSince = this.#offlineSince.get(name);
       if (online !== undefined) {
-        summaries.push({
-          name,
-          state: AgentState.online,
-          since: online.since.toISOString(),
-          agentVersion: online.connection.agentVersion,
-          needsUpdate: online.connection.protocolVersion < requiredProtocolVersion,
-          missing: online.connection.missing,
-        });
-      } else {
-        const offlineAgent: AgentSummary = { name, state: AgentState.offline };
-        // Absent for an agent that has not connected since the core started.
-        const offlineSince = this.#offlineSince.get(name);
-        if (offlineSince !== undefined) {
-          offlineAgent.since = offlineSince.toISOString();
-        }
-        summaries.push(offlineAgent);
+        summary.state = AgentState.online;
+        summary.since = online.since.toISOString();
+        summary.agentVersion = online.connection.agentVersion;
+        summary.needsUpdate = !speaksTurnsContract(online.connection);
+        summary.missing = online.connection.missing;
+      } else if (offlineSince !== undefined) {
+        summary.since = offlineSince.toISOString();
       }
+      const announced = this.#announced.get(name);
+      if (announced?.provider !== undefined) {
+        summary.provider = announced.provider;
+      }
+      if (announced?.model !== undefined) {
+        summary.model = announced.model;
+      }
+      summaries.push(summary);
     }
     return summaries;
   }
+}
+
+/** Whether this connection speaks a contract recent enough for turns and configurations. */
+export function speaksTurnsContract(connection: AgentConnection): boolean {
+  return connection.protocolVersion >= TURNS_PROTOCOL_VERSION;
 }
 
 /** The tokens as bytes, by agent, ready to be compared. */

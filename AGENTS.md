@@ -18,6 +18,7 @@ Requirements: Node 24 or later, and pnpm through corepack (`corepack enable pnpm
 pnpm install
 pnpm check     # lint, module boundaries, dedupe, typecheck, tests, build: must pass before a commit (needs Docker)
 pnpm format    # eslint --fix (import order and fixable rules), then prettier --write
+pnpm --filter @jbwittner/shepod-core schemas   # writes schemas/ again from the zod schemas; then pnpm format
 pnpm --filter @jbwittner/shepod-core test                                          # one module's tests
 pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept.test.ts -t "second instance"   # one file, one test
 ```
@@ -74,10 +75,17 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**, with one exception: the agents' tokens, below;
   - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
   - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries) or from the file that `SHEPOD_CORE_TOKENS_FILE` names, never both. The file is read again at each connection of an agent (`AgentRegistry.authenticate`), so that adding an agent does not restart the core, which would lose the turns in progress; when it cannot be read, the last tokens stay. Any other change of a secret needs a restart.
+- **Provider of an agent** ([docs/configuration.md](docs/configuration.md#provider-and-model)):
+  - the provider and the default model come from the agent's variables only, `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, both required: never from a profile, and never from a default in the code. `claude-code` is the only provider accepted today;
+  - `listMissingRequirements()` (agent) checks them, the provider's credential, and that no other provider's credential is there (`config/credentials.ts`), since the agent's commands could read it. It only tests that a login file exists, and never reads it;
+  - what it lists makes `/readyz` answer 503, never stops the process, and reaches the core within seconds (`agent_update`). A wrong profile leaves `/readyz` at 200: the core refuses the messages;
+  - the core offers the models of the provider that the agent announced, and sends the one chosen for a message in `turn_start`.
 - **Profiles and skills** ([docs/profiles.md](docs/profiles.md)):
   - `examples/agents-config/` is the repository that users copy: a test of `readConfiguration` checks it, and a change of the format updates it;
   - the core alone reads the repository and holds its token, which goes only to `git`'s environment; an agent gets its own profile and skills in a `configuration` message, when it connects and when they change, and nothing about the others; a `turn_start` only names the configuration;
   - the agent installs them in `~/.shepod/profile/`, where they stay; `ConfigurationSender` (core) leaves out the contents that `ProfileStore` (agent) holds, and both keep those of the last configuration only;
+  - the sub-agents travel as fields, and each driver writes them in its provider's format (`claude-subagents.ts`): a limit such as `tools` must never be lost on the way;
+  - `schemas/` holds the JSON Schemas of `shepod.yaml` and `profile.yaml`, for the editors. They are generated: never edit them, and write them again after a change of the zod schemas (`schemas` command). A test compares them with the code;
   - a turn fails when Claude Code does not announce an installed skill or sub-agent (`claude-components.ts`);
   - an agent whose configuration is wrong takes no message: never fall back to the default settings, which would give a `read-only` agent every right.
 - **Questions to the user:** a driver asks through the `QuestionDesk` of its turn, which sends the question, holds the time limit (`SHEPOD_QUESTION_TIMEOUT`) and gives back the reply, the end of the wait or the stop. With `0`, the driver gets no way to ask, and Claude is not offered the tool.

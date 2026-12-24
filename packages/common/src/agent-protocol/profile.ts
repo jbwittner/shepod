@@ -23,6 +23,18 @@ export const PROFILE_BYTES_MAX = 1_048_576;
 /** Longest path of one of these files. */
 export const PROFILE_PATH_MAX_LENGTH = 512;
 
+/** Longest name of a skill or a sub-agent. */
+export const SKILL_NAME_MAX_LENGTH = 64;
+
+/** Longest description of a skill or a sub-agent. */
+export const SKILL_DESCRIPTION_MAX_LENGTH = 1_024;
+
+/** A name of a skill or a sub-agent, which is also the one of its folder or its file. */
+export const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/i;
+
+/** Most names in a list of tools or skills, and its longest text: more than the header of a file can hold. */
+export const SUBAGENT_NAMES_MAX = 65_536;
+
 /** A group of base64 is 4 characters long, for 3 bytes. */
 const BASE64_CHARACTERS = 4;
 const BASE64_BYTES = 3;
@@ -45,17 +57,8 @@ const FORBIDDEN_CHARACTERS = /[\\\0]/;
 /** A name or an alias of a model, which never looks like an option of a command. */
 const MODEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._:/@[\]-]*$/i;
 
-/** The full name of a model of Claude, which holds its version: an alias would change of model by itself. */
-const FULL_MODEL_NAME_PATTERN = /^claude-(?![a-z0-9-]*latest)[a-z0-9-]*[0-9][a-z0-9-]*(\[1m\])?$/;
-
-/** What the user reads for another name, after the name of the setting. */
-const FULL_MODEL_NAME_RULE = "must be a full name, such as claude-opus-5-6";
-
 /** A commit: SHA-1 or SHA-256, in full. */
 const COMMIT_PATTERN = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
-
-/** Whose agent runs the turns: one for each driver of the agent. */
-export const Provider = { claude: "claude" } as const;
 
 /** How much the model thinks. */
 export const Effort = {
@@ -78,20 +81,12 @@ export const ModelNameSchema = z.string().max(MODEL_NAME_MAX_LENGTH).regex(MODEL
 /** A limit of the model's steps in one message. */
 export const MaxTurnsSchema = z.number().int().min(1).max(MAX_TURNS_LIMIT);
 
-/** The model of a profile. */
-export const FullModelNameSchema = z
-  .string()
-  .max(MODEL_NAME_MAX_LENGTH)
-  .refine((name) => FULL_MODEL_NAME_PATTERN.test(name), { error: FULL_MODEL_NAME_RULE });
-
 /**
- * The settings of profile.yaml. Strict: a typo must never disable a limit. What runs the turns is
- * always written, so that no update of an SDK changes it in silence.
+ * The settings of profile.yaml. Strict: a typo must never disable a limit. The effort is always
+ * written, so that no update of an SDK changes it in silence.
  */
 export const ProfileSettingsSchema = z.strictObject({
   description: z.string().max(PROFILE_DESCRIPTION_MAX_LENGTH).optional(),
-  provider: z.enum(Provider),
-  model: FullModelNameSchema,
   effort: z.enum(Effort),
   maxTurns: MaxTurnsSchema.optional(),
   permissions: z.enum(Permissions).default(Permissions.all),
@@ -120,12 +115,40 @@ export const ProfileFileSchema = z.strictObject({
   isExecutable: z.boolean(),
 });
 
+/** More than spaces: an empty list of tools could mean every tool. */
+const NameListTextSchema = z.string().max(SUBAGENT_NAMES_MAX).regex(/\S/);
+
+/** Names of tools or skills, as Claude Code accepts them: a list, or a text with commas. */
+const NameListSchema = z.union([
+  NameListTextSchema,
+  z.array(NameListTextSchema).min(1).max(SUBAGENT_NAMES_MAX),
+]);
+
+/**
+ * A sub-agent, which each driver writes in its own format, with its settings in this order. Strict:
+ * a misspelled limit would give it every tool.
+ */
+export const SubagentSchema = z.strictObject({
+  name: z.string().max(SKILL_NAME_MAX_LENGTH).regex(SKILL_NAME_PATTERN),
+  description: z.string().max(SKILL_DESCRIPTION_MAX_LENGTH).regex(/\S/),
+  tools: NameListSchema.optional(),
+  disallowedTools: NameListSchema.optional(),
+  model: ModelNameSchema.optional(),
+  effort: z.enum(Effort).optional(),
+  maxTurns: MaxTurnsSchema.optional(),
+  skills: NameListSchema.optional(),
+  /** The text after the header of its file, maybe empty. */
+  instructions: z.string().max(PROFILE_BYTES_MAX),
+});
+
 /** What an agent uses for one turn: its profile and its skills, all from one commit. */
 export const TurnConfigurationSchema = z.strictObject({
   commit: CommitSchema,
   settings: AgentSettingsSchema,
   /** Added to the SDK's own instructions; absent when the profile has none. */
   soul: z.string().max(SOUL_MAX_LENGTH).optional(),
+  subagents: z.array(SubagentSchema).max(PROFILE_FILES_MAX),
+  /** The files of the skills. */
   files: z.array(ProfileFileSchema).max(PROFILE_FILES_MAX),
 });
 
@@ -156,4 +179,5 @@ export type ConfigurationMessage = z.infer<typeof ConfigurationMessageSchema>;
 export type EffortValue = (typeof Effort)[keyof typeof Effort];
 export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
 export type ProfileFile = z.infer<typeof ProfileFileSchema>;
+export type Subagent = z.infer<typeof SubagentSchema>;
 export type TurnConfiguration = z.infer<typeof TurnConfigurationSchema>;

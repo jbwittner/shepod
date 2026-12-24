@@ -11,11 +11,18 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AgentModule, prepareApp } from "./agent.module.ts";
 import { DEFAULT_QUESTION_TIMEOUT_SECONDS, readConfig } from "./config/config.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
-import { AgentSecretEnv, readClaudeToken, readCoreToken } from "./config/secrets.ts";
+import {
+  AgentSecretEnv,
+  type AgentSecrets,
+  readClaudeToken,
+  readCoreToken,
+  readOpenaiKey,
+} from "./config/secrets.ts";
 import { announcedVersion } from "./config/version.ts";
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
 import { ClaudeDriver } from "./drivers/claude.ts";
+import { subagentFiles } from "./drivers/claude-subagents.ts";
 import { clearRemovedFolders } from "./profile/profile-folder.ts";
 import { ProfileStore } from "./profile/profile-store.ts";
 import { TurnRunner } from "./turns/turn-runner.ts";
@@ -29,6 +36,9 @@ const PACKAGE_FILE = new URL("../package.json", import.meta.url);
  */
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
+/** Time between two checks of what the agent misses, which the core learns without a new connection. */
+const MISSING_CHECK_INTERVAL_MS = 5000;
+
 /** Exit code once the shutdown completed. */
 const EXIT_CODE_CLEAN = 0;
 
@@ -36,11 +46,15 @@ const EXIT_CODE_CLEAN = 0;
 const EXIT_CODE_FORCED = 1;
 
 const config = readConfig(process.env);
-const coreToken = readCoreToken(process.env);
-const claudeToken = readClaudeToken(process.env);
+const secrets: AgentSecrets = {
+  coreToken: readCoreToken(process.env),
+  claudeToken: readClaudeToken(process.env),
+  openaiKey: readOpenaiKey(process.env),
+};
 // Read once, then removed: child processes inherit the environment, never these variables.
 delete process.env[AgentSecretEnv.coreToken];
 delete process.env[AgentSecretEnv.claudeToken];
+delete process.env[AgentSecretEnv.openaiKey];
 const agentPackage = JSON.parse(readFileSync(PACKAGE_FILE, "utf8")) as { version: string };
 const version = announcedVersion(agentPackage.version, import.meta.url);
 const instanceId = randomUUID();
@@ -48,20 +62,20 @@ const startedAt = new Date().toISOString();
 
 /** The agent's core token, read at startup: a new token needs a restart. */
 function currentCoreToken(): string | undefined {
-  return coreToken;
+  return secrets.coreToken;
 }
 
-/** Names of what this agent misses to work, checked on each call. */
+/** What this agent misses to work, or must remove, checked on each call. */
 function currentMissing(): string[] {
-  return listMissingRequirements({ coreToken, claudeToken }, homedir(), config.questionTimeout);
+  return listMissingRequirements(config, secrets, homedir());
 }
 
 clearRemovedFolders(homedir());
-const profiles = new ProfileStore(homedir());
+const profiles = new ProfileStore(homedir(), subagentFiles);
 
 const driver = new ClaudeDriver({
   // Never used when empty: the runner refuses the turns while the token is missing.
-  token: claudeToken ?? "",
+  token: secrets.claudeToken ?? "",
   environment: process.env,
   sdk: { query, getSessionInfo },
 });
@@ -73,6 +87,7 @@ const runner = new TurnRunner({
   missing: currentMissing,
   // Never used when undefined: the runner refuses the turns while the variable is wrong.
   questionTimeout: config.questionTimeout ?? DEFAULT_QUESTION_TIMEOUT_SECONDS,
+  model: config.model,
   send: (event) => {
     connection.send(event);
   },
@@ -80,7 +95,15 @@ const runner = new TurnRunner({
 
 const connection = new CoreConnection({
   url: config.coreUrl,
-  hello: () => helloMessage(config.agent, version, instanceId, currentMissing()),
+  hello: () =>
+    helloMessage(
+      config.agent,
+      version,
+      instanceId,
+      currentMissing(),
+      config.provider,
+      config.model,
+    ),
   readToken: currentCoreToken,
   onMessage: (message) => {
     if (message.type === MessageType.turnStart) {
@@ -123,6 +146,10 @@ log("info", "agent started", {
   core: config.coreUrl,
 });
 
+const missingTimer = setInterval(() => {
+  connection.announceMissing(currentMissing());
+}, MISSING_CHECK_INTERVAL_MS);
+
 let isShuttingDown = false;
 
 /** Closes the connection to the core, waits for the turns to stop, closes the HTTP API, then exits. */
@@ -130,6 +157,7 @@ async function shutdown(signal: string): Promise<void> {
   if (!isShuttingDown) {
     isShuttingDown = true;
     log("info", "shutting down", { signal });
+    clearInterval(missingTimer);
     setTimeout(() => {
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();

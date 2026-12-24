@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -68,6 +68,10 @@ import {
 } from "../src/conversations/event-content.ts";
 import { EventStream } from "../src/conversations/event-stream.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
+import {
+  packConfiguration,
+  type PackedConfiguration,
+} from "../src/database/configuration-content.ts";
 import { databaseOptions } from "../src/database/database-options.ts";
 import { TypeormConversationStore } from "../src/database/typeorm-conversation-store.ts";
 
@@ -320,6 +324,9 @@ export function frontEndDir(indexHtml: string): string {
   return dir;
 }
 
+/** The default model of the test agents: neither the one of SETTINGS nor in the list they offer. */
+export const DEFAULT_MODEL = "claude-opus-4-8";
+
 /** A connection of the given instance whose send() and close() are spies, with the given fields replaced. */
 export function fakeConnection(
   instanceId: string,
@@ -330,6 +337,9 @@ export function fakeConnection(
     agentVersion: "0.0.0",
     protocolVersion: PROTOCOL_VERSION,
     missing: [],
+    provider: "claude-code",
+    model: DEFAULT_MODEL,
+    models: [],
     send: vi.fn(),
     configure: vi.fn(),
     close: vi.fn(),
@@ -760,6 +770,8 @@ export type GivenTurn = { agent: string; turn: ConfiguredTurn; listener: TurnLis
 export class FakeTurnGateway implements TurnGateway {
   /** The refusal it answers; undefined when the agent can take a turn. */
   refused: ApiError | undefined;
+  /** The models that no agent offers, by name. */
+  readonly notOffered = new Set<string>();
   /** What it says of every agent's configuration. */
   configuration: ResolvedConfiguration = { kind: "default" };
   /** What start() answers. */
@@ -777,6 +789,15 @@ export class FakeTurnGateway implements TurnGateway {
   /** The refusal the test chose. */
   refusal(_agent: string): ApiError | undefined {
     return this.refused;
+  }
+
+  /** A refusal that names the model, when the test says that it is not offered. */
+  modelRefusal(agent: string, model: string): ApiError | undefined {
+    let refusal: ApiError | undefined;
+    if (this.notOffered.has(model)) {
+      refusal = { code: "model_not_offered", message: `${agent} does not offer ${model}` };
+    }
+    return refusal;
   }
 
   /** The configuration the test chose. */
@@ -1005,14 +1026,12 @@ export function treeOf(contents: Record<string, TestFile>): RepositoryTree {
 
 /** The settings of a profile that says only what it must. */
 export const SETTINGS: AgentSettings = {
-  provider: "claude",
-  model: "claude-opus-5-6",
   effort: "high",
   permissions: "all",
 };
 
 /** The profile.yaml of these settings. */
-export const PROFILE_TEXT = "provider: claude\nmodel: claude-opus-5-6\neffort: high\n";
+export const PROFILE_TEXT = "effort: high\n";
 
 /** The profile named "base" that every repository of the tests holds. */
 export const BASE_PROFILE: Record<string, TestFile> = { "base/profile.yaml": PROFILE_TEXT };
@@ -1261,12 +1280,21 @@ export function configurationUnderTest(
   store = new InMemoryConfigurationStore(),
 ): ConfigurationUnderTest {
   const source = new FakeSource();
-  source.files = { ...BASE_PROFILE, "shepod.yaml": `version: 1\nagents: ${agents}\n`, ...files };
+  source.files = { ...BASE_PROFILE, "shepod.yaml": `version: 2\nagents: ${agents}\n`, ...files };
   const service = new ConfigurationService({ ...REPOSITORY, source }, store);
   onTestFinished(() => {
     service.onModuleDestroy();
   });
   return { service, source, store };
+}
+
+/** A profile in the folder "p", whose sub-agent "code-reviewer" has this line in its header. */
+export function profileWithSubagent(line: string): Record<string, TestFile> {
+  const header = `name: code-reviewer\ndescription: Reviews\n${line}`;
+  return {
+    "p/profile.yaml": PROFILE_TEXT,
+    "p/agents/reviewer.md": `---\n${header}\n---\nYou review.\n`,
+  };
 }
 
 /** Closes this core when the test ends, and gives it back. */
@@ -1290,7 +1318,7 @@ export async function startConfiguredCore(
   files: Record<string, TestFile> = {},
 ): Promise<ConfiguredCore> {
   const host = await startGitHost();
-  const rootFile = `version: 1\nagents: ${agents}\n`;
+  const rootFile = `version: 2\nagents: ${agents}\n`;
   host.commit({ ...BASE_PROFILE, "shepod.yaml": rootFile, ...files }, "main");
   const configurationRepository = { url: host.url, branch: "main" };
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
@@ -1301,11 +1329,40 @@ export async function startConfiguredCore(
   return { core, host, url: host.url, headers: await signIn(core) };
 }
 
-/** A version where two agents share a file, and a third one is refused. */
+/** The sharing version as an earlier core stored it, with `provider` and `model` in its settings. */
+export function packedWithProviderAndModel(): PackedConfiguration {
+  const packed = structuredClone(packConfiguration(sharingConfiguration()));
+  for (const { result } of packed.configuration.agents) {
+    if (result.kind === "ready") {
+      Object.assign(result.content.settings, { provider: "claude", model: "claude-opus-5-6" });
+    }
+  }
+  return packed;
+}
+
+/** The sharing version as an earlier core stored it, whose sub-agents say only their name and their description. */
+export function packedWithDescribedSubagents(): PackedConfiguration {
+  const packed = structuredClone(packConfiguration(sharingConfiguration()));
+  for (const { result } of packed.configuration.agents) {
+    if (result.kind === "ready") {
+      Object.assign(result.content, { subagents: [{ name: "a", description: "d" }] });
+    }
+  }
+  return packed;
+}
+
+/** A version where two agents share a file, the second one has a sub-agent, and a third one is refused. */
 export function sharingConfiguration(): RepositoryConfiguration {
   const shared = { path: "skills/a/SKILL.md", content: "c2hhcmVk", isExecutable: false };
   const own = { path: "skills/b/run.sh", content: "b3du", isExecutable: true };
   const content = { settings: SETTINGS, skills: [], subagents: [] };
+  const subagent = {
+    name: "reviewer",
+    description: "Reviews the code",
+    tools: ["Read", "Grep"],
+    maxTurns: 30,
+    instructions: "Review.",
+  };
   return {
     commit: COMMIT,
     agents: [
@@ -1317,7 +1374,10 @@ export function sharingConfiguration(): RepositoryConfiguration {
       {
         name: "b",
         skillFolders: [],
-        result: { kind: "ready", content: { ...content, files: [shared, own] } },
+        result: {
+          kind: "ready",
+          content: { ...content, subagents: [subagent], files: [shared, own] },
+        },
       },
       { name: "c", skillFolders: [], result: { kind: "refused", message: "wrong" } },
     ],
@@ -1332,7 +1392,7 @@ export function configurationWithFiles(...texts: string[]): TurnConfiguration {
     content: Buffer.from(text).toString("base64"),
     isExecutable: false,
   }));
-  return { commit: COMMIT, settings: SETTINGS, files };
+  return { commit: COMMIT, settings: SETTINGS, subagents: [], files };
 }
 
 /** The texts that a message to an agent carries, undefined for a file known by its digest only. */
@@ -1368,3 +1428,17 @@ export function readyConfiguration(service: ConfigurationService): {
   }
   return { configuration: resolved.configuration };
 }
+
+/** A JSON Schema committed in schemas/, parsed; undefined when missing, to fail with the message. */
+export function readCommittedSchema(fileName: string): unknown {
+  const url = new URL(`../../../schemas/${fileName}`, import.meta.url);
+  let schema: unknown;
+  if (existsSync(url)) {
+    schema = JSON.parse(readFileSync(url, "utf8"));
+  }
+  return schema;
+}
+
+/** What the failure of a comparison with a committed JSON Schema tells to do. */
+export const OUTDATED_SCHEMA_MESSAGE =
+  "run `pnpm --filter @jbwittner/shepod-core schemas`, then `pnpm format`";

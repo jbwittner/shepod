@@ -8,11 +8,9 @@ import {
   type ConfiguredAgent,
   log,
   ProfileFolder,
-  PROFILES_PROTOCOL_VERSION,
   type RepositorySkill,
   type SkillDocument,
   type TurnConfiguration,
-  TURNS_PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
 
 import { StoreUnavailableError } from "../conversations/conversation-store.ts";
@@ -94,15 +92,6 @@ export class ConfigurationService {
     this.#store = store;
   }
 
-  /** The oldest contract an agent may speak to take turns: it must apply the profiles when there are some. */
-  get requiredProtocolVersion(): number {
-    let version = TURNS_PROTOCOL_VERSION;
-    if (this.#repository !== undefined) {
-      version = PROFILES_PROTOCOL_VERSION;
-    }
-    return version;
-  }
-
   /** Calls this listener, which must not throw, each time another version comes into use. */
   onVersion(listener: () => void): void {
     this.#listeners.push(listener);
@@ -151,10 +140,11 @@ export class ConfigurationService {
       } else if (result.kind === AgentResultKind.refused) {
         resolved = { kind: ResolutionKind.refused, message: result.message };
       } else {
-        const { settings, soul, files } = result.content;
+        const { settings, soul, subagents, files } = result.content;
         const turnConfiguration: TurnConfiguration = {
           commit: configuration.commit,
           settings,
+          subagents,
           files,
         };
         if (soul !== undefined) {
@@ -215,7 +205,7 @@ export class ConfigurationService {
             document: Buffer.from(documents.get(path) ?? "", "base64").toString(),
           };
         }),
-        subagents,
+        subagents: subagents.map(({ name, description }) => ({ name, description })),
       };
       if (soul !== undefined) {
         profile.soul = soul;

@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import { connectedAgents } from "../../src/lib/connected-agents.ts";
 import { COMMIT, configurationOf } from "../helpers.ts";
 
-const DEMO: AgentSummary = { name: "demo", state: "online", agentVersion: "0.1.0" };
+const DEMO: AgentSummary = { name: "demo", state: "online", models: [], agentVersion: "0.1.0" };
 const NOT_LISTED = "`shepod.yaml` does not list this agent.";
 
 describe("connectedAgents", () => {
   it("says of each agent that the repository lists it, offline or not", () => {
-    const offline: AgentSummary = { name: "away", state: "offline" };
+    const offline: AgentSummary = { name: "away", state: "offline", models: [] };
     const agents = [DEMO, offline];
     const configuration = configurationOf({
       agents: agents.map(({ name }) => ({ name, isKnown: true, skillFolders: [] })),
@@ -29,6 +29,7 @@ describe("connectedAgents", () => {
     const stranger: AgentSummary = {
       name: "agent-3",
       state: "online",
+      models: [],
       configurationError: NOT_LISTED,
     };
 

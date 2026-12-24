@@ -7,7 +7,7 @@ export type NewConversation = {
   title: string;
   turnId: string;
   text: string;
-  /** The chosen model; absent for the profile's. */
+  /** The chosen model; absent for the agent's default. */
   model?: string;
 };
 
@@ -20,7 +20,7 @@ export type StartedTurn = {
   text: string;
   /** True when an earlier turn of the conversation completed. */
   hasHistory: boolean;
-  /** The model chosen for this message; absent for the profile's. */
+  /** The model chosen for this message; absent for the agent's default. */
   model?: string;
   event: ConversationEvent;
 };
