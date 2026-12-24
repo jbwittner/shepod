@@ -47,6 +47,22 @@ describe("CodexDriver.close", () => {
     ]);
   });
 
+  it("does not wait for a turn that Codex has not ended after its interruption", async () => {
+    const bench = await benchCodexDriver();
+    bench.codex.answer("turn/interrupt", () => ({}));
+    const turn = collectTurn(bench.driver, codexDriverTurn());
+    await settle();
+    const closed = outcomeOf(bench.driver.close());
+    await vi.advanceTimersByTimeAsync(5_999);
+    expect(closed).toEqual({});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(closed).toHaveProperty("value");
+    expect(turn.isOver()).toBe(true);
+    const again = outcomeOf(bench.driver.close());
+    await settle();
+    expect(again).toHaveProperty("value");
+  });
+
   it("starts nothing afterwards, and leaves the session to its owner", async () => {
     const bench = await benchCodexDriver();
     await bench.driver.close();

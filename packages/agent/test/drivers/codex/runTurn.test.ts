@@ -2,7 +2,11 @@ import type * as Fs from "node:fs";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AgentEvent, AgentSettings } from "@jbwittner/shepod-common";
+import {
+  type AgentEvent,
+  type AgentSettings,
+  FAILURE_MESSAGE_MAX_LENGTH,
+} from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CodexRequestError } from "../../../src/drivers/codex-rpc.ts";
@@ -59,6 +63,9 @@ const MODEL_USED: AgentEvent = { kind: "model_used", model: CODEX_TURN.model };
 const COMPLETED: AgentEvent = { kind: "completed" };
 const STOPPED: AgentEvent = { kind: "stopped" };
 const MAY_STILL_RUN = failed("A command of this turn may still run in the agent.");
+const START_UNANSWERED = failed(
+  "codex did not answer turn/start in 30000 ms. A command of this turn may still run in the agent.",
+);
 const CODEX_STOPPED = failed("Codex stopped, turn lost.");
 const NETWORK_LOST = failed("Codex lost the network.");
 
@@ -109,6 +116,30 @@ async function startTurn(
   const turn = collectTurn(bench.driver, codexDriverTurn(overrides));
   await settle();
   return turn;
+}
+
+/** A bench that also counts who listens to the notifications of Codex. */
+async function benchWithListeners(): Promise<{
+  bench: CodexDriverBench;
+  listenerCount: () => number;
+}> {
+  let count = 0;
+  const bench = await benchCodexDriver({
+    wrapStart: (startCodex) => async (home) => {
+      const codex = await startCodex(home);
+      const listen = codex.client.onNotification.bind(codex.client);
+      vi.spyOn(codex.client, "onNotification").mockImplementation((listener) => {
+        const stopListening = listen(listener);
+        count += 1;
+        return () => {
+          count -= 1;
+          stopListening();
+        };
+      });
+      return codex;
+    },
+  });
+  return { bench, listenerCount: () => count };
 }
 
 describe("CodexDriver.runTurn", () => {
@@ -170,27 +201,12 @@ describe("CodexDriver.runTurn", () => {
     });
 
     it("listens to Codex no more once the turn is over", async () => {
-      let listenerCount = 0;
-      const bench = await benchCodexDriver({
-        wrapStart: (startCodex) => async (home) => {
-          const codex = await startCodex(home);
-          const listen = codex.client.onNotification.bind(codex.client);
-          vi.spyOn(codex.client, "onNotification").mockImplementation((listener) => {
-            const stopListening = listen(listener);
-            listenerCount += 1;
-            return () => {
-              listenerCount -= 1;
-              stopListening();
-            };
-          });
-          return codex;
-        },
-      });
+      const { bench, listenerCount } = await benchWithListeners();
       const turn = await startTurn(bench);
-      expect(listenerCount).toBe(1);
+      expect(listenerCount()).toBe(1);
       turn.controller.abort();
       await settle();
-      expect(listenerCount).toBe(0);
+      expect(listenerCount()).toBe(0);
     });
 
     it("gives each conversation its own thread", async () => {
@@ -584,6 +600,158 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.paramsOf(RESUME)).toMatchObject([{ threadId: "thread-1" }]);
     });
 
+    it("waits for a turn that Codex did not end in time, then cleans again before the next", async () => {
+      const { bench, listenerCount } = await benchWithListeners();
+      bench.codex.answer(INTERRUPT, () => ({}));
+      const first = await startTurn(bench);
+      first.controller.abort();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(first.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
+      expect(first.isOver()).toBe(true);
+      const second = await startTurn(bench);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(second.events).toEqual([]);
+      expect(bench.methods()).toEqual([START, TURN, INTERRUPT, CLEAN]);
+      // The end of another turn is not the one that is waited for.
+      bench.codex.notify(END, { ...codexEnd("completed"), threadId: "other" });
+      await settle();
+      expect(bench.paramsOf(TURN)).toHaveLength(1);
+      bench.codex.notify(END, codexEnd("interrupted"));
+      await settle();
+      expect(bench.methods().slice(4)).toEqual([CLEAN, RESUME, TURN]);
+      expect(first.events).toEqual([MODEL_USED, MAY_STILL_RUN]);
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(second.events).toEqual([MODEL_USED, COMPLETED]);
+      expect(listenerCount()).toBe(0);
+    });
+
+    it("refuses the next message after 60 s while Codex still runs a turn", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(INTERRUPT, () => ({}));
+      const first = await startTurn(bench);
+      first.controller.abort();
+      await vi.advanceTimersByTimeAsync(6_000);
+      const second = await startTurn(bench);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(second.events).toEqual([
+        failed("The former turn of this conversation has not ended yet. Try again in a moment."),
+      ]);
+      expect(bench.paramsOf(TURN)).toHaveLength(1);
+    });
+
+    it.each(["turn/started", "answer"])(
+      "interrupts a turn that starts after the 30 s, known by its %s",
+      async (sign) => {
+        const { bench, listenerCount } = await benchWithListeners();
+        const start = Promise.withResolvers<unknown>();
+        bench.codex.answer(TURN, () => start.promise);
+        const first = await startTurn(bench);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(first.events).toEqual([START_UNANSWERED]);
+        expect(first.isOver()).toBe(true);
+        const second = await startTurn(bench);
+        const turn = { id: "turn-9" };
+        bench.codex.notify("turn/started", { threadId: "other", turn });
+        await settle();
+        expect(bench.methods()).toEqual([START, TURN]);
+        bench.codex.answer(TURN, () => ({ turn: { id: CODEX_TURN.turnId } }));
+        if (sign === "answer") {
+          start.resolve({ turn });
+        } else {
+          bench.codex.notify("turn/started", { threadId: "thread-1", turn });
+        }
+        await settle();
+        expect(bench.paramsOf(INTERRUPT)).toEqual([{ threadId: "thread-1", turnId: "turn-9" }]);
+        expect(bench.methods().slice(2)).toEqual([INTERRUPT, CLEAN, RESUME, TURN]);
+        expect(first.events).toEqual([START_UNANSWERED]);
+        bench.codex.notify(END, codexEnd("completed"));
+        await settle();
+        expect(second.events).toEqual([MODEL_USED, COMPLETED]);
+        expect(listenerCount()).toBe(0);
+      },
+    );
+
+    it("cleans a late turn that Codex does not end, and waits for its end all the same", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(TURN, noAnswer);
+      bench.codex.answer(INTERRUPT, () => ({}));
+      await startTurn(bench);
+      await vi.advanceTimersByTimeAsync(30_000);
+      bench.codex.notify("turn/started", { threadId: "thread-1", turn: { id: "turn-1" } });
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(bench.methods()).toEqual([START, TURN, INTERRUPT, CLEAN]);
+      await startTurn(bench);
+      expect(bench.paramsOf(RESUME)).toEqual([]);
+      bench.codex.notify(END, codexEnd("interrupted"));
+      await settle();
+      expect(bench.methods().slice(4)).toEqual([CLEAN, RESUME, TURN]);
+    });
+
+    it("frees the conversation when Codex refuses the turn after the 30 s", async () => {
+      const { bench, listenerCount } = await benchWithListeners();
+      const start = Promise.withResolvers<unknown>();
+      bench.codex.answer(TURN, () => start.promise);
+      await startTurn(bench);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(listenerCount()).toBe(1);
+      start.reject(new CodexRequestError("", -32_600, "too late"));
+      await settle();
+      expect(listenerCount()).toBe(0);
+      expect(bench.methods()).toEqual([START, TURN]);
+    });
+
+    it("says that a command may run when the start has no answer, also after a stop", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(TURN, noAnswer);
+      const turn = await startTurn(bench);
+      turn.controller.abort();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(turn.events).toEqual([MAY_STILL_RUN]);
+    });
+
+    it("waits for the turn whose start has an answer that cannot be read", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(TURN, () => ({ turn: "secret" }));
+      const first = await startTurn(bench);
+      expect(first.events).toEqual([
+        failed(
+          "Codex gave an answer to turn/start that cannot be read. A command of this turn may still run in the agent.",
+        ),
+      ]);
+      await startTurn(bench);
+      expect(bench.paramsOf(TURN)).toHaveLength(1);
+      bench.codex.notify("turn/started", { threadId: "thread-1", turn: { id: "turn-1" } });
+      await settle();
+      expect(bench.methods().slice(2)).toEqual([INTERRUPT, CLEAN, RESUME, TURN]);
+    });
+
+    it.each([
+      ["did not end", INTERRUPT, 6_000],
+      ["did not say that it started", TURN, 30_000],
+    ])(
+      "gives the pass back for a turn that Codex %s, and frees the conversation with Codex",
+      async (_what, method, delayMs) => {
+        const { bench, listenerCount } = await benchWithListeners();
+        bench.codex.answer(method, noAnswer);
+        const first = await startTurn(bench);
+        first.controller.abort();
+        await vi.advanceTimersByTimeAsync(delayMs);
+        expect(first.isOver()).toBe(true);
+        const second = await startTurn(bench, { hasHistory: true });
+        expect(bench.paramsOf(TURN)).toHaveLength(1);
+        expect(listenerCount()).toBe(1);
+        bench.codex.answer(TURN, () => ({ turn: { id: CODEX_TURN.turnId } }));
+        // A new login restarts Codex.
+        expect(await bench.isFree()).toBe(true);
+        expect(bench.paramsOf(TURN)).toHaveLength(2);
+        bench.codex.notify(END, codexEnd("completed"));
+        await settle();
+        expect(second.events).toEqual([MODEL_USED, COMPLETED]);
+        expect(listenerCount()).toBe(0);
+      },
+    );
+
     it("ends alone the turn that the runner gave up, and nothing of it is sent", async () => {
       const bench = await benchCodexDriver({ lifeMs: 40 * MINUTE_MS });
       const renewal = Promise.withResolvers<unknown>();
@@ -638,6 +806,35 @@ describe("CodexDriver.runTurn", () => {
       bench.codex.answer(TURN, refusal("unknown model"));
       expect(await runToEnd(bench)).toEqual([failed("unknown model")]);
       expect(await bench.isFree()).toBe(true);
+    });
+
+    it.each([
+      [
+        { message: "log in again", codexErrorInfo: "unauthorized" },
+        'ChatGPT refused the login of this agent: run "codex login --device-auth" in it.',
+      ],
+      [{ message: "limit reached" }, "limit reached."],
+      [{ message: "" }, ""],
+    ])("gives the reason %o first when the commands cannot be removed", async (error, reason) => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(CLEAN, refusal("not allowed"));
+      const turn = await startTurn(bench);
+      bench.codex.notify(END, codexEnd("failed", error));
+      await settle();
+      const message = `${reason} A command of this turn may still run in the agent.`.trim();
+      expect(turn.events.at(-1)).toEqual(failed(message));
+    });
+
+    it("cuts a long reason rather than what follows it", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(CLEAN, refusal("not allowed"));
+      const turn = await startTurn(bench);
+      const message = "a".repeat(FAILURE_MESSAGE_MAX_LENGTH);
+      bench.codex.notify(END, codexEnd("failed", { message }));
+      await settle();
+      const final = turn.events.at(-1) as { message: string };
+      expect(final.message.length).toBeLessThanOrEqual(FAILURE_MESSAGE_MAX_LENGTH);
+      expect(final.message).toMatch(/^a+.*\. A command of this turn may still run in the agent\.$/);
     });
 
     it("says stopped for a failure that comes after a stop", async () => {
@@ -740,6 +937,17 @@ describe("CodexDriver.runTurn", () => {
       expect(turn.events.at(-1)).toEqual(NETWORK_LOST);
     });
 
+    it("also says that a command may run when Codex does not end the turn", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(INTERRUPT, () => ({}));
+      const turn = await startTurn(bench);
+      retry(bench);
+      await vi.advanceTimersByTimeAsync(126_000);
+      expect(turn.events.at(-1)).toEqual(
+        failed("Codex lost the network. A command of this turn may still run in the agent."),
+      );
+    });
+
     it("says stopped when the user stopped the turn meanwhile", async () => {
       const bench = await benchCodexDriver();
       const turn = await startTurn(bench);
@@ -766,14 +974,25 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.paramsOf(RESUME)).toMatchObject([{ threadId: "thread-1" }]);
     });
 
-    it.each([START, TURN, CLEAN])("fails once when it comes during %s", async (method) => {
+    it.each([
+      ["completed", null, COMPLETED],
+      ["interrupted", null, STOPPED],
+      ["failed", { message: "limit reached" }, failed("limit reached")],
+    ])("leaves %s a turn that Codex ended before", async (status, error, final) => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(CLEAN, noAnswer);
+      const turn = await startTurn(bench);
+      bench.codex.notify(END, codexEnd(status, error));
+      await settle();
+      bench.codex.end();
+      await settle();
+      expect(turn.events).toEqual([MODEL_USED, final]);
+    });
+
+    it.each([START, TURN])("fails once when it comes during %s", async (method) => {
       const bench = await benchCodexDriver();
       bench.codex.answer(method, noAnswer);
       const turn = await startTurn(bench);
-      if (method === CLEAN) {
-        bench.codex.notify(END, codexEnd("completed"));
-        await settle();
-      }
       bench.codex.end();
       await vi.advanceTimersByTimeAsync(2_000);
       expect(turn.events.filter((event) => event.kind !== "model_used")).toEqual([CODEX_STOPPED]);

@@ -42,7 +42,8 @@ type PendingRequest = {
   method: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  timer: NodeJS.Timeout;
+  /** Undefined for a request without a time limit. */
+  timer: NodeJS.Timeout | undefined;
 };
 
 /** The refusal of a request by Codex. Its message is Codex's: it may quote a conversation. */
@@ -94,7 +95,7 @@ export class CodexClient {
 
   /**
    * Sends a request and resolves to its result. Rejects with a CodexRequestError when Codex refuses
-   * it, or an Error when Codex does not answer in time or ends.
+   * it, or an Error when Codex ends or does not answer in time, for which Infinity sets no limit.
    */
   request(
     method: string,
@@ -106,10 +107,14 @@ export class CodexClient {
       if (canAnswer) {
         const id = this.#nextId;
         this.#nextId += 1;
-        const timer = setTimeout(() => {
-          this.#pendingRequests.delete(id);
-          reject(new Error(`codex did not answer ${method} in ${timeoutMs} ms`));
-        }, timeoutMs);
+        let timer: NodeJS.Timeout | undefined;
+        // A timer takes Infinity for no delay at all.
+        if (timeoutMs !== Infinity) {
+          timer = setTimeout(() => {
+            this.#pendingRequests.delete(id);
+            reject(new Error(`codex did not answer ${method} in ${timeoutMs} ms`));
+          }, timeoutMs);
+        }
         this.#pendingRequests.set(id, { method, resolve, reject, timer });
         this.#send({ id, method, params });
       } else {

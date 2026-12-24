@@ -5,7 +5,7 @@ import { oneLine } from "./one-line.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
 /** The notifications of Codex that are read; every other one is ignored, and none is logged. */
-const CodexNotification = {
+export const CodexNotification = {
   turnStarted: "turn/started",
   turnCompleted: "turn/completed",
   textDelta: "item/agentMessage/delta",
@@ -134,16 +134,6 @@ export class CodexEvents {
     }
     this.#early = [];
     return events;
-  }
-
-  /** The last turn that this thread started before begin(), for when Codex did not answer its id. */
-  findStartedTurn(threadId: string): string | undefined {
-    const started = this.#early.findLast(
-      ({ method, params }) =>
-        method === CodexNotification.turnStarted &&
-        OwnerSchema.safeParse(params).data?.threadId === threadId,
-    );
-    return OwnerSchema.safeParse(started?.params).data?.turn?.id;
   }
 
   /** The events that a notification gives; none for another thread or turn, nor after the end. */

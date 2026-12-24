@@ -8,15 +8,17 @@ import {
   type AgentModel,
   AgentProvider,
   cutText,
+  FAILURE_MESSAGE_MAX_LENGTH,
   isFinalEvent,
   isModelOfAnother,
   unsupportedSetting,
+  unsupportedSettingMessage,
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
 import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
-import { CodexEvents } from "./codex-events.ts";
+import { CodexEvents, CodexNotification } from "./codex-events.ts";
 import { CodexRequestError } from "./codex-rpc.ts";
 import type { CodexPass, CodexSession } from "./codex-session.ts";
 import { type CodexThread, CodexThreads } from "./codex-threads.ts";
@@ -56,6 +58,9 @@ const NETWORK_LOST_MESSAGE = "Codex lost the network.";
 const CODEX_ENDED_MESSAGE = "Codex stopped, turn lost.";
 const COMMAND_LEFT_MESSAGE = "A command of this turn may still run in the agent.";
 
+/** Longest reason given before COMMAND_LEFT_MESSAGE, with a period and a space between the two. */
+const REASON_MAX_LENGTH = FAILURE_MESSAGE_MAX_LENGTH - COMMAND_LEFT_MESSAGE.length - 2;
+
 /** How Codex refuses to resume a thread that it no longer has. Its code is that of any wrong request. */
 const LOST_THREAD_WORDS = "no rollout found for thread id";
 
@@ -74,6 +79,15 @@ const ThreadAnswerSchema = z.object({ thread: z.object({ id: z.string().min(1) }
 /** The answer to the start of a turn. */
 const TurnAnswerSchema = z.object({ turn: z.object({ id: z.string().min(1) }) });
 
+/** The start or the end of a turn, as Codex notifies them. */
+const TurnNotificationSchema = z.object({
+  threadId: z.string(),
+  turn: z.object({ id: z.string().min(1) }),
+});
+
+/** What ends a sentence: the words of Codex may have none of these. */
+const SENTENCE_END = /[.!?]$/;
+
 /** What the driver needs. */
 export type CodexDriverOptions = {
   /** Its owner starts it, and closes it after the driver. */
@@ -88,7 +102,9 @@ export class CodexDriver implements AgentDriver {
   readonly #threads: CodexThreads;
   /** One for each turn that is not over; aborted to stop it. */
   readonly #stops = new Set<AbortController>();
-  /** The last turn of each conversation, which resolves once it and all those before it are over. */
+  /** What close() waits for: each turn until its final event, but not until Codex ended it. */
+  readonly #runs = new Set<Promise<unknown>>();
+  /** The last turn of each conversation: resolves once Codex runs neither it nor any before it. */
   readonly #lastTurns = new Map<string, Promise<void>>();
   #isClosed = false;
 
@@ -120,7 +136,9 @@ export class CodexDriver implements AgentDriver {
     const formerTurn = this.#lastTurns.get(conversationId) ?? Promise.resolve();
     // Not in this generator, which stops at a yield once nobody reads: the end would be cut.
     const run = this.#run(turn, formerTurn, stop.signal, queue);
-    const lastTurn = Promise.all([formerTurn, run]).then(() => {
+    this.#runs.add(run);
+    const over = run.then((running) => running?.waitUntilOver());
+    const lastTurn = Promise.all([formerTurn, over]).then(() => {
       if (this.#lastTurns.get(conversationId) === lastTurn) {
         this.#lastTurns.delete(conversationId);
       }
@@ -133,28 +151,36 @@ export class CodexDriver implements AgentDriver {
       stop.abort();
       await run;
       this.#stops.delete(stop);
+      this.#runs.delete(run);
     }
   }
 
-  /** Stops the turns in progress, waits for their end, and runs none afterwards; the session stays open. */
+  /**
+   * Stops the turns in progress, waits for their final events, and runs none afterwards. The session
+   * stays open: closing it ends the turns that Codex did not end.
+   */
   async close(): Promise<void> {
     this.#isClosed = true;
     for (const stop of this.#stops) {
       stop.abort();
     }
-    await Promise.all(this.#lastTurns.values());
+    await Promise.all(this.#runs);
   }
 
-  /** Runs the whole turn, and puts its events in the queue, which it ends. Never rejects. */
+  /**
+   * Runs the whole turn, and puts its events in the queue, which it ends. Never rejects; gives what
+   * Codex may still run, undefined when the turn did not reach it.
+   */
   async #run(
     turn: DriverTurn,
     formerTurn: Promise<void>,
     stop: AbortSignal,
     queue: EventQueue,
-  ): Promise<void> {
+  ): Promise<RunningTurn | undefined> {
     const session = this.#session;
     const events = new CodexEvents(() => session.tokens());
     let pass: CodexPass | undefined;
+    let running: RunningTurn | undefined;
     let lastEvents: AgentEvent[];
     try {
       this.#refuseWrongTurn(turn);
@@ -168,7 +194,7 @@ export class CodexDriver implements AgentDriver {
       }
       pass = await session.enter(stop);
       refuseWrongEffort(turn, session.models());
-      const running = new RunningTurn(turn, session, pass, events, stop, queue);
+      running = new RunningTurn(turn, session, pass, events, stop, queue);
       const threadId = await this.#openThread(turn, running);
       lastEvents = await running.converse(threadId);
     } catch (error: unknown) {
@@ -182,6 +208,7 @@ export class CodexDriver implements AgentDriver {
     }
     queue.push(lastEvents);
     queue.end();
+    return running;
   }
 
   /** Throws what the user must read when this turn cannot run, whatever Codex would say. */
@@ -198,7 +225,7 @@ export class CodexDriver implements AgentDriver {
       const configuration = { settings, soul, subagents: [], files: [] };
       const setting = unsupportedSetting(AgentProvider.codex, configuration);
       if (setting !== undefined) {
-        throw new Error(`Codex agents cannot apply ${setting} yet.`);
+        throw new Error(unsupportedSettingMessage(setting));
       }
     }
   }
@@ -270,6 +297,11 @@ class RunningTurn {
   readonly #stop: AbortSignal;
   readonly #queue: EventQueue;
   #hasCodexEnded = false;
+  /** Known from the answer of Codex or from its notifications, whichever comes first. */
+  #turnId: string | undefined;
+  readonly #turnStart = Promise.withResolvers<undefined>();
+  /** True once Codex ended the turn, or refused to start it. */
+  #hasTurnEnded = false;
   /** The last events of the turn, the final one included, once Codex has ended it. */
   #lastEvents: AgentEvent[] | undefined;
   readonly #turnEnd = Promise.withResolvers<undefined>();
@@ -277,6 +309,7 @@ class RunningTurn {
   #networkTimer: NodeJS.Timeout | undefined;
   #isNetworkLost = false;
   readonly #networkLoss = Promise.withResolvers<undefined>();
+  #over: Promise<void> = Promise.resolve();
 
   /** A turn of which Codex knows nothing yet. */
   constructor(
@@ -309,18 +342,15 @@ class RunningTurn {
    */
   async ask<Answer>(method: string, params: unknown, schema: z.ZodType<Answer>): Promise<Answer> {
     this.#stop.throwIfAborted();
-    const answer = schema.safeParse(await this.#request(method, params, REQUEST_TIMEOUT_MS));
-    if (!answer.success) {
-      throw new Error(`Codex gave an answer to ${method} that cannot be read.`);
-    }
-    return answer.data;
+    return readAnswer(method, await this.#request(method, params, REQUEST_TIMEOUT_MS), schema);
   }
 
   /**
-   * Runs the turn in this thread until its end, whatever ends it, and removes the commands that it
-   * left. Resolves to its last events, the final one included; throws when Codex did not start it.
+   * Runs the turn in this thread, and removes the commands that it left. Resolves to its last events,
+   * the final one included, even if Codex has not ended it; throws when Codex did not start it.
    */
   async converse(threadId: string): Promise<AgentEvent[]> {
+    this.#stop.throwIfAborted();
     const { text, model, profile } = this.#turn;
     const input = [{ type: "text", text, text_elements: [] }];
     const params: Record<string, unknown> = { threadId, input, model };
@@ -329,86 +359,173 @@ class RunningTurn {
     }
     // Before the request: the first events may come before its answer.
     const unsubscribe = this.#pass.client.onNotification((method, notified) => {
+      this.#watch(threadId, method, notified);
       this.#receive(this.#events.receive(method, notified));
     });
+    let lastEvents: AgentEvent[];
     try {
-      const turnId = await this.#startTurn(threadId, params);
-      // Not the model that a resumed thread announces: it may be the one of the turn before.
-      this.#receive(this.#events.begin({ threadId, turnId, model }));
-      await Promise.race([
-        this.#turnEnd.promise,
-        this.#pass.ended,
-        this.#networkLoss.promise,
-        whenAborted(this.#stop),
-      ]);
-      if (this.#isRunning()) {
-        await this.#session.settled();
-        // Nothing between the two: Codex may start another renewal, which the interruption would cut.
-        if (this.#isRunning()) {
-          await this.#interrupt(threadId, turnId);
-        }
+      const failure = await this.#startTurn(params);
+      const turnId = this.#turnId;
+      if (turnId === undefined) {
+        lastEvents = this.#events.end(tellCommandLeft(this.#failUnlessStopped(failure)));
+      } else {
+        // Not the model that a resumed thread announces: it may be the one of the turn before.
+        this.#receive(this.#events.begin({ threadId, turnId, model }));
+        await Promise.race([
+          this.#turnEnd.promise,
+          this.#pass.ended,
+          this.#networkLoss.promise,
+          whenAborted(this.#stop),
+        ]);
+        await this.#interrupt(threadId);
+        lastEvents = await this.#finish(threadId);
       }
-      return await this.#finish(threadId);
     } finally {
-      unsubscribe();
       clearTimeout(this.#networkTimer);
+      this.#over = this.#followToEnd(threadId).finally(unsubscribe);
     }
+    return lastEvents;
   }
 
-  /** Starts the turn and gives its id, even when Codex says that it started without answering. */
-  async #startTurn(threadId: string, params: unknown): Promise<string> {
-    let turnId: string | undefined;
+  /**
+   * Resolves once Codex cannot run this turn any more, which may be long after its final event: until
+   * then, Codex would add a new message to this turn instead of starting another.
+   */
+  waitUntilOver(): Promise<void> {
+    return this.#over;
+  }
+
+  /**
+   * Starts the turn: its id is then known, unless Codex may still start it, which gives the reason.
+   * Throws when Codex did not start it.
+   */
+  async #startTurn(params: unknown): Promise<string> {
+    let failure = `codex did not answer ${CodexMethod.startTurn} in ${REQUEST_TIMEOUT_MS} ms`;
     try {
-      const answer = await this.ask(CodexMethod.startTurn, params, TurnAnswerSchema);
-      turnId = answer.turn.id;
+      // The answer is read even when it comes later.
+      await waitAtMost(this.#askForTurn(params), REQUEST_TIMEOUT_MS);
     } catch (error: unknown) {
-      const hasNotStarted = error instanceof CodexRequestError || this.#hasCodexEnded;
-      if (!hasNotStarted) {
-        turnId = this.#events.findStartedTurn(threadId);
-      }
-      if (turnId === undefined) {
+      const hasNotStarted = this.#turnId === undefined && !this.#isRunning();
+      if (hasNotStarted) {
         throw error;
       }
+      failure = describeError(error).message;
     }
-    return turnId;
+    return failure;
   }
 
-  /** Interrupts the turn, and waits for its end in a limited time. */
-  async #interrupt(threadId: string, turnId: string): Promise<void> {
-    const { client, ended } = this.#pass;
-    const params = { threadId, turnId };
-    client.request(CodexMethod.interruptTurn, params, INTERRUPTION_TIMEOUT_MS).catch(() => {
-      // Only the end of the turn counts, and it may come all the same.
-    });
-    await waitAtMost(Promise.race([this.#turnEnd.promise, ended]), INTERRUPTION_TIMEOUT_MS);
+  /** Asks for the turn without a time limit, and keeps its id; throws as #request() does. */
+  async #askForTurn(params: unknown): Promise<void> {
+    try {
+      const answer = await this.#request(CodexMethod.startTurn, params, Infinity);
+      this.#nameTurn(readAnswer(CodexMethod.startTurn, answer, TurnAnswerSchema).turn.id);
+    } catch (error: unknown) {
+      if (error instanceof CodexRequestError) {
+        this.#endTurn();
+      }
+      throw error;
+    }
   }
 
-  /** Removes the commands left, then gives the last events, with the final one that the user must read. */
-  async #finish(threadId: string): Promise<AgentEvent[]> {
+  /** Notes that the turn of this thread started or ended, also once its events are no longer read. */
+  #watch(threadId: string, method: string, params: unknown): void {
+    const notified = TurnNotificationSchema.safeParse(params).data;
+    // One turn at a time in a thread, and the former one is over: any turn of the thread is this one.
+    if (notified?.threadId === threadId) {
+      if (method === CodexNotification.turnStarted) {
+        this.#nameTurn(notified.turn.id);
+      } else if (method === CodexNotification.turnCompleted) {
+        this.#nameTurn(notified.turn.id);
+        this.#endTurn();
+      }
+    }
+  }
+
+  /** Keeps the id of the turn, the first time that it is known. */
+  #nameTurn(turnId: string): void {
+    if (this.#turnId === undefined) {
+      this.#turnId = turnId;
+      this.#turnStart.resolve(undefined);
+    }
+  }
+
+  /** Notes that Codex does not run the turn any more. */
+  #endTurn(): void {
+    this.#hasTurnEnded = true;
+    this.#turnEnd.resolve(undefined);
+  }
+
+  /** Waits for the end of a turn whose final event was given too early, and removes its commands. */
+  async #followToEnd(threadId: string): Promise<void> {
+    if (this.#isRunning()) {
+      const end = Promise.race([this.#turnEnd.promise, this.#pass.ended]);
+      if (this.#turnId === undefined) {
+        // Nobody knows of this turn: it must not work alone.
+        await Promise.race([this.#turnStart.promise, end]);
+        await this.#interrupt(threadId);
+        if (this.#isRunning()) {
+          await this.#clean(threadId);
+        }
+      }
+      await end;
+      if (this.#turnId !== undefined) {
+        // Before the next turn of this thread, whose own commands must stay.
+        await this.#clean(threadId);
+      }
+    }
+  }
+
+  /** Interrupts the turn if Codex runs it, and waits for its end in a limited time. */
+  async #interrupt(threadId: string): Promise<void> {
+    if (this.#isRunning()) {
+      await this.#session.settled();
+    }
+    // Nothing between the two: Codex may start another renewal, which the interruption would cut.
+    if (this.#isRunning()) {
+      const { client, ended } = this.#pass;
+      const params = { threadId, turnId: this.#turnId };
+      client.request(CodexMethod.interruptTurn, params, INTERRUPTION_TIMEOUT_MS).catch(() => {
+        // Only the end of the turn counts, and it may come all the same.
+      });
+      await waitAtMost(Promise.race([this.#turnEnd.promise, ended]), INTERRUPTION_TIMEOUT_MS);
+    }
+  }
+
+  /** Removes the commands that the turn left; false when they may still run. */
+  async #clean(threadId: string): Promise<boolean> {
     let isClean = false;
     if (!this.#hasCodexEnded) {
       try {
         await this.#request(CodexMethod.cleanTerminals, { threadId }, CLEAN_TIMEOUT_MS);
         isClean = true;
       } catch {
-        // Told below, unless Codex ended, and its commands with it.
+        // Left false, unless Codex ended.
       }
     }
+    // The commands end with Codex.
+    return isClean || this.#hasCodexEnded;
+  }
+
+  /** Removes the commands left, then gives the last events, with the final one that the user must read. */
+  async #finish(threadId: string): Promise<AgentEvent[]> {
+    const isClean = await this.#clean(threadId);
     const lastEvents = this.#lastEvents;
     const codexFinal = lastEvents?.at(-1);
-    const isOver = codexFinal !== undefined && isClean;
+    const isInterrupted = codexFinal === undefined || codexFinal.kind === AgentEventKind.stopped;
     let final: AgentEvent;
-    if (!isOver && this.#hasCodexEnded) {
+    if (codexFinal === undefined && this.#hasCodexEnded) {
       final = this.#failUnlessStopped(CODEX_ENDED_MESSAGE);
-    } else if (!isOver) {
-      // Also after a stop: the user must know it.
-      final = { kind: AgentEventKind.failed, message: COMMAND_LEFT_MESSAGE };
-    } else if (codexFinal.kind === AgentEventKind.failed) {
-      final = this.#failUnlessStopped(codexFinal.message);
-    } else if (codexFinal.kind === AgentEventKind.stopped && this.#isNetworkLost) {
+    } else if (isInterrupted && this.#isNetworkLost) {
       final = this.#failUnlessStopped(NETWORK_LOST_MESSAGE);
+    } else if (codexFinal?.kind === AgentEventKind.failed) {
+      final = this.#failUnlessStopped(codexFinal.message);
     } else {
-      final = codexFinal;
+      final = codexFinal ?? { kind: AgentEventKind.stopped };
+    }
+    const mayCommandRun = !isClean || this.#isRunning();
+    if (mayCommandRun) {
+      // Also after a stop: the user must know it.
+      final = tellCommandLeft(final);
     }
     let events: AgentEvent[];
     if (lastEvents === undefined) {
@@ -428,9 +545,9 @@ class RunningTurn {
     return final;
   }
 
-  /** Tells whether Codex still runs the turn, as far as it said. */
+  /** Tells whether Codex runs the turn, or may still start it, as far as it said. */
   #isRunning(): boolean {
-    return this.#lastEvents === undefined && !this.#hasCodexEnded;
+    return !this.#hasTurnEnded && !this.#hasCodexEnded;
   }
 
   /** Gives what a notification says; keeps the last events, which wait for the commands to be removed. */
@@ -440,7 +557,6 @@ class RunningTurn {
       if (this.#events.isLoginRefused) {
         this.#session.refused();
       }
-      this.#turnEnd.resolve(undefined);
     } else {
       this.give(events);
     }
@@ -507,6 +623,28 @@ class EventQueue {
       yield* events;
     }
   }
+}
+
+/** What this answer of Codex holds; throws, without quoting it, when it cannot be read. */
+function readAnswer<Answer>(method: string, result: unknown, schema: z.ZodType<Answer>): Answer {
+  const answer = schema.safeParse(result);
+  if (!answer.success) {
+    throw new Error(`Codex gave an answer to ${method} that cannot be read.`);
+  }
+  return answer.data;
+}
+
+/** The failure that says that a command may still run, after the reason if the turn had failed. */
+function tellCommandLeft(final: AgentEvent): AgentEvent {
+  let message = COMMAND_LEFT_MESSAGE;
+  if (final.kind === AgentEventKind.failed && final.message !== "") {
+    let reason = cutText(final.message, REASON_MAX_LENGTH);
+    if (!SENTENCE_END.test(reason)) {
+      reason = `${reason}.`;
+    }
+    message = `${reason} ${COMMAND_LEFT_MESSAGE}`;
+  }
+  return { kind: AgentEventKind.failed, message };
 }
 
 /** Throws when the account's models say that this one does not take the effort of the profile. */

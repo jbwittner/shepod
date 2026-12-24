@@ -100,6 +100,16 @@ describe("CodexClient.request", () => {
     await failure;
   });
 
+  it("waits without a limit when that is asked, and leaves no timer", async () => {
+    vi.useFakeTimers();
+    const { client, output } = connectCodexClient();
+    const answer = client.request("turn/start", {}, Infinity);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    output.write('{"id":1,"result":"late"}\n');
+    expect(await answer).toBe("late");
+  });
+
   it("rejects every pending request when the output ends, once its last lines are read", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { client, output } = connectCodexClient();
