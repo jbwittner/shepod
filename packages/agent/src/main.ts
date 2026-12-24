@@ -147,7 +147,7 @@ log("info", "agent started", {
 });
 
 const missingTimer = setInterval(() => {
-  // No models until Task 9 wires Codex's session, which alone knows them.
+  // None to tell: the core knows the models of Claude Code by itself.
   connection.announce(currentMissing(), undefined);
 }, MISSING_CHECK_INTERVAL_MS);
 

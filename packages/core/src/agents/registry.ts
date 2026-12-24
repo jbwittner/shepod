@@ -126,7 +126,8 @@ export class AgentRegistry {
       this.#offlineSince.delete(agent);
       const { provider, model } = connection;
       const former = this.#announced.get(agent);
-      if (former !== undefined && former.provider === provider) {
+      const isSameProvider = former !== undefined && former.provider === provider;
+      if (isSameProvider) {
         // An agent sends its list only once it knows it: the former one holds until then.
         connection.models = former.models;
       }
