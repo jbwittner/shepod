@@ -64,6 +64,17 @@ describe("ensureShepodFolder", () => {
     expect(lines()).toHaveLength(1);
   });
 
+  it("names no provider in what it logs, since every agent may log it", () => {
+    const lines = spyOnLogs();
+    const home = temporaryHome();
+    symlinkSync(join(home, "outside"), join(home, ".shepod"));
+
+    ensureShepodFolder(home);
+
+    expect(lines()[0]).toContain("what was kept there is no longer seen");
+    expect(lines()[0]).not.toMatch(/codex|claude/i);
+  });
+
   it("throws when the disk refuses it", () => {
     expect(() => ensureShepodFolder("/dev/null")).toThrow("ENOTDIR");
   });

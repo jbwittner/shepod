@@ -59,9 +59,7 @@ export function ensureShepodFolder(home: string): string {
       log(
         "warn",
         "~/.shepod was a link or a file, now a folder: what a link named is not followed",
-        {
-          lost: "the conversations of codex kept there are no longer seen",
-        },
+        { lost: "what was kept there is no longer seen" },
       );
     }
   }
