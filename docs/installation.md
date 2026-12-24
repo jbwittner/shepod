@@ -86,7 +86,7 @@ One agent is one trust zone: a conversation can leave files, such as a `CLAUDE.m
 **If you doubt an agent:**
 
 1. Remove its container and its volume.
-2. Revoke its Claude token, and create another one. For a Codex agent, log out of all devices in the security settings of ChatGPT.
+2. Revoke its Claude token, and create another one. For a Codex agent, look in the security settings of your ChatGPT account for how to end its session: Shepod cannot do it.
 3. Delete its `SHEPOD_CORE_TOKEN_<NAME>` line from `.env`, and `secrets/core_token_<name>` if an old version left it.
 4. Run `./init-secrets.sh <name>`, then `docker compose up -d`.
 
