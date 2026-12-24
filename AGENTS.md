@@ -4,7 +4,7 @@ This file provides guidance to coding agents (Codex, Claude Code and others) wor
 
 ## What Shepod is
 
-A self-hosted harness for coding agents. A **core** holds the conversations and serves a **front end**. Each **agent** (worker) runs in its own container, VM or VPS, and runs the turns with the Claude or Codex SDK. The V1 design is the reference for any decision: [docs/specs/2026-12-18-v1-scope-design.md](docs/specs/2026-12-18-v1-scope-design.md). Its "Milestone order", "Open questions" and "Left to the builder" sections say what is planned and what is still undecided.
+A self-hosted harness for coding agents. A **core** holds the conversations and serves a **front end**. Each **agent** (worker) runs in its own container, VM or VPS, and runs the turns with the Claude SDK or `codex app-server`. The V1 design is the reference for any decision: [docs/specs/2026-12-18-v1-scope-design.md](docs/specs/2026-12-18-v1-scope-design.md). Its "Milestone order", "Open questions" and "Left to the builder" sections say what is planned and what is still undecided.
 
 The design of the application, its screens and how they look, is here: [Shepod — agents hub](https://claude.ai/code/artifact/a580fa55-fdf7-4548-badc-bd18dee0a6a5). The front end follows it.
 
