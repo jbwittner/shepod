@@ -73,6 +73,9 @@ const MAY_STILL_RUN = failed("A command of this turn may still run in the agent.
 const START_UNANSWERED = failed(
   "codex did not answer turn/start in 30000 ms. A command of this turn may still run in the agent.",
 );
+const FORMER_TURN = failed(
+  "The former turn of this conversation has not ended yet. Try again in a moment. If it lasts, restart the agent.",
+);
 const CODEX_STOPPED = failed("Codex stopped, turn lost.");
 const NETWORK_LOST = failed("Codex lost the network.");
 
@@ -764,9 +767,7 @@ describe("CodexDriver.runTurn", () => {
       ]);
       expect(second.events).toEqual([]);
       await vi.advanceTimersByTimeAsync(1_000);
-      expect(second.events).toEqual([
-        failed("The former turn of this conversation has not ended yet. Try again in a moment."),
-      ]);
+      expect(second.events).toEqual([FORMER_TURN]);
       // The third one waits for the first too, although the second is over.
       expect(third.events).toEqual([]);
       bench.codex.notify(END, codexEnd("completed"));
@@ -810,10 +811,38 @@ describe("CodexDriver.runTurn", () => {
       await vi.advanceTimersByTimeAsync(6_000);
       const second = await startTurn(bench);
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(second.events).toEqual([
-        failed("The former turn of this conversation has not ended yet. Try again in a moment."),
-      ]);
+      expect(second.events).toEqual([FORMER_TURN]);
       expect(bench.paramsOf(TURN)).toHaveLength(1);
+    });
+
+    it("logs once that a turn blocks its conversation, and again only for another one", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.answer(INTERRUPT, () => ({}));
+      /** The warnings so far. */
+      const warnings = (): string[] =>
+        bench.lines().filter((line) => line.includes("a former turn of codex has not ended"));
+      const first = await startTurn(bench);
+      first.controller.abort();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(warnings()).toEqual([]);
+      await startTurn(bench);
+      await startTurn(bench);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await startTurn(bench);
+      expect(warnings()).toHaveLength(1);
+      expect(warnings()[0]).toContain('"level":"warn"');
+      expect(warnings()[0]).toContain(FIRST.conversationId);
+      // The last message runs once the first turn has ended, and may block the next one in turn.
+      bench.codex.notify(END, codexEnd("interrupted"));
+      await settle();
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      const other = await startTurn(bench);
+      expect(warnings()).toHaveLength(1);
+      other.controller.abort();
+      await vi.advanceTimersByTimeAsync(6_000);
+      await startTurn(bench);
+      expect(warnings()).toHaveLength(2);
     });
 
     it.each(["turn/started", "answer"])(

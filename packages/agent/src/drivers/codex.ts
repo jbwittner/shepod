@@ -10,6 +10,7 @@ import {
   cutText,
   DIGEST_ALGORITHM,
   isModelOfAnother,
+  log,
   unsupportedSetting,
   unsupportedSettingMessage,
 } from "@jbwittner/shepod-common";
@@ -31,7 +32,7 @@ const FORMER_TURN_TIMEOUT_MS = 60_000;
 
 /** What the user reads when the former turn did not end in time. */
 const FORMER_TURN_MESSAGE =
-  "The former turn of this conversation has not ended yet. Try again in a moment.";
+  "The former turn of this conversation has not ended yet. Try again in a moment. If it lasts, restart the agent.";
 
 /** How Codex refuses to resume a thread that it no longer has. Its code is that of any wrong request. */
 const LOST_THREAD_WORDS = "no rollout found for thread id";
@@ -63,6 +64,8 @@ export class CodexDriver implements AgentDriver {
   readonly #runs = new Set<Promise<unknown>>();
   /** The last turn of each conversation: resolves once Codex runs neither it nor any before it. */
   readonly #lastTurns = new Map<string, Promise<void>>();
+  /** The conversations of which a message waited for the former turn: logged once for each wait. */
+  readonly #blocked = new Set<string>();
   #isClosed = false;
 
   /** A driver that asks Codex for nothing until its first turn. */
@@ -91,6 +94,15 @@ export class CodexDriver implements AgentDriver {
     }
     this.#stops.add(stop);
     const formerTurn = this.#lastTurns.get(conversationId) ?? Promise.resolve();
+    const isNewlyBlocked =
+      this.#lastTurns.has(conversationId) && !this.#blocked.has(conversationId);
+    if (isNewlyBlocked) {
+      this.#blocked.add(conversationId);
+      // Never freed by force: Codex would add the next message to the former turn.
+      log("warn", "a former turn of codex has not ended: the next messages wait for it", {
+        conversationId,
+      });
+    }
     // Not in this generator, which stops at a yield once nobody reads: the end would be cut.
     const run = this.#run(turn, formerTurn, stop.signal, queue);
     this.#runs.add(run);
@@ -98,6 +110,7 @@ export class CodexDriver implements AgentDriver {
     const lastTurn = Promise.all([formerTurn, over]).then(() => {
       if (this.#lastTurns.get(conversationId) === lastTurn) {
         this.#lastTurns.delete(conversationId);
+        this.#blocked.delete(conversationId);
       }
     });
     this.#lastTurns.set(conversationId, lastTurn);
