@@ -33,10 +33,10 @@ add() {
   fi
 }
 
-# The value of NAME in .env, read as Docker Compose does: the last one, without its quotes nor its comment. Never print
-# it: it may be a secret.
+# The value of NAME in .env, for the usual forms that Docker Compose accepts, "NAME: value" included: the last one,
+# without its quotes nor its comment. A ${VARIABLE} in it is not followed. Never print it: it may be a secret.
 value_of() {
-  sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env | tail -n 1 |
+  sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*[=:][[:space:]]*//p" .env | tail -n 1 |
     sed -E "s/^\"([^\"]*)\".*/\1/; t
       s/^'([^']*)'.*/\1/; t
       s/^#.*//; s/[[:space:]]+#.*//; s/[[:space:]]+$//"
