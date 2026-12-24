@@ -24,6 +24,9 @@ const LOGIN_FILE_MODE = 0o600;
 
 const SECOND_MS = 1_000;
 
+/** How long the tokens given by a renewal live: a day. */
+const RENEWED_LIFETIME_S = 86_400;
+
 /** Length of the part of a token that nobody could write by chance. */
 const TOKEN_BYTES = 12;
 
@@ -96,15 +99,12 @@ export type FakeChatgptOptions = {
   ) => ModelReply | undefined | Promise<ModelReply | undefined>;
   /** Waited for before each renewal is answered. */
   beforeRenewal?: () => Promise<unknown>;
-  /** How long the tokens given by a renewal live. */
-  renewedLifetimeS?: number;
-  /** The port to listen on; a free one by default. */
-  port?: number;
+  /** Called at each renewal; true cuts the request, whose token is then not used up. */
+  isLoginServerDown?: () => boolean;
 };
 
 /** A fake ChatGPT that runs. */
 export type FakeChatgpt = {
-  port: number;
   /** For createStartCodex: every address of Codex leads here, that of the login server included. */
   settings: Record<string, string>;
   extraEnvironment: Record<string, string>;
@@ -307,7 +307,7 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
     renewals.push(isValid ? former.number : 0);
     await options.beforeRenewal?.();
     if (isValid) {
-      const login = createLogin(options.renewedLifetimeS ?? 86_400, former.account);
+      const login = createLogin(RENEWED_LIFETIME_S, former.account);
       const answer = {
         id_token: login.idToken,
         access_token: login.accessToken,
@@ -328,6 +328,8 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
       // Sent through the proxy, which this server also is.
       refusedHosts.push(new URL(url).host);
       sendJson(response, STATUS_NOT_FOUND, {});
+    } else if (url.includes(RENEWAL_PATH) && options.isLoginServerDown?.() === true) {
+      response.destroy();
     } else if (url.includes(RENEWAL_PATH)) {
       await renew(body, response);
     } else if (url.includes(ACCOUNT_PATH)) {
@@ -361,13 +363,12 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(options.port ?? 0, HOST, resolve);
+    server.listen(0, HOST, resolve);
   });
   const { port } = server.address() as AddressInfo;
   const url = `http://${HOST}:${port}`;
   const provider = "model_providers.fake";
   return {
-    port,
     settings: {
       chatgpt_base_url: JSON.stringify(`${url}/backend-api`),
       model_provider: JSON.stringify("fake"),

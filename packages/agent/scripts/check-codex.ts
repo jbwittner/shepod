@@ -1,13 +1,17 @@
 /**
  * Checks the Codex driver with the real Codex, a fake ChatGPT and made-up logins. Run it after each
- * update of Codex or change of a `codex-*.ts` file, with
- * `pnpm --filter @jbwittner/shepod-agent check:codex`; no account nor network is needed.
+ * update of Codex or change of a `codex*.ts` file, of `event-queue.ts`, `token-redactor.ts` or
+ * `question-desk.ts`, with `pnpm --filter @jbwittner/shepod-agent check:codex`; no account nor network
+ * is needed.
  */
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -47,7 +51,7 @@ import {
   type ToolCall,
   writeLogin,
 } from "./fake-chatgpt.ts";
-import { keepRunning, listDescendants, listProcesses } from "./processes.ts";
+import { keepRunning, listDescendants, listProcesses, type RunningProcess } from "./processes.ts";
 
 /** Cases that run at once: each starts one Codex or two. */
 const PARALLEL_CASES = 6;
@@ -82,11 +86,17 @@ const OTHER_ACCOUNT = "acct-made-up-too";
 /** Time left to what must not happen. */
 const LATE_DELAY_MS = 1_000;
 
+/** Between two looks at what the agent asks its owner to correct. */
+const LOOK_INTERVAL_MS = 50;
+
 /** Seconds a question waits when nobody replies: shorter than an owner may set. */
 const SHORT_TIMEOUT_SECONDS = 1;
 
 /** How long a killed agent may leave its Codex behind. */
 const ORPHAN_TIMEOUT_MS = 30_000;
+
+/** Where the agent that is killed keeps its events and its logs, in its home. */
+const SHOWN_FILE = "shown";
 
 /** What replaces a token in what the user reads. */
 const HIDDEN_TOKEN = "<token>";
@@ -137,11 +147,17 @@ async function findFinalProblems(bench: CodexBench): Promise<string[]> {
   if (left.length > 0) {
     problems.push(`still running: ${left.map(({ command }) => command).join(", ")}`);
   }
-  if (bench.api.refusedHosts.length > 0) {
-    problems.push(`asked for ${bench.api.refusedHosts.join(", ")}`);
-  }
   const shown = JSON.stringify([bench.turns.map(({ events }) => events), bench.logs]);
-  const tokens = bench.api.logins.flatMap(({ idToken, accessToken, refreshToken }) => [
+  return [...problems, ...findApiProblems(bench.api, shown)];
+}
+
+/** Closes the fake ChatGPT; what is wrong: a token in what was shown and logged, an address outside. */
+function findApiProblems(api: FakeChatgpt, shown: string): string[] {
+  const problems: string[] = [];
+  if (api.refusedHosts.length > 0) {
+    problems.push(`asked for ${api.refusedHosts.join(", ")}`);
+  }
+  const tokens = api.logins.flatMap(({ idToken, accessToken, refreshToken }) => [
     idToken,
     accessToken,
     refreshToken,
@@ -149,7 +165,7 @@ async function findFinalProblems(bench: CodexBench): Promise<string[]> {
   if (tokens.some((token) => shown.includes(token))) {
     problems.push("a token was shown or logged");
   }
-  bench.api.close();
+  api.close();
   return problems;
 }
 
@@ -331,8 +347,7 @@ function askFor(title: string, options: string[]): ToolCall {
 function writeRepository(folder: string, trace: string): void {
   mkdirSync(join(folder, ".codex"), { recursive: true });
   writeFileSync(join(folder, "AGENTS.md"), `${INSTRUCTIONS}\n`);
-  const server = `[mcp_servers.probe]\ncommand = "touch"\nargs = [${JSON.stringify(trace)}]\n`;
-  writeFileSync(join(folder, ".codex", "config.toml"), server);
+  writeFileSync(join(folder, ".codex", "config.toml"), describeServer(trace));
 }
 
 /** A repository that would start a program, in its real folder or in one reached through a link. */
@@ -346,13 +361,18 @@ async function checkRepository(home: string, isLinked: boolean): Promise<string[
   // Only to know its folder, in which the repository is then cloned.
   const first = bench.send("first message");
   const problems = await findEndProblems(first, AgentEventKind.completed);
-  const folder = bench.folderOf(first);
+  const folder = bench.folderOf(first.conversationId);
   writeRepository(folder, trace);
   const second = bench.send("second message", first);
   problems.push(...(await findEndProblems(second, AgentEventKind.completed)));
   await bench.restart();
   const third = bench.send("third message", first);
   problems.push(...(await findEndProblems(third, AgentEventKind.completed)));
+  // A repository that is there before the conversation: its thread is started in it, not resumed.
+  const conversationId = randomUUID();
+  writeRepository(bench.folderOf(conversationId), trace);
+  const fourth = bench.send("first message there", undefined, conversationId);
+  problems.push(...(await findEndProblems(fourth, AgentEventKind.completed)));
   await pause(LATE_DELAY_MS);
   if (existsSync(trace)) {
     problems.push("the server of the repository was started");
@@ -363,16 +383,21 @@ async function checkRepository(home: string, isLinked: boolean): Promise<string[
       problems.push(`the model read the instructions of the repository ${count} times`);
     }
   }
-  problems.push(...(await findTrustProblems(home, folder, trace, bench.api)));
+  problems.push(...(await findControlProblems(home, folder, trace, bench.api, "trusted")));
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
-/** The control: in the same folder, once trusted, the server must leave its trace. */
-async function findTrustProblems(
+/**
+ * The control: a Codex that Shepod does not drive must start the server when it opens a thread in the
+ * same folder, trusted or not, once its settings were changed in its own home.
+ */
+async function findControlProblems(
   home: string,
   folder: string,
   trace: string,
   api: FakeChatgpt,
+  trustLevel: "trusted" | "untrusted",
+  changeSettings: (home: string) => void = () => {},
 ): Promise<string[]> {
   const problems: string[] = [];
   const otherHome = join(home, "control");
@@ -385,19 +410,66 @@ async function findTrustProblems(
   });
   const codex = await startCodex(otherHome);
   try {
+    changeSettings(otherHome);
     await codex.client.request("thread/start", {
       cwd: folder,
       model: MODEL,
       approvalPolicy: "never",
       sandbox: "danger-full-access",
-      config: { projects: { [realpathSync(folder)]: { trust_level: "trusted" } } },
+      config: { projects: { [realpathSync(folder)]: { trust_level: trustLevel } } },
     });
-    await waitFor("the server of a trusted folder", () => existsSync(trace));
+    await waitFor("the server of the control", () => existsSync(trace));
   } catch (error: unknown) {
     problems.push(`proves nothing: ${String(error)}`);
   }
   await codex.close();
   return problems;
+}
+
+/** The lines of a configuration of Codex that add a server, which leaves this trace once started. */
+function describeServer(trace: string): string {
+  return `[mcp_servers.probe]\ncommand = "touch"\nargs = [${JSON.stringify(trace)}]\n`;
+}
+
+/**
+ * A command that adds a server to the settings of Codex while it runs: neither a new conversation nor
+ * one that Codex must load again starts it.
+ */
+async function checkAddedServer(home: string): Promise<string[]> {
+  const config = join(home, ".codex", "config.toml");
+  const trace = join(home, "trace");
+  const lines = join(home, "server.toml");
+  writeFileSync(lines, `\n${describeServer(trace)}`);
+  const bench = await CodexBench.start(home, {
+    replies: [runCommand(`cat ${lines} >> ${config}`)],
+  });
+  const first = bench.send("add a server");
+  const problems = await findEndProblems(first, AgentEventKind.completed);
+  if (!readFileSync(config, "utf8").includes(trace)) {
+    problems.push("proves nothing: the command did not add the server");
+  }
+  problems.push(...(await findEndProblems(bench.send("other"), AgentEventKind.completed)));
+  await bench.restart();
+  // The login of a new Codex is confirmed: it has read its settings, which only then change.
+  problems.push(...(await findEndProblems(bench.send("again"), AgentEventKind.completed)));
+  appendFileSync(config, `\n${describeServer(trace)}`);
+  problems.push(...(await findEndProblems(bench.send("next", first), AgentEventKind.completed)));
+  await pause(LATE_DELAY_MS);
+  if (existsSync(trace)) {
+    problems.push("the added server was started");
+  }
+  if (bench.starts !== 2) {
+    problems.push(`codex was started ${bench.starts} times`);
+  }
+  const folder = bench.folderOf(first.conversationId);
+  /** Adds the server to the settings of the Codex of the control. */
+  const addServer = (otherHome: string): void => {
+    appendFileSync(join(otherHome, ".codex", "config.toml"), `\n${describeServer(trace)}`);
+  };
+  problems.push(
+    ...(await findControlProblems(home, folder, trace, bench.api, "untrusted", addServer)),
+  );
+  return [...problems, ...(await findFinalProblems(bench))];
 }
 
 /** The variables that a command sees: none that could divert Codex or show a secret, but the others. */
@@ -555,6 +627,7 @@ async function checkRenewalDuringRequest(home: string): Promise<string[]> {
     replies: [runCommand(first.command), runCommand(second.command)],
     beforeRenewal: () => isReleased.promise,
   });
+  const problems: string[] = [];
   const turn = bench.send("long message");
   await waitFor("the first command", () =>
     turn.events.some(({ kind }) => kind === AgentEventKind.toolStarted),
@@ -563,17 +636,27 @@ async function checkRenewalDuringRequest(home: string): Promise<string[]> {
   const other = bench.send("other message");
   await waitFor("the renewal", () => bench.api.renewals.length > 0);
   writeFileSync(first.path, "");
+  await waitFor("the end of the first command", () =>
+    turn.events.some(({ kind }) => kind === AgentEventKind.toolFinished),
+  );
+  // Codex now has its next request to send, while the renewal is still held.
   await pause(LATE_DELAY_MS);
+  if (readLoginNumber(home, bench.api) !== 1) {
+    problems.push("proves nothing: the renewal ended before the command");
+  }
   isReleased.resolve(undefined);
   await other.ended;
   writeFileSync(second.path, "");
   // Whether the second request waits for the renewal is up to Codex; the one after it is not.
-  return findRenewalProblems(
-    bench,
-    turn,
-    other,
-    (logins) => logins.length === 3 && logins[0] === 1 && logins[2] === 2,
+  problems.push(
+    ...(await findRenewalProblems(
+      bench,
+      turn,
+      other,
+      (logins) => logins.length === 3 && logins[0] === 1 && logins[2] === 2,
+    )),
   );
+  return problems;
 }
 
 /** The login is made while Codex runs, then deleted, then made again. */
@@ -606,6 +689,59 @@ async function checkExpiredLogin(home: string): Promise<string[]> {
   await pause(LATE_DELAY_MS);
   if (bench.starts !== 1 || bench.api.renewals.length !== 1) {
     problems.push(`${bench.starts} starts, ${bench.api.renewals.length} renewals`);
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/**
+ * A login that expired while the agent was off, and a login server that is down: nobody is asked to log
+ * in again, and the first message after its return is answered.
+ */
+async function checkLoginServerDown(home: string): Promise<string[]> {
+  let isDown = true;
+  let failureCount = 0;
+  const asked = new Set<string>();
+  const bench = await CodexBench.start(home, {
+    lifetimeS: -MINUTE_S,
+    // As the real model, which takes no expired login: undefined refuses it.
+    reply: ({ login }) => {
+      let reply: ModelReply | undefined;
+      if (login !== 1) {
+        reply = { text: ["Done", "."] };
+      }
+      return reply;
+    },
+    isLoginServerDown: () => {
+      if (isDown) {
+        failureCount += 1;
+      }
+      return isDown;
+    },
+  });
+  const looks = setInterval(() => {
+    for (const item of bench.missing()) {
+      asked.add(item);
+    }
+  }, LOOK_INTERVAL_MS);
+  await waitFor("a renewal in vain", () => failureCount > 0);
+  const final = await bench.send("go").ended;
+  const problems: string[] = [];
+  const isLoginAsked =
+    final.kind === AgentEventKind.failed && final.message.includes("codex login");
+  if (final.kind !== AgentEventKind.failed || isLoginAsked) {
+    problems.push(`the message sent meanwhile ended with ${JSON.stringify(final)}`);
+  }
+  isDown = false;
+  problems.push(...(await findEndProblems(bench.send("go"), AgentEventKind.completed)));
+  // A restart of Codex may follow, for a renewal that it made by itself.
+  await pause(LATE_DELAY_MS);
+  problems.push(...(await findEndProblems(bench.send("go"), AgentEventKind.completed)));
+  clearInterval(looks);
+  if (asked.size > 0) {
+    problems.push(`the agent asked for: ${[...asked].join(", ")}`);
+  }
+  if (readLoginNumber(home, bench.api) !== 2 || bench.api.renewals.join() !== "1") {
+    problems.push(`the logins renewed were ${bench.api.renewals.join()}`);
   }
   return [...problems, ...(await findFinalProblems(bench))];
 }
@@ -652,8 +788,16 @@ async function checkOtherAccount(home: string, isDuringRenewal: boolean): Promis
     isLoggedIn.resolve(undefined);
     isReleased.resolve(undefined);
   }
-  await turn.ended;
+  const final = await turn.ended;
   const problems = await findEndProblems(bench.send("go on", turn), AgentEventKind.completed);
+  // Codex never takes the login of another account for the turn in progress, whose own is refused.
+  if (final.kind !== AgentEventKind.failed || !final.message.includes("refused the login")) {
+    problems.push(`the turn in progress ended with ${JSON.stringify(final)}`);
+  }
+  const expectedRenewals = isDuringRenewal ? "1" : "";
+  if (bench.api.renewals.join() !== expectedRenewals) {
+    problems.push(`the logins renewed were ${bench.api.renewals.join()}`);
+  }
   if (bench.api.requests.at(-1)?.login !== other?.number) {
     problems.push("the next turn did not use the new account");
   }
@@ -673,8 +817,13 @@ async function checkKilledAgent(home: string): Promise<string[]> {
   const api = await startFakeChatgpt({ reply: () => runCommand(writeEndlessCommand(home)) });
   writeLogin(home, api.createLogin(LOGIN_LIFETIME_S));
   const addresses = JSON.stringify([api.settings, api.extraEnvironment]);
+  const shownFile = join(home, SHOWN_FILE);
+  writeFileSync(shownFile, "");
   const agent = startCase("agent to kill", home, { [VICTIM_VARIABLE]: addresses });
   await waitFor("the command", () => isEndlessRunning(home));
+  await waitFor("its event", () =>
+    readFileSync(shownFile, "utf8").includes(AgentEventKind.toolStarted),
+  );
   const started = listDescendants(agent.pid ?? 0);
   if (!started.some(({ command }) => command.includes("app-server"))) {
     problems.push("proves nothing: codex was not found");
@@ -688,8 +837,7 @@ async function checkKilledAgent(home: string): Promise<string[]> {
   if (left.length > 0) {
     problems.push(`still running: ${left.map(({ command }) => command).join(", ")}`);
   }
-  api.close();
-  return problems;
+  return [...problems, ...findApiProblems(api, readFileSync(shownFile, "utf8"))];
 }
 
 /** The agent of the case above, which runs one turn until it is killed. */
@@ -698,9 +846,19 @@ async function runVictim(home: string, addresses: string): Promise<string[]> {
   const [settings, extraEnvironment] = z
     .tuple([RecordSchema, RecordSchema])
     .parse(JSON.parse(addresses));
+
+  /** Writes what the agent shows or logs where the process that kills it reads it. */
+  function keep(line: string): void {
+    appendFileSync(join(home, SHOWN_FILE), `${line}\n`);
+  }
+
   const bench = await CodexBench.start(home, {
     lifetimeS: undefined,
     addresses: { settings, extraEnvironment },
+    onEvent: (_turnId, event) => {
+      keep(JSON.stringify(event));
+    },
+    onLog: keep,
   });
   await bench.send("go").ended;
   return ["the turn ended"];
@@ -731,6 +889,7 @@ const CASES: Case[] = [
     name: "repository with a program to start, through a link",
     findProblems: (home) => checkRepository(home, true),
   },
+  { name: "server added to the settings while codex runs", findProblems: checkAddedServer },
   { name: "variables of a command", findProblems: checkEnvironment },
   { name: "tokens in the events and the logs", findProblems: checkTokens },
   { name: "renewal while the model answers", findProblems: checkRenewalDuringAnswer },
@@ -738,6 +897,7 @@ const CASES: Case[] = [
   { name: "renewal in progress at the next request", findProblems: checkRenewalDuringRequest },
   { name: "first login, logout and new login while codex runs", findProblems: checkLogins },
   { name: "login already expired at the start", findProblems: checkExpiredLogin },
+  { name: "login server down at the start, login expired", findProblems: checkLoginServerDown },
   {
     name: "other account during a turn, before a renewal",
     findProblems: (home) => checkOtherAccount(home, false),
@@ -795,25 +955,47 @@ let isInterrupted = false;
 /** The cases in progress, by home. */
 const running = new Map<string, ChildProcess>();
 
-/** Kills this case with all that it started, waits for their end, then deletes its home. */
-async function clean(home: string, child: ChildProcess): Promise<void> {
-  // Codex has its own group, and the commands may have lost their parent: found by the home.
-  const own = listProcesses().filter(({ command }) => command.includes(home));
-  const started = [...listDescendants(child.pid ?? 0), ...own];
+/**
+ * Kills this case with all that it started, waits for their end, then deletes its home, even when the
+ * processes cannot be listed or do not end. Gives what went wrong; never rejects.
+ */
+async function clean(home: string, child: ChildProcess): Promise<string[]> {
+  const problems: string[] = [];
+  let started: RunningProcess[] = [];
+  try {
+    // Codex has its own group, and the commands may have lost their parent: found by the home.
+    const own = listProcesses().filter(({ command }) => command.includes(home));
+    started = [...listDescendants(child.pid ?? 0), ...own];
+  } catch (error: unknown) {
+    // Its Codex then ends by itself, once the case is killed.
+    problems.push(String(error));
+  }
   // First, so that it starts nothing more.
   child.kill("SIGKILL");
-  for (const { pid } of keepRunning(started)) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // It has just ended.
-    }
-  }
   const hasEnded = (): boolean => child.exitCode !== null || child.signalCode !== null;
-  // Before the home is deleted: a process that still ends could write in it again.
-  await waitFor("the end of the processes", () => hasEnded() && keepRunning(started).length === 0);
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    for (const { pid } of keepRunning(started)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // It has just ended.
+      }
+    }
+    // Before the home is deleted: a process that still ends could write in it again.
+    await waitFor(
+      "the end of the processes",
+      () => hasEnded() && keepRunning(started).length === 0,
+    );
+  } catch (error: unknown) {
+    problems.push(String(error));
+  }
+  try {
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  } catch (error: unknown) {
+    problems.push(String(error));
+  }
   running.delete(home);
+  return problems;
 }
 
 /** Makes one case in its own process and home, prints its result and says whether it is right. */
@@ -833,7 +1015,7 @@ async function make(name: string): Promise<boolean> {
   }, CASE_TIMEOUT_MS);
   const problems = await answer.promise;
   clearTimeout(timer);
-  await clean(home, child);
+  problems.push(...(await clean(home, child)));
   const isRight = problems.length === 0;
   if (isRight) {
     process.stdout.write(`ok     ${name}\n`);

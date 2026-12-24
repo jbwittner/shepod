@@ -38,9 +38,11 @@ export function listProcesses(): RunningProcess[] {
   const processes: RunningProcess[] = [];
   if (existsSync(join(PROCESSES_FOLDER, "self", "cmdline"))) {
     for (const name of readdirSync(PROCESSES_FOLDER)) {
-      const found = PROCESS_ID.test(name) ? readProcess(name) : undefined;
-      if (found !== undefined) {
-        processes.push(found);
+      if (PROCESS_ID.test(name)) {
+        const found = readProcess(name);
+        if (found !== undefined) {
+          processes.push(found);
+        }
       }
     }
   } else {

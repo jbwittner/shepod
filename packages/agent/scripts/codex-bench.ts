@@ -68,6 +68,7 @@ export type BenchOptions = {
   /** In place of the replies, when they depend on the request. */
   reply?: FakeChatgptOptions["reply"];
   beforeRenewal?: () => Promise<unknown>;
+  isLoginServerDown?: () => boolean;
   questionTimeout?: QuestionTimeout;
   /** The lifetime of the login that is there at the start; without it, there is none. */
   lifetimeS?: number | undefined;
@@ -79,6 +80,8 @@ export type BenchOptions = {
   onTurnAnswered?: (turnId: string) => void;
   /** Called with each event of the turns. */
   onEvent?: (turnId: string, event: AgentEvent) => void;
+  /** Called with each line that the agent logs. */
+  onLog?: (line: string) => void;
 };
 
 /** Resolves once this is true; throws, naming it, when it does not come. */
@@ -155,11 +158,13 @@ export class CodexBench {
       beforeRenewal: async () => {
         await options.beforeRenewal?.();
       },
+      isLoginServerDown: () => options.isLoginServerDown?.() === true,
     });
     mkdirSync(join(home, TEMPORARY_FOLDER), { recursive: true });
     const bench = new CodexBench(home, api, options);
     console.log = (line: string): void => {
       bench.logs.push(line);
+      options.onLog?.(line);
     };
     // A key that is there without a value is no login.
     const hasLogin = !("lifetimeS" in options) || options.lifetimeS !== undefined;
@@ -181,10 +186,14 @@ export class CodexBench {
   }
 
   /** Gives a message to the agent; the conversation is a new one, unless this turn is given. */
-  send(text: string, former?: ObservedTurn): ObservedTurn {
+  send(
+    text: string,
+    former?: ObservedTurn,
+    conversationId: string = former?.conversationId ?? randomUUID(),
+  ): ObservedTurn {
     const ended = Promise.withResolvers<AgentEvent>();
     const turn: ObservedTurn = {
-      conversationId: former?.conversationId ?? randomUUID(),
+      conversationId,
       turnId: randomUUID(),
       events: [],
       ended: ended.promise,
@@ -211,8 +220,8 @@ export class CodexBench {
     this.#runner.answer({ type: MessageType.questionAnswer, turnId, questionId, reply });
   }
 
-  /** The folder of the conversation of this turn. */
-  folderOf({ conversationId }: ObservedTurn): string {
+  /** The folder of this conversation. */
+  folderOf(conversationId: string): string {
     return join(this.home, "sessions", conversationId);
   }
 
