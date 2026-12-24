@@ -596,7 +596,8 @@ export class CodexSession {
 
   /** Asks Codex to renew its login, if the disk can take the new one; restarts it for another login. */
   #renew(codex: RunningCodex): void {
-    // Now: a login made just before would be lost under the tokens of the former one.
+    // Now: a login made just before would be lost under the tokens of the former one. One made during
+    // the renewal may still be: the documentation says to stop the agent to change its account.
     this.#login.read();
     if (!this.#holdsLogin(codex)) {
       this.#advance();

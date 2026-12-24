@@ -7,7 +7,7 @@ How the code is organized. The reasons are in the [V1 design](specs/2026-12-18-v
 ```mermaid
 flowchart TD
     core["<b>core</b><br/>NestJS, Postgres"] --> common["<b>common</b><br/>contracts, logs"]
-    agent["<b>agent</b><br/>NestJS, Claude SDK"] --> common
+    agent["<b>agent</b><br/>NestJS, Claude SDK, Codex"] --> common
     front["<b>front</b><br/>SvelteKit"] --> common
 ```
 
@@ -15,7 +15,7 @@ flowchart TD
 | -------- | ----------------------------------------------------------------------- |
 | `common` | what the others share: contracts, logs, status codes; runs in a browser |
 | `core`   | API, agents' WebSocket, Postgres; serves the built front end            |
-| `agent`  | runs the conversations with the Claude SDK                              |
+| `agent`  | runs the conversations with the Claude SDK or Codex                     |
 | `front`  | static SvelteKit application                                            |
 
 Each one could move to its own repository, so:
@@ -35,7 +35,7 @@ sequenceDiagram
     participant C as Core
     participant P as Postgres
     participant A as Agent
-    participant S as Claude SDK
+    participant S as Claude SDK or Codex
     B->>C: POST the message
     C->>P: store the turn
     C-->>B: 202
@@ -49,11 +49,11 @@ sequenceDiagram
     end
 ```
 
-| Piece                  | Where                     | Guarantees                                               |
-| ---------------------- | ------------------------- | -------------------------------------------------------- |
-| `ConversationsService` | `core/src/conversations/` | an event is stored before it is sent                     |
-| `TurnRunner`           | `agent/src/turns/`        | exactly one final event, whatever the driver does        |
-| `ClaudeDriver`         | `agent/src/drivers/`      | translates the SDK's messages into the contract's events |
+| Piece                         | Where                     | Guarantees                                                     |
+| ----------------------------- | ------------------------- | -------------------------------------------------------------- |
+| `ConversationsService`        | `core/src/conversations/` | an event is stored before it is sent                           |
+| `TurnRunner`                  | `agent/src/turns/`        | exactly one final event, whatever the driver does              |
+| `ClaudeDriver`, `CodexDriver` | `agent/src/drivers/`      | translate their provider's messages into the contract's events |
 
 - **One turn at a time** per conversation; the next messages wait in the core.
 - **A browser that reconnects** asks for what follows its last event.
@@ -70,10 +70,30 @@ flowchart LR
     registry -->|"provider, models"| front["Front end"]
 ```
 
-- **An agent has one provider,** only `claude-code` today, whose driver runs its turns.
+- **An agent has one provider,** `claude-code` or `codex`, whose driver runs its turns.
 - **The checks run again** at each `/readyz`, and every 5 seconds for the core: a login file put on the disk or removed is seen without a restart.
 - **The core keeps in memory** the last provider and model that each agent announced. It refuses a model that the agent does not offer.
 - **A model chosen for a message** goes in `turn_start`; without it, the agent uses its own.
+
+## A Codex agent
+
+```mermaid
+flowchart LR
+    driver["CodexDriver"] -->|"may a turn start?"| session["CodexSession"]
+    session --> lock["DiskLock<br/>~/.shepod/agent.lock"]
+    session -->|"starts, restarts, closes"| codex["codex app-server"]
+    driver -->|"threads, turns"| codex
+    codex <--> login[("~/.codex/auth.json")]
+    session -->|"reads"| login
+```
+
+- **One Codex serves every conversation.** `CodexSession` alone owns it, its login and its renewal, and decides when a turn may start.
+- **The lock comes first:** a second agent on the same disk does not start Codex, since both would use up the same tokens.
+- **The login is renewed early,** between two turns. Near its end, new turns wait for the renewal. A shutdown waits for one in progress.
+- **A new login restarts Codex** once no turn runs. To [change the account](installation.md#change-its-account), stop the agent first.
+- **The settings are imposed** at each start (`codex-settings.ts`), and every working folder is `untrusted`: a cloned repository starts no program. The driver sends its `AGENTS.md` itself.
+
+The reasons: [provider design](specs/2026-12-22-agent-provider-design.md#codexs-process).
 
 ## Profiles from Git
 
@@ -89,7 +109,7 @@ flowchart LR
 - **A new version replaces the previous one in one step,** errors included. A failed check changes nothing.
 - **An error stays with its agent;** only a wrong `shepod.yaml` stops them all.
 - **Only what the agent lacks is sent.**
-- **The sub-agents travel as fields,** not as files: each driver writes the format of its provider, `claude-subagents.ts` for Claude Code.
+- **The sub-agents travel as fields,** not as files: each driver writes the format of its provider, `claude-subagents.ts` for Claude Code. Codex agents take none yet.
 - **The JSON Schemas of `schemas/`** are generated from the zod schemas that `readConfiguration` uses.
 - **A turn takes the version in use when it starts,** and records its commit. It keeps these settings and this `SOUL.md`; only the files of the skills and sub-agents may be newer.
 
@@ -115,9 +135,9 @@ What you can write in the repository: [Profiles and skills](profiles.md).
 
 One `Dockerfile`, two targets:
 
-| Target  | Holds                                      | Does not hold |
-| ------- | ------------------------------------------ | ------------- |
-| `core`  | the built front end in `/app/front`, `git` | the SDK       |
-| `agent` | the SDK, `git`, `sudo`                     |               |
+| Target  | Holds                                                 | Does not hold  |
+| ------- | ----------------------------------------------------- | -------------- |
+| `core`  | the built front end in `/app/front`, `git`            | the SDK, Codex |
+| `agent` | the SDK, Codex and its `codex` command, `git`, `sudo` |                |
 
 The agent image is a contract that users [extend](installation.md#extend-the-agent-image).

@@ -33,7 +33,7 @@ flowchart LR
         core <--> a1["<b>developer</b><br/>container"]
         core <--> a2["<b>researcher</b><br/>container"]
     end
-    a1 --> claude["Claude"]
+    a1 --> claude["Claude or ChatGPT"]
     a2 --> claude
 ```
 
@@ -97,7 +97,7 @@ You research technical questions and help the user decide.
 - Say what you could not verify. Never fill a gap with a guess.
 ```
 
-Copy [the example repository](examples/agents-config/) to start: two agents, a sub-agent and four skills.
+Copy [the example repository](examples/agents-config/) to start: three agents, a sub-agent and four skills.
 
 The "Configuration" page shows what each agent receives:
 
@@ -109,7 +109,7 @@ Shepod is young, and has no released version yet. One installation serves one pe
 
 | Works today                                                                   | Planned                                     |
 | ----------------------------------------------------------------------------- | ------------------------------------------- |
-| Conversations with Claude, streamed, in parallel                              | GitHub access: branches and pull requests   |
+| Conversations with Claude or Codex, streamed, in parallel                     | GitHub access: branches and pull requests   |
 | [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account | Roles, skills and sub-agents for Codex      |
 | Roles, skills, sub-agents and limits from Git, for Claude                     | Projects, whose tasks go to the right agent |
 | Docker Compose; your own image based on the agent                             | Kubernetes manifests                        |

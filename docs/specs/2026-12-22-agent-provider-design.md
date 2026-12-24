@@ -17,6 +17,8 @@ Amended on December 23, 2026, after the prototype and two architecture reviews.
 
 The other points marked _(my call)_ remain the builder's proposals.
 
+**Delivered on December 24, 2026:** the smallest usable Codex agent ([order of work](#order-of-work)). It was checked with the real Codex 0.179.0, a fake ChatGPT and made-up logins, as a script (`check:codex`) and in the images. No real account was used.
+
 **Still to check with the owner's account, or to confirm:**
 
 - the lifetime of the real access token, which the owner reads with the command given in the [results](../../spikes/codex-app-server/RESULTS.md#renewal-of-the-session), and one new `codex login` on an agent already logged in: both with the Codex driver;
@@ -187,7 +189,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 
 ### Codex's process
 
-- **One `codex app-server` serves the whole agent.** `@openai/codex` is a dependency of the agent at an exact version, started by its resolved path _(my call)_. The scenarios of the prototype that need no account become a `check:` script, to run at each new version _(my call)_.
+- **One `codex app-server` serves the whole agent.** `@openai/codex` is a dependency of the agent at an exact version, started by its resolved path _(my call)_. The scenarios of the prototype that need no account are a script, `check:codex`, to run at each new version _(my call)_.
 - **A lock on the agent's disk comes first** _(my call)_: without it, the agent does not start Codex and is not ready. The core already refuses a second instance, but too late: two Codex on one disk would use the same refresh token. On Kubernetes, `Recreate`, and never two pods on one volume.
 - **Settings forced at every start** _(my call)_, so that neither the disk nor a repository changes them. Off: goals, apps, plugins, image generation, the installation of the MCP servers that a skill asks for, and the sub-agents until they are delivered. Fixed: no `notify` program, `forced_login_method`, the provider and its addresses.
 - **Every working folder is `untrusted`** _(my call)_, except a repository of `trustedRepositories`. It is set for this exact folder at each `thread/start` and each `thread/resume`: a parent folder is not enough, and a resume without it sends the folder's `AGENTS.md` again _(trial)_.
@@ -212,6 +214,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 - **What remains is** a crash, or a server too slow, at that moment. It costs one new login.
 - **Stopping the agent may therefore take longer:** 90 seconds are allowed instead of the 30 of our Compose file _(my call)_, used only in that case. The 45 seconds that Codex waits for a renewal were measured on a fake login server.
 - **After a change of `auth.json` that it did not ask for,** the driver holds the new turns, lets those in progress end, then restarts Codex _(my call)_: a running Codex that already had a login keeps the old one _(trial)_.
+- **To change the account, stop the agent first** ([procedure](../installation.md#change-its-account)). Codex may be renewing the former login when the new one is written, and then writes its tokens over it, which the agent cannot prevent: with a fake login server, 16 of 72 logins aimed at that moment, a few milliseconds long, were lost. The first login, and one after an expired session, need no stop: nothing is left to renew.
 - **An expired session** fails the turn with a message that asks to log in again. Codex then reports no account, as when there is no login: the agent is not ready until the new login _(my call)_. Seen with made-up tokens only. A deleted volume is seen through readiness.
 - **The agent's own commands can read this file,** as they can read the Claude token today: the isolation is between agents.
 - **The session never leaves the agent:** it goes to no log, event nor error. The redaction covers the tokens in use, and the former ones after a renewal: the agent watches the folder of `auth.json`.
@@ -221,7 +224,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 1. **The `codex app-server` prototype** ([plan](../plans/2026-12-22-codex-prototype.md)), done: the driver uses `app-server`. See "What the prototype answered".
 2. **The provider of an agent** ([plan](../plans/2026-12-23-agent-provider.md)), done: `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, the checks of the credentials, the contract, version 2 of the repository's format with its JSON Schemas, the front end. The JSON Schemas may come last _(my call)_. `codex` is not accepted before step 3 delivers its driver.
 3. **The Codex driver,** with the login in the agent, in three parts _(my call)_. Until its part is delivered, a setting is refused, like one that Codex cannot apply:
-   - the smallest usable agent ([plan](../plans/2026-12-24-codex-agent.md)), without a configuration repository: lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the questions with their card, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable;
+   - **done:** the smallest usable agent ([plan](../plans/2026-12-24-codex-agent.md)): lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the questions with their card, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable. With a configuration repository, a profile that holds more is refused;
    - `SOUL.md` and the skills;
    - the sub-agents, `maxTurns` and the change of `SOUL.md`. The sub-agents were never run on a real account: they stay out of the first delivery, like the deletion of a session.
 4. **`openai`,** in a later design.
@@ -259,4 +262,4 @@ The evidence, the limits and what changes in `AgentDriver` are in the [results o
 - The models offered for Codex: `model/list` names them, and its answer depends on the login.
 - The lock of the disk: a file lock on the volume, which holds between two containers and ends with its process. Tried on a Docker volume on December 24, with SQLite's lock; still to be tried on Kubernetes storage.
 - `claude-code`, then `codex`, then `claude-code` again: the old Claude session is resumed, without what was said in between.
-- The size of the image, which Codex increases by about 309 MB; the login of an agent installed with npm, and what `init-secrets.sh` says for a Codex agent.
+- The size of the image, of which Codex takes about 430 MB on arm64.

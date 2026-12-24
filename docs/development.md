@@ -51,9 +51,9 @@ After an update that changes an example, delete your `dev.env` to start again fr
 
 ### Talk to the agent
 
-Without a Claude token, `demo` is online but takes no message. To run real turns, add `SHEPOD_CLAUDE_OAUTH_TOKEN` to `packages/agent/dev.env`.
+Without a Claude token, `demo` is online but takes no message. To run real turns, add `SHEPOD_CLAUDE_OAUTH_TOKEN` to `packages/agent/dev.env`, or [make it a Codex agent](installation.md#run-from-sources).
 
-> **Careful:** this agent runs outside any container. Claude would act on **your machine**, with your rights, without asking. Prefer [Docker Compose](installation.md).
+> **Careful:** this agent runs outside any container. Claude or Codex would act on **your machine**, with your rights, without asking. Prefer [Docker Compose](installation.md).
 
 ### The agent's home
 
@@ -98,7 +98,17 @@ src/agents/registry.ts                  ← class AgentRegistry
 test/agents/registry/accept.test.ts     ← its method accept()
 ```
 
-No test calls Claude: they replay the exchanges of `packages/agent/test/recordings/`.
+No test calls Claude nor Codex: they replay the exchanges of `packages/agent/test/recordings/`, or use a fake Codex.
+
+Three checks run the real programs against a fake API, without any account. `pnpm check` leaves them out: run each one after a new version of its program, or a change of its files.
+
+| Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                        | Its files                                 |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- | ----------------------------------------- |
+| `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories | `codex-*.ts`                              |
+| `check:questions`                                      | the questions of Claude Code                                                  | `claude-questions.ts`, `question-desk.ts` |
+| `check:read-only`                                      | a `read-only` Claude Code agent writes no file and runs no command            | `claude-profile.ts`                       |
+
+`check:codex renewal` runs only the cases whose name holds "renewal".
 
 ## Propose a change
 

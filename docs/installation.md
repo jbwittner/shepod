@@ -166,6 +166,26 @@ It runs Codex with your ChatGPT account. For now, it [refuses a profile](profile
 2. Remove the line `SHEPOD_CLAUDE_OAUTH_TOKEN` of the service `agent-demo` in `compose.yaml`. The one of `.env` may stay: your other agents may read it.
 3. Run `docker compose up -d`, then log in with `docker compose exec agent-demo codex login --device-auth`.
 
+### Change its account
+
+Stop the agent first, log in with a temporary container on the same disk, then start it again:
+
+```bash
+docker compose stop agent-codex
+docker compose run --rm --entrypoint codex agent-codex login --device-auth
+docker compose up -d agent-codex
+```
+
+- **Why stop it:** while the agent runs, Codex may be renewing the former login, and could write it over the new one.
+- **Not needed** for the first login, nor for a new one after an expired session: there is nothing left to renew.
+- **Finish what you start:** Codex deletes the former login as soon as a new one begins. Cancelled, it leaves the agent without any.
+
+Elsewhere, in the same order. These three were not tried:
+
+- **Kubernetes:** scale the agent to 0, run `codex login --device-auth` in a temporary pod with the same image, user and volume, delete this pod, then scale back to 1.
+- **npm:** stop the service, run `codex login --device-auth` as its user, then start it.
+- **From sources:** stop `pnpm dev`, run the login command [below](#run-from-sources), then start it again.
+
 ### Its login lives on its disk
 
 Codex renews its login by itself, and each renewal cancels the former tokens. So:
@@ -214,9 +234,10 @@ By default, systemd also sends the stop signal to Codex, which then leaves at on
 
 ### Run from sources
 
-1. In `packages/agent/dev.env`, set `SHEPOD_PROVIDER=codex` and `SHEPOD_MODEL=gpt-6.3-astra`, and remove `SHEPOD_CLAUDE_OAUTH_TOKEN`.
-2. Start the agent: `pnpm dev`.
-3. Log in from the root of the repository, with the Codex of the agent and in [the agent's home](development.md#the-agents-home), so that your own login stays apart:
+1. On a fresh clone, create the `dev.env` files: `pnpm dev:env`.
+2. In `packages/agent/dev.env`, set `SHEPOD_PROVIDER=codex` and `SHEPOD_MODEL=gpt-6.3-astra`, and remove `SHEPOD_CLAUDE_OAUTH_TOKEN`.
+3. Start the agent: `pnpm dev`. It keeps this terminal.
+4. In a second terminal, log in from the root of the repository, with the Codex of the agent and in [the agent's home](development.md#the-agents-home), so that your own login stays apart:
 
    ```bash
    CODEX_HOME= HOME="$HOME/.shepod-dev/<agent>" packages/agent/node_modules/.bin/codex login --device-auth
