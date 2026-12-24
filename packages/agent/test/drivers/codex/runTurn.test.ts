@@ -21,15 +21,18 @@ import {
   codexEnd,
   codexError,
   codexParams,
+  codexQuestion,
   collectTurn,
   createRunner,
   type FakeAnswer,
   FIRST,
+  lastQuestionId,
   leaksOf,
   OTHER,
   SECOND,
   SETTINGS,
   settle,
+  spyOnLogs,
   temporaryHome,
   THIRD,
   TURN_START_DELAY_MS,
@@ -59,6 +62,9 @@ const INTERRUPT = "turn/interrupt";
 const CLEAN = "thread/backgroundTerminals/clean";
 const DELTA = "item/agentMessage/delta";
 const END = "turn/completed";
+const STEER = "turn/steer";
+const ITEM_END = "item/completed";
+const DEFAULT_ANSWER = "Nobody answered. Decide by yourself, and say what you chose.";
 
 const MODEL_USED: AgentEvent = { kind: "model_used", model: CODEX_TURN.model };
 const COMPLETED: AgentEvent = { kind: "completed" };
@@ -1152,6 +1158,291 @@ describe("CodexDriver.runTurn", () => {
       bench.codex.end();
       await settle();
       expect(turn.events.at(-1)).toEqual(STOPPED);
+    });
+  });
+
+  describe("on a question", () => {
+    /** A turn of the real runner that Codex runs, whose questions wait 30 s unless said otherwise. */
+    async function runnerTurn(questionTimeout: 0 | 30 = 30): Promise<{
+      bench: CodexDriverBench;
+      events: () => AgentEvent[];
+      reply: (text: string) => void;
+      stop: () => void;
+    }> {
+      const bench = await benchCodexDriver();
+      const { model } = CODEX_TURN;
+      const { runner, eventsOf } = createRunner({ driver: bench.driver, model, questionTimeout });
+      runner.start(FIRST);
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+      return {
+        bench,
+        // Without the model, which comes first in every turn.
+        events: () => eventsOf(FIRST).slice(1),
+        reply: (text) => {
+          runner.answer({
+            type: "question_answer",
+            turnId: FIRST.turnId,
+            questionId: lastQuestionId(eventsOf(FIRST)),
+            reply: { kind: "message", text },
+          });
+        },
+        stop: () => {
+          runner.stop(FIRST.turnId);
+        },
+      };
+    }
+
+    /** What Codex is asked to give this text to the turn. */
+    function steer(text: string): Record<string, unknown> {
+      const { threadId, turnId } = CODEX_TURN;
+      const input = [{ type: "text", text, text_elements: [] }];
+      return { threadId, input, expectedTurnId: turnId };
+    }
+
+    /** The end of a question. */
+    function closed(outcome: string): Record<string, unknown> {
+      return { kind: "question_closed", outcome };
+    }
+
+    it("shows its card between the texts around it, and what comes while it is open", async () => {
+      const { bench, events, reply } = await runnerTurn();
+      const command = { type: "commandExecution", id: "tool", command: "ls", status: "completed" };
+      bench.codex.notify(DELTA, codexDelta("one", "Before."));
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      bench.codex.notify(DELTA, codexDelta("two", "After."));
+      bench.codex.notify("item/started", codexParams({ item: command }));
+      bench.codex.notify(ITEM_END, codexParams({ item: command }));
+      await settle();
+      expect(events()).toMatchObject([
+        { text: "Before." },
+        { kind: "question_asked", questions: [{ question: "Which one?" }], timeoutSeconds: 30 },
+        { text: "\n\nAfter." },
+        { kind: "tool_started" },
+        { kind: "tool_finished" },
+      ]);
+      expect(bench.paramsOf(STEER)).toEqual([]);
+      reply(" Green,\nplease ");
+      await settle();
+      expect(bench.paramsOf(STEER)).toEqual([steer(" Green,\nplease ")]);
+      expect(events().slice(5)).toMatchObject([closed("answered")]);
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(events().slice(6)).toEqual([COMPLETED]);
+    });
+
+    it.each([
+      ["refuses the reply", refusal("no active turn to steer"), 0],
+      ["does not answer in 30 s", noAnswer, 30_000],
+    ])("cancels it when Codex %s, and the turn goes on", async (_how, answer, delayMs) => {
+      const logs = spyOnLogs();
+      const { bench, events, reply } = await runnerTurn();
+      bench.codex.answer(STEER, answer);
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      await settle();
+      reply("private words");
+      await vi.advanceTimersByTimeAsync(Math.max(0, delayMs - 1));
+      expect(events()).toHaveLength(delayMs === 0 ? 2 : 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(events().slice(1)).toMatchObject([closed("cancelled")]);
+      bench.codex.notify(DELTA, codexDelta("one", "Red."));
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(events().slice(2)).toMatchObject([{ text: "\n\nRed." }, COMPLETED]);
+      expect(logs().join()).not.toContain("private");
+    });
+
+    it("cancels it before the final event when the turn ends first, even during a long clean", async () => {
+      const { bench, events, reply } = await runnerTurn();
+      const clean = Promise.withResolvers<unknown>();
+      bench.codex.answer(CLEAN, () => clean.promise);
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      await settle();
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(events().slice(1)).toMatchObject([closed("cancelled")]);
+      reply("Too late");
+      clean.resolve({});
+      await settle();
+      expect(events().slice(2)).toEqual([COMPLETED]);
+      expect(bench.paramsOf(STEER)).toEqual([]);
+    });
+
+    it.each([
+      ["just before", 0],
+      ["just after", 10],
+    ])(
+      "says answered when the end of the turn comes %s the consent of Codex",
+      async (_when, steps) => {
+        const { bench, events, reply } = await runnerTurn();
+        /** Ends the turn a few microtasks after the answer is asked. */
+        async function endSoon(): Promise<void> {
+          for (let step = 0; step < steps; step += 1) {
+            await Promise.resolve();
+          }
+          bench.codex.notify(END, codexEnd("completed"));
+        }
+        bench.codex.answer(STEER, () => {
+          void endSoon();
+          return {};
+        });
+        bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+        await settle();
+        reply("Green");
+        await settle();
+        expect(events().slice(1)).toMatchObject([closed("answered"), COMPLETED]);
+      },
+    );
+
+    it("holds the final event until Codex says, within 3 s, whether it took the last reply", async () => {
+      for (const isAccepted of [true, false]) {
+        const { bench, events, reply } = await runnerTurn();
+        const verdict = Promise.withResolvers<unknown>();
+        bench.codex.answer(STEER, () => verdict.promise);
+        bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+        await settle();
+        reply("Green");
+        await settle();
+        bench.codex.notify(END, codexEnd("completed"));
+        await vi.advanceTimersByTimeAsync(2_999);
+        expect(events()).toHaveLength(1);
+        if (isAccepted) {
+          verdict.resolve({});
+        }
+        await vi.advanceTimersByTimeAsync(1);
+        const outcome = isAccepted ? "answered" : "cancelled";
+        expect(events().slice(1)).toMatchObject([closed(outcome), COMPLETED]);
+      }
+    });
+
+    it("cancels it once when the turn is stopped, even while Codex is given the reply", async () => {
+      const { bench, events, reply, stop } = await runnerTurn();
+      const verdict = Promise.withResolvers<unknown>();
+      bench.codex.answer(STEER, () => verdict.promise);
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      await settle();
+      reply("Green");
+      await settle();
+      stop();
+      verdict.resolve({});
+      await settle();
+      expect(events().slice(1)).toMatchObject([closed("cancelled"), STOPPED]);
+    });
+
+    it("cancels it before the failure when Codex ends", async () => {
+      const { bench, events, reply } = await runnerTurn();
+      bench.codex.answer(STEER, noAnswer);
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      await settle();
+      reply("Green");
+      await settle();
+      bench.codex.end();
+      await settle();
+      expect(events().slice(1)).toMatchObject([closed("cancelled"), CODEX_STOPPED]);
+    });
+
+    it("cancels it when the driver closes, which does not wait for Codex", async () => {
+      const { bench, events, reply } = await runnerTurn();
+      bench.codex.answer(STEER, noAnswer);
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      await settle();
+      reply("Green");
+      await settle();
+      void bench.driver.close();
+      await settle();
+      expect(events().slice(1)).toMatchObject([closed("cancelled"), STOPPED]);
+    });
+
+    it("tells Codex to decide at the end of the wait, whose refusal changes nothing", async () => {
+      const { bench, events } = await runnerTurn();
+      bench.codex.answer(STEER, refusal("not now"));
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(events()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(events().slice(1)).toMatchObject([closed("timed_out")]);
+      expect(bench.paramsOf(STEER)).toEqual([steer(DEFAULT_ANSWER)]);
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(events().slice(2)).toEqual([COMPLETED]);
+    });
+
+    it("masks a token in its card, and gives the choice to Codex as it wrote it", async () => {
+      const { bench, events } = await runnerTurn();
+      const token = bench.session.tokens()[0] ?? "";
+      expect(token).not.toBe("");
+      bench.codex.notify(ITEM_END, codexQuestion("ask", `Use ${token}?`, [token, "No"]));
+      await settle();
+      expect(leaksOf(JSON.stringify(events()), [token])).toEqual([]);
+      expect(events()).toMatchObject([
+        { questions: [{ question: "Use <token>?", options: [{ label: "<token>" }, {}] }] },
+      ]);
+    });
+
+    it("gives the text of a second question at once, and its card when the first closes", async () => {
+      const { bench, events, reply } = await runnerTurn();
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "First?", null));
+      bench.codex.notify(ITEM_END, codexQuestion("again", "Second?", null));
+      bench.codex.notify(DELTA, codexDelta("two", "After."));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(events()).toMatchObject([
+        { kind: "question_asked", questions: [{ question: "First?" }] },
+        { text: "\n\nSecond?" },
+        { text: "\n\nAfter." },
+      ]);
+      reply("One");
+      await settle();
+      expect(events().slice(3)).toMatchObject([
+        closed("answered"),
+        { kind: "question_asked", questions: [{ question: "Second?" }] },
+      ]);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(events()).toHaveLength(5);
+      reply("Two");
+      await settle();
+      expect(events().slice(5)).toMatchObject([closed("answered")]);
+      expect(bench.paramsOf(STEER)).toEqual([steer("One"), steer("Two")]);
+    });
+
+    it("gives its text and tells Codex to decide at once when the time is 0", async () => {
+      const { bench, events } = await runnerTurn(0);
+      bench.codex.notify(DELTA, codexDelta("one", "Before."));
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?"));
+      await settle();
+      expect(events()).toMatchObject([
+        { text: "Before." },
+        { text: "\n\nWhich one?\n- red\n- blue" },
+      ]);
+      expect(bench.paramsOf(STEER)).toEqual([steer(DEFAULT_ANSWER)]);
+    });
+
+    it("never loses the text of a question that comes with the end of the turn", async () => {
+      const { bench, events } = await runnerTurn();
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?", null));
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(JSON.stringify(events()).split("Which one?")).toHaveLength(2);
+      expect(events().at(-1)).toEqual(COMPLETED);
+      const opened = events().filter(({ kind }) => kind === "question_asked");
+      const ended = events().filter(({ kind }) => kind === "question_closed");
+      expect(ended).toHaveLength(opened.length);
+    });
+
+    it("gives the text of a question that came, with the end, before the answer to the start", async () => {
+      const bench = await benchCodexDriver();
+      bench.codex.holdTurnStarts();
+      const start = Promise.withResolvers<unknown>();
+      bench.codex.answer(TURN, () => start.promise);
+      const turn = await startTurn(bench);
+      bench.codex.notify("turn/started", { ...codexParams(), turn: { id: CODEX_TURN.turnId } });
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "Which one?", null));
+      bench.codex.notify(END, codexEnd("completed"));
+      start.resolve({ turn: { id: CODEX_TURN.turnId } });
+      await settle();
+      expect(turn.events).toEqual([
+        MODEL_USED,
+        { kind: "text_delta", text: "Which one?" },
+        COMPLETED,
+      ]);
     });
   });
 });

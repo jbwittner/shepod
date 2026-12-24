@@ -1,6 +1,6 @@
 import type { AgentEvent, AgentSettings, Question } from "@jbwittner/shepod-common";
 
-import type { QuestionResult } from "./question-desk.ts";
+import type { QuestionResult, ReplyDelivery } from "./question-desk.ts";
 
 /** What a configuration imposes on a turn. */
 export type DriverRules = {
@@ -32,7 +32,11 @@ export type DriverTurn = {
    * Asks the user and waits for the reply, the end of the time or the abort of this signal. Sent at
    * once, before any event not yet given by runTurn. Absent when the agent never asks.
    */
-  ask?: (questions: Question[], signal: AbortSignal) => Promise<QuestionResult>;
+  ask?: (
+    questions: Question[],
+    signal: AbortSignal,
+    deliver?: ReplyDelivery,
+  ) => Promise<QuestionResult>;
 };
 
 /** Runs turns with one SDK, or one program of a provider. */

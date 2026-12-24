@@ -50,13 +50,19 @@ import {
   createStartCodex,
   type StartCodex,
 } from "../src/drivers/codex-process.ts";
+import {
+  CODEX_QUESTION,
+  type CodexQuestion,
+  readQuestions,
+} from "../src/drivers/codex-questions.ts";
 import { CodexClient, CodexRequestError } from "../src/drivers/codex-rpc.ts";
 import { RunningTurn } from "../src/drivers/codex-running-turn.ts";
 import { type CodexPass, CodexSession } from "../src/drivers/codex-session.ts";
+import { CodexTurnQuestions } from "../src/drivers/codex-turn-questions.ts";
 import { EventQueue } from "../src/drivers/event-queue.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
-import type { QuestionResult } from "../src/turns/question-desk.ts";
+import { QuestionDesk, type QuestionResult } from "../src/turns/question-desk.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
 /**
@@ -1066,8 +1072,13 @@ export const TURN_START_DELAY_MS = 3;
 /** How Codex refuses to interrupt a turn that has not started, or that is over. */
 export const NO_ACTIVE_TURN = { code: -32_600, message: "no active turn to interrupt" };
 
-/** What the fake Codex reads of the messages that start, interrupt and end a turn. */
-type TurnFields = { threadId?: string; turn?: { id?: string } } | null | undefined;
+/** How Codex refuses a text for a turn that is over, and for another turn than the active one. */
+export const NO_TURN_TO_STEER = "no active turn to steer";
+const WRONG_TURN_TO_STEER = "expected active turn id";
+
+/** What the fake Codex reads of the messages that start, steer, interrupt and end a turn. */
+type TurnFields =
+  { threadId?: string; expectedTurnId?: string; turn?: { id?: string } } | null | undefined;
 
 /** The request that every start sends first, answered by default. */
 const INITIALIZE_METHOD = "initialize";
@@ -1078,10 +1089,14 @@ const FAKE_ERROR_CODE = -32_603;
 /**
  * A Codex in memory, behind the real client. A method without an answer is refused by its name, so
  * that a test never waits for it; an answer that never comes is a promise that never resolves. As the
- * real one, it starts a turn a little after its answer, and refuses to interrupt it before.
+ * real one, it starts a turn a little after its answer, refuses to interrupt it before, and to steer
+ * another turn or one that is over.
  */
 export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeAppServer {
-  const chosenAnswers = new Map<string, FakeAnswer>([[INITIALIZE_METHOD, () => ({})]]);
+  const chosenAnswers = new Map<string, FakeAnswer>([
+    [INITIALIZE_METHOD, () => ({})],
+    ["turn/steer", (params) => ({ turnId: (params as TurnFields)?.expectedTurnId })],
+  ]);
   for (const [method, answer] of Object.entries(answers)) {
     chosenAnswers.set(method, answer);
   }
@@ -1094,23 +1109,51 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
   let running: PassThrough | undefined;
   /** The threads whose turn has started and has not ended. */
   const activeThreads = new Set<string>();
+  /** The turn that takes a text in each thread: from the answer to its start until its end. */
+  const steerableTurns = new Map<string, string>();
   /** The turns answered that start soon, by thread. */
   const comingStarts = new Map<string, NodeJS.Timeout>();
   let areStartsHeld = false;
 
   /** Keeps which threads have an active turn, from what the process says. */
   function noteTurn({ method, params }: CodexMessage): void {
-    const threadId = (params as TurnFields)?.threadId ?? "";
+    const fields = params as TurnFields;
+    const threadId = fields?.threadId ?? "";
     const isStart = method === "turn/started";
     const isEnd = method === "turn/completed";
     if (isStart) {
       activeThreads.add(threadId);
+      steerableTurns.set(threadId, fields?.turn?.id ?? "");
     } else if (isEnd) {
       activeThreads.delete(threadId);
+      steerableTurns.delete(threadId);
     }
     if (isStart || isEnd) {
       clearTimeout(comingStarts.get(threadId));
       comingStarts.delete(threadId);
+    }
+  }
+
+  /** Refuses, as Codex does, a text for a turn that is not the active one of its thread. */
+  function refuseWrongSteer(method: string, params: unknown): void {
+    const fields = params as TurnFields;
+    const active = steerableTurns.get(fields?.threadId ?? "");
+    const expected = fields?.expectedTurnId ?? "";
+    if (active === undefined) {
+      throw new CodexRequestError(method, NO_ACTIVE_TURN.code, NO_TURN_TO_STEER);
+    }
+    if (active !== expected) {
+      const message = `${WRONG_TURN_TO_STEER} \`${expected}\` but found \`${active}\``;
+      throw new CodexRequestError(method, NO_ACTIVE_TURN.code, message);
+    }
+  }
+
+  /** Lets the turn of this answer take texts at once, before it starts. */
+  function noteAnswer(params: unknown, result: unknown): void {
+    const threadId = (params as TurnFields)?.threadId;
+    const turnId = (result as TurnFields)?.turn?.id;
+    if (threadId !== undefined && turnId !== undefined) {
+      steerableTurns.set(threadId, turnId);
     }
   }
 
@@ -1151,6 +1194,9 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
       if (method === "turn/interrupt" && !activeThreads.has(threadId)) {
         throw new CodexRequestError(method, NO_ACTIVE_TURN.code, NO_ACTIVE_TURN.message);
       }
+      if (method === "turn/steer") {
+        refuseWrongSteer(method, params);
+      }
       reply = { id, result: (await answer(params)) ?? null };
     } catch (error: unknown) {
       let code = FAKE_ERROR_CODE;
@@ -1161,6 +1207,7 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
     }
     write(output, reply);
     if (method === "turn/start") {
+      noteAnswer(params, reply.result);
       startSoon(output, params, reply.result);
     }
   }
@@ -1233,6 +1280,7 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
     starts.push(start);
     running = output;
     activeThreads.clear();
+    steerableTurns.clear();
     realIds = new Map();
     let unfinishedLine = "";
     input.setEncoding("utf8");
@@ -1447,6 +1495,17 @@ export function codexError(willRetry: boolean): Record<string, unknown> {
   return codexParams({ willRetry, error: { message: "reconnecting", codexErrorInfo: "other" } });
 }
 
+/** The parameters of a complete message of Codex that asks one question, with these choices. */
+export function codexQuestion(
+  id: string,
+  title: string,
+  options: string[] | null = ["red", "blue"],
+): Record<string, unknown> {
+  const text = [title, ...(options ?? []).map((option) => `- ${option}`)].join("\n");
+  const questions = [{ title, options }];
+  return codexParams({ item: { type: "agentMessage", id, text, questions } });
+}
+
 /** The parameters of the end of CODEX_TURN, with this status and maybe its error. */
 export function codexEnd(status: string, error: unknown = null): Record<string, unknown> {
   const { threadId, turnId } = CODEX_TURN;
@@ -1613,4 +1672,78 @@ export function readQueue(queue: EventQueue): { events: AgentEvent[]; hasEnded()
 
   void collect();
   return { events, hasEnded: () => hasEnded };
+}
+
+/** The questions of a turn of Codex on a real desk, whose cards wait 30 s. */
+export type TurnQuestionsBench = {
+  questions: CodexTurnQuestions;
+  desk: QuestionDesk;
+  /** What the desk reported. */
+  reported: AgentEvent[];
+  /** What was given apart from the results of show(). */
+  given: AgentEvent[];
+  /** The texts that Codex was given. */
+  steered: string[];
+  stop: AbortController;
+  /** Makes Codex refuse the next texts, with words that no log may hold. */
+  refuseSteers(): void;
+  /** Lets the test say what Codex does with the next texts. */
+  holdSteers(): PromiseWithResolvers<undefined>;
+};
+
+/** Prepares the questions of a turn; the agent may never ask, or the contract may refuse its cards. */
+export function benchTurnQuestions(
+  options: { isAsking?: boolean; isReportRefused?: boolean } = {},
+): TurnQuestionsBench {
+  const { isAsking = true, isReportRefused = false } = options;
+  const reported: AgentEvent[] = [];
+  const given: AgentEvent[] = [];
+  const steered: string[] = [];
+  const stop = new AbortController();
+  let verdict: Promise<undefined> = Promise.resolve(undefined);
+  const desk = new QuestionDesk(30, (event) => {
+    if (isReportRefused) {
+      throw new TypeError("private words");
+    }
+    reported.push(event);
+  });
+  let ask: DriverTurn["ask"];
+  if (isAsking) {
+    ask = (asked, signal, deliver) => desk.ask(asked, signal, deliver);
+  }
+  const questions = new CodexTurnQuestions({
+    ask,
+    steer: async (text) => {
+      steered.push(text);
+      await verdict;
+    },
+    give: (events) => {
+      given.push(...events);
+    },
+    stop: stop.signal,
+  });
+  return {
+    questions,
+    desk,
+    reported,
+    given,
+    steered,
+    stop,
+    refuseSteers: () => {
+      verdict = Promise.reject(new Error("private words"));
+      verdict.catch(() => {});
+    },
+    holdSteers: () => {
+      const held = Promise.withResolvers<undefined>();
+      verdict = held.promise;
+      return held;
+    },
+  };
+}
+
+/** A question of Codex between red and blue, ready to be shown. */
+export function codexCard(title: string): CodexQuestion {
+  const item = { text: title, questions: [{ title, options: ["red", "blue"] }] };
+  const text: AgentEvent[] = [{ kind: "text_delta", text: title }];
+  return { kind: CODEX_QUESTION, item, questions: readQuestions(item), text };
 }

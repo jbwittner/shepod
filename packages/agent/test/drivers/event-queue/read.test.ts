@@ -37,4 +37,23 @@ describe("EventQueue.read", () => {
     }
     expect(texts).toEqual(["one", "completed"]);
   });
+
+  it("calls a function in its turn, once the events before it are handled, and gives its events", async () => {
+    const queue = new EventQueue();
+    const texts: string[] = [];
+    queue.push([
+      { kind: "text_delta", text: "one" },
+      () => {
+        texts.push("called");
+        return [{ kind: "text_delta", text: "two" }];
+      },
+      { kind: "text_delta", text: "three" },
+    ]);
+    queue.end();
+    for await (const event of queue.read()) {
+      await settle();
+      texts.push(event.kind === "text_delta" ? event.text : event.kind);
+    }
+    expect(texts).toEqual(["one", "called", "two", "three"]);
+  });
 });

@@ -10,16 +10,19 @@ import { z } from "zod";
 
 import type { DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
-import { type CodexEvents, CodexNotification } from "./codex-events.ts";
+import { type CodexEvents, CodexNotification, type CodexOutput } from "./codex-events.ts";
+import { CODEX_QUESTION } from "./codex-questions.ts";
 import { CodexRequestError } from "./codex-rpc.ts";
 import type { CodexPass, CodexSession } from "./codex-session.ts";
-import type { EventQueue } from "./event-queue.ts";
+import { CodexTurnQuestions } from "./codex-turn-questions.ts";
+import type { EventQueue, QueueEntry } from "./event-queue.ts";
 import { waitAtMost } from "./wait-at-most.ts";
 import { whenAborted } from "./when-aborted.ts";
 
 /** What a turn asks Codex for once its thread is open. */
 const CodexMethod = {
   startTurn: "turn/start",
+  steerTurn: "turn/steer",
   interruptTurn: "turn/interrupt",
   cleanTerminals: "thread/backgroundTerminals/clean",
 } as const;
@@ -65,9 +68,12 @@ export class RunningTurn {
   readonly #events: CodexEvents;
   readonly #stop: AbortSignal;
   readonly #queue: EventQueue;
+  readonly #questions: CodexTurnQuestions;
   #hasCodexEnded = false;
   /** Known from the answer of Codex or from its notifications, whichever comes first. */
   #turnId: string | undefined;
+  /** The thread of the turn, once it is asked for. */
+  #threadId: string | undefined;
   /** True once Codex said that the turn started: its answer to the request comes a little before. */
   #hasTurnStarted = false;
   readonly #turnStart = Promise.withResolvers<undefined>();
@@ -99,6 +105,14 @@ export class RunningTurn {
     this.#events = events;
     this.#stop = stop;
     this.#queue = queue;
+    this.#questions = new CodexTurnQuestions({
+      ask: turn.ask,
+      steer: (text) => this.#steer(text),
+      give: (events) => {
+        this.give(events);
+      },
+      stop,
+    });
     void pass.ended.then(() => {
       this.#hasCodexEnded = true;
     });
@@ -124,9 +138,9 @@ export class RunningTurn {
    */
   async converse(threadId: string): Promise<AgentEvent[]> {
     this.#stop.throwIfAborted();
+    this.#threadId = threadId;
     const { text, model, profile } = this.#turn;
-    const input = [{ type: "text", text, text_elements: [] }];
-    const params: Record<string, unknown> = { threadId, input, model };
+    const params: Record<string, unknown> = { threadId, input: toInput(text), model };
     if (profile !== undefined) {
       params["effort"] = profile.settings.effort;
     }
@@ -150,8 +164,11 @@ export class RunningTurn {
           this.#networkLoss.promise,
           whenAborted(this.#stop),
         ]);
+        // At the same time as the rest, which must not wait for the verdict of Codex on a reply.
+        const closing = this.#questions.close();
         await this.#interrupt(threadId);
         lastEvents = await this.#finish(threadId);
+        await closing;
       }
     } finally {
       clearTimeout(this.#networkTimer);
@@ -207,6 +224,12 @@ export class RunningTurn {
       }
       throw error;
     }
+  }
+
+  /** Gives this text to the turn while it runs; throws when Codex did not take it. */
+  async #steer(text: string): Promise<void> {
+    const params = { threadId: this.#threadId, input: toInput(text), expectedTurnId: this.#turnId };
+    await this.#request(CodexMethod.steerTurn, params, REQUEST_TIMEOUT_MS);
   }
 
   /** Notes that the turn of this thread started or ended, also once its events are no longer read. */
@@ -365,14 +388,27 @@ export class RunningTurn {
   }
 
   /** Gives what a notification says; keeps the last events, which wait for the commands to be removed. */
-  #receive(events: AgentEvent[]): void {
+  #receive(outputs: CodexOutput[]): void {
+    const events: AgentEvent[] = [];
+    const entries: QueueEntry[] = [];
+    for (const output of outputs) {
+      if (output.kind === CODEX_QUESTION) {
+        events.push(...output.text);
+        // Once what comes before is read: its card is shown at once, without waiting in the queue.
+        entries.push(() => this.#questions.show(output));
+      } else {
+        events.push(output);
+        entries.push(output);
+      }
+    }
     if (events.some(isFinalEvent)) {
+      // Nobody could answer a question that came before its turn was known to be over.
       this.#lastEvents = events;
       if (this.#events.isLoginRefused) {
         this.#session.refused();
       }
     } else {
-      this.give(events);
+      this.#queue.push(entries);
     }
     if (!this.#events.isRetrying) {
       clearTimeout(this.#networkTimer);
@@ -406,6 +442,11 @@ export class RunningTurn {
     }
     return result;
   }
+}
+
+/** This text as Codex takes it. */
+function toInput(text: string): Record<string, unknown>[] {
+  return [{ type: "text", text, text_elements: [] }];
 }
 
 /** What this answer of Codex holds; throws, without quoting it, when it cannot be read. */

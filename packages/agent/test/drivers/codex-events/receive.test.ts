@@ -1,13 +1,17 @@
-import type { AgentEvent } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CodexEvents, type FollowedTurn } from "../../../src/drivers/codex-events.ts";
+import {
+  CodexEvents,
+  type CodexOutput,
+  type FollowedTurn,
+} from "../../../src/drivers/codex-events.ts";
 import {
   CODEX_TURN,
   codexDelta,
   codexEnd,
   codexError,
   codexParams,
+  codexQuestion,
   type CodexRecordingName,
   followedEvents,
   leaksOf,
@@ -21,7 +25,7 @@ afterEach(() => {
 });
 
 /** What one turn of a recording gives, all the notifications of the recording being read. */
-function replay(name: CodexRecordingName, turn: FollowedTurn): AgentEvent[] {
+function replay(name: CodexRecordingName, turn: FollowedTurn): CodexOutput[] {
   const events = new CodexEvents(() => []);
   const given = events.begin(turn);
   for (const { direction, message } of readCodexRecording(name)) {
@@ -52,12 +56,12 @@ function turnOf(name: CodexRecordingName): FollowedTurn {
 }
 
 /** The whole text of these events. */
-function textOf(events: AgentEvent[]): string {
+function textOf(events: CodexOutput[]): string {
   return events.map((event) => (event.kind === "text_delta" ? event.text : "")).join("");
 }
 
 /** These events without their texts. */
-function withoutText(events: AgentEvent[]): AgentEvent[] {
+function withoutText(events: CodexOutput[]): CodexOutput[] {
   return events.filter((event) => event.kind !== "text_delta");
 }
 
@@ -238,6 +242,94 @@ describe("CodexEvents.receive", () => {
       const completed = item({ type: "agentMessage", id: "one", text: "It is a sec" });
       expect(textOf(events.receive("item/agentMessage/delta", delta))).toBe("It is a ");
       expect(textOf(events.receive("item/completed", completed))).toBe("sec");
+    });
+  });
+
+  describe("on the questions", () => {
+    const delta = "item/agentMessage/delta";
+    const completed = "item/completed";
+
+    it("gives a question with what Codex wrote, its card, and its text for want of a card", () => {
+      expect(followedEvents().receive(completed, codexQuestion("ask", "Which one?"))).toEqual([
+        {
+          kind: "codex_question",
+          item: {
+            text: "Which one?\n- red\n- blue",
+            questions: [{ title: "Which one?", options: ["red", "blue"] }],
+          },
+          questions: [
+            {
+              question: "Which one?",
+              header: "",
+              isMultiple: false,
+              options: [
+                { label: "red", description: "" },
+                { label: "blue", description: "" },
+              ],
+            },
+          ],
+          text: [{ kind: "text_delta", text: "Which one?\n- red\n- blue" }],
+        },
+      ]);
+    });
+
+    it("keeps an empty line around a question, whether it is shown as a card or as a text", () => {
+      const events = followedEvents();
+      const given = [
+        ...events.receive(delta, codexDelta("one", "Before.")),
+        ...events.receive(completed, codexQuestion("ask", "Which one?", null)),
+        ...events.receive(delta, codexDelta("two", "After.")),
+      ];
+      expect(given).toMatchObject([
+        { text: "Before." },
+        { kind: "codex_question", text: [{ text: "\n\nWhich one?" }] },
+        { text: "\n\nAfter." },
+      ]);
+    });
+
+    it("gives before the question the last letters of the text that it follows", () => {
+      const events = followedEvents(["secret-token-made-up-0123456789"]);
+      const given = [
+        ...events.receive(delta, codexDelta("one", "It is a sec")),
+        ...events.receive(completed, codexQuestion("ask", "Which one?", null)),
+      ];
+      expect(given).toMatchObject([
+        { text: "It is a " },
+        { text: "sec" },
+        { kind: "codex_question", text: [{ text: "\n\nWhich one?" }] },
+      ]);
+    });
+
+    it("masks a token in the title, the choices and the text, but not in what Codex wrote", () => {
+      const { refreshToken } = madeUpLogin("events", 1);
+      const params = codexQuestion("ask", `Use ${refreshToken}?`, [`Yes, ${refreshToken}`, "No"]);
+      const [question] = followedEvents([refreshToken]).receive(completed, params);
+      if (question?.kind !== "codex_question") {
+        throw new Error("no question");
+      }
+      expect(leaksOf(JSON.stringify([question.questions, question.text]), [refreshToken])).toEqual(
+        [],
+      );
+      expect(question.questions[0]?.question).toBe("Use <token>?");
+      expect(question.item.questions[0]?.options).toEqual([`Yes, ${refreshToken}`, "No"]);
+    });
+
+    it("masks a token that the cut of a long text would leave in pieces", () => {
+      const { refreshToken } = madeUpLogin("events", 1);
+      const title = `${"a".repeat(1_990)}${refreshToken}${"b".repeat(100)}`;
+      const params = codexQuestion("ask", title, ["x".repeat(201)]);
+      const [question] = followedEvents([refreshToken]).receive(completed, params);
+      if (question?.kind !== "codex_question") {
+        throw new Error("no question");
+      }
+      expect(question.questions[0]?.question).toBe(`${"a".repeat(1_990)}<token>bbb`);
+    });
+
+    it("gives the text of a message whose questions cannot be read", () => {
+      const params = item({ type: "agentMessage", id: "ask", text: "Which?", questions: [{}] });
+      expect(followedEvents().receive(completed, params)).toEqual([
+        { kind: "text_delta", text: "Which?" },
+      ]);
     });
   });
 

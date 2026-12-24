@@ -1,6 +1,12 @@
 import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
+import {
+  CODEX_QUESTION,
+  type CodexQuestion,
+  type CodexQuestionItem,
+  readQuestions,
+} from "./codex-questions.ts";
 import { oneLine } from "./one-line.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
@@ -64,11 +70,18 @@ const DeltaSchema = z.object({ itemId: z.string(), delta: z.string() });
 
 const ReroutedSchema = z.object({ toModel: z.string() });
 
+/** The questions of a message; those that cannot be read must not hide its text. */
+const QuestionsSchema = z
+  .array(z.object({ title: z.string(), options: z.array(z.string()).nullish() }))
+  .nullish()
+  .catch(undefined);
+
 /** What is read of an item, whatever its type. */
 const ItemSchema = z.object({
   type: z.string(),
   id: z.string(),
   text: z.string().nullish(),
+  questions: QuestionsSchema,
   command: z.string().nullish(),
   changes: z.array(z.object({ path: z.string() })).nullish(),
   query: z.string().nullish(),
@@ -84,6 +97,9 @@ const ItemParamsSchema = z.object({ item: ItemSchema });
 
 type CodexItem = z.infer<typeof ItemSchema>;
 type CodexError = z.infer<typeof CodexErrorSchema>;
+
+/** What a notification gives: events for the user, or a question that is still to be shown. */
+export type CodexOutput = AgentEvent | CodexQuestion;
 
 /** The turn that is followed, and the model that it was started with. */
 export type FollowedTurn = { threadId: string; turnId: string; model: string };
@@ -126,9 +142,9 @@ export class CodexEvents {
   }
 
   /** Follows this turn: gives its model, then the events that came before the turn was known. */
-  begin(turn: FollowedTurn): AgentEvent[] {
+  begin(turn: FollowedTurn): CodexOutput[] {
     this.#turn = turn;
-    const events = this.#nameModel(turn.model);
+    const events: CodexOutput[] = this.#nameModel(turn.model);
     for (const { method, params } of this.#early) {
       events.push(...this.receive(method, params));
     }
@@ -136,9 +152,9 @@ export class CodexEvents {
     return events;
   }
 
-  /** The events that a notification gives; none for another thread or turn, nor after the end. */
-  receive(method: string, params: unknown): AgentEvent[] {
-    let events: AgentEvent[] = [];
+  /** The events or the question that a notification gives; none for another thread or turn, nor after the end. */
+  receive(method: string, params: unknown): CodexOutput[] {
+    let events: CodexOutput[] = [];
     if (!this.#hasEnded && this.#turn === undefined) {
       this.#early.push({ method, params });
     } else if (!this.#hasEnded) {
@@ -174,9 +190,9 @@ export class CodexEvents {
     return events;
   }
 
-  /** The events that a notification of this turn gives; what cannot be read gives none. */
-  #read(method: string, params: unknown): AgentEvent[] {
-    let events: AgentEvent[] = [];
+  /** What a notification of this turn gives; what cannot be read gives none. */
+  #read(method: string, params: unknown): CodexOutput[] {
+    let events: CodexOutput[] = [];
     this.#isRetrying = false;
     if (method === CodexNotification.textDelta) {
       const piece = DeltaSchema.safeParse(params).data;
@@ -260,11 +276,15 @@ export class CodexEvents {
     return events;
   }
 
-  /** The end of a tool that was started, or what a message holds and that was not streamed. */
-  #completeItem(item: CodexItem): AgentEvent[] {
-    const events: AgentEvent[] = [];
-    if (item.type === ItemType.message) {
-      // A question of Codex comes whole, without any piece before.
+  /** The end of a tool that was started, a question, or what a message holds and that was not streamed. */
+  #completeItem(item: CodexItem): CodexOutput[] {
+    const events: CodexOutput[] = [];
+    const questions = item.questions ?? [];
+    if (item.type === ItemType.message && questions.length > 0) {
+      // The letters held back are of the text before the question, and must not come after it.
+      events.push(...toTextEvents(this.#redactor.release()));
+      events.push(this.#readQuestion(item.id, { text: item.text ?? "", questions }));
+    } else if (item.type === ItemType.message) {
       const text = item.text ?? "";
       const streamed = this.#streamed.get(item.id) ?? "";
       if (text.startsWith(streamed)) {
@@ -281,6 +301,29 @@ export class CodexEvents {
       events.push(this.#closeTool(item.id, isError));
     }
     return events;
+  }
+
+  /** This question without any token. It comes whole, without any piece before, and counts as a message. */
+  #readQuestion(messageId: string, item: CodexQuestionItem): CodexQuestion {
+    let text = this.#redactor.redact(item.text);
+    // Hidden before anything is cut: a piece of a token could be too short to be found.
+    const shownItem: CodexQuestionItem = {
+      text,
+      questions: item.questions.map(({ title, options }) => ({
+        title: this.#redactor.redact(title),
+        options: options?.map((option) => this.#redactor.redact(option)),
+      })),
+    };
+    if (this.#lastMessageId !== undefined) {
+      text = PARAGRAPH_BREAK + text;
+    }
+    this.#lastMessageId = messageId;
+    return {
+      kind: CODEX_QUESTION,
+      item,
+      questions: readQuestions(shownItem),
+      text: toTextEvents(text),
+    };
   }
 
   /** Closes this tool, which is open. */

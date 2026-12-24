@@ -119,6 +119,34 @@ describe("fakeAppServer", () => {
     expect(await interrupt()).toEqual({ value: 1 });
   });
 
+  it("takes a text for a turn from the answer to its start until its end, and for no other", async () => {
+    vi.useFakeTimers();
+    const turn = { id: "turn-1" };
+    const server = fakeAppServer({ "turn/start": () => ({ turn }) });
+    const starting = server.startCodex("/home/a");
+    await settle();
+    const { client } = await starting;
+    /** Gives a text to this turn, and gives the result. */
+    async function steer(expectedTurnId: string): Promise<Outcome<unknown>> {
+      const params = { threadId: "thread-1", expectedTurnId };
+      const outcome = outcomeOf(client.request("turn/steer", params));
+      await settle();
+      return outcome;
+    }
+    expect(await steer("turn-1")).toEqual({ error: "no active turn to steer" });
+    server.holdTurnStarts();
+    void client.request("turn/start", { threadId: "thread-1" });
+    await settle();
+    expect(await steer("turn-1")).toEqual({ value: { turnId: "turn-1" } });
+    server.notify("turn/started", { threadId: "thread-1", turn });
+    expect(await steer("turn-1")).toEqual({ value: { turnId: "turn-1" } });
+    expect(await steer("turn-0")).toEqual({
+      error: "expected active turn id `turn-0` but found `turn-1`",
+    });
+    server.notify("turn/completed", { threadId: "thread-1", turn });
+    expect(await steer("turn-1")).toEqual({ error: "no active turn to steer" });
+  });
+
   it("ends the process: the requests reject, and a later answer changes nothing", async () => {
     const answer = Promise.withResolvers<string>();
     const server = fakeAppServer({ "turn/start": () => answer.promise });

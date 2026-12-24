@@ -227,4 +227,30 @@ describe("QuestionDesk.ask", () => {
     expect(output.mock.calls[0]?.[0]).toContain("RangeError");
     expect(output.mock.calls[0]?.[0]).not.toContain("secret");
   });
+
+  it("never delivers a question that nobody answers in time, nor one that is aborted", async () => {
+    const desk = new QuestionDesk(30, report);
+    const deliver = vi.fn(() => Promise.resolve());
+    const controller = new AbortController();
+    const first = desk.ask([QUESTION], signal, deliver);
+    const second = desk.ask([NEXT_QUESTION], controller.signal, deliver);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(first).resolves.toEqual({ outcome: "timed_out" });
+    controller.abort();
+    await expect(second).resolves.toEqual({ outcome: "cancelled" });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("cancels a question aborted while its reply is delivered, whatever comes of it", async () => {
+    const desk = new QuestionDesk(30, report);
+    const delivery = Promise.withResolvers<undefined>();
+    const controller = new AbortController();
+    const result = desk.ask([QUESTION], controller.signal, () => delivery.promise);
+    desk.answer(lastQuestionId(events), { kind: "message", text: "SQLite" });
+    controller.abort();
+    delivery.resolve(undefined);
+    await expect(result).resolves.toEqual({ outcome: "cancelled" });
+    await settle();
+    expect(events).toHaveLength(2);
+  });
 });
