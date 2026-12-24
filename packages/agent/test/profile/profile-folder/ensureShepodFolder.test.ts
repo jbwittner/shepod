@@ -1,10 +1,14 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ensureShepodFolder } from "../../../src/profile/profile-folder.ts";
-import { temporaryHome } from "../../helpers.ts";
+import { spyOnLogs, temporaryHome } from "../../helpers.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("ensureShepodFolder", () => {
   it("makes the folder when nothing is there, and gives its path", () => {
@@ -36,6 +40,28 @@ describe("ensureShepodFolder", () => {
     expect(lstatSync(join(home, ".shepod")).isDirectory()).toBe(true);
     expect(readdirSync(join(home, ".shepod"))).toEqual([]);
     expect(readdirSync(outside)).toEqual(["mine.txt"]);
+  });
+
+  it("says once that it replaced a link, without the path that the link names", () => {
+    const lines = spyOnLogs();
+    const home = temporaryHome();
+    symlinkSync(join(home, "outside"), join(home, ".shepod"));
+
+    ensureShepodFolder(home);
+    ensureShepodFolder(home);
+
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain('"level":"warn"');
+    expect(lines()[0]).not.toContain("outside");
+  });
+
+  it("says so for a plain file too, and nothing when it only makes the folder", () => {
+    const lines = spyOnLogs();
+    const home = temporaryHome();
+    writeFileSync(join(home, ".shepod"), "");
+    ensureShepodFolder(home);
+    ensureShepodFolder(temporaryHome());
+    expect(lines()).toHaveLength(1);
   });
 
   it("throws when the disk refuses it", () => {

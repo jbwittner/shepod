@@ -28,11 +28,16 @@ export class DiskLock {
   /** The open lock file, only while this object holds the lock. */
   #database: DatabaseSync | undefined;
 
-  /** The last reason logged, so that the retries do not repeat it. */
-  #loggedReason: string | undefined;
+  /** Why the disk refused the last try, already logged; undefined when it did not. */
+  #failureReason: string | undefined;
 
   constructor(home: string) {
     this.#home = home;
+  }
+
+  /** Tells whether the disk itself refused the last try, rather than another holder. */
+  get hasFailed(): boolean {
+    return this.#failureReason !== undefined;
   }
 
   /** Takes the lock without waiting; false when another has it, or when the disk fails, which is logged. */
@@ -47,7 +52,7 @@ export class DiskLock {
         accessSync(path, constants.W_OK);
         database.exec(TAKE_LOCK_SQL);
         this.#database = database;
-        this.#loggedReason = undefined;
+        this.#failureReason = undefined;
       } catch (error: unknown) {
         // Closed, since the caller tries again and again.
         database?.close();
@@ -57,10 +62,12 @@ export class DiskLock {
           "errcode" in error &&
           typeof error.errcode === "number" &&
           (error.errcode & PRIMARY_RESULT_CODE) === SQLITE_BUSY;
-        const isNewFailure = !isHeldElsewhere && reason !== this.#loggedReason;
-        if (isNewFailure) {
+        if (isHeldElsewhere) {
+          this.#failureReason = undefined;
+        } else if (reason !== this.#failureReason) {
+          // Once: the retries do not repeat it.
           log("warn", "the disk was not locked", { reason });
-          this.#loggedReason = reason;
+          this.#failureReason = reason;
         }
       }
     }

@@ -1,5 +1,5 @@
 import type * as Fs from "node:fs";
-import { rmSync } from "node:fs";
+import { chmodSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { MISSING_ITEM_MAX_LENGTH } from "@jbwittner/shepod-common";
@@ -33,6 +33,7 @@ const REFUSED_LOGIN =
   'new ChatGPT login, the last one was refused: run "codex login --device-auth"';
 const DOES_NOT_START = "codex does not start: see the logs of this agent";
 const DISK_IN_USE = "disk already in use by another instance of this agent";
+const DISK_UNUSABLE = "disk of this agent: ~/.shepod cannot be used, see the logs";
 const MACHINE_SETTINGS = "Codex settings of this machine to remove: /etc/codex";
 
 describe("CodexSession.missing", () => {
@@ -43,6 +44,7 @@ describe("CodexSession.missing", () => {
       REFUSED_LOGIN,
       DOES_NOT_START,
       DISK_IN_USE,
+      DISK_UNUSABLE,
       MACHINE_SETTINGS,
     ];
     for (const item of items) {
@@ -57,6 +59,17 @@ describe("CodexSession.missing", () => {
     session.start();
     expect(session.missing()).toEqual([DISK_IN_USE]);
     other.release();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(session.missing()).toEqual([]);
+  });
+
+  it("does not name another instance when the disk refuses its folder, until it accepts it", async () => {
+    const { home, session, lines } = benchSession();
+    chmodSync(home, 0o500);
+    session.start();
+    expect(session.missing()).toEqual([DISK_UNUSABLE]);
+    expect(lines().join("\n")).not.toContain("another instance");
+    chmodSync(home, 0o700);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(session.missing()).toEqual([]);
   });

@@ -51,7 +51,7 @@ const TURNS_END_TIMEOUT_MS = 11_000;
 
 /**
  * Longest wait for a graceful shutdown: 11 s for the turns, 51 s for a renewal of Codex's login, 12 s
- * for Codex to end, 1 s left. The forced exit closes Codex's input: it then leaves by itself.
+ * for Codex to end, 1 s left.
  */
 const SHUTDOWN_TIMEOUT_MS = 75_000;
 
@@ -205,6 +205,8 @@ async function shutdown(signal: string): Promise<void> {
     log("info", "shutting down", { signal });
     clearInterval(missingTimer);
     setTimeout(() => {
+      // In a container, Codex ends with it, even during a renewal. Elsewhere, its input is closed:
+      // it then leaves by itself.
       process.exit(EXIT_CODE_FORCED);
     }, SHUTDOWN_TIMEOUT_MS).unref();
     // First, so that no turn starts any more; Nest's shutdown hook then finds it already closed.

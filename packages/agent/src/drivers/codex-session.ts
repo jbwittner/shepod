@@ -50,6 +50,7 @@ const END_GRACE_MS = 1_000;
 /** What the agent may miss, for the owner to correct. */
 const MissingItem = {
   lock: "disk already in use by another instance of this agent",
+  disk: "disk of this agent: ~/.shepod cannot be used, see the logs",
   machineSettings: "Codex settings of this machine to remove: /etc/codex",
   start: "codex does not start: see the logs of this agent",
   login: 'ChatGPT login: run "codex login --device-auth" in this agent',
@@ -192,7 +193,7 @@ export class CodexSession {
       account = this.#codex.account;
     }
     if (this.#phase === Phase.locking) {
-      missing.push(MissingItem.lock);
+      missing.push(this.#lock.hasFailed ? MissingItem.disk : MissingItem.lock);
     } else if (this.#hasMachineSettings) {
       missing.push(MissingItem.machineSettings);
     } else if (this.#failures.areTooMany) {
@@ -424,7 +425,11 @@ export class CodexSession {
       this.#launch();
     } else {
       this.#phase = Phase.locking;
-      this.#states.report("lock", "warn", "codex waits for the disk, which another instance uses");
+      let message = "codex waits for the disk, which another instance uses";
+      if (this.#lock.hasFailed) {
+        message = "codex waits for the disk, which cannot be locked";
+      }
+      this.#states.report("lock", "warn", message);
       this.#retryTimer = setTimeout(() => {
         this.#takeLock();
       }, LOCK_RETRY_MS);

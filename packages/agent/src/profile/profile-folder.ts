@@ -46,14 +46,24 @@ type WantedFile = { content: Buffer; mode: number };
 
 /**
  * Gives the path of Shepod's folder in this home, made when it is missing and put in place of a link
- * or a file. Throws when the disk refuses it.
+ * or a file, which is logged. Throws when the disk refuses it.
  */
 export function ensureShepodFolder(home: string): string {
   const folder = join(home, SHEPOD_FOLDER);
   if (!isFolder(folder)) {
+    const isReplaced = lstatSync(folder, { throwIfNoEntry: false }) !== undefined;
     // A link would have Shepod write and delete elsewhere: only the link itself is removed.
     rmSync(folder, { force: true });
     mkdirSync(folder, { recursive: true });
+    if (isReplaced) {
+      log(
+        "warn",
+        "~/.shepod was a link or a file, now a folder: what a link named is not followed",
+        {
+          lost: "the conversations of codex kept there are no longer seen",
+        },
+      );
+    }
   }
   return folder;
 }
