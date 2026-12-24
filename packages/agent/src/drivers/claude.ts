@@ -150,6 +150,11 @@ export class ClaudeDriver implements AgentDriver {
       yield* answer.end(asStopped(event, signal));
     }
   }
+
+  /** Does nothing: each turn has its own process, which ends with it, and the runner stops them all. */
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 /** Claude's input: the user's message, then nothing until the end, since interrupt() needs it open. */

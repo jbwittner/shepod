@@ -43,6 +43,8 @@ import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import { subagentFiles } from "../src/drivers/claude-subagents.ts";
+import { CodexDriver } from "../src/drivers/codex.ts";
+import { CodexEvents, type FollowedTurn } from "../src/drivers/codex-events.ts";
 import {
   type CodexProcess,
   createStartCodex,
@@ -279,6 +281,11 @@ export class FakeDriver implements AgentDriver {
       },
     });
     return readEvents(events);
+  }
+
+  /** Does nothing: the test ends the turns. */
+  close(): Promise<void> {
+    return Promise.resolve();
   }
 }
 
@@ -1339,4 +1346,172 @@ export function outcomeOf<Value>(promise: Promise<Value>): Outcome<Value> {
 /** Enters a turn that nobody stops. */
 export function enterTurn(session: CodexSession): Outcome<CodexPass> {
   return outcomeOf(session.enter(new AbortController().signal));
+}
+
+/** The names of the exchanges recorded with the real Codex, by the prototype. */
+export type CodexRecordingName =
+  "renewal-expired-session" | "turns-full-turn" | "turns-interruption" | "turns-parallel-threads";
+
+/** The messages of an exchange recorded with the real Codex, in order. */
+export function readCodexRecording(name: CodexRecordingName): TranscriptEntry[] {
+  return readTranscript(new URL(`recordings/codex/${name}.jsonl`, import.meta.url));
+}
+
+/** A turn of Codex, in the tests that make its notifications up. */
+export const CODEX_TURN: FollowedTurn = {
+  threadId: "thread-1",
+  turnId: "turn-1",
+  model: "gpt-6.3-astra",
+};
+
+/** What reads the notifications of CODEX_TURN, once it has begun. */
+export function followedEvents(tokens: readonly string[] = []): CodexEvents {
+  const events = new CodexEvents(() => tokens);
+  events.begin(CODEX_TURN);
+  return events;
+}
+
+/** The parameters of a notification of CODEX_TURN, with these fields. */
+export function codexParams(fields: Record<string, unknown> = {}): Record<string, unknown> {
+  const { threadId, turnId } = CODEX_TURN;
+  return { threadId, turnId, ...fields };
+}
+
+/** The parameters of a piece of this message of the agent, in CODEX_TURN. */
+export function codexDelta(itemId: string, delta: string): Record<string, unknown> {
+  return codexParams({ itemId, delta });
+}
+
+/** The parameters of an `error` of CODEX_TURN, after which Codex tries again or not. */
+export function codexError(willRetry: boolean): Record<string, unknown> {
+  return codexParams({ willRetry, error: { message: "reconnecting", codexErrorInfo: "other" } });
+}
+
+/** The parameters of the end of CODEX_TURN, with this status and maybe its error. */
+export function codexEnd(status: string, error: unknown = null): Record<string, unknown> {
+  const { threadId, turnId } = CODEX_TURN;
+  return { threadId, turn: { id: turnId, status, error, items: [] } };
+}
+
+/** A Codex driver on a session in memory that has started, and what the test does with it. */
+export type CodexDriverBench = SessionBench & {
+  driver: CodexDriver;
+  /** Another driver on the same disk and session, as after a restart of the agent. */
+  restart(): CodexDriver;
+  /** The methods that the driver asked Codex for, in order. */
+  methods(): string[];
+  /** The parameters of each request of this method, in order. */
+  paramsOf(method: string): Record<string, unknown>[];
+  /** Tells whether every turn gave its pass back: only then does a new login restart Codex. */
+  isFree(): Promise<boolean>;
+};
+
+/** The requests of the session itself, which the tests of the driver leave out. */
+const SESSION_METHODS = ["account/read", "model/list"];
+
+/** Longer than the time between two looks at the login. */
+const LOGIN_LOOK_MS = 31_000;
+
+/**
+ * Prepares a Codex driver; needs fake timers. By default, the threads are named "thread-1", "thread-2"
+ * and so on, their turns "turn-1", and an interruption ends the turn at once.
+ */
+export async function benchCodexDriver(
+  options: SessionBenchOptions = {},
+): Promise<CodexDriverBench> {
+  let threadCount = 0;
+  const { model } = CODEX_TURN;
+  const bench = benchSession({
+    ...options,
+    answers: {
+      "thread/start": () => {
+        threadCount += 1;
+        return { thread: { id: `thread-${threadCount}` }, model };
+      },
+      "thread/resume": (params) => ({
+        thread: { id: (params as { threadId: string }).threadId },
+        model,
+      }),
+      "thread/inject_items": () => ({}),
+      "turn/start": () => ({ turn: { id: "turn-1" } }),
+      "turn/interrupt": (params) => {
+        const { threadId, turnId } = params as { threadId: string; turnId: string };
+        const turn = { id: turnId, status: "interrupted", error: null, items: [] };
+        bench.codex.notify("turn/completed", { threadId, turn });
+        return {};
+      },
+      "thread/backgroundTerminals/clean": () => ({}),
+      ...options.answers,
+    },
+  });
+  bench.session.start();
+  await settle();
+
+  /** A driver on this session. */
+  function createDriver(): CodexDriver {
+    return new CodexDriver({ session: bench.session, home: bench.home });
+  }
+
+  /** The requests of the driver, in order. */
+  function requests(): FakeRequest[] {
+    return bench.codex.requests.filter(({ method }) => !SESSION_METHODS.includes(method));
+  }
+
+  /** Writes a new login, then looks whether Codex restarted for it. */
+  async function isFree(): Promise<boolean> {
+    const startCount = bench.codex.starts.length;
+    bench.writeLogin("to see whether a turn is left");
+    await vi.advanceTimersByTimeAsync(LOGIN_LOOK_MS);
+    return bench.codex.starts.length > startCount;
+  }
+
+  return {
+    ...bench,
+    driver: createDriver(),
+    restart: createDriver,
+    methods: () => requests().map(({ method }) => method),
+    paramsOf: (method) =>
+      requests()
+        .filter((request) => request.method === method)
+        .map((request) => request.params as Record<string, unknown>),
+    isFree,
+  };
+}
+
+/** A turn of a driver, and what it gave so far. */
+export type CollectedTurn = {
+  events: AgentEvent[];
+  controller: AbortController;
+  /** Whether the driver's iteration has ended. */
+  isOver(): boolean;
+};
+
+/** Runs a turn and collects its events; a driver that throws fails the test. */
+export function collectTurn(driver: AgentDriver, turn: DriverTurn): CollectedTurn {
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  let isOver = false;
+
+  /** Reads the turn until its end. */
+  async function collect(): Promise<void> {
+    for await (const event of driver.runTurn(turn, controller.signal)) {
+      events.push(event);
+    }
+    isOver = true;
+  }
+
+  void collect();
+  return { events, controller, isOver: () => isOver };
+}
+
+/** A turn of the demo conversation in a new folder, with the given fields replaced. */
+export function codexDriverTurn(overrides: Partial<DriverTurn> = {}): DriverTurn {
+  return {
+    conversationId: FIRST.conversationId,
+    text: "Hello",
+    model: CODEX_TURN.model,
+    hasHistory: false,
+    folder: temporaryHome(),
+    ...overrides,
+  };
 }

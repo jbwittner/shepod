@@ -1,0 +1,341 @@
+import type { AgentEvent } from "@jbwittner/shepod-common";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CodexEvents, type FollowedTurn } from "../../../src/drivers/codex-events.ts";
+import {
+  CODEX_TURN,
+  codexDelta,
+  codexEnd,
+  codexError,
+  codexParams,
+  type CodexRecordingName,
+  followedEvents,
+  leaksOf,
+  madeUpLogin,
+  readCodexRecording,
+  spyOnLogs,
+} from "../../helpers.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** What one turn of a recording gives, all the notifications of the recording being read. */
+function replay(name: CodexRecordingName, turn: FollowedTurn): AgentEvent[] {
+  const events = new CodexEvents(() => []);
+  const given = events.begin(turn);
+  for (const { direction, message } of readCodexRecording(name)) {
+    if (direction === "received" && message.method !== undefined) {
+      given.push(...events.receive(message.method, message.params));
+    }
+  }
+  return given;
+}
+
+/** The turns of a recording, in the order in which they started. */
+function turnsOf(name: CodexRecordingName): FollowedTurn[] {
+  return readCodexRecording(name)
+    .filter(({ message }) => message.method === "turn/started")
+    .map(({ message }) => {
+      const params = message.params as { threadId: string; turn: { id: string } };
+      return { threadId: params.threadId, turnId: params.turn.id, model: "gpt-6.3-astra" };
+    });
+}
+
+/** The only turn of a recording. */
+function turnOf(name: CodexRecordingName): FollowedTurn {
+  const [turn] = turnsOf(name);
+  if (turn === undefined) {
+    throw new Error("the recording has no turn");
+  }
+  return turn;
+}
+
+/** The whole text of these events. */
+function textOf(events: AgentEvent[]): string {
+  return events.map((event) => (event.kind === "text_delta" ? event.text : "")).join("");
+}
+
+/** These events without their texts. */
+function withoutText(events: AgentEvent[]): AgentEvent[] {
+  return events.filter((event) => event.kind !== "text_delta");
+}
+
+/** An item that starts, or that is completed, with these fields. */
+function item(fields: Record<string, unknown>): Record<string, unknown> {
+  return codexParams({ item: { id: "item-1", ...fields } });
+}
+
+/** The name and the summary of a tool, from its item. */
+const tools: [string, Record<string, unknown>, string, string][] = [
+  ["a command", { type: "commandExecution", command: "ls \n -l" }, "command", "ls -l"],
+  [
+    "a patch",
+    { type: "fileChange", changes: [{ path: "a.txt" }, { path: "b.txt" }] },
+    "patch",
+    "a.txt, b.txt",
+  ],
+  ["a search", { type: "webSearch", query: "weather" }, "web_search", "weather"],
+  [
+    "a tool of an MCP server",
+    { type: "mcpToolCall", server: "github", tool: "search", arguments: { q: "a" } },
+    "github.search",
+    '{"q":"a"}',
+  ],
+  [
+    "another tool",
+    { type: "dynamicToolCall", tool: "show_file", arguments: { path: "a" } },
+    "show_file",
+    '{"path":"a"}',
+  ],
+];
+
+/** What an item says when it is completed, and whether this is an error. */
+const ends: [Record<string, unknown>, boolean][] = [
+  [{ type: "commandExecution", status: "completed", exitCode: 0 }, false],
+  [{ type: "commandExecution", status: "completed", exitCode: 2 }, true],
+  [{ type: "commandExecution", status: "failed", exitCode: null }, true],
+  [{ type: "commandExecution", status: "declined", exitCode: null }, true],
+  [{ type: "fileChange", status: "completed" }, false],
+  [{ type: "fileChange", status: "failed" }, true],
+  [{ type: "mcpToolCall", status: "failed" }, true],
+  [{ type: "dynamicToolCall", status: "completed", success: true }, false],
+  [{ type: "dynamicToolCall", status: "completed", success: false }, true],
+  [{ type: "webSearch" }, false],
+];
+
+describe("CodexEvents.receive", () => {
+  describe("on the recordings", () => {
+    it("gives the text, the tool and the end of a whole turn", () => {
+      const given = replay("turns-full-turn", turnOf("turns-full-turn"));
+      expect(textOf(given)).toBe(
+        "I’ll create `hello.txt` and verify its contents.\n\n" +
+          "I created `hello.txt` and verified that it contains only the word `hello`.",
+      );
+      const toolUseId = "exec-922cc096-a36b-4c18-89be-906572d736bb";
+      expect(withoutText(given)).toEqual([
+        { kind: "model_used", model: "gpt-6.3-astra" },
+        {
+          kind: "tool_started",
+          toolUseId,
+          name: "command",
+          summary: "/bin/bash -lc 'printf hello > hello.txt && printf hello | cmp - hello.txt'",
+        },
+        { kind: "tool_finished", toolUseId, isError: false },
+        { kind: "completed" },
+      ]);
+    });
+
+    it("never mixes two conversations", () => {
+      const [first, second, ...others] = turnsOf("turns-parallel-threads").map((turn) =>
+        replay("turns-parallel-threads", turn),
+      );
+      expect(others).toEqual([]);
+      expect(textOf(first ?? [])).toContain("a.txt");
+      expect(textOf(first ?? [])).not.toContain("b.txt");
+      expect(textOf(second ?? [])).toContain("b.txt");
+      expect(textOf(second ?? [])).not.toContain("a.txt");
+      for (const given of [first, second]) {
+        expect(given?.at(-1)).toEqual({ kind: "completed" });
+        expect(given?.filter((event) => event.kind === "completed")).toHaveLength(1);
+      }
+    });
+
+    it("closes as failed the command that an interruption cut, then says stopped", () => {
+      const given = replay("turns-interruption", turnOf("turns-interruption"));
+      const toolUseId = "exec-245eb027-4624-4329-b559-4efa9ae5e243";
+      expect(withoutText(given).slice(-2)).toEqual([
+        { kind: "tool_finished", toolUseId, isError: true },
+        { kind: "stopped" },
+      ]);
+    });
+
+    it("says what to do when ChatGPT refuses the login, once", () => {
+      const given = replay("renewal-expired-session", turnOf("renewal-expired-session"));
+      expect(given).toEqual([
+        { kind: "model_used", model: "gpt-6.3-astra" },
+        {
+          kind: "failed",
+          message:
+            'ChatGPT refused the login of this agent: run "codex login --device-auth" in it.',
+        },
+      ]);
+    });
+  });
+
+  describe("on the tools", () => {
+    it.each(tools)("names %s, and says what it was asked", (_kind, fields, name, summary) => {
+      expect(followedEvents().receive("item/started", item(fields))).toEqual([
+        { kind: "tool_started", toolUseId: "item-1", name, summary },
+      ]);
+    });
+
+    it.each(ends)("reads from %j whether it failed", (fields, isError) => {
+      const events = followedEvents();
+      events.receive("item/started", item({ type: fields["type"], command: "", tool: "a" }));
+      expect(events.receive("item/completed", item(fields))).toEqual([
+        { kind: "tool_finished", toolUseId: "item-1", isError },
+      ]);
+    });
+
+    it("closes a tool once, and none that was not started", () => {
+      const events = followedEvents();
+      const completed = item({ type: "commandExecution", status: "completed" });
+      expect(events.receive("item/completed", completed)).toEqual([]);
+      events.receive("item/started", item({ type: "commandExecution", command: "ls" }));
+      expect(events.receive("item/completed", completed)).toHaveLength(1);
+      expect(events.receive("item/completed", completed)).toEqual([]);
+      expect(events.receive("turn/completed", codexEnd("completed"))).toEqual([
+        { kind: "completed" },
+      ]);
+    });
+  });
+
+  describe("on the text", () => {
+    it("separates two messages by an empty line, also when a tool came between them", () => {
+      const events = followedEvents();
+      const command = { type: "commandExecution", id: "tool" };
+      const given = [
+        ...events.receive("item/agentMessage/delta", codexDelta("one", "First")),
+        ...events.receive("item/agentMessage/delta", codexDelta("one", " message.")),
+        ...events.receive("item/started", item(command)),
+        ...events.receive("item/completed", item(command)),
+        ...events.receive("item/agentMessage/delta", codexDelta("two", "Second.")),
+        ...events.receive("item/agentMessage/delta", codexDelta("three", "Third.")),
+      ];
+      expect(textOf(given)).toBe("First message.\n\nSecond.\n\nThird.");
+    });
+
+    it("adds no empty line for a message without text", () => {
+      const events = followedEvents();
+      const given = [
+        ...events.receive("item/agentMessage/delta", codexDelta("one", "")),
+        ...events.receive("item/agentMessage/delta", codexDelta("two", "Text")),
+        ...events.receive("item/completed", item({ type: "agentMessage", id: "three", text: "" })),
+      ];
+      expect(textOf(given)).toBe("Text");
+    });
+
+    it("gives what a whole message holds and that was not streamed", () => {
+      const events = followedEvents();
+      const given = [
+        ...events.receive("item/agentMessage/delta", codexDelta("one", "Half")),
+        ...events.receive(
+          "item/completed",
+          item({ type: "agentMessage", id: "one", text: "Half and half" }),
+        ),
+        ...events.receive(
+          "item/completed",
+          item({ type: "agentMessage", id: "two", text: "Red or blue?", questions: [] }),
+        ),
+      ];
+      expect(textOf(given)).toBe("Half and half\n\nRed or blue?");
+    });
+
+    it("never waits for the next message to give the last letters of one", () => {
+      const events = followedEvents(["secret-token-made-up-0123456789"]);
+      const delta = codexDelta("one", "It is a sec");
+      const completed = item({ type: "agentMessage", id: "one", text: "It is a sec" });
+      expect(textOf(events.receive("item/agentMessage/delta", delta))).toBe("It is a ");
+      expect(textOf(events.receive("item/completed", completed))).toBe("sec");
+    });
+  });
+
+  describe("on the tokens", () => {
+    const { accessToken } = madeUpLogin("events", 1);
+
+    it("masks a token that comes in small pieces, even when a tool starts between them", () => {
+      const { refreshToken } = madeUpLogin("events", 1);
+      const events = followedEvents([refreshToken]);
+      const given = events.receive("item/agentMessage/delta", codexDelta("one", "It is "));
+      const command = item({ type: "commandExecution", command: "ls" });
+      for (let start = 0; start < refreshToken.length; start += 5) {
+        const piece = codexDelta("one", refreshToken.slice(start, start + 5));
+        given.push(...events.receive("item/agentMessage/delta", piece));
+        if (start === 5) {
+          given.push(...events.receive("item/started", command));
+        }
+      }
+      given.push(...events.receive("item/agentMessage/delta", codexDelta("one", " there")));
+      expect(leaksOf(textOf(given), [refreshToken])).toEqual([]);
+      expect(textOf(given)).toBe(`It is ${refreshToken.slice(0, 10)}<token> there`);
+    });
+
+    it("masks a token in the summary of a tool and in an error", () => {
+      const events = followedEvents([accessToken]);
+      const command = { type: "commandExecution", command: `echo ${accessToken}` };
+      expect(events.receive("item/started", item(command))).toMatchObject([
+        { summary: "echo <token>" },
+      ]);
+      const error = { message: `refused: ${accessToken}`, codexErrorInfo: "other" };
+      expect(events.receive("turn/completed", codexEnd("failed", error)).at(-1)).toEqual({
+        kind: "failed",
+        message: "refused: <token>",
+      });
+    });
+  });
+
+  describe("on the rest", () => {
+    it("gives the words of Codex for a failure, those of its last error when the end has none", () => {
+      const error = { message: "usage limit", codexErrorInfo: "usageLimitExceeded" };
+      expect(followedEvents().receive("turn/completed", codexEnd("failed", error))).toEqual([
+        { kind: "failed", message: "usage limit" },
+      ]);
+      const events = followedEvents();
+      expect(events.receive("error", codexError(false))).toEqual([]);
+      expect(events.receive("turn/completed", codexEnd("failed"))).toEqual([
+        { kind: "failed", message: "reconnecting" },
+      ]);
+    });
+
+    it("reads an end whose status is not known as a failure", () => {
+      expect(followedEvents().receive("turn/completed", codexEnd("lost"))).toEqual([
+        { kind: "failed", message: "" },
+      ]);
+    });
+
+    it("names the model again only when Codex changes it", () => {
+      const events = followedEvents();
+      const rerouted = codexParams({ fromModel: CODEX_TURN.model, toModel: "gpt-5.5" });
+      expect(events.receive("model/rerouted", rerouted)).toEqual([
+        { kind: "model_used", model: "gpt-5.5" },
+      ]);
+      expect(events.receive("model/rerouted", rerouted)).toEqual([]);
+    });
+
+    it("ignores the other threads, and the other turns of this thread", () => {
+      const events = followedEvents();
+      const delta = codexDelta("one", "Not mine");
+      expect(events.receive("item/agentMessage/delta", { ...delta, threadId: "other" })).toEqual(
+        [],
+      );
+      expect(events.receive("item/agentMessage/delta", { ...delta, turnId: "other" })).toEqual([]);
+      const end = { threadId: CODEX_TURN.threadId, turn: { id: "other", status: "completed" } };
+      expect(events.receive("turn/completed", end)).toEqual([]);
+    });
+
+    it("ignores what it does not know or cannot read, and logs none of it", () => {
+      const lines = spyOnLogs();
+      const events = followedEvents();
+      expect(
+        events.receive("turn/moderationMetadata", codexParams({ metadata: "secret" })),
+      ).toEqual([]);
+      expect(events.receive("turn/new", codexParams({ text: "secret" }))).toEqual([]);
+      expect(events.receive("item/started", item({ type: "sleep", durationMs: 1 }))).toEqual([]);
+      expect(events.receive("item/completed", item({ type: "new", status: "failed" }))).toEqual([]);
+      expect(events.receive("item/started", codexParams({ item: "secret" }))).toEqual([]);
+      expect(events.receive("item/agentMessage/delta", undefined)).toEqual([]);
+      expect(events.receive("turn/completed", codexEnd("completed"))).toEqual([
+        { kind: "completed" },
+      ]);
+      expect(lines()).toEqual([]);
+    });
+
+    it("gives nothing after the end", () => {
+      const events = followedEvents();
+      events.receive("turn/completed", codexEnd("completed"));
+      expect(events.receive("item/agentMessage/delta", codexDelta("one", "Late"))).toEqual([]);
+      expect(events.receive("turn/completed", codexEnd("completed"))).toEqual([]);
+    });
+  });
+});

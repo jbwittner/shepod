@@ -10,6 +10,7 @@ import { type CodexClient, CodexRequestError } from "./codex-rpc.ts";
 import { CodexMachineSettingsError } from "./codex-settings.ts";
 import { StartFailures } from "./start-failures.ts";
 import { StateLog } from "./state-log.ts";
+import { waitAtMost } from "./wait-at-most.ts";
 
 const MINUTE_MS = 60_000;
 
@@ -737,14 +738,4 @@ export class CodexSession {
 function isRecent(at: number | undefined, durationMs: number): boolean {
   const elapsedMs = Date.now() - (at ?? Number.NEGATIVE_INFINITY);
   return elapsedMs >= 0 && elapsedMs < durationMs;
-}
-
-/** Waits for this promise, but not longer than this delay; leaves no timer behind. */
-async function waitAtMost(promise: Promise<void>, delayMs: number): Promise<void> {
-  const delay = Promise.withResolvers<undefined>();
-  const timer = setTimeout(() => {
-    delay.resolve(undefined);
-  }, delayMs);
-  await Promise.race([promise, delay.promise]);
-  clearTimeout(timer);
 }

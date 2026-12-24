@@ -35,11 +35,17 @@ export type DriverTurn = {
   ask?: (questions: Question[], signal: AbortSignal) => Promise<QuestionResult>;
 };
 
-/** Runs turns with one SDK. Provisional until the Codex driver exists. */
+/** Runs turns with one SDK, or one program of a provider. */
 export interface AgentDriver {
   /**
    * Runs the turn and gives its events, the final one last; the signal asks it to stop. The turn
    * is over once the iteration ends: nothing may then use the folder or the session any more.
    */
   runTurn(turn: DriverTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
+
+  /**
+   * Stops the turns in progress and waits for their end, when the agent shuts down; no turn runs
+   * afterwards. A second call is harmless.
+   */
+  close(): Promise<void>;
 }

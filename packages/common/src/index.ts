@@ -69,6 +69,7 @@ export {
   isModelOf,
   isModelOfAnother,
 } from "./agent-protocol/provider.ts";
+export { type ProviderSettings, unsupportedSetting } from "./agent-protocol/provider-support.ts";
 export {
   OPTION_DESCRIPTION_MAX_LENGTH,
   OPTION_LABEL_MAX_LENGTH,
