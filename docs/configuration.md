@@ -53,7 +53,7 @@ Both variables are **required**: no default chooses an account or a model for yo
 - `SHEPOD_MODEL` takes a full name: an alias such as `opus`, or the model of another provider, is refused.
 - **Beside the Claude token, another provider's credential is refused,** since the agent's commands could read it. The agent is not ready until you remove:
   - the `SHEPOD_OPENAI_API_KEY` variable, then recreate the container;
-  - a Codex login on its disk, `~/.codex/auth.json`, or `$CODEX_HOME/auth.json` when `CODEX_HOME` is set: once the file is deleted, the agent is ready without a restart. When you run it [from sources](development.md), these may be your own files: keep your login, and [give the agent another home](development.md#give-the-agent-a-home-of-its-own).
+  - a Codex login on its disk, `~/.codex/auth.json`, or `$CODEX_HOME/auth.json` when `CODEX_HOME` is set: once the file is deleted, the agent is ready without a restart. Run [from sources](development.md#the-agents-home) with `pnpm dev`, the agent has a home of its own, so your own login stays apart.
 
 ### Questions of the agent
 

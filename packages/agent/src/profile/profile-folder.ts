@@ -23,7 +23,7 @@ import {
 } from "@jbwittner/shepod-common";
 
 /** Folder of the agent's home that belongs to Shepod: what the owner of the disk keeps elsewhere is never touched. */
-const SHEPOD_FOLDER = ".shepod";
+export const SHEPOD_FOLDER = ".shepod";
 
 /** Folder of Shepod's that holds the profile. Claude names the skills after it, as in "profile:java". */
 const PROFILE_FOLDER = "profile";

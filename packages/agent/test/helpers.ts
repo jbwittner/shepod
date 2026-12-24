@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 import type {
   Options,
@@ -303,6 +304,54 @@ export function temporaryHome(): string {
     rmSync(home, { recursive: true, force: true });
   });
   return home;
+}
+
+/** The source of the disk's lock, as a URL that another Node process can import. */
+const DISK_LOCK_SOURCE = new URL("../src/config/disk-lock.ts", import.meta.url).href;
+
+/** What the other process prints once it holds the lock. */
+const LOCK_HELD_LINE = "locked";
+
+/** The period of the timer that keeps the other process running. */
+const KEEP_ALIVE_MS = 1000;
+
+/** Has another Node process take the lock of this home; kill() ends it with SIGKILL, and waits for it. */
+export async function holdDiskLockElsewhere(home: string): Promise<{ kill(): Promise<void> }> {
+  // The lock stays in a variable that the timer reads, so that it is never collected.
+  const script = `
+    import { DiskLock } from ${JSON.stringify(DISK_LOCK_SOURCE)};
+    const lock = new DiskLock(${JSON.stringify(home)});
+    if (lock.tryLock()) {
+      console.log(${JSON.stringify(LOCK_HELD_LINE)});
+      setInterval(() => lock, ${KEEP_ALIVE_MS});
+    }
+  `;
+  const holder = spawn(
+    process.execPath,
+    ["--conditions=source", "--input-type=module", "--eval", script],
+    // In the agent's folder, so that the common module is found.
+    { cwd: fileURLToPath(new URL("..", import.meta.url)), stdio: ["ignore", "pipe", "inherit"] },
+  );
+  const ended = new Promise<void>((resolve) => {
+    holder.once("exit", () => {
+      resolve();
+    });
+  });
+  /** Kills the holder as a crash would, without leaving it any time to free the lock. */
+  async function kill(): Promise<void> {
+    holder.kill("SIGKILL");
+    await ended;
+  }
+  onTestFinished(kill);
+  await new Promise<void>((resolve, reject) => {
+    holder.stdout.once("data", () => {
+      resolve();
+    });
+    void ended.then(() => {
+      reject(new Error("the other process did not take the lock"));
+    });
+  });
+  return { kill };
 }
 
 /** Leaves an empty file in this home where Codex keeps its login, and gives its path. */
