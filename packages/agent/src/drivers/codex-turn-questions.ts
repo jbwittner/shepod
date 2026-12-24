@@ -2,12 +2,14 @@ import { type AgentEvent, log, QuestionOutcome } from "@jbwittner/shepod-common"
 
 import type { DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
-import { answerText, type CodexQuestion } from "./codex-questions.ts";
+import {
+  answerText,
+  type CodexQuestion,
+  type CodexQuestionItem,
+  unansweredText,
+} from "./codex-questions.ts";
 import { waitAtMost } from "./wait-at-most.ts";
 import { whenAborted } from "./when-aborted.ts";
-
-/** What Codex reads when nobody answers its question. */
-const UNANSWERED_MESSAGE = "Nobody answered. Decide by yourself, and say what you chose.";
 
 /** How long Codex may take, once the turn is over, to say whether it took the last reply. */
 const LAST_REPLY_TIMEOUT_MS = 3_000;
@@ -22,6 +24,8 @@ export type CodexTurnQuestionsOptions = {
   give: (events: AgentEvent[]) => void;
   /** Aborted when the turn is asked to stop. */
   stop: AbortSignal;
+  /** False once Codex has ended the turn, or has itself ended. */
+  isRunning: () => boolean;
 };
 
 /** A question whose card is open, or waits for the one before. */
@@ -30,6 +34,8 @@ type OpenQuestion = {
   controller: AbortController;
   /** True once Codex is being given the reply. */
   isDelivering: boolean;
+  /** True once Codex did not take the reply. */
+  isReplyLost: boolean;
   /** Resolved once its end was reported. */
   closed: PromiseWithResolvers<undefined>;
 };
@@ -47,25 +53,24 @@ export class CodexTurnQuestions {
   }
 
   /**
-   * Opens the card of this question, and gives Codex the reply. Returns the question as a text instead
-   * when no card can open now: another one is open, the agent never asks, or the turn is over.
+   * Opens the card of this question, unless the turn is over or the agent never asks. Gives its text
+   * before, when no card can open at once or when the card cuts it; nothing happens until it is read.
    */
-  show(question: CodexQuestion): AgentEvent[] {
-    const { ask, stop } = this.#options;
-    let events: AgentEvent[] = [];
-    if (this.#isClosed || stop.aborted) {
-      events = question.text;
-    } else if (ask === undefined) {
-      events = question.text;
-      void this.#letDecide();
-    } else {
-      const mustWait = this.#open.size > 0;
-      if (mustWait) {
-        events = question.text;
-      }
-      void this.#follow(question, ask, mustWait);
+  *show(question: CodexQuestion): Generator<AgentEvent, void> {
+    const { ask } = this.#options;
+    const canOpenNow = !this.#isOver() && ask !== undefined && this.#open.size === 0;
+    const isTextShown = !canOpenNow || !question.isWhole;
+    if (isTextShown) {
+      yield* question.text;
     }
-    return events;
+    // Again: the turn may have been stopped while the text was read.
+    if (!this.#isOver()) {
+      if (ask === undefined) {
+        void this.#letDecide(question.item);
+      } else {
+        void this.#follow(question, ask, isTextShown);
+      }
+    }
   }
 
   /**
@@ -96,6 +101,7 @@ export class CodexTurnQuestions {
     const open: OpenQuestion = {
       controller: new AbortController(),
       isDelivering: false,
+      isReplyLost: false,
       closed: Promise.withResolvers<undefined>(),
     };
     this.#open.add(open);
@@ -103,9 +109,14 @@ export class CodexTurnQuestions {
     try {
       const result = await ask(questions, open.controller.signal, async (reply) => {
         open.isDelivering = true;
-        await this.#options.steer(answerText(item, reply));
+        try {
+          await this.#options.steer(answerText(item, reply));
+        } catch (error: unknown) {
+          open.isReplyLost = true;
+          throw error;
+        }
       });
-      isUnanswered = result.outcome === QuestionOutcome.timedOut;
+      isUnanswered = result.outcome === QuestionOutcome.timedOut || open.isReplyLost;
     } catch (error: unknown) {
       const { name } = describeError(error);
       log("warn", "a question of codex could not be asked", { error: name });
@@ -116,15 +127,21 @@ export class CodexTurnQuestions {
     }
     this.#open.delete(open);
     open.closed.resolve(undefined);
-    if (isUnanswered) {
-      await this.#letDecide();
+    if (isUnanswered && !this.#isOver()) {
+      await this.#letDecide(item);
     }
   }
 
-  /** Tells Codex that nobody answered; its refusal changes nothing. Never rejects. */
-  async #letDecide(): Promise<void> {
+  /** Tells whether the turn is over, or was asked to stop: Codex is then told nothing more. */
+  #isOver(): boolean {
+    const { stop, isRunning } = this.#options;
+    return this.#isClosed || stop.aborted || !isRunning();
+  }
+
+  /** Tells Codex that it has no answer to this; its refusal changes nothing. Never rejects. */
+  async #letDecide(item: CodexQuestionItem): Promise<void> {
     try {
-      await this.#options.steer(UNANSWERED_MESSAGE);
+      await this.#options.steer(unansweredText(item));
     } catch (error: unknown) {
       // Without the words of Codex, which may quote the conversation.
       const { name } = describeError(error);

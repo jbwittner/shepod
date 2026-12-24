@@ -112,6 +112,7 @@ export class RunningTurn {
         this.give(events);
       },
       stop,
+      isRunning: () => this.#isRunning(),
     });
     void pass.ended.then(() => {
       this.#hasCodexEnded = true;

@@ -17,8 +17,8 @@ afterEach(() => {
 
 describe("CodexTurnQuestions.show", () => {
   it("opens a card without a text, and gives the reply to Codex in its own labels", async () => {
-    const { questions, desk, reported, steered } = benchTurnQuestions();
-    expect(questions.show(codexCard("First?"))).toEqual([]);
+    const { show, desk, reported, steered } = benchTurnQuestions();
+    expect(show(codexCard("First?"))).toEqual([]);
     expect(reported).toMatchObject([
       { kind: "question_asked", questions: [{ question: "First?" }], timeoutSeconds: 30 },
     ]);
@@ -29,10 +29,10 @@ describe("CodexTurnQuestions.show", () => {
   });
 
   it("gives the text of a question that waits for another, and its card later without the text", async () => {
-    const { questions, desk, reported, given, steered } = benchTurnQuestions();
-    questions.show(codexCard("First?"));
+    const { show, desk, reported, given, steered } = benchTurnQuestions();
+    show(codexCard("First?"));
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(questions.show(codexCard("Second?"))).toEqual(SECOND_TEXT);
+    expect(show(codexCard("Second?"))).toEqual(SECOND_TEXT);
     expect(reported).toHaveLength(1);
     desk.answer(lastQuestionId(reported), { kind: "message", text: "One" });
     await settle();
@@ -44,41 +44,45 @@ describe("CodexTurnQuestions.show", () => {
     expect(reported).toHaveLength(3);
     await vi.advanceTimersByTimeAsync(1);
     expect(reported[3]).toMatchObject({ outcome: "timed_out" });
-    expect(steered).toEqual(["One", DEFAULT_ANSWER]);
+    expect(steered).toEqual(["One", `Second?\n${DEFAULT_ANSWER}`]);
     expect(given).toEqual([]);
     // None is open any more.
-    expect(questions.show(codexCard("Third?"))).toEqual([]);
+    expect(show(codexCard("Third?"))).toEqual([]);
   });
 
   it("tells Codex to decide at the end of the wait, once the card says so; a refusal changes nothing", async () => {
     const logs = spyOnLogs();
-    const { questions, reported, steered, refuseSteers } = benchTurnQuestions();
+    const { show, reported, steered, refuseSteers } = benchTurnQuestions();
     refuseSteers();
-    questions.show(codexCard("First?"));
+    show(codexCard("First?"));
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(steered).toEqual([DEFAULT_ANSWER]);
+    expect(steered).toEqual([`First?\n${DEFAULT_ANSWER}`]);
     expect(reported.slice(1)).toMatchObject([{ kind: "question_closed", outcome: "timed_out" }]);
     expect(logs()).toHaveLength(1);
     expect(logs()[0]).not.toContain("private");
   });
 
   it("gives the text and tells Codex to decide at once when the agent never asks", async () => {
-    const { questions, reported, steered } = benchTurnQuestions({ isAsking: false });
-    expect(questions.show(codexCard("First?"))).toEqual(FIRST_TEXT);
+    const { show, reported, steered } = benchTurnQuestions({ isAsking: false });
+    expect(show(codexCard("First?"))).toEqual(FIRST_TEXT);
     await settle();
-    expect(steered).toEqual([DEFAULT_ANSWER]);
+    expect(steered).toEqual([`First?\n${DEFAULT_ANSWER}`]);
     expect(reported).toEqual([]);
   });
 
-  it.each(["closed", "stopped"])("only gives the text once %s", async (how) => {
+  it.each(["closed", "stopped", "over"])("only gives the text once %s", async (how) => {
     for (const isAsking of [true, false]) {
-      const { questions, reported, steered, stop } = benchTurnQuestions({ isAsking });
+      const { questions, show, reported, steered, stop, endTurn } = benchTurnQuestions({
+        isAsking,
+      });
       if (how === "closed") {
         await questions.close();
-      } else {
+      } else if (how === "stopped") {
         stop.abort();
+      } else {
+        endTurn();
       }
-      expect(questions.show(codexCard("First?"))).toEqual(FIRST_TEXT);
+      expect(show(codexCard("First?"))).toEqual(FIRST_TEXT);
       await settle();
       expect(steered).toEqual([]);
       expect(reported).toEqual([]);
@@ -87,12 +91,70 @@ describe("CodexTurnQuestions.show", () => {
 
   it("gives the text and tells Codex to decide when the card is refused", async () => {
     const logs = spyOnLogs();
-    const { questions, given, steered } = benchTurnQuestions({ isReportRefused: true });
-    expect(questions.show(codexCard("First?"))).toEqual([]);
+    const { show, given, steered } = benchTurnQuestions({ isReportRefused: true });
+    expect(show(codexCard("First?"))).toEqual([]);
     await settle();
     expect(given).toEqual(FIRST_TEXT);
-    expect(steered).toEqual([DEFAULT_ANSWER]);
+    expect(steered).toEqual([`First?\n${DEFAULT_ANSWER}`]);
     expect(logs()).toHaveLength(1);
     expect(logs()[0]).not.toContain("private");
   });
+
+  it("gives the text of a question that its card cuts, before the card opens", async () => {
+    const { questions, reported, steered } = benchTurnQuestions();
+    const shown = questions.show({ ...codexCard("First?"), isWhole: false });
+    const kinds: string[] = [];
+    for (const event of shown) {
+      expect(reported).toEqual([]);
+      kinds.push(event.kind);
+    }
+    expect(kinds).toEqual(["text_delta"]);
+    expect(reported).toMatchObject([{ kind: "question_asked" }]);
+    await settle();
+    expect(steered).toEqual([]);
+  });
+
+  it("opens no card when the turn is stopped while the text before it is read", () => {
+    const { questions, reported, stop } = benchTurnQuestions();
+    for (const event of questions.show({ ...codexCard("First?"), isWhole: false })) {
+      expect(event.kind).toBe("text_delta");
+      stop.abort();
+    }
+    expect(reported).toEqual([]);
+  });
+
+  it("tells Codex once to decide when it did not take the reply", async () => {
+    const logs = spyOnLogs();
+    const { show, desk, reported, steered, refuseSteers } = benchTurnQuestions();
+    refuseSteers();
+    show(codexCard("First?"));
+    desk.answer(lastQuestionId(reported), { kind: "message", text: "private reply" });
+    await settle();
+    expect(reported[1]).toMatchObject({ outcome: "cancelled" });
+    expect(steered).toEqual(["private reply", `First?\n${DEFAULT_ANSWER}`]);
+    expect(logs().join()).not.toMatch(/private|First/);
+  });
+
+  it.each(["closed", "stopped", "over"])(
+    "tells nothing more to Codex when it did not take the reply of a turn %s",
+    async (how) => {
+      spyOnLogs();
+      const { questions, show, desk, reported, steered, stop, endTurn, holdSteers } =
+        benchTurnQuestions();
+      const verdict = holdSteers();
+      show(codexCard("First?"));
+      desk.answer(lastQuestionId(reported), { kind: "message", text: "One" });
+      if (how === "closed") {
+        void questions.close();
+      } else if (how === "stopped") {
+        stop.abort();
+      } else {
+        endTurn();
+      }
+      verdict.reject(new Error("no active turn"));
+      await settle();
+      expect(steered).toEqual(["One"]);
+      expect(reported[1]).toMatchObject({ outcome: "cancelled" });
+    },
+  );
 });

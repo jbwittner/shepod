@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@jbwittner/shepod-common";
 
-/** An event, or what decides of some once all those before it are handled. It must not throw. */
-export type QueueEntry = AgentEvent | (() => AgentEvent[]);
+/** An event, or what gives some once all those before it are handled. It must not throw. */
+export type QueueEntry = AgentEvent | (() => Iterable<AgentEvent>);
 
 /** The events of a turn, from the task that runs it to who reads them. */
 export class EventQueue {

@@ -1244,6 +1244,10 @@ describe("CodexDriver.runTurn", () => {
       expect(events()).toHaveLength(delayMs === 0 ? 2 : 1);
       await vi.advanceTimersByTimeAsync(1);
       expect(events().slice(1)).toMatchObject([closed("cancelled")]);
+      expect(bench.paramsOf(STEER)).toEqual([
+        steer("private words"),
+        steer(`Which one?\n${DEFAULT_ANSWER}`),
+      ]);
       bench.codex.notify(DELTA, codexDelta("one", "Red."));
       bench.codex.notify(END, codexEnd("completed"));
       await settle();
@@ -1360,7 +1364,7 @@ describe("CodexDriver.runTurn", () => {
       expect(events()).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(1);
       expect(events().slice(1)).toMatchObject([closed("timed_out")]);
-      expect(bench.paramsOf(STEER)).toEqual([steer(DEFAULT_ANSWER)]);
+      expect(bench.paramsOf(STEER)).toEqual([steer(`Which one?\n${DEFAULT_ANSWER}`)]);
       bench.codex.notify(END, codexEnd("completed"));
       await settle();
       expect(events().slice(2)).toEqual([COMPLETED]);
@@ -1403,6 +1407,51 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.paramsOf(STEER)).toEqual([steer("One"), steer("Two")]);
     });
 
+    it("shows the whole text before a card that cannot hold it, and names each question by default", async () => {
+      const { bench, events } = await runnerTurn();
+      const options = Array.from({ length: 12 }, (_, index) => `choice ${index} ${"o".repeat(38)}`);
+      const questions = Array.from({ length: 7 }, (_, index) => ({ title: `Q${index}?`, options }));
+      const text = questions
+        .map(({ title }) => [title, ...options.map((option) => `- ${option}`)].join("\n"))
+        .join("\n\n");
+      expect(text.length).toBeGreaterThan(4_000);
+      const item = { type: "agentMessage", id: "ask", text, questions };
+      bench.codex.notify(DELTA, codexDelta("one", "Before."));
+      bench.codex.notify(ITEM_END, codexParams({ item }));
+      await settle();
+      expect(events()).toMatchObject([
+        { text: "Before." },
+        { kind: "text_delta", text: `\n\n${text}` },
+        { kind: "question_asked", questions: [{ question: text.slice(0, 2_000), options: [] }] },
+      ]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const titles = questions.map(({ title }) => title).join("\n");
+      expect(bench.paramsOf(STEER)).toEqual([steer(`${titles}\n${DEFAULT_ANSWER}`)]);
+    });
+
+    it.each([
+      [2_000, ["question_asked"]],
+      [2_001, ["text_delta", "question_asked"]],
+    ])("shows a question of %i characters as %j", async (length, kinds) => {
+      const { bench, events } = await runnerTurn();
+      bench.codex.notify(ITEM_END, codexQuestion("ask", "t".repeat(length), null));
+      await settle();
+      expect(events().map(({ kind }) => kind)).toEqual(kinds);
+    });
+
+    it("masks a token across the cut of a card, in the card and in the text before it", async () => {
+      const { bench, events } = await runnerTurn();
+      const token = bench.session.tokens()[0] ?? "";
+      const title = `${"a".repeat(1_995)}${token} end`;
+      bench.codex.notify(ITEM_END, codexQuestion("ask", title, null));
+      await settle();
+      expect(leaksOf(JSON.stringify(events()), [token])).toEqual([]);
+      expect(events()).toMatchObject([
+        { kind: "text_delta", text: `${"a".repeat(1_995)}<token> end` },
+        { kind: "question_asked", questions: [{ question: `${"a".repeat(1_995)}<toke` }] },
+      ]);
+    });
+
     it("gives its text and tells Codex to decide at once when the time is 0", async () => {
       const { bench, events } = await runnerTurn(0);
       bench.codex.notify(DELTA, codexDelta("one", "Before."));
@@ -1412,7 +1461,7 @@ describe("CodexDriver.runTurn", () => {
         { text: "Before." },
         { text: "\n\nWhich one?\n- red\n- blue" },
       ]);
-      expect(bench.paramsOf(STEER)).toEqual([steer(DEFAULT_ANSWER)]);
+      expect(bench.paramsOf(STEER)).toEqual([steer(`Which one?\n${DEFAULT_ANSWER}`)]);
     });
 
     it("never loses the text of a question that comes with the end of the turn", async () => {

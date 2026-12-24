@@ -5,6 +5,7 @@ import {
   CODEX_QUESTION,
   type CodexQuestion,
   type CodexQuestionItem,
+  isWholeIn,
   readQuestions,
 } from "./codex-questions.ts";
 import { oneLine } from "./one-line.ts";
@@ -318,10 +319,12 @@ export class CodexEvents {
       text = PARAGRAPH_BREAK + text;
     }
     this.#lastMessageId = messageId;
+    const questions = readQuestions(shownItem);
     return {
       kind: CODEX_QUESTION,
       item,
-      questions: readQuestions(shownItem),
+      questions,
+      isWhole: isWholeIn(shownItem, questions),
       text: toTextEvents(text),
     };
   }

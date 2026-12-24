@@ -268,6 +268,7 @@ describe("CodexEvents.receive", () => {
               ],
             },
           ],
+          isWhole: true,
           text: [{ kind: "text_delta", text: "Which one?\n- red\n- blue" }],
         },
       ]);

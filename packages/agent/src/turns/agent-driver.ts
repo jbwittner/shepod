@@ -29,8 +29,8 @@ export type DriverTurn = {
   /** Absent when no repository configures the agents: the SDK's own settings apply. */
   profile?: DriverProfile;
   /**
-   * Asks the user and waits for the reply, the end of the time or the abort of this signal. Sent at
-   * once, before any event not yet given by runTurn. Absent when the agent never asks.
+   * Asks at once, before any event not yet given, and waits for the reply, the end of the time or the
+   * abort. `deliver` gives the reply to the model before it counts as taken. Absent if never asking.
    */
   ask?: (
     questions: Question[],

@@ -20,10 +20,10 @@ afterEach(() => {
 
 describe("CodexTurnQuestions.close", () => {
   it("cancels the open question, and opens none of those that wait", async () => {
-    const { questions, reported, steered } = benchTurnQuestions();
-    questions.show(codexCard("First?"));
-    questions.show(codexCard("Second?"));
-    questions.show(codexCard("Third?"));
+    const { questions, show, reported, steered } = benchTurnQuestions();
+    show(codexCard("First?"));
+    show(codexCard("Second?"));
+    show(codexCard("Third?"));
     await questions.close();
     await settle();
     expect(reported.map((event) => event.kind)).toEqual(["question_asked", "question_closed"]);
@@ -33,10 +33,10 @@ describe("CodexTurnQuestions.close", () => {
   });
 
   it("waits for the verdict of Codex on a reply that it was given, and opens nothing after", async () => {
-    const { questions, desk, reported, holdSteers } = benchTurnQuestions();
+    const { questions, show, desk, reported, holdSteers } = benchTurnQuestions();
     const verdict = holdSteers();
-    questions.show(codexCard("First?"));
-    questions.show(codexCard("Second?"));
+    show(codexCard("First?"));
+    show(codexCard("Second?"));
     desk.answer(lastQuestionId(reported), { kind: "message", text: "One" });
     const closing = outcomeOf(questions.close().then(() => "closed"));
     await vi.advanceTimersByTimeAsync(2_999);
@@ -53,7 +53,7 @@ describe("CodexTurnQuestions.close", () => {
     spyOnLogs();
     const refused = benchTurnQuestions();
     const verdict = refused.holdSteers();
-    refused.questions.show(codexCard("First?"));
+    refused.show(codexCard("First?"));
     refused.desk.answer(lastQuestionId(refused.reported), { kind: "message", text: "One" });
     const closing = outcomeOf(refused.questions.close().then(() => "closed"));
     verdict.reject(new Error("private"));
@@ -63,7 +63,7 @@ describe("CodexTurnQuestions.close", () => {
 
     const silent = benchTurnQuestions();
     silent.holdSteers();
-    silent.questions.show(codexCard("First?"));
+    silent.show(codexCard("First?"));
     silent.desk.answer(lastQuestionId(silent.reported), { kind: "message", text: "One" });
     const ending = outcomeOf(silent.questions.close().then(() => "closed"));
     await vi.advanceTimersByTimeAsync(3_000);
@@ -72,9 +72,9 @@ describe("CodexTurnQuestions.close", () => {
   });
 
   it("does not wait for the verdict once the turn was asked to stop", async () => {
-    const { questions, desk, reported, stop, holdSteers } = benchTurnQuestions();
+    const { questions, show, desk, reported, stop, holdSteers } = benchTurnQuestions();
     holdSteers();
-    questions.show(codexCard("First?"));
+    show(codexCard("First?"));
     desk.answer(lastQuestionId(reported), { kind: "message", text: "One" });
     const closing = outcomeOf(questions.close().then(() => "closed"));
     await settle();

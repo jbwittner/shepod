@@ -10,14 +10,22 @@ import {
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
+import { oneLine } from "./one-line.ts";
+
 /** Between the choices taken for one question. */
 const CHOICE_SEPARATOR = ", ";
 
 /** Between a question and its answer. */
 const ANSWER_SEPARATOR = ": ";
 
-/** Between the answers to several questions. */
+/** Between the answers to several questions, or their titles. */
 const LINE_SEPARATOR = "\n";
+
+/** What Codex reads when nobody answers its question, after the title that names it. */
+const UNANSWERED_MESSAGE = "Nobody answered. Decide by yourself, and say what you chose.";
+
+/** Longest part of a title that names its question to Codex. */
+const NAMED_TITLE_MAX_LENGTH = 200;
 
 /** What the contract takes at once. */
 const QuestionsSchema = z.array(QuestionSchema).max(QUESTIONS_MAX);
@@ -38,6 +46,8 @@ export type CodexQuestion = {
   item: CodexQuestionItem;
   /** What a card shows, without any token. */
   questions: Question[];
+  /** False when the card holds only a part of the message: the text is then shown too. */
+  isWhole: boolean;
   /** What the conversation shows without a card: its text, without any token. */
   text: AgentEvent[];
 };
@@ -85,4 +95,21 @@ export function answerText(item: CodexQuestionItem, reply: QuestionReply): strin
     text = lines.join(LINE_SEPARATOR);
   }
   return text;
+}
+
+/** Tells whether these questions, read from this message, hold all of it: nothing was cut nor left out. */
+export function isWholeIn(item: CodexQuestionItem, questions: Question[]): boolean {
+  const hasEachQuestion =
+    questions.length === item.questions.length &&
+    questions.every(({ question, options }, index) => {
+      const original = item.questions[index];
+      return question === original?.title && options.length === (original.options ?? []).length;
+    });
+  return hasEachQuestion || questions[0]?.question === item.text;
+}
+
+/** What Codex is told when it has no answer to this message: which questions, and to decide alone. */
+export function unansweredText(item: CodexQuestionItem): string {
+  const titles = item.questions.map(({ title }) => cutText(oneLine(title), NAMED_TITLE_MAX_LENGTH));
+  return [...titles, UNANSWERED_MESSAGE].join(LINE_SEPARATOR);
 }

@@ -1689,6 +1689,8 @@ export function readQueue(queue: EventQueue): { events: AgentEvent[]; hasEnded()
 /** The questions of a turn of Codex on a real desk, whose cards wait 30 s. */
 export type TurnQuestionsBench = {
   questions: CodexTurnQuestions;
+  /** Shows a question to its end, and gives the texts shown. */
+  show(question: CodexQuestion): AgentEvent[];
   desk: QuestionDesk;
   /** What the desk reported. */
   reported: AgentEvent[];
@@ -1697,6 +1699,8 @@ export type TurnQuestionsBench = {
   /** The texts that Codex was given. */
   steered: string[];
   stop: AbortController;
+  /** Says that Codex does not run the turn any more. */
+  endTurn(): void;
   /** Makes Codex refuse the next texts, with words that no log may hold. */
   refuseSteers(): void;
   /** Lets the test say what Codex does with the next texts. */
@@ -1712,6 +1716,7 @@ export function benchTurnQuestions(
   const given: AgentEvent[] = [];
   const steered: string[] = [];
   const stop = new AbortController();
+  let isRunning = true;
   let verdict: Promise<undefined> = Promise.resolve(undefined);
   const desk = new QuestionDesk(30, (event) => {
     if (isReportRefused) {
@@ -1733,14 +1738,19 @@ export function benchTurnQuestions(
       given.push(...events);
     },
     stop: stop.signal,
+    isRunning: () => isRunning,
   });
   return {
     questions,
+    show: (question) => [...questions.show(question)],
     desk,
     reported,
     given,
     steered,
     stop,
+    endTurn: () => {
+      isRunning = false;
+    },
     refuseSteers: () => {
       verdict = Promise.reject(new Error("private words"));
       verdict.catch(() => {});
@@ -1757,5 +1767,5 @@ export function benchTurnQuestions(
 export function codexCard(title: string): CodexQuestion {
   const item = { text: title, questions: [{ title, options: ["red", "blue"] }] };
   const text: AgentEvent[] = [{ kind: "text_delta", text: title }];
-  return { kind: CODEX_QUESTION, item, questions: readQuestions(item), text };
+  return { kind: CODEX_QUESTION, item, questions: readQuestions(item), isWhole: true, text };
 }
