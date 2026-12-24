@@ -115,7 +115,7 @@ type RunningCodex = {
 
 /** A turn that waits to start. */
 type Waiter = {
-  /** How many checks of the account had ended when it came. */
+  /** How many checks of the account had ended when it came, or when it was last held. */
   endedChecks: number;
   admit: (pass: CodexPass) => void;
   refuse: (message: string) => void;
@@ -321,6 +321,9 @@ export class CodexSession {
         } else {
           isCheckWanted = true;
         }
+      } else {
+        // Held: only a check that ends once nothing else holds the turn says that it cannot start.
+        waiter.endedChecks = this.#endedChecks;
       }
     }
     if (isCheckWanted && this.#codex?.isChecking === false) {
@@ -374,11 +377,11 @@ export class CodexSession {
     if (isFree) {
       if (this.#isReplaced(codex)) {
         // No renewal meanwhile: Codex would write the tokens of the former login over the new one.
-        this.#states.report(
-          "login",
-          "info",
-          "a new ChatGPT login: codex restarts once no turn runs",
-        );
+        let message = "a new ChatGPT login: codex restarts once no turn runs";
+        if (this.#login.login === undefined) {
+          message = "the ChatGPT login is gone: codex restarts once no turn runs";
+        }
+        this.#states.report("login", "info", message);
         if (codex.turns.size === 0) {
           this.#replaceCodex(codex);
         }

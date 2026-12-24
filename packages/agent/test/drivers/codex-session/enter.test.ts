@@ -171,6 +171,29 @@ describe("CodexSession.enter", () => {
     expect(held.value).toBeDefined();
   });
 
+  it("lets a held turn enter after the restart that a failed renewal brings", async () => {
+    const renewal = Promise.withResolvers<unknown>();
+    const bench = benchSession({ lifeMs: 40 * MINUTE_MS });
+    bench.codex.answer("account/read", (params) => {
+      let result: unknown = CHATGPT_ACCOUNT;
+      if ((params as { refreshToken: boolean }).refreshToken) {
+        bench.writeLogin("renewed");
+        result = renewal.promise;
+      }
+      return result;
+    });
+    bench.session.start();
+    await vi.advanceTimersByTimeAsync(10.5 * MINUTE_MS);
+    const held = enterTurn(bench.session);
+    await settle();
+    expect(held).toEqual({});
+    renewal.reject(new Error("no network"));
+    await settle();
+    expect(bench.codex.starts).toHaveLength(2);
+    expect(held.error).toBeUndefined();
+    expect(held.value).toBeDefined();
+  });
+
   it("asks for the renewal first when the clock jumped just before", async () => {
     const bench = benchSession({ lifeMs: 600 * MINUTE_MS });
     bench.session.start();

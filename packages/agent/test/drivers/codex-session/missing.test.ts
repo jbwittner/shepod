@@ -76,12 +76,15 @@ describe("CodexSession.missing", () => {
   });
 
   it("asks for a login again when the file is deleted", async () => {
-    const { home, session } = benchSession();
+    const { home, session, lines } = benchSession();
     session.start();
     await settle();
     rmSync(join(home, ".codex", "auth.json"));
     await vi.advanceTimersByTimeAsync(LOOK_MS);
     expect(session.missing()).toEqual([NO_LOGIN]);
+    const text = lines().join("\n");
+    expect(text).toContain("the ChatGPT login is gone");
+    expect(text).not.toContain("a new ChatGPT login");
   });
 
   it("refuses another type of login", async () => {
