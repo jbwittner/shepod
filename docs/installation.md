@@ -202,7 +202,7 @@ Codex renews its login by itself, and each renewal cancels the former tokens. So
 The agent imposes its own, so that an old file or a cloned repository does not send your login elsewhere:
 
 - **`~/.codex/config.toml` belongs to Shepod,** which writes it again at each start, and before each message if it changed. One that it did not write is renamed `config.toml.before-shepod`.
-- **A command of the agent can still change it in between,** and Codex may then read it, for example to start an MCP server. The same command could read the login itself: give this agent only work that you trust it with.
+- **A command of the agent can still change it in between,** and Codex may then read it. A line added to this file can start an MCP server, or send the requests and the login of Codex to another address, until Shepod writes it again. The same command could read the login itself: give this agent only work that you trust it with.
 - **`~/.codex/.env` is renamed** `.env.before-shepod`. Set a proxy on the agent itself, in its [variables](configuration.md#variables-passed-on-to-codex).
 - **Settings of the whole machine are refused.** While `/etc/codex` holds `config.toml`, `managed_config.toml` or `requirements.toml`, the agent is not ready. So a machine whose Codex is managed cannot run a Codex agent outside a container.
 
@@ -235,7 +235,7 @@ TimeoutStopSec=90
 
 By default, systemd also sends the stop signal to Codex, which then leaves at once, even during a renewal, and may lose its login. With `mixed`, only the agent receives it, and it closes Codex at the right time.
 
-**After a crash or a `SIGKILL`** outside a container, wait about 10 seconds before you start the agent again: its Codex may live a few seconds more, and two of them on one disk may lose the login. If your unit restarts by itself (`Restart=`), add `RestartSec=10`.
+**After a crash or a `SIGKILL`** outside a container, wait about 40 seconds before you start the agent again: its Codex may live up to 30 seconds more during a renewal, and two of them on one disk may lose the login. If your unit restarts by itself (`Restart=`), add `RestartSec=40`.
 
 ### Run from sources
 
