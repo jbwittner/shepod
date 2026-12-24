@@ -11,6 +11,13 @@ import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib"
 
 import { z } from "zod";
 
+import {
+  createStartCodex,
+  type StartCodex,
+  type StartCodexOptions,
+} from "../src/drivers/codex-process.ts";
+import { codexArguments } from "../src/drivers/codex-settings.ts";
+
 /** The workspace of a login, when a check does not need another one. */
 export const ACCOUNT = "acct-made-up";
 
@@ -34,6 +41,19 @@ const TOKEN_BYTES = 12;
 const RENEWAL_PATH = "/oauth/token";
 const ACCOUNT_PATH = "/accounts/check";
 const MODEL_PATH = "/v1/responses";
+
+/** What starts an address, and one setting in the arguments of Codex: its name, then its value. */
+const ADDRESS = /\w+:\/\/[^"\s]*/g;
+const SETTING = /^([\w.]+)=(.*)$/s;
+
+/** The settings and the variables without which Codex would use a real address of its own. */
+const ADDRESS_SETTINGS = ["chatgpt_base_url", "openai_base_url"];
+const ADDRESS_VARIABLES = [
+  "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+];
 
 const STATUS_OK = 200;
 const STATUS_UNAUTHORIZED = 401;
@@ -105,9 +125,11 @@ export type FakeChatgptOptions = {
 
 /** A fake ChatGPT that runs. */
 export type FakeChatgpt = {
-  /** For createStartCodex: every address of Codex leads here, that of the login server included. */
+  /** For createLocalStartCodex: every address of Codex leads here, that of the login server included. */
   settings: Record<string, string>;
   extraEnvironment: Record<string, string>;
+  /** The path of every request received here, whatever it asks for, in order. */
+  paths: string[];
   /** Every request to the model, in order. */
   requests: ModelRequest[];
   /** Every login that was made, renewals included, in order. */
@@ -120,6 +142,38 @@ export type FakeChatgpt = {
   createLogin(lifetimeS: number, account?: string): FakeLogin;
   close(): void;
 };
+
+/**
+ * The only way for a check to start the real Codex. Throws, before any start, unless every address that
+ * Codex would get is on this machine: a real one, forced by the agent and not replaced, would be used.
+ */
+export function createLocalStartCodex(options: StartCodexOptions): StartCodex {
+  const settings = new Map<string, string>();
+  for (const argument of codexArguments(options.settings)) {
+    const [, name, value] = SETTING.exec(argument) ?? [];
+    if (name !== undefined && value !== undefined) {
+      // The last value wins, as for Codex.
+      settings.set(name, value);
+    }
+  }
+  const variables = options.extraEnvironment ?? {};
+  const needed = [
+    ...ADDRESS_SETTINGS.map((name) => ({ name, value: settings.get(name) })),
+    ...ADDRESS_VARIABLES.map((name) => ({ name, value: variables[name] })),
+  ];
+  for (const { name, value } of needed) {
+    if (value?.includes("://") !== true) {
+      throw new Error(`codex is not started: ${name} has no address`);
+    }
+  }
+  for (const [name, value] of [...settings, ...Object.entries(variables)]) {
+    const addresses = value.match(ADDRESS) ?? [];
+    if (addresses.some((address) => new URL(address).hostname !== HOST)) {
+      throw new Error(`codex is not started: ${name} leads out of this machine`);
+    }
+  }
+  return createStartCodex(options);
+}
 
 /** Writes a part of a JWT. */
 function encodePart(part: Record<string, unknown>): string {
@@ -274,6 +328,7 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
   const requests: ModelRequest[] = [];
   const logins: FakeLogin[] = [];
   const renewals: number[] = [];
+  const paths: string[] = [];
   const refusedHosts: string[] = [];
   /** The refresh tokens already used: each one is taken once, as by the real server. */
   const usedTokens = new Set<string>();
@@ -322,6 +377,7 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
   /** Answers one request. */
   async function answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = request.url ?? "";
+    paths.push(url);
     const body = await readBody(request);
     const login = findLogin(request);
     if (!url.startsWith("/")) {
@@ -371,6 +427,8 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
   return {
     settings: {
       chatgpt_base_url: JSON.stringify(`${url}/backend-api`),
+      // For the provider of OpenAI, which a check may choose in place of the fake one.
+      openai_base_url: JSON.stringify(`${url}/v1`),
       model_provider: JSON.stringify("fake"),
       [`${provider}.name`]: JSON.stringify("fake"),
       [`${provider}.base_url`]: JSON.stringify(`${url}/v1`),
@@ -387,6 +445,7 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
       ALL_PROXY: url,
       NO_PROXY: `${HOST},localhost`,
     },
+    paths,
     requests,
     logins,
     renewals,

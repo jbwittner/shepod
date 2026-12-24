@@ -202,7 +202,7 @@ Codex renews its login by itself, and each renewal cancels the former tokens. So
 The agent imposes its own, so that an old file or a cloned repository does not send your login elsewhere:
 
 - **`~/.codex/config.toml` belongs to Shepod,** which writes it again at each start, and before each message if it changed. One that it did not write is renamed `config.toml.before-shepod`.
-- **A command of the agent can still change it in between,** and Codex may then read it. A line added to this file can start an MCP server, or send the requests and the login of Codex to another address, until Shepod writes it again. The same command could read the login itself: give this agent only work that you trust it with.
+- **A command of the agent can still change it in between,** and Codex may then read it. A line added to this file can start an MCP server until Shepod writes it again. It does not redirect the requests: their address is forced. The same command could still read the login itself: give this agent only work that you trust it with.
 - **`~/.codex/.env` is renamed** `.env.before-shepod`. Set a proxy on the agent itself, in its [variables](configuration.md#variables-passed-on-to-codex).
 - **Settings of the whole machine are refused.** While `/etc/codex` holds `config.toml`, `managed_config.toml` or `requirements.toml`, the agent is not ready. So a machine whose Codex is managed cannot run a Codex agent outside a container.
 

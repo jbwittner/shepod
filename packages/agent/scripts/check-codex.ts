@@ -30,7 +30,6 @@ import {
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
-import { createStartCodex } from "../src/drivers/codex-process.ts";
 import {
   CodexBench,
   LOGIN_LIFETIME_S,
@@ -42,6 +41,7 @@ import {
   waitFor,
 } from "./codex-bench.ts";
 import {
+  createLocalStartCodex,
   type FakeChatgpt,
   type FakeLogin,
   type ModelReply,
@@ -403,7 +403,7 @@ async function findControlProblems(
   const otherHome = join(home, "control");
   mkdirSync(otherHome);
   writeLogin(otherHome, api.createLogin(LOGIN_LIFETIME_S));
-  const startCodex = createStartCodex({
+  const startCodex = createLocalStartCodex({
     environment: { PATH: process.env["PATH"], TMPDIR: join(home, TEMPORARY_FOLDER) },
     settings: api.settings,
     extraEnvironment: api.extraEnvironment,
@@ -469,6 +469,46 @@ async function checkAddedServer(home: string): Promise<string[]> {
   problems.push(
     ...(await findControlProblems(home, folder, trace, bench.api, "untrusted", addServer)),
   );
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/**
+ * An address written in the settings after Shepod wrote them, right before Codex reads them again to
+ * start a thread, then to resume it: the requests and the login still go to the forced address.
+ */
+async function checkAddedAddress(home: string): Promise<string[]> {
+  const config = join(home, ".codex", "config.toml");
+  const other = await startFakeChatgpt({ reply: () => ({ text: ["Diverted", "."] }) });
+  const line = `openai_base_url = ${other.settings["openai_base_url"] ?? ""}\n`;
+  const changedFor: string[] = [];
+  const bench = await CodexBench.start(home, {
+    // The provider of the agent: the fake one would not read this address.
+    settings: { model_provider: JSON.stringify("openai") },
+    onRequest: (method) => {
+      if (method === "thread/start" || method === "thread/resume") {
+        appendFileSync(config, line);
+        changedFor.push(method);
+      }
+    },
+  });
+  const first = bench.send("go");
+  const problems = await findEndProblems(first, AgentEventKind.completed);
+  await bench.restart();
+  problems.push(...(await findEndProblems(bench.send("go on", first), AgentEventKind.completed)));
+  if (
+    changedFor.join() !== "thread/start,thread/resume" ||
+    !readFileSync(config, "utf8").includes(line)
+  ) {
+    problems.push(`proves nothing: the address was added for ${changedFor.join()}`);
+  }
+  if (other.paths.length > 0) {
+    problems.push(`the other address was asked for ${other.paths.join(", ")}`);
+  }
+  const logins = bench.api.requests.map(({ login }) => login).join();
+  if (logins !== "1,1") {
+    problems.push(`the requests at the forced address had the logins ${logins}`);
+  }
+  problems.push(...findApiProblems(other, ""));
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
@@ -890,6 +930,7 @@ const CASES: Case[] = [
     findProblems: (home) => checkRepository(home, true),
   },
   { name: "server added to the settings while codex runs", findProblems: checkAddedServer },
+  { name: "other address in the settings while codex runs", findProblems: checkAddedAddress },
   { name: "variables of a command", findProblems: checkEnvironment },
   { name: "tokens in the events and the logs", findProblems: checkTokens },
   { name: "renewal while the model answers", findProblems: checkRenewalDuringAnswer },

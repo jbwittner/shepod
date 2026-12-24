@@ -17,15 +17,12 @@ import { DEFAULT_QUESTION_TIMEOUT_SECONDS, type QuestionTimeout } from "../src/c
 import { DiskLock } from "../src/config/disk-lock.ts";
 import { subagentFiles } from "../src/drivers/claude-subagents.ts";
 import { CodexDriver } from "../src/drivers/codex.ts";
-import {
-  type CodexProcess,
-  createStartCodex,
-  type StartCodex,
-} from "../src/drivers/codex-process.ts";
+import type { CodexProcess, StartCodex } from "../src/drivers/codex-process.ts";
 import { CodexSession } from "../src/drivers/codex-session.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import { TurnRunner } from "../src/turns/turn-runner.ts";
 import {
+  createLocalStartCodex,
   type FakeChatgpt,
   type FakeChatgptOptions,
   type FakeLogin,
@@ -74,8 +71,12 @@ export type BenchOptions = {
   lifetimeS?: number | undefined;
   /** Those of a fake ChatGPT of another process, in place of the bench's own. */
   addresses?: Pick<FakeChatgpt, "settings" | "extraEnvironment">;
+  /** TOML values by name, which win over those of the fake ChatGPT. */
+  settings?: Record<string, string>;
   /** Added to the environment of the agent. */
   environment?: Record<string, string>;
+  /** Called right before each request to Codex, once the agent has nothing more to do for it. */
+  onRequest?: (method: string) => void;
   /** Called as soon as Codex answered the start of a turn. */
   onTurnAnswered?: (turnId: string) => void;
   /** Called with each event of the turns. */
@@ -257,10 +258,14 @@ export class CodexBench {
       TMPDIR: join(this.home, TEMPORARY_FOLDER),
       ...this.#options.environment,
     };
-    const startCodex = createStartCodex({
+    const startCodex = createLocalStartCodex({
       environment,
       // The home is thus in the arguments of Codex, by which its process is found.
-      settings: { ...settings, "model_providers.fake.name": JSON.stringify(this.home) },
+      settings: {
+        ...settings,
+        "model_providers.fake.name": JSON.stringify(this.home),
+        ...this.#options.settings,
+      },
       extraEnvironment,
     });
     return new CodexSession({
@@ -281,6 +286,7 @@ export class CodexBench {
       });
       const request = client.request.bind(client);
       client.request = async (method, params, timeoutMs): Promise<unknown> => {
+        this.#options.onRequest?.(method);
         const answer = await request(method, params, timeoutMs);
         if (method === "turn/start") {
           this.#options.onTurnAnswered?.(this.turns.at(-1)?.turnId ?? "");

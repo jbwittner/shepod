@@ -9,6 +9,7 @@ const FORCED = [
   ...["-c", 'forced_login_method="chatgpt"'],
   ...["-c", 'model_provider="openai"'],
   ...["-c", 'chatgpt_base_url="https://chatgpt.com/backend-api"'],
+  ...["-c", 'openai_base_url="https://chatgpt.com/backend-api/codex"'],
   ...["-c", "notify=[]"],
   ...["-c", "agents.enabled=false"],
   ...["-c", "features.goals=false"],

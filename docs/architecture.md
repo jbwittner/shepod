@@ -91,7 +91,7 @@ flowchart LR
 - **The lock comes first:** a second agent on the same disk does not start Codex, since both would use up the same tokens.
 - **The login is renewed early,** between two turns, from 30 minutes before it expires. From 10 minutes before, it is renewed while turns run too. New turns wait for a renewal in progress, and so does a shutdown.
 - **A new login restarts Codex** once no turn runs. To [change the account](installation.md#change-its-account), stop the agent first.
-- **The settings are imposed** at each start and before each message (`codex-settings.ts`); a command of the agent can still change them in between. Every working folder is `untrusted`: a cloned repository starts no program. The driver sends its `AGENTS.md` itself.
+- **The settings are imposed** at each start and before each message (`codex-settings.ts`); the addresses of the requests are arguments, which win over the file. A command of the agent can still change the rest in between. Every working folder is `untrusted`: a cloned repository starts no program. The driver sends its `AGENTS.md` itself.
 
 The reasons: [provider design](specs/2026-12-22-agent-provider-design.md#codexs-process).
 

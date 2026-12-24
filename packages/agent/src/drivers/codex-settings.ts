@@ -43,11 +43,18 @@ const LOGIN_SETTINGS: Record<string, string> = {
   forced_login_method: '"chatgpt"',
 };
 
+/**
+ * Where Codex sends its requests to the model with a ChatGPT login, as a TOML value: its own default.
+ * Given as an argument, it wins over a line that a command adds to the configuration.
+ */
+const MODEL_ADDRESS = '"https://chatgpt.com/backend-api/codex"';
+
 /** The settings of every start of Codex, by name, as TOML values. */
 const FORCED_SETTINGS: Record<string, string> = {
   ...LOGIN_SETTINGS,
   model_provider: '"openai"',
   chatgpt_base_url: '"https://chatgpt.com/backend-api"',
+  openai_base_url: MODEL_ADDRESS,
   notify: "[]",
   "agents.enabled": "false",
   "features.goals": "false",
