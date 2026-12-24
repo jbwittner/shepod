@@ -77,16 +77,18 @@ class JwtReader {
     const isJwtLetter = JWT_LETTER.test(letter);
     const isSeparator = letter === JWT_SEPARATOR;
     const hasStart = this.#startLength === JSON_START.length;
-    const isNextOfStart = !hasStart && letter === JSON_START.charAt(this.#startLength);
-    if (this.isCertain && (isJwtLetter || (isSeparator && !this.endsWithSeparator))) {
+    const goesOnInJwt = this.isCertain && (isJwtLetter || (isSeparator && !this.endsWithSeparator));
+    const goesOnInPart = !this.isCertain && hasStart && isJwtLetter;
+    const endsPart = !this.isCertain && hasStart && isSeparator;
+    const goesOnInStart =
+      !this.isCertain && !hasStart && letter === JSON_START.charAt(this.#startLength);
+    if (goesOnInJwt || goesOnInPart) {
       this.length += 1;
-    } else if (!this.isCertain && hasStart && isJwtLetter) {
-      this.length += 1;
-    } else if (!this.isCertain && hasStart && isSeparator) {
+    } else if (endsPart) {
       this.length += 1;
       this.#startLength = 0;
       this.#isSecondPart = true;
-    } else if (!this.isCertain && isNextOfStart) {
+    } else if (goesOnInStart) {
       this.length += 1;
       this.#startLength += 1;
     } else {
