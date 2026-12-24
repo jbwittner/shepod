@@ -111,6 +111,18 @@ describe("CodexSession.settled", () => {
     expect(held).toEqual({});
   });
 
+  it("asks nothing for a login made during the first check of a start", async () => {
+    const bench = benchSession({
+      lifeMs: 4 * MINUTE_MS,
+      answers: { "account/read": () => new Promise(() => {}) },
+    });
+    bench.session.start();
+    await settle();
+    bench.writeLogin("second", 2 * MINUTE_MS);
+    expect(await outcomeAfterSettle(bench)).toHaveProperty("value");
+    expect(bench.renewalCount()).toBe(0);
+  });
+
   it("does not renew again a token that was just renewed, however short", async () => {
     const bench = benchSession({ lifeMs: 4 * MINUTE_MS });
     bench.codex.answer("account/read", (params) => {

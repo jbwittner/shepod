@@ -66,6 +66,24 @@ describe("CodexSession.models", () => {
     expect(codex.requests).toHaveLength(length);
   });
 
+  it("does not ask a Codex whose login is replaced", async () => {
+    const { session, codex, writeLogin } = benchSession({
+      answers: {
+        "model/list": () => {
+          throw new Error("no network");
+        },
+      },
+    });
+    session.start();
+    await settle();
+    enterTurn(session);
+    writeLogin("second");
+    const { length } = codex.requests;
+    await vi.advanceTimersByTimeAsync(5 * LOOK_MS);
+    expect(codex.starts).toHaveLength(1);
+    expect(codex.requests).toHaveLength(length);
+  });
+
   it("reads the list again after each confirmed account, and keeps the last one", async () => {
     const { session, codex, writeLogin } = benchSession({
       answers: { "model/list": () => page("gpt-6.3") },

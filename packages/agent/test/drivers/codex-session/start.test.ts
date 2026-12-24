@@ -368,6 +368,51 @@ describe("CodexSession.start", () => {
       },
     );
 
+    it.each([
+      { workspace: undefined, starts: 1 },
+      { workspace: "another-workspace", starts: 2 },
+    ])(
+      "renews nothing for a login of workspace $workspace that a refused first check hides",
+      async ({ workspace, starts }) => {
+        const bench = benchSession({ lifeMs: MINUTE_MS });
+        bench.codex.answer("account/read", () => {
+          bench.codex.answer("account/read", () => CHATGPT_ACCOUNT);
+          // Short too: its own expiry must not bring the renewal back.
+          bench.writeLogin("second", 20 * MINUTE_MS, workspace);
+          throw new Error("refused");
+        });
+        bench.session.start();
+        await settle();
+        const [first] = bench.codex.starts;
+        expect(first?.requests.map(({ params }) => params)).toEqual([{ refreshToken: false }]);
+        await vi.advanceTimersByTimeAsync(LOOK_MS);
+        expect(bench.codex.starts).toHaveLength(starts);
+      },
+    );
+
+    it("does not restart in a loop with a clock ahead and no workspace, and lets turns enter", async () => {
+      const bench = benchSession({ hasNoLogin: true });
+      bench.writeLogin("first", -56 * MINUTE_MS, null);
+      bench.codex.answer("initialize", () => {
+        const { length } = bench.codex.starts;
+        // Bounded, so that a loop ends the test instead of hanging it.
+        if (length < 50) {
+          bench.writeLogin(`renewed ${String(length)}`, -55 * MINUTE_MS, null);
+        }
+        return {};
+      });
+      bench.session.start();
+      const turn = enterTurn(bench.session);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(bench.codex.starts).toHaveLength(2);
+      expect(turn.value).toBeDefined();
+      turn.value?.leave();
+      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+      expect(bench.codex.starts.length).toBeGreaterThan(2);
+      expect(bench.codex.starts.length).toBeLessThanOrEqual(12);
+      expect(bench.renewalCount()).toBe(0);
+    });
+
     it("restarts too when the token was already expired at the start", async () => {
       const bench = benchSession({ lifeMs: -MINUTE_MS });
       bench.codex.answer("account/read", (params) => {

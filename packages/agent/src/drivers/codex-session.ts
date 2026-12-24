@@ -28,6 +28,9 @@ const RENEWAL_TIMEOUT_MS = 50_000;
 /** The least time between two renewals. */
 const RENEWAL_RETRY_MS = 600_000;
 
+/** The least time between two restarts for a login that names no workspace: Codex may have made it. */
+const DOUBTFUL_RESTART_MS = 30_000;
+
 /** Time left to the access token from which it is renewed, when no turn runs. */
 const RENEW_WHEN_IDLE_MS = 30 * MINUTE_MS;
 
@@ -99,7 +102,7 @@ type RunningCodex = {
   process: CodexProcess;
   /** The login that it uses. */
   held: CodexLogin | undefined;
-  /** True until its first answer when it may have renewed its login by itself as it started. */
+  /** True until its next answer when it may have renewed its login: at its start, or when asked. */
   mayHaveRenewed: boolean;
   /** Undefined while it is not known, after an error for example. */
   account: CodexAccountValue | undefined;
@@ -158,6 +161,8 @@ export class CodexSession {
   #endedChecks = 0;
   /** When the last renewal was tried, and whether it gave a new login. */
   #lastRenewal: { at: number; hasSucceeded: boolean } | undefined;
+  /** When Codex last restarted for a login that names no workspace. */
+  #lastDoubtfulRestartAt: number | undefined;
   readonly #failures = new StartFailures();
   #hasMachineSettings = false;
   readonly #states = new StateLog();
@@ -387,6 +392,8 @@ export class CodexSession {
     const isFree =
       this.#phase === Phase.running && codex !== undefined && codex.renewal === undefined;
     if (isFree) {
+      // Now: no request may leave for a login that was just replaced.
+      this.#login.read();
       if (this.#isReplaced(codex)) {
         // No renewal meanwhile: Codex would write the tokens of the former login over the new one.
         let message = "a new ChatGPT login: codex restarts once no turn runs";
@@ -507,6 +514,9 @@ export class CodexSession {
 
   /** Closes this Codex, which no turn uses, then starts another one. */
   #replaceCodex(codex: RunningCodex): void {
+    if (this.#isLoginDoubtful()) {
+      this.#lastDoubtfulRestartAt = Date.now();
+    }
     this.#phase = Phase.stopping;
     this.#codex = undefined;
     this.#states.forget("account");
@@ -525,17 +535,31 @@ export class CodexSession {
     if (codex?.account === undefined && codex?.isChecking === false) {
       codex.isCheckWanted = true;
     }
+    this.#update();
     if (codex?.areModelsWanted === true) {
       void this.#listModels(codex);
     }
-    this.#update();
   }
 
-  /** Tells whether the login of the disk is another one than Codex uses. */
+  /** Tells whether Codex uses exactly the login of the disk. */
+  #holdsLogin(codex: RunningCodex): boolean {
+    return isSameLogin(this.#login.login, codex.held);
+  }
+
+  /** Tells whether the login of the disk names no workspace: it may be Codex's own or a new one. */
+  #isLoginDoubtful(): boolean {
+    const { login } = this.#login;
+    return login !== undefined && login.workspace === undefined;
+  }
+
+  /** Tells whether Codex must restart to use the login of the disk. */
   #isReplaced(codex: RunningCodex): boolean {
     // Its first answer tells whether the change is its own.
-    const isUndecided = codex.mayHaveRenewed && this.#login.login !== undefined;
-    return !isUndecided && !isSameLogin(this.#login.login, codex.held);
+    const isUndecided = codex.mayHaveRenewed && isSameWorkspace(this.#login.login, codex.held);
+    // Codex may renew at each start, when the clock is ahead: turns must run between two restarts.
+    const isTooSoon =
+      this.#isLoginDoubtful() && isRecent(this.#lastDoubtfulRestartAt, DOUBTFUL_RESTART_MS);
+    return !this.#holdsLogin(codex) && !isUndecided && !isTooSoon;
   }
 
   /** Takes the login of the disk for the one that Codex uses, after a renewal that it made. */
@@ -568,7 +592,7 @@ export class CodexSession {
   #renew(codex: RunningCodex): void {
     // Now: a login made just before would be lost under the tokens of the former one.
     this.#login.read();
-    if (this.#isReplaced(codex)) {
+    if (!this.#holdsLogin(codex)) {
       this.#advance();
     } else {
       this.#lastRenewal = { at: Date.now(), hasSucceeded: false };
@@ -597,14 +621,12 @@ export class CodexSession {
     this.#login.read();
     const hasChanged = this.#login.changeCount > 0;
     if (account !== undefined) {
+      codex.mayHaveRenewed = true;
       this.#receiveAccount(codex, account);
     }
     // From now on, a change that nobody explains is a new login.
     codex.mayHaveRenewed = false;
-    if (account === CodexAccount.confirmed) {
-      this.#adoptLogin(codex);
-    }
-    const hasSucceeded = hasChanged && !this.#isReplaced(codex);
+    const hasSucceeded = hasChanged && this.#holdsLogin(codex);
     this.#lastRenewal = { at: Date.now(), hasSucceeded };
     if (hasSucceeded) {
       log("info", "the ChatGPT login was renewed");
@@ -670,7 +692,9 @@ export class CodexSession {
 
   /** Reads the models of the account; a failure keeps the last list. Never rejects. */
   async #listModels(codex: RunningCodex): Promise<void> {
-    if (!codex.isListingModels) {
+    this.#login.read();
+    const canAsk = this.#codex === codex && this.#holdsLogin(codex) && !codex.isListingModels;
+    if (canAsk) {
       codex.isListingModels = true;
       try {
         const list = await listModels(codex.process.client);
@@ -694,13 +718,12 @@ export class CodexSession {
   /** Tells whether a renewal may be asked: none is in progress, and Codex holds the login of the disk. */
   #canRenew(codex: RunningCodex): boolean {
     const mayWork = codex.account === undefined || codex.account === CodexAccount.confirmed;
-    return codex.renewal === undefined && mayWork && !this.#isReplaced(codex);
+    return codex.renewal === undefined && mayWork && this.#holdsLogin(codex);
   }
 
-  /** Tells whether the last renewal is too recent for another one; not when the clock went back. */
+  /** Tells whether the last renewal is too recent for another one. */
   #isRenewalRecent(): boolean {
-    const elapsedMs = Date.now() - (this.#lastRenewal?.at ?? Number.NEGATIVE_INFINITY);
-    return elapsedMs >= 0 && elapsedMs < RENEWAL_RETRY_MS;
+    return isRecent(this.#lastRenewal?.at, RENEWAL_RETRY_MS);
   }
 
   /** Tells whether to renew now: early when no turn runs, later whatever runs. */
@@ -708,6 +731,12 @@ export class CodexSession {
     const marginMs = codex.turns.size === 0 ? RENEW_WHEN_IDLE_MS : RENEW_ANYWAY_MS;
     return this.#canRenew(codex) && this.#login.timeLeft() <= marginMs && !this.#isRenewalRecent();
   }
+}
+
+/** Tells whether this happened less than this time ago; not when the clock went back since. */
+function isRecent(at: number | undefined, durationMs: number): boolean {
+  const elapsedMs = Date.now() - (at ?? Number.NEGATIVE_INFINITY);
+  return elapsedMs >= 0 && elapsedMs < durationMs;
 }
 
 /** Waits for this promise, but not longer than this delay; leaves no timer behind. */
