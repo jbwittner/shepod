@@ -1,4 +1,11 @@
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -77,6 +84,21 @@ describe("StartCodex", () => {
     await expect(startCodex(home)).rejects.toThrow("not today");
     const config = readFileSync(join(home, ".codex", "config.toml"), "utf8");
     expect(config).toContain("# Written by Shepod at each start.");
+  });
+
+  it("does not start Codex when its .env cannot be set aside", async () => {
+    spyOnLogs();
+    const home = temporaryHome();
+    const folder = join(home, ".codex");
+    mkdirSync(folder);
+    writeFileSync(join(folder, ".env"), "A=1\n");
+    chmodSync(folder, 0o500);
+    const startCodex = createStartCodex({
+      environment: process.env,
+      program: writeCodexProgram({ initialize: "ends" }),
+    });
+    // The program would have it reject with "codex ended during initialize".
+    await expect(startCodex(home)).rejects.toThrow(/EACCES.*rename .*\/\.env'/);
   });
 
   it("rejects when Codex ends before it is initialized", async () => {

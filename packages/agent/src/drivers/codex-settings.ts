@@ -1,6 +1,8 @@
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { log } from "@jbwittner/shepod-common";
+
 /** Codex's folder in the agent's home: its login, its configuration and its sessions. */
 const CODEX_FOLDER = ".codex";
 
@@ -16,11 +18,17 @@ const CONFIG_FILE = "config.toml";
 /** Where the new configuration is written, before it takes the place of the former one. */
 const NEW_CONFIG_FILE = "config.toml.shepod-new";
 
-/** The name given to a configuration that Shepod did not write; a number follows when it is taken. */
-const FORMER_CONFIG_FILE = "config.toml.before-shepod";
+/**
+ * Variables that Codex reads when it starts, and prefers to those of its process: a proxy, for example.
+ * Shepod never writes this file. Codex 0.179.0 reads no other one, in its home or its working folder.
+ */
+const VARIABLES_FILE = ".env";
 
-/** The number of the second configuration kept; the first one has none. */
-const SECOND_FORMER_CONFIG = 2;
+/** Added to the name of a file that Shepod sets aside; a number follows when that name is taken. */
+const FORMER_SUFFIX = ".before-shepod";
+
+/** The number of the second file kept under the same name; the first one has none. */
+const SECOND_FORMER_FILE = 2;
 
 /** First line of the configuration that Shepod writes, by which it knows its own file. */
 const CONFIG_HEADER = "# Written by Shepod at each start.";
@@ -85,26 +93,35 @@ export function codexArguments(settings: Record<string, string> = {}): string[] 
 }
 
 /**
- * Makes Codex's configuration file hold the settings of the login and nothing else. A file that
- * Shepod did not write is renamed, never lost. Throws when the disk refuses it.
+ * Leaves in Codex's folder no setting but those of the login. A configuration that Shepod did not
+ * write and any `.env` are renamed, never lost. Throws when the disk refuses it.
  */
 export function writeCodexConfig(home: string): void {
   const folder = join(home, CODEX_FOLDER);
   const file = join(folder, CONFIG_FILE);
   const newFile = join(folder, NEW_CONFIG_FILE);
   mkdirSync(folder, { recursive: true, mode: CODEX_FOLDER_MODE });
+  if (isPresent(join(folder, VARIABLES_FILE))) {
+    setAside(folder, VARIABLES_FILE);
+  }
   if (isPresent(file) && !isWrittenByShepod(file)) {
-    let formerFile = join(folder, FORMER_CONFIG_FILE);
-    for (let number = SECOND_FORMER_CONFIG; isPresent(formerFile); number += 1) {
-      formerFile = join(folder, `${FORMER_CONFIG_FILE}.${number}`);
-    }
-    renameSync(file, formerFile);
+    setAside(folder, CONFIG_FILE);
   }
   const settings = Object.entries(LOGIN_SETTINGS).map(([name, value]) => `${name} = ${value}\n`);
   // Written apart, then renamed: Codex never reads half of it, and no link is followed.
   rmSync(newFile, { recursive: true, force: true });
   writeFileSync(newFile, `${CONFIG_HEADER}\n${settings.join("")}`, { mode: CONFIG_FILE_MODE });
   renameSync(newFile, file);
+}
+
+/** Renames this file of Codex's folder, or the link itself, to a name that nothing has yet. */
+function setAside(folder: string, name: string): void {
+  let formerName = `${name}${FORMER_SUFFIX}`;
+  for (let number = SECOND_FORMER_FILE; isPresent(join(folder, formerName)); number += 1) {
+    formerName = `${name}${FORMER_SUFFIX}.${number}`;
+  }
+  renameSync(join(folder, name), join(folder, formerName));
+  log("warn", "a file of the codex folder was set aside", { file: name, renamedTo: formerName });
 }
 
 /** Tells whether something has this name, even a link that leads nowhere. */
