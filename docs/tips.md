@@ -42,7 +42,7 @@ The commands name the service `agent-codex`: replace it with yours.
 | "ChatGPT login in place of the API key: …"                  | the same: an API key would be billed by usage                                                                                             |
 | "disk already in use by another instance of this agent"     | stop the other one, or give each agent [its own disk](installation.md#its-login-lives-on-its-disk). This one takes over within 10 seconds |
 | "~/.shepod cannot be used, see the logs"                    | read the `reason` of `the disk was not locked`: often a full disk, or a volume that the user of the agent (`node`, 1000) cannot write     |
-| "codex does not start: see the logs of this agent"          | read the `reason` of `codex did not start`: often `~/.codex` that cannot be written. The agent tries again by itself                      |
+| "codex does not start: see the logs of this agent"          | read the `reason` of `codex did not start: tried again`: often `~/.codex` that cannot be written. The agent tries again by itself         |
 | "Codex settings of this machine to remove: /etc/codex"      | [remove them](installation.md#the-settings-of-codex), or run the agent in a container                                                     |
 | "The settings of Codex could not be written in ~/.codex. …" | free some space, or give the folder back to the user of the agent, then send the message again                                            |
 | "The ChatGPT login changed: Codex waits for the turns …"    | let the turns in progress end, answer their questions or stop them: Codex then restarts with the login of the disk                        |
