@@ -91,7 +91,7 @@ Its question does not stop the turn. **During the wait, Codex keeps its own beha
 
 1. **Done:** the check of `canUseTool` with a fake API, kept as a script, `check:questions`.
 2. **Done:** the contract, the variable, the core, the front end and the Claude driver. The whole path ran with the real Claude Code and a fake API; that a real model says what it chose was not checked.
-3. **Done:** Codex, with its driver: the event, the answer and the end of the wait, with `turn/steer`. The whole path ran with the real Codex and a fake ChatGPT; no real model was asked.
+3. **Done:** Codex, with its driver: the event, the answer and the end of the wait, with `turn/steer`. The whole path ran with the real Codex and a fake ChatGPT, then one question was asked and answered with a real model.
 
 ## Left to the builder
 
