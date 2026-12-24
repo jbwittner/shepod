@@ -176,6 +176,8 @@ docker compose run --rm --entrypoint codex agent-codex login --device-auth
 docker compose up -d agent-codex
 ```
 
+Replace `agent-codex` with the service of your agent, such as `agent-demo`.
+
 - **Why stop it:** while the agent runs, Codex may be renewing the former login, and could write it over the new one.
 - **Not needed** for the first login, nor for a new one after an expired session: there is nothing left to renew.
 - **Finish what you start:** Codex deletes the former login as soon as a new one begins. Cancelled, it leaves the agent without any.
@@ -197,9 +199,10 @@ Codex renews its login by itself, and each renewal cancels the former tokens. So
 
 ### The settings of Codex
 
-The agent imposes its own, so that nothing on its disk sends your login elsewhere:
+The agent imposes its own, so that an old file or a cloned repository does not send your login elsewhere:
 
-- **`~/.codex/config.toml` belongs to Shepod,** which writes it at each start. One that it did not write is renamed `config.toml.before-shepod`.
+- **`~/.codex/config.toml` belongs to Shepod,** which writes it again at each start, and before each message if it changed. One that it did not write is renamed `config.toml.before-shepod`.
+- **A command of the agent can still change it in between,** and Codex may then read it, for example to start an MCP server. The same command could read the login itself: give this agent only work that you trust it with.
 - **`~/.codex/.env` is renamed** `.env.before-shepod`. Set a proxy on the agent itself, in its [variables](configuration.md#variables-passed-on-to-codex).
 - **Settings of the whole machine are refused.** While `/etc/codex` holds `config.toml`, `managed_config.toml` or `requirements.toml`, the agent is not ready. So a machine whose Codex is managed cannot run a Codex agent outside a container.
 
@@ -231,6 +234,8 @@ TimeoutStopSec=90
 ```
 
 By default, systemd also sends the stop signal to Codex, which then leaves at once, even during a renewal, and may lose its login. With `mixed`, only the agent receives it, and it closes Codex at the right time.
+
+**After a crash or a `SIGKILL`** outside a container, wait about 10 seconds before you start the agent again: its Codex may live a few seconds more, and two of them on one disk may lose the login. If your unit restarts by itself (`Restart=`), add `RestartSec=10`.
 
 ### Run from sources
 

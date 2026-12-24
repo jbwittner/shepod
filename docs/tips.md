@@ -32,6 +32,22 @@ The agent's status gives the last reason the core refused it. From sources, with
 curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
 ```
 
+## A Codex agent does not answer
+
+The commands name the service `agent-codex`: replace it with yours.
+
+| You see                                                     | Do this                                                                                                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| "ChatGPT login: run …", or "new ChatGPT login, …"           | [log in](installation.md#a-codex-agent): `docker compose exec agent-codex codex login --device-auth`. No restart is needed                |
+| "ChatGPT login in place of the API key: …"                  | the same: an API key would be billed by usage                                                                                             |
+| "disk already in use by another instance of this agent"     | stop the other one, or give each agent [its own disk](installation.md#its-login-lives-on-its-disk). This one takes over within 10 seconds |
+| "~/.shepod cannot be used, see the logs"                    | read the `reason` of `the disk was not locked`: often a full disk, or a volume that the user of the agent (`node`, 1000) cannot write     |
+| "codex does not start: see the logs of this agent"          | read the `reason` of `codex did not start`: often `~/.codex` that cannot be written. The agent tries again by itself                      |
+| "Codex settings of this machine to remove: /etc/codex"      | [remove them](installation.md#the-settings-of-codex), or run the agent in a container                                                     |
+| "The settings of Codex could not be written in ~/.codex. …" | free some space, or give the folder back to the user of the agent, then send the message again                                            |
+| "The ChatGPT login changed: Codex waits for the turns …"    | let the turns in progress end, answer their questions or stop them: Codex then restarts with the login of the disk                        |
+| "The former turn of this conversation has not ended yet. …" | try again in a moment. If it lasts, `docker compose restart agent-codex`, which ends the turns in progress                                |
+
 ## The core does not start
 
 | You see                                         | Do this                                                                     |

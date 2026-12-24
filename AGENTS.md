@@ -100,10 +100,11 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `CodexSession` alone owns the Codex process, its login and its renewal, and **alone says whether a turn may start**: never add another check elsewhere;
   - it starts Codex only once it holds `DiskLock` (`~/.shepod/agent.lock`), whose path never goes through a link: two Codex on one disk would lose the login;
   - never stop Codex during a renewal, which would lose the login. This is why the shutdown (`endTurns`, then `CodexSession.close`) may take up to 75 seconds;
-  - `codex-settings.ts` imposes the settings, and every working folder is `untrusted`: no variable, file or repository may change where the requests or the tokens go;
+  - `codex-settings.ts` imposes the settings, and every working folder is `untrusted`: no variable of the agent nor repository may change where the requests or the tokens go;
+  - Codex reads `~/.codex/config.toml` at its start, and again at each start or resumption of a thread. Shepod therefore writes it again before each of them (`CodexPass.restoreSettings`), with no `await` before the request. A command of the agent can still change it in between: never promise that it cannot;
   - no token, claim or login file goes to a log, an event or an error. No test or script starts Codex with the real `HOME`, nor holds a made-up token as such;
   - a setting of a profile that Codex cannot apply yet is refused, never ignored;
-  - after a change of the version of `@openai/codex` or of a `codex-*.ts` file, run `pnpm --filter @jbwittner/shepod-agent check:codex`, which runs the real Codex with a fake ChatGPT, without a login.
+  - after a change of the version of `@openai/codex`, of a `codex*.ts` file, `event-queue.ts`, `token-redactor.ts` or `question-desk.ts`, run `pnpm --filter @jbwittner/shepod-agent check:codex`, which runs the real Codex with a fake ChatGPT, without a login. A new version also goes in [docs/installation.md](docs/installation.md#installed-with-npm).
 - **Any driver may fail in any way:** the `TurnRunner` gives the single final event. It bounds the driver's time only after a stop or a final event: a turn itself has no time limit.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**
