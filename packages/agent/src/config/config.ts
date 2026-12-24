@@ -21,7 +21,10 @@ export const AgentEnv = {
 } as const;
 
 /** The providers whose driver this agent has: the only ones that SHEPOD_PROVIDER may name. */
-export const AVAILABLE_PROVIDERS: AgentProviderValue[] = [AgentProvider.claudeCode];
+export const AVAILABLE_PROVIDERS: AgentProviderValue[] = [
+  AgentProvider.claudeCode,
+  AgentProvider.codex,
+];
 
 /** Address of the core's WebSocket when SHEPOD_CORE_URL is not set: a core on the same machine. */
 export const DEFAULT_CORE_URL = "ws://localhost:8081";
@@ -67,7 +70,7 @@ export type AgentConfig = {
   provider: AgentProviderValue | undefined;
   /** The model of the turns that name none; undefined when the variable is missing or wrong. */
   model: string | undefined;
-  /** The folder where Codex keeps its login; undefined when it is ~/.codex, its default one. */
+  /** The folder that CODEX_HOME gives to Codex; undefined when it is ~/.codex, its default one. */
   codexHome: string | undefined;
 };
 

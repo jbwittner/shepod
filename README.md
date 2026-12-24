@@ -20,7 +20,7 @@ A coding agent on your laptop is great, until you want several of them, all the 
 | Every agent sees the same tokens                                     | **Each agent only holds its own secrets**                            |
 | Prompts and skills copied from machine to machine                    | Roles and skills **versioned in Git**, applied from the next message |
 
-It uses your own Claude subscription, and your conversations are stored in your own Postgres.
+It uses your own Claude or ChatGPT subscription, and your conversations are stored in your own Postgres.
 
 ## How it works
 
@@ -37,8 +37,8 @@ flowchart LR
     a2 --> claude
 ```
 
-- The **core** serves the web screen and keeps the conversations. It never holds a Claude token.
-- An **agent** is a container that runs Claude Code, with its own default model. It connects to the core by itself.
+- The **core** serves the web screen and keeps the conversations. It never holds a Claude token nor a ChatGPT login.
+- An **agent** is a container that runs Claude Code or Codex, with its own default model. It connects to the core by itself.
 - A **Git repository** says who each agent is. It is optional.
 
 ![Starting a conversation: choose an agent, describe the task](docs/images/interface/new-conversation.png)
@@ -107,12 +107,12 @@ The "Configuration" page shows what each agent receives:
 
 Shepod is young, and has no released version yet. One installation serves one person.
 
-| Works today                                       | Planned                                     |
-| ------------------------------------------------- | ------------------------------------------- |
-| Conversations with Claude, streamed, in parallel  | Codex agents                                |
-| Roles, skills, sub-agents and limits from Git     | GitHub access: branches and pull requests   |
-| Docker Compose; your own image based on the agent | Projects, whose tasks go to the right agent |
-|                                                   | Kubernetes manifests                        |
+| Works today                                                                   | Planned                                     |
+| ----------------------------------------------------------------------------- | ------------------------------------------- |
+| Conversations with Claude, streamed, in parallel                              | GitHub access: branches and pull requests   |
+| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account | Roles, skills and sub-agents for Codex      |
+| Roles, skills, sub-agents and limits from Git, for Claude                     | Projects, whose tasks go to the right agent |
+| Docker Compose; your own image based on the agent                             | Kubernetes manifests                        |
 
 ## Documentation
 

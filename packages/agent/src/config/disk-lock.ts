@@ -1,10 +1,10 @@
-import { accessSync, constants, mkdirSync } from "node:fs";
+import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { log } from "@jbwittner/shepod-common";
 
-import { SHEPOD_FOLDER } from "../profile/profile-folder.ts";
+import { ensureShepodFolder } from "../profile/profile-folder.ts";
 
 /** The SQLite file of Shepod's folder that carries the lock. It is never deleted nor opened otherwise. */
 const LOCK_FILE = "agent.lock";
@@ -23,7 +23,7 @@ const PRIMARY_RESULT_CODE = 0xff;
 
 /** The lock of an agent's disk, which one holder at a time has; the system frees it when its process dies. */
 export class DiskLock {
-  readonly #folder: string;
+  readonly #home: string;
 
   /** The open lock file, only while this object holds the lock. */
   #database: DatabaseSync | undefined;
@@ -32,7 +32,7 @@ export class DiskLock {
   #loggedReason: string | undefined;
 
   constructor(home: string) {
-    this.#folder = join(home, SHEPOD_FOLDER);
+    this.#home = home;
   }
 
   /** Takes the lock without waiting; false when another has it, or when the disk fails, which is logged. */
@@ -40,8 +40,8 @@ export class DiskLock {
     if (this.#database === undefined) {
       let database: DatabaseSync | undefined;
       try {
-        mkdirSync(this.#folder, { recursive: true });
-        const path = join(this.#folder, LOCK_FILE);
+        // Never through a link: the profile would replace it by a folder without the lock.
+        const path = join(ensureShepodFolder(this.#home), LOCK_FILE);
         database = new DatabaseSync(path, { timeout: NO_WAIT_MS });
         // SQLite opens a read-only file anyway, then gives this "lock" to everyone who asks.
         accessSync(path, constants.W_OK);

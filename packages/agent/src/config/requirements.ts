@@ -1,6 +1,10 @@
 import { accessSync, constants } from "node:fs";
 
-import { QUESTION_TIMEOUT_MAX_SECONDS } from "@jbwittner/shepod-common";
+import {
+  AgentProvider,
+  type AgentProviderValue,
+  QUESTION_TIMEOUT_MAX_SECONDS,
+} from "@jbwittner/shepod-common";
 
 import {
   type AgentConfig,
@@ -10,7 +14,7 @@ import {
   NO_TIME_LIMIT,
   QUESTION_TIMEOUT_MIN_SECONDS,
 } from "./config.ts";
-import { listForeignCredentials } from "./credentials.ts";
+import { CODEX_FOLDER, listForeignCredentials } from "./credentials.ts";
 import { AgentSecretEnv, type AgentSecrets } from "./secrets.ts";
 
 /** The values accepted for the time of a question, for the user to correct a wrong one. */
@@ -19,17 +23,21 @@ const QUESTION_TIMEOUT_RULE = `${QUESTION_TIMEOUT_MIN_SECONDS} to ${QUESTION_TIM
 /** The values accepted for the provider. */
 const PROVIDER_RULE = `must be ${AVAILABLE_PROVIDERS.join(" or ")}`;
 
-/** The values accepted for the default model. */
-const MODEL_RULE = "a full name, such as claude-opus-5-6";
+/** A model of each provider, by its full name, to show what the default model may be. */
+const MODEL_EXAMPLES: Record<AgentProviderValue, string> = {
+  [AgentProvider.claudeCode]: "claude-opus-5-6",
+  [AgentProvider.codex]: "gpt-6.3-astra",
+};
 
 /**
  * Lists what this agent misses to work, or must remove, for /readyz and /status; empty when ready.
- * The disk is checked on each call: a volume mounted or a login deleted after startup is picked up.
+ * The disk is checked on each call; driverMissing is what the driver itself found, such as its login.
  */
 export function listMissingRequirements(
   config: Pick<AgentConfig, "provider" | "model" | "questionTimeout" | "codexHome">,
   secrets: AgentSecrets,
   home: string,
+  driverMissing: string[],
 ): string[] {
   const { provider, model, questionTimeout, codexHome } = config;
   const missing: string[] = [];
@@ -44,17 +52,28 @@ export function listMissingRequirements(
     missing.push(`variable ${AgentEnv.provider}: ${PROVIDER_RULE}`);
   }
   if (model === undefined) {
-    missing.push(`variable ${AgentEnv.model}: ${MODEL_RULE}`);
+    const example = MODEL_EXAMPLES[provider ?? AgentProvider.claudeCode];
+    missing.push(`variable ${AgentEnv.model}: a full name, such as ${example}`);
   }
 
   // Without a provider, nobody knows which credential is the right one.
   if (provider !== undefined) {
     // Without this one, Claude refuses every turn.
-    if (secrets.claudeToken === undefined) {
+    const lacksClaudeToken =
+      provider === AgentProvider.claudeCode && secrets.claudeToken === undefined;
+    if (lacksClaudeToken) {
       missing.push(`variable ${AgentSecretEnv.claudeToken}`);
     }
     missing.push(...listForeignCredentials(provider, secrets, home, codexHome));
+    // "codex login" would follow it, and the agent would not.
+    const divertsLogin = provider === AgentProvider.codex && codexHome !== undefined;
+    if (divertsLogin) {
+      missing.push(
+        `variable ${AgentEnv.codexHome} to remove: the login must stay in ~/${CODEX_FOLDER}`,
+      );
+    }
   }
+  missing.push(...driverMissing);
 
   if (questionTimeout === undefined) {
     missing.push(`variable ${AgentEnv.questionTimeout}: ${QUESTION_TIMEOUT_RULE}`);

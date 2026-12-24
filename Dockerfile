@@ -49,7 +49,8 @@ CMD ["node", "dist/main.js"]
 
 # ---------- Agent base image ----------
 # Contract, stable across minor versions: user node (uid 1000), HOME=/home/node as the agent's disk,
-# secrets in environment variables, port 8082, entry point shepod-agent, git and sudo installed.
+# secrets in environment variables, port 8082, entry point shepod-agent, git and sudo installed, and
+# the codex command, only to log in: the Codex of the agent itself, so that both have one version.
 # To extend it: FROM this image, USER root, install your tools, then USER 1000:1000 (numeric, so that
 # Kubernetes' runAsNonRoot can check it).
 FROM ${NODE_IMAGE} AS agent
@@ -61,7 +62,8 @@ RUN apt-get update \
 COPY --from=build /out/agent /opt/shepod-agent
 COPY LICENSE /opt/shepod-agent/
 RUN chmod +x /opt/shepod-agent/dist/main.js \
- && ln -s /opt/shepod-agent/dist/main.js /usr/local/bin/shepod-agent
+ && ln -s /opt/shepod-agent/dist/main.js /usr/local/bin/shepod-agent \
+ && ln -s /opt/shepod-agent/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
 ENV NODE_ENV=production \
     HOME=/home/node
 USER 1000:1000

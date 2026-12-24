@@ -5,7 +5,8 @@
 # Docker Compose reads .env next to compose.yaml and passes these values to the containers as environment variables.
 # Existing values are kept, so running the script again changes nothing. A secret still in the secrets/ folder of an
 # older version is taken from there, so that Postgres keeps the password its volume was created with.
-# The Claude token cannot be generated: while .env does not hold it, the script says how to get it.
+# The Claude token cannot be generated: while .env does not hold it, the script says how to get it. With
+# SHEPOD_PROVIDER=codex in .env, there is none to give: it says how to log in instead.
 set -eu
 cd "$(dirname "$0")"
 [ "$#" -gt 0 ] || { echo "usage: $0 <agent>..." >&2; exit 1; }
@@ -40,8 +41,12 @@ for agent in "$@"; do
   add "$variable" "secrets/core_token_${agent}"
 done
 
-# Only its presence is checked, so that its value is never printed; an empty one, or empty quotes, counts as missing.
-if ! grep -Eq "^SHEPOD_CLAUDE_OAUTH_TOKEN=[\"']?[^\"'[:space:]]" .env; then
+# A Claude token beside Codex would keep the agent not ready. Only the presence of the token is checked, so that its
+# value is never printed; an empty one, or empty quotes, counts as missing.
+if grep -Eq "^SHEPOD_PROVIDER=[\"']?codex[\"']?[[:space:]]*$" .env; then
+  echo "the provider is codex: no Claude token is needed. Once the agent runs, log in to ChatGPT from it:"
+  echo "        docker compose exec agent-<name> codex login --device-auth"
+elif ! grep -Eq "^SHEPOD_CLAUDE_OAUTH_TOKEN=[\"']?[^\"'[:space:]]" .env; then
   echo "missing SHEPOD_CLAUDE_OAUTH_TOKEN: the agents need it to answer, and only you can create it."
   echo "        Run 'claude setup-token' on your machine, then add to .env: SHEPOD_CLAUDE_OAUTH_TOKEN=<the token>"
 fi

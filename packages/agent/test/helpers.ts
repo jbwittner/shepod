@@ -395,6 +395,15 @@ export function writeCodexLogin(home: string, content = ""): string {
   return login;
 }
 
+/** Leaves an empty file in this home where Claude Code keeps its login, and gives its path. */
+export function writeClaudeLogin(home: string): string {
+  const folder = join(home, ".claude");
+  mkdirSync(folder, { recursive: true });
+  const login = join(folder, ".credentials.json");
+  writeFileSync(login, "");
+  return login;
+}
+
 /** The header that many JWTs share, encoded: it is public, and built here so that no file holds it. */
 export const JWT_HEADER: string = encodeJwtPart({ alg: "RS256", typ: "JWT" });
 
@@ -480,6 +489,9 @@ export const SECRETS: AgentSecrets = {
   claudeToken: "claude",
   openaiKey: undefined,
 };
+
+/** The secrets of a Codex agent, whose login is a file: its core token only. */
+export const CODEX_SECRETS: AgentSecrets = { ...SECRETS, claudeToken: undefined };
 
 /** The default model of the test runners; not the one of SETTINGS, to tell them apart. */
 export const DEFAULT_MODEL = "claude-sonnet-5-6";

@@ -1,8 +1,9 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { updateProfileFolder } from "../../../src/profile/profile-folder.ts";
 import { holdDiskLockElsewhere, lockOn, temporaryHome } from "../../helpers.ts";
 
 /** Keeps the lines logged during the test out of its output, and gives them back. */
@@ -46,6 +47,17 @@ describe("DiskLock.tryLock", () => {
     expect(lock.tryLock()).toBe(false);
     await holder.kill();
     expect(lock.tryLock()).toBe(true);
+  });
+
+  // The profile replaces such a link: a lock taken through it would then be on another folder.
+  it("is still held once a profile is installed, on a disk whose folder was a link", () => {
+    const home = temporaryHome();
+    const outside = join(home, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, join(home, ".shepod"));
+    expect(lockOn(home).tryLock()).toBe(true);
+    updateProfileFolder(home, "Be kind.", []);
+    expect(lockOn(home).tryLock()).toBe(false);
   });
 
   it("is false when the folder cannot be written", () => {

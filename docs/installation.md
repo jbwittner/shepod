@@ -11,10 +11,10 @@ flowchart LR
         core["core"] -->|"network db"| postgres[("postgres")]
         demo["agent-demo"] -->|"network agents"| core
     end
-    demo -->|"network egress"| internet["Internet, Claude"]
+    demo -->|"network egress"| internet["Internet, Claude or ChatGPT"]
 ```
 
-**You need:** Docker with the Compose plugin, `openssl`, a Claude subscription, and Claude Code on any machine of yours.
+**You need:** Docker with the Compose plugin, `openssl`, a Claude subscription, and Claude Code on any machine of yours. For [Codex](#a-codex-agent), a ChatGPT subscription instead.
 
 ## Start
 
@@ -73,12 +73,12 @@ Without it, the agent shows "not ready" and takes no message. API keys are not s
 
 ## What an agent can do
 
-**Claude runs any command in its container without asking you**, `sudo` included. The container is the only boundary.
+**Claude, or Codex, runs any command in its container without asking you**, `sudo` included. The container is the only boundary.
 
 | Do not give it…                             | Because                                                   |
 | ------------------------------------------- | --------------------------------------------------------- |
 | a folder that matters, or the Docker socket | it can change or delete everything it reaches             |
-| a secret it does not need                   | it can read them all, its own two tokens included         |
+| a secret it does not need                   | it can read them all, its own credentials included        |
 | a sensitive local network                   | this `compose.yaml` does not block it: use firewall rules |
 
 One agent is one trust zone: a conversation can leave files, such as a `CLAUDE.md` or settings, that change the next ones.
@@ -86,7 +86,7 @@ One agent is one trust zone: a conversation can leave files, such as a `CLAUDE.m
 **If you doubt an agent:**
 
 1. Remove its container and its volume.
-2. Revoke its Claude token, and create another one.
+2. Revoke its Claude token, and create another one. For a Codex agent, log out of all devices in the security settings of ChatGPT.
 3. Delete its `SHEPOD_CORE_TOKEN_<NAME>` line from `.env`, and `secrets/core_token_<name>` if an old version left it.
 4. Run `./init-secrets.sh <name>`, then `docker compose up -d`.
 
@@ -139,6 +139,75 @@ Here, an agent named `researcher`.
 - For another Claude account, read another variable, such as `${SHEPOD_CLAUDE_OAUTH_TOKEN_RESEARCHER:-}`.
 - If you use a [configuration repository](profiles.md), list the agent there too.
 
+## A Codex agent
+
+It runs Codex with your ChatGPT account. For now, it [refuses a profile](profiles.md#what-each-provider-applies) with a `SOUL.md`, skills, sub-agents, `maxTurns` or `read-only`.
+
+1. **Allow the login by code** in the security settings of ChatGPT. It is a beta, off by default.
+2. **[Add an agent](#add-an-agent)** named `codex`, with these variables, and no Claude token. The end of `agent-demo` in `compose.yaml` holds this example, commented:
+
+   ```yaml
+   SHEPOD_PROVIDER: codex
+   SHEPOD_MODEL: gpt-6.3-astra
+   ```
+
+3. **Start it:** `docker compose up -d`. It is "not ready", and says that the login is to make.
+4. **Log in,** from the agent itself, and follow the steps it prints:
+
+   ```bash
+   docker compose exec agent-codex codex login --device-auth
+   ```
+
+   The agent is ready within a minute, without a restart.
+
+To make `demo` this agent instead, set `SHEPOD_PROVIDER=codex` and `SHEPOD_MODEL=gpt-6.3-astra` in `.env`, without `SHEPOD_CLAUDE_OAUTH_TOKEN`, and log in from `agent-demo`.
+
+### Its login lives on its disk
+
+Codex renews its login by itself, and each renewal cancels the former tokens. So:
+
+- **One login per agent, never a copy.** Do not copy `auth.json` from your machine nor from another agent.
+- **Never restore `.codex` from a backup,** nor clone its volume: its tokens are already used. Log in again.
+- **One agent per disk.** A second one on the same volume is not ready, `disk already in use by another instance of this agent`, and takes over within 10 seconds once the first is gone. This lock was tried on a Docker volume, **not on a network volume** such as NFS.
+- **Let it stop.** An agent usually stops within seconds, but may need up to 75 during a renewal: killed then, it may lose its login. Keep `stop_grace_period: 90s`.
+
+### The settings of Codex
+
+The agent imposes its own, so that nothing on its disk sends your login elsewhere:
+
+- **`~/.codex/config.toml` belongs to Shepod,** which writes it at each start. One that it did not write is renamed `config.toml.before-shepod`.
+- **`~/.codex/.env` is renamed** `.env.before-shepod`. Set a proxy on the agent itself, in its [variables](configuration.md#variables-passed-on-to-codex).
+- **Settings of the whole machine are refused.** While `/etc/codex` holds `config.toml`, `managed_config.toml` or `requirements.toml`, the agent is not ready. So a machine whose Codex is managed cannot run a Codex agent outside a container.
+
+### On Kubernetes
+
+There is no manifest yet. In yours:
+
+- `strategy: { type: Recreate }`, one replica, and one volume per pod, mounted on `/home/node`: two pods never share it.
+- `terminationGracePeriodSeconds: 90`.
+- Log in with `kubectl exec -it <pod> -- codex login --device-auth`: the pod runs, even while it is not ready.
+
+### Installed with npm
+
+`shepod-agent` brings its own Codex, but not the `codex` command. Install it for the login, in the same version. Once the agent has started, run it as the same user, with the same `HOME`:
+
+```bash
+npm install --global @openai/codex@0.179.0
+codex login --device-auth
+```
+
+This user must not use Codex for anything else: the agent takes `~/.codex` for itself. With systemd, set `TimeoutStopSec=90`.
+
+### Run from sources
+
+The agent has [a home of its own](development.md#the-agents-home). Once it has started, give this home to the same command, so that your own login stays apart:
+
+```bash
+CODEX_HOME= HOME="$HOME/.shepod-dev/<agent>" codex login --device-auth
+```
+
+`<agent>` is `demo`, unless your shell sets `SHEPOD_AGENT_NAME`. The empty `CODEX_HOME` matters if your shell sets one: the login would go there.
+
 ## Extend the agent image
 
 Add your tools with a `Dockerfile`:
@@ -155,7 +224,7 @@ USER 1000:1000
 
 `<tag>` is a [published tag](#published-images-and-packages), or `dev` for a [local build](#build-the-images-locally). Then set `image:` in the agent's service.
 
-**What the image guarantees:** user `node` (1000), its disk in `/home/node`, port 8082, entry point `shepod-agent`, `git` and `sudo` installed, secrets in environment variables.
+**What the image guarantees:** user `node` (1000), its disk in `/home/node`, port 8082, entry point `shepod-agent`, `git`, `sudo` and the `codex` command installed, secrets in environment variables. Codex takes about 430 MB of it, on arm64.
 
 ## Build the images locally
 
@@ -274,9 +343,9 @@ With a [local build](#build-the-images-locally), run `docker compose build` firs
 
 - **After a restart** of the core or of an agent, the message in progress fails: send it again.
 - **`/clear` does not make Claude forget.** Start a new conversation.
-- **Nothing runs after the answer.** A command is stopped after 2 minutes by default, 10 at most.
+- **Nothing runs after the answer.** With Claude, a command is stopped after 2 minutes by default, 10 at most.
 - **Five open conversations per browser,** one per tab, over HTTP/1.1. A reverse proxy with HTTP/2 removes this limit.
-- **An agent's disk is its memory.** Without it, Claude forgets its conversations; the web screen still shows them.
+- **An agent's disk is its memory.** Without it, the agent forgets its conversations; the web screen still shows them. A Codex agent also loses its login.
 
 ## Published images and packages
 
