@@ -7,10 +7,10 @@ import { AgentEnv } from "./config.ts";
 import { AgentSecretEnv, type AgentSecrets } from "./secrets.ts";
 
 /** The folder of Codex in the home folder, when CODEX_HOME names no other. */
-const CODEX_FOLDER = ".codex";
+export const CODEX_FOLDER = ".codex";
 
 /** The file of Codex's login, in its folder. */
-const CODEX_LOGIN_FILE = "auth.json";
+export const CODEX_LOGIN_FILE = "auth.json";
 
 /**
  * Lists what to remove from this agent: another provider's credentials, which its commands could read.

@@ -370,13 +370,82 @@ export function lockOn(home: string): DiskLock {
   return lock;
 }
 
-/** Leaves an empty file in this home where Codex keeps its login, and gives its path. */
-export function writeCodexLogin(home: string): string {
+/** Leaves this file in this home where Codex keeps its login, empty by default, and gives its path. */
+export function writeCodexLogin(home: string, content = ""): string {
   const folder = join(home, ".codex");
-  mkdirSync(folder);
+  mkdirSync(folder, { recursive: true });
   const login = join(folder, "auth.json");
-  writeFileSync(login, "");
+  writeFileSync(login, content);
   return login;
+}
+
+/** The header that many JWTs share, encoded: it is public, and built here so that no file holds it. */
+export const JWT_HEADER: string = encodeJwtPart({ alg: "RS256", typ: "JWT" });
+
+/** A part of a JWT, encoded. */
+function encodeJwtPart(part: Record<string, unknown>): string {
+  return Buffer.from(JSON.stringify(part)).toString("base64url");
+}
+
+/** A made-up JWT with these claims; its signature, which is not one, depends on them. */
+export function madeUpJwt(claims: Record<string, unknown>): string {
+  const payload = encodeJwtPart(claims);
+  const signature = createHash("sha512").update(payload).digest("base64url");
+  return [JWT_HEADER, payload, signature].join(".");
+}
+
+/** A made-up login of ChatGPT: its three tokens, and the text of the file that Codex keeps. */
+export type MadeUpLogin = {
+  accessToken: string;
+  idToken: string;
+  refreshToken: string;
+  file: string;
+};
+
+/** Makes up a login whose tokens all depend on this name; its access token expires then, in seconds. */
+export function madeUpLogin(name: string, exp: unknown): MadeUpLogin {
+  const accessToken = madeUpJwt({ sub: `access of ${name}`, exp });
+  const idToken = madeUpJwt({ sub: `identity of ${name}`, email: "nobody@example.org" });
+  const refreshToken = `rt_${createHash("sha512").update(name).digest("base64url")}`;
+  const file = JSON.stringify({
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: idToken,
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      account_id: "00000000-0000-4000-8000-000000000000",
+    },
+    last_refresh: "2026-12-24T00:00:00Z",
+  });
+  return { accessToken, idToken, refreshToken, file };
+}
+
+/** Fewest letters of a token that must never be shown together. */
+const HIDDEN_LENGTH = 16;
+
+/** The pieces of these tokens that a text shows although they are long, but for the shared header. */
+export function leaksOf(text: string, tokens: readonly string[]): string[] {
+  const leaks: string[] = [];
+  for (const token of tokens) {
+    for (let start = 0; start + HIDDEN_LENGTH <= token.length; start += 1) {
+      const piece = token.slice(start, start + HIDDEN_LENGTH);
+      const isLeak = text.includes(piece) && !`${JWT_HEADER}.`.includes(piece);
+      if (isLeak) {
+        leaks.push(piece);
+      }
+    }
+  }
+  return leaks;
+}
+
+/** This many letters of base64url, always the same, which hold no token. */
+export function longText(length: number): string {
+  let text = "";
+  while (text.length < length) {
+    text += createHash("sha512").update(text).digest("base64url");
+  }
+  return text.slice(0, length);
 }
 
 /** The secrets of a Claude Code agent that has them all, and no other. */

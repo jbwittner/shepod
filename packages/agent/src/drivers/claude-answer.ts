@@ -22,7 +22,7 @@ export class ClaudeAnswer {
 
   /** An answer that holds nothing yet, with the token that must never appear in it. */
   constructor(token: string) {
-    this.#redactor = new TokenRedactor(token);
+    this.#redactor = new TokenRedactor(() => [token]);
   }
 
   /** The events that the next message of the SDK gives. */
