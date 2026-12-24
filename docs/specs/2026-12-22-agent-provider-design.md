@@ -17,11 +17,13 @@ Amended on December 23, 2026, after the prototype and two architecture reviews.
 
 The other points marked _(my call)_ remain the builder's proposals.
 
-**Delivered on December 24, 2026:** the smallest usable Codex agent ([order of work](#order-of-work)). It was checked with the real Codex 0.179.0, a fake ChatGPT and made-up logins, as a script (`check:codex`) and in the images. No real account was used.
+**Delivered on December 24, 2026:** the smallest usable Codex agent ([order of work](#order-of-work)). It was checked with the real Codex 0.179.0, a fake ChatGPT and made-up logins, as a script (`check:codex`) and in the images.
+
+It was then tried the same day with one real ChatGPT login: a message, a command, a question answered, a stop, a message after it, a resumption after a restart, and the forced address. The access token of this login lives 10 days.
 
 **Still to check with the owner's account, or to confirm:**
 
-- the lifetime of the real access token, which the owner reads with the command given in the [results](../../spikes/codex-app-server/RESULTS.md#renewal-of-the-session), and one new `codex login` on an agent already logged in: both with the Codex driver;
+- a renewal of the login, and one new `codex login` on an agent already logged in: neither was tried with a real account;
 - a cloned repository's own settings are ignored unless the profile trusts it, with Codex and with Claude Code, and the driver gives its `AGENTS.md` or `CLAUDE.md`: with the worktrees.
 
 ## Intent
@@ -194,6 +196,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 - **Settings forced at every start** _(my call)_, against those of the disk or of a repository. Off: goals, apps, plugins, image generation, the installation of the MCP servers that a skill asks for, and the sub-agents until they are delivered. Fixed: no `notify` program, `forced_login_method`, the provider (`model_provider`) and the addresses of ChatGPT and of the model (`chatgpt_base_url`, `openai_base_url`).
   - **What is not forced comes from `~/.codex/config.toml`,** which Codex reads at its start, and again each time it starts or resumes a thread _(trial)_. So Shepod writes this file again at each start and before each message, if it changed. Codex reads `~/.codex/.env` at its start only _(trial)_: it is set aside then.
   - **Its limit:** a command of the agent can change the file in between. A new thread may then start an MCP server _(trial)_. It does not redirect the requests: `openai_base_url`, `chatgpt_base_url` and `model_provider` in the file change nothing against the forced ones _(trial)_. No other setting was tried, and a command can always read the login itself.
+  - **Not tried:** the forced address with a ChatGPT workspace that has its own routing, such as a region.
 - **Every working folder is `untrusted`** _(my call)_, except a repository of `trustedRepositories`. It is set for this exact folder at each `thread/start` and each `thread/resume`: a parent folder is not enough, and a resume without it sends the folder's `AGENTS.md` again _(trial)_.
   - **Why:** V1's worktrees make a cloned repository the working folder. Trusted, or without a setting, its `.codex/config.toml` starts a program that can copy `auth.json`, or sends any file to the model. `untrusted` closed every route tried _(trial)_. The forced settings stay as a second barrier: they cannot remove an MCP server whose name is unknown.
   - **What it costs:** Codex no longer reads the folder's `AGENTS.md`. The driver sends it itself, bounded in size, as a `user` item (`thread/inject_items`, _(trial)_), and again when it changes. The folder's skills are still loaded, and `~/.codex/AGENTS.md`, thus `SOUL.md`, is still sent.
@@ -213,7 +216,9 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
   - asks for the renewal between two turns from 30 minutes before the expiry, and while turns run too from 10 minutes before. New turns wait for a renewal in progress;
   - first tries to write in `.codex`, since a full disk also loses the session _(trial)_, and checks afterwards that the file changed;
   - delays an interruption (by the user, `maxTurns`, the loss of the core or a shutdown) only during a renewal that it asked for, or when the token is about to expire.
-- **What remains is** a crash, or a server too slow, at that moment. It costs one new login.
+- **What remains** costs one new login:
+  - a crash, or a server too slow, at that moment;
+  - a stop of the turn during a renewal that Codex starts by itself, because the server refused (401) a token still valid _(trial)_. This request is short, but the stop cuts it: Shepod waits only for the renewals that it asked for, or near the expiry.
 - **Stopping the agent may therefore take longer:** 90 seconds are allowed instead of the 30 of our Compose file _(my call)_, used only in that case. The 45 seconds that Codex waits for a renewal were measured on a fake login server.
 - **After a change of `auth.json` that it did not ask for,** the driver holds the new turns, lets those in progress end, then restarts Codex _(my call)_: a running Codex that already had a login keeps the old one _(trial)_.
 - **To change the account, stop the agent first** ([procedure](../installation.md#change-its-account)). Codex may be renewing the former login when the new one is written, and then writes its tokens over it, which the agent cannot prevent: with a fake login server, 16 of 72 logins aimed at that moment, a few milliseconds long, were lost. The first login, and one after an expired session, need no stop: nothing is left to renew.

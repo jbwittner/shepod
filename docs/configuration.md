@@ -112,6 +112,7 @@ The agent's other variables reach Codex and its commands too, such as a proxy or
 ## How secrets are protected
 
 - **Removed from the process** after startup, so that no child process inherits them. Only Claude's process gets the Claude token: the commands it runs may see it.
+- **Still readable by the same user on Linux:** a command of the agent can read the variables that its process started with, in `/proc/<pid>/environ`, so its `SHEPOD_CORE_TOKEN` and, for `claude-code`, the Claude token.
 - **Never quoted** in a log or an error, which name the variable only. The agent also removes the Claude token from what it sends.
 - **In a file**, the agents' tokens stay readable by the core's user: mount it read-only.
 - **The ChatGPT login of a Codex agent** is a file of its disk, `~/.codex/auth.json`, which its commands can read. It goes to no log, and the agent removes its tokens from what it sends.

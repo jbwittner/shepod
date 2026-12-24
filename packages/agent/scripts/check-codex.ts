@@ -1,8 +1,8 @@
 /**
  * Checks the Codex driver with the real Codex, a fake ChatGPT and made-up logins. Run it after each
- * update of Codex or change of a `codex*.ts` file, of `event-queue.ts`, `token-redactor.ts` or
- * `question-desk.ts`, with `pnpm --filter @jbwittner/shepod-agent check:codex`; no account nor network
- * is needed.
+ * update of Codex or change of a file of `drivers/` not named `claude*.ts`, of `disk-lock.ts`,
+ * `question-desk.ts` or `turn-runner.ts`, with `pnpm --filter @jbwittner/shepod-agent check:codex`; no
+ * account nor network is needed.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -473,20 +473,24 @@ async function checkAddedServer(home: string): Promise<string[]> {
 }
 
 /**
- * An address written in the settings after Shepod wrote them, right before Codex reads them again to
- * start a thread, then to resume it: the requests and the login still go to the forced address.
+ * Another address, in the three settings that may give one, written after Shepod wrote the file, right
+ * before Codex reads it to start a thread, then to resume it: only the forced address is asked.
  */
 async function checkAddedAddress(home: string): Promise<string[]> {
   const config = join(home, ".codex", "config.toml");
   const other = await startFakeChatgpt({ reply: () => ({ text: ["Diverted", "."] }) });
-  const line = `openai_base_url = ${other.settings["openai_base_url"] ?? ""}\n`;
+  let lines = "";
+  for (const [name, value] of Object.entries(other.settings)) {
+    // A provider of its own: the one named "fake" is already given to Codex, with the right address.
+    lines += `${name.replace(".fake.", ".other.")} = ${value.replace('"fake"', '"other"')}\n`;
+  }
   const changedFor: string[] = [];
   const bench = await CodexBench.start(home, {
     // The provider of the agent: the fake one would not read this address.
     settings: { model_provider: JSON.stringify("openai") },
     onRequest: (method) => {
       if (method === "thread/start" || method === "thread/resume") {
-        appendFileSync(config, line);
+        appendFileSync(config, lines);
         changedFor.push(method);
       }
     },
@@ -497,7 +501,7 @@ async function checkAddedAddress(home: string): Promise<string[]> {
   problems.push(...(await findEndProblems(bench.send("go on", first), AgentEventKind.completed)));
   if (
     changedFor.join() !== "thread/start,thread/resume" ||
-    !readFileSync(config, "utf8").includes(line)
+    !readFileSync(config, "utf8").includes(lines)
   ) {
     problems.push(`proves nothing: the address was added for ${changedFor.join()}`);
   }

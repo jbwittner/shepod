@@ -46,6 +46,10 @@ The commands name the service `agent-codex`: replace it with yours.
 | "Codex settings of this machine to remove: /etc/codex"      | [remove them](installation.md#the-settings-of-codex), or run the agent in a container                                                     |
 | "The settings of Codex could not be written in ~/.codex. …" | free some space, or give the folder back to the user of the agent, then send the message again                                            |
 | "The ChatGPT login changed: Codex waits for the turns …"    | let the turns in progress end, answer their questions or stop them: Codex then restarts with the login of the disk                        |
+| "Codex is still starting. Try again in a moment."           | send the message again. If it lasts, read the logs of the agent                                                                           |
+| "Codex could not check the ChatGPT account. …"              | check the network of the agent, and its proxy if it has one, then send the message again. No new login is needed for this                 |
+| "Codex lost the network."                                   | the same: Codex tried again for 2 minutes, then the turn failed                                                                           |
+| "A command of this turn may still run in the agent."        | look at what it does, with `docker compose top agent-codex`. `docker compose restart agent-codex` ends it, with the turns in progress     |
 | "The former turn of this conversation has not ended yet. …" | try again in a moment. If it lasts, `docker compose restart agent-codex`, which ends the turns in progress                                |
 
 ## The core does not start
