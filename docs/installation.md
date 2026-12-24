@@ -144,7 +144,7 @@ Here, an agent named `researcher`.
 It runs Codex with your ChatGPT account. For now, it [refuses a profile](profiles.md#what-each-provider-applies) with a `SOUL.md`, skills, sub-agents, `maxTurns` or `read-only`.
 
 1. **Allow the login by code** in the security settings of ChatGPT. It is a beta, off by default.
-2. **[Add an agent](#add-an-agent)** named `codex`, with these variables, and no Claude token. The end of `agent-demo` in `compose.yaml` holds this example, commented:
+2. **[Add an agent](#add-an-agent)** named `codex`, with these variables, and no Claude token. `compose.yaml` holds the whole service, commented, just after `agent-demo`, and its volume at the end of the file:
 
    ```yaml
    SHEPOD_PROVIDER: codex
@@ -160,7 +160,11 @@ It runs Codex with your ChatGPT account. For now, it [refuses a profile](profile
 
    The agent is ready within a minute, without a restart.
 
-To make `demo` this agent instead, set `SHEPOD_PROVIDER=codex` and `SHEPOD_MODEL=gpt-6.3-astra` in `.env`, without `SHEPOD_CLAUDE_OAUTH_TOKEN`, and log in from `agent-demo`.
+**To make `demo` this agent instead:**
+
+1. Set `SHEPOD_PROVIDER=codex` and `SHEPOD_MODEL=gpt-6.3-astra` in `.env`.
+2. Remove the line `SHEPOD_CLAUDE_OAUTH_TOKEN` of the service `agent-demo` in `compose.yaml`. The one of `.env` may stay: your other agents may read it.
+3. Run `docker compose up -d`, then log in with `docker compose exec agent-demo codex login --device-auth`.
 
 ### Its login lives on its disk
 
@@ -196,15 +200,27 @@ npm install --global @openai/codex@0.179.0
 codex login --device-auth
 ```
 
-This user must not use Codex for anything else: the agent takes `~/.codex` for itself. With systemd, set `TimeoutStopSec=90`.
+This user must not use Codex for anything else: the agent takes `~/.codex` for itself.
+
+With systemd, start `shepod-agent` directly in `ExecStart`, not through a shell or `npm`, and set both:
+
+```ini
+[Service]
+KillMode=mixed
+TimeoutStopSec=90
+```
+
+By default, systemd also sends the stop signal to Codex, which then leaves at once, even during a renewal, and may lose its login. With `mixed`, only the agent receives it, and it closes Codex at the right time.
 
 ### Run from sources
 
-The agent has [a home of its own](development.md#the-agents-home). Once it has started, give this home to the same command, so that your own login stays apart:
+1. In `packages/agent/dev.env`, set `SHEPOD_PROVIDER=codex` and `SHEPOD_MODEL=gpt-6.3-astra`, and remove `SHEPOD_CLAUDE_OAUTH_TOKEN`.
+2. Start the agent: `pnpm dev`.
+3. Log in from the root of the repository, with the Codex of the agent and in [the agent's home](development.md#the-agents-home), so that your own login stays apart:
 
-```bash
-CODEX_HOME= HOME="$HOME/.shepod-dev/<agent>" codex login --device-auth
-```
+   ```bash
+   CODEX_HOME= HOME="$HOME/.shepod-dev/<agent>" packages/agent/node_modules/.bin/codex login --device-auth
+   ```
 
 `<agent>` is `demo`, unless your shell sets `SHEPOD_AGENT_NAME`. The empty `CODEX_HOME` matters if your shell sets one: the login would go there.
 
