@@ -26,8 +26,9 @@ describe("TokenRedactor.flush", () => {
     expect(redactor.push(`it is ${CLAUDE_TOKEN.slice(0, -1)}`)).toBe("it is ");
     expect(redactor.flush()).toBe("<token>");
   });
+
   it("replaces a JWT that nobody declared and that never ended", () => {
-    const redactor = new TokenRedactor(() => []);
+    const redactor = new TokenRedactor(() => [], { isAnyJwtHidden: true });
     const token = madeUpJwt({ sub: "undeclared" });
     expect(redactor.push(`it is ${token.slice(0, -1)}`)).toBe("it is ");
     expect(redactor.flush()).toBe("<token>");
@@ -36,7 +37,7 @@ describe("TokenRedactor.flush", () => {
 
   it("gives the header that JWTs share, and the point that ends a sentence", () => {
     const token = madeUpJwt({ sub: "declared" });
-    const redactor = new TokenRedactor(() => [token]);
+    const redactor = new TokenRedactor(() => [token], { isAnyJwtHidden: true });
     expect(redactor.push(`${JWT_HEADER}.`) + redactor.flush()).toBe(`${JWT_HEADER}.`);
     expect(redactor.push(`${token}.`) + redactor.flush()).toBe("<token>.");
   });

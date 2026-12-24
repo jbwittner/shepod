@@ -129,7 +129,7 @@ export class CodexEvents {
 
   /** The events of a turn that is not known yet; the function gives the tokens to hide. */
   constructor(tokens: () => readonly string[]) {
-    this.#redactor = new TokenRedactor(tokens);
+    this.#redactor = new TokenRedactor(tokens, { isAnyJwtHidden: true });
   }
 
   /** True while the last event of the turn is an error after which Codex tries again by itself. */

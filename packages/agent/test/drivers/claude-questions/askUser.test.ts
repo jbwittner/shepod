@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { askUser } from "../../../src/drivers/claude-questions.ts";
 import type { QuestionResult } from "../../../src/turns/question-desk.ts";
-import { CLAUDE_TOKEN } from "../../helpers.ts";
+import { CLAUDE_TOKEN, madeUpJwt } from "../../helpers.ts";
 
 /** What Claude gives to its tool, with everything it may add. */
 const INPUT = {
@@ -162,6 +162,13 @@ describe("askUser", () => {
       behavior: "allow",
       updatedInput: { ...input, answers: { [question]: option.label } },
     });
+  });
+
+  it("shows a JWT, which is not the token of Claude", async () => {
+    const question = `Is ${madeUpJwt({ sub: "example" })} valid?`;
+    const input = { questions: [{ question, header: "x", multiSelect: false, options: [] }] };
+    const { asked } = await call({ outcome: "timed_out" }, input);
+    expect(asked[0]?.[0]?.question).toBe(question);
   });
 
   it("gives an ordinary message as the response to all the questions", async () => {

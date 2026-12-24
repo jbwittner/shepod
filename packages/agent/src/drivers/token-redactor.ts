@@ -37,8 +37,8 @@ type TokenIndex = {
   ends: Set<string>;
 };
 
-/** Makes the index of these tokens, none of them empty. */
-function indexTokens(tokens: readonly string[]): TokenIndex {
+/** Makes the index of these tokens, none of them empty; without the header of the JWTs when it is shown. */
+function indexTokens(tokens: readonly string[], isHeaderShown: boolean): TokenIndex {
   const fragments = new Map<number, Set<string>>();
   const starts = new Set<string>();
   const ends = new Set<string>();
@@ -48,7 +48,8 @@ function indexTokens(tokens: readonly string[]): TokenIndex {
     fragments.set(length, pieces);
     for (let start = 0; start + length <= token.length; start += 1) {
       const piece = token.slice(start, start + length);
-      if (!PUBLIC_JWT_HEADER.includes(piece)) {
+      const isShown = isHeaderShown && PUBLIC_JWT_HEADER.includes(piece);
+      if (!isShown) {
         pieces.add(piece);
       }
     }
@@ -119,13 +120,20 @@ class JwtReader {
   }
 }
 
+/** What a redactor may hide beside the tokens that it is given. */
+export type TokenRedactorOptions = {
+  /** For Codex, whose tokens are JWTs that a renewal changes: hides whatever has the form of one. */
+  isAnyJwtHidden?: boolean;
+};
+
 /**
  * Removes tokens from texts, even from a text that comes in pieces: those it is given, which may
- * change at any time, and whatever has the form of a JWT.
+ * change at any time, and any JWT when asked to.
  */
 export class TokenRedactor {
   readonly #tokens: () => readonly string[];
-  #index: TokenIndex = indexTokens([]);
+  readonly #isAnyJwtHidden: boolean;
+  #index: TokenIndex;
   #jwt = new JwtReader();
   /** The end of the pieces so far, held back since it may start a token. Read rarely: it may be long. */
   #held = "";
@@ -136,15 +144,17 @@ export class TokenRedactor {
   #isHiding = false;
 
   /** A redactor that holds nothing back yet; the function gives the tokens to hide at each call. */
-  constructor(tokens: () => readonly string[]) {
+  constructor(tokens: () => readonly string[], { isAnyJwtHidden = false }: TokenRedactorOptions = {}) {
     this.#tokens = tokens;
+    this.#isAnyJwtHidden = isAnyJwtHidden;
+    this.#index = indexTokens([], isAnyJwtHidden);
   }
 
   /** The text without the tokens, nor any long piece of them: an error may quote a cut token. */
   redact(text: string): string {
     this.#refreshTokens();
     // Another one, since a text that comes in pieces may be in progress here.
-    const redactor = new TokenRedactor(this.#tokens);
+    const redactor = new TokenRedactor(this.#tokens, { isAnyJwtHidden: this.#isAnyJwtHidden });
     redactor.#index = this.#index;
     return redactor.push(text) + redactor.flush();
   }
@@ -163,7 +173,9 @@ export class TokenRedactor {
     let decidedLength = 0;
 
     for (let position = 0; position < piece.length; position += 1) {
-      this.#jwt.read(piece.charAt(position));
+      if (this.#isAnyJwtHidden) {
+        this.#jwt.read(piece.charAt(position));
+      }
       let hiddenLength = 0;
       if (this.#jwt.isCertain && !this.#jwt.endsWithSeparator) {
         hiddenLength = this.#jwt.length;
@@ -257,7 +269,7 @@ export class TokenRedactor {
     const isSame =
       tokens.length === known.length && tokens.every((token, index) => token === known[index]);
     if (!isSame) {
-      this.#index = indexTokens(tokens);
+      this.#index = indexTokens(tokens, this.#isAnyJwtHidden);
       const letters = this.#beforeHeld + this.#held;
       let holdsNewToken = false;
       for (const [length, pieces] of this.#index.fragments) {

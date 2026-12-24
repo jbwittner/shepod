@@ -29,6 +29,7 @@ describe("TokenRedactor.redact", () => {
   it("changes nothing without a token", () => {
     expect(new TokenRedactor(() => [""]).redact("abc")).toBe("abc");
   });
+
   it("replaces every token of a login, and a long piece of any of them", () => {
     const { accessToken, idToken, refreshToken } = madeUpLogin("redacted", 1_800_000_000);
     const redactor = new TokenRedactor(() => [accessToken, idToken, refreshToken]);
@@ -44,10 +45,17 @@ describe("TokenRedactor.redact", () => {
 
   it("replaces a JWT that nobody declared, but not the header that all share", () => {
     const token = madeUpJwt({ sub: "undeclared" });
-    const redactor = new TokenRedactor(() => [madeUpJwt({ sub: "declared" })]);
+    const redactor = new TokenRedactor(() => [madeUpJwt({ sub: "declared" })], {
+      isAnyJwtHidden: true,
+    });
     expect(redactor.redact(`{"token":"${token}"} ${JWT_HEADER}. ${JWT_HEADER}`)).toBe(
       `{"token":"<token>"} ${JWT_HEADER}. ${JWT_HEADER}`,
     );
+  });
+
+  it("leaves a JWT that nobody declared, unless asked to hide any", () => {
+    const text = `{"token":"${madeUpJwt({ sub: "undeclared" })}"}`;
+    expect(new TokenRedactor(() => [CLAUDE_TOKEN]).redact(text)).toBe(text);
   });
 
   it("changes nothing to a text that comes in pieces", () => {

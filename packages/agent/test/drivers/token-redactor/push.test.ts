@@ -15,6 +15,9 @@ import {
 const LOGIN: MadeUpLogin = madeUpLogin("redacted", 1_800_000_000);
 const LOGIN_TOKENS: string[] = [LOGIN.accessToken, LOGIN.idToken, LOGIN.refreshToken];
 
+/** What the driver of Codex asks for. */
+const HIDE_JWT = { isAnyJwtHidden: true };
+
 /** The most that may be held back beyond the longest token. */
 const MAX_HELD_LENGTH = 16_384;
 
@@ -68,6 +71,7 @@ describe("TokenRedactor.push", () => {
   it("gives every piece as it is without a token", () => {
     expect(new TokenRedactor(() => [""]).push("yes")).toBe("yes");
   });
+
   it.each(["accessToken", "idToken", "refreshToken"] as const)(
     "never shows the %s of a login, wherever it is cut",
     (name) => {
@@ -138,7 +142,7 @@ describe("TokenRedactor.push", () => {
 
   it("keeps the letters held back after a hidden token when another one becomes known", () => {
     const tokens: string[] = [];
-    const redactor = new TokenRedactor(() => tokens);
+    const redactor = new TokenRedactor(() => tokens, HIDE_JWT);
     const given = redactor.push(`${madeUpJwt({ sub: "undeclared" })}.`);
     tokens.push(LOGIN.refreshToken);
     expect(given + redactor.push(" There")).toBe("<token>. There");
@@ -148,7 +152,7 @@ describe("TokenRedactor.push", () => {
     const token = madeUpJwt({ sub: "undeclared" });
     // From the second letter: the first one alone, which ends so many words, is shown at once.
     for (let cut = 2; cut < token.length; cut += 1) {
-      const redactor = new TokenRedactor(() => []);
+      const redactor = new TokenRedactor(() => [], HIDE_JWT);
       const given =
         redactor.push(`it is ${token.slice(0, cut)}`) + redactor.push(`${token.slice(cut)}.`);
       expect(given + redactor.flush()).toBe("it is <token>.");
@@ -156,7 +160,7 @@ describe("TokenRedactor.push", () => {
   });
 
   it("hides a JWT that nobody declared and that comes letter by letter, not what follows", () => {
-    const redactor = new TokenRedactor(() => []);
+    const redactor = new TokenRedactor(() => [], HIDE_JWT);
     let given = "";
     for (const character of `it is ${madeUpJwt({ sub: "undeclared" })}. There`) {
       given += redactor.push(character);
@@ -164,8 +168,16 @@ describe("TokenRedactor.push", () => {
     expect(given + redactor.flush()).toBe("it is e<token>. There");
   });
 
+  it("gives at once a JWT that nobody declared, unless asked to hide any", () => {
+    const text = `it is ${madeUpJwt({ sub: "undeclared" })}. There`;
+    const redactor = new TokenRedactor(() => []);
+    for (const character of text) {
+      expect(redactor.push(character)).toBe(character);
+    }
+  });
+
   it("gives the header that JWTs share once the text goes on without a token", () => {
-    const redactor = new TokenRedactor(() => LOGIN_TOKENS);
+    const redactor = new TokenRedactor(() => LOGIN_TOKENS, HIDE_JWT);
     let given = "";
     for (const character of `${JWT_HEADER}. It is ${JWT_HEADER} here`) {
       given += redactor.push(character);
@@ -178,7 +190,7 @@ describe("TokenRedactor.push", () => {
     ["the start of a JWT", "eyJ"],
     ["the start of a JWT after others", "abc-eyJ"],
   ])("gives whole a long text without a token that starts with %s", (_, start) => {
-    const redactor = new TokenRedactor(() => LOGIN_TOKENS);
+    const redactor = new TokenRedactor(() => LOGIN_TOKENS, HIDE_JWT);
     const text = start + longText(LONG_LENGTH);
     let given = "";
     for (let position = 0; position < text.length; position += PIECE_LENGTH) {
@@ -188,7 +200,7 @@ describe("TokenRedactor.push", () => {
   });
 
   it("hides what looks like a JWT that never ends, rather than hold it for ever", () => {
-    const redactor = new TokenRedactor(() => []);
+    const redactor = new TokenRedactor(() => [], HIDE_JWT);
     const text = `eyJ${longText(MAX_HELD_LENGTH)}`;
     let given = redactor.push(text.slice(0, MAX_HELD_LENGTH));
     expect(given).toBe("");

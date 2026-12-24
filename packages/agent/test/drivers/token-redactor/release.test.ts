@@ -48,10 +48,11 @@ describe("TokenRedactor.release", () => {
   it("gives nothing when nothing is held back", () => {
     expect(new TokenRedactor(() => [""]).release()).toBe("");
   });
+
   it("never lets a JWT pass when every one of its letters is followed by a release", () => {
     const token = madeUpJwt({ sub: "released" });
     for (const tokens of [[], [token]]) {
-      const redactor = new TokenRedactor(() => tokens);
+      const redactor = new TokenRedactor(() => tokens, { isAnyJwtHidden: true });
       let given = "";
       for (const character of `${token}.`) {
         given += redactor.push(character) + redactor.release();
