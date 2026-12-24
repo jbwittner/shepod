@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@jbwittner/shepod-common";
+import { AgentProvider, type AgentSummary } from "@jbwittner/shepod-common";
 
 /** One choice of the message bar's selector. */
 export type ModelOption = { value: string; label: string };
@@ -8,6 +8,9 @@ type AgentModels = Pick<AgentSummary, "model" | "models">;
 
 /** The value of the first choice: whatever model the agent uses by default. */
 export const DEFAULT_MODEL = "";
+
+/** What a Codex agent may do with the history when another model takes over. */
+const MODEL_CHANGE_WARNING = "Codex may replace the history with a summary when the model changes.";
 
 /** The choices for this agent, its default model first; none when it has no default model. */
 export function modelOptions(agent: AgentModels | undefined): ModelOption[] {
@@ -44,4 +47,25 @@ export function requestedModel(selected: string): string | undefined {
     model = selected;
   }
   return model;
+}
+
+/**
+ * What changing the model costs, when another one than that of the conversation would answer the next
+ * message; undefined otherwise, and for an agent that is not a Codex one.
+ */
+export function modelWarning(
+  selected: string,
+  recorded: string | undefined,
+  agent: Pick<AgentSummary, "provider" | "model"> | undefined,
+): string | undefined {
+  let warning: string | undefined;
+  if (agent?.provider === AgentProvider.codex && agent.model !== undefined) {
+    const next = requestedModel(selected) ?? agent.model;
+    // A conversation that recorded no model used the default of the agent.
+    const used = recorded ?? agent.model;
+    if (next !== used) {
+      warning = MODEL_CHANGE_WARNING;
+    }
+  }
+  return warning;
 }
