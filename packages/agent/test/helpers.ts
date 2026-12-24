@@ -51,7 +51,9 @@ import {
   type StartCodex,
 } from "../src/drivers/codex-process.ts";
 import { CodexClient, CodexRequestError } from "../src/drivers/codex-rpc.ts";
+import { RunningTurn } from "../src/drivers/codex-running-turn.ts";
 import { type CodexPass, CodexSession } from "../src/drivers/codex-session.ts";
+import { EventQueue } from "../src/drivers/event-queue.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import type { QuestionResult } from "../src/turns/question-desk.ts";
@@ -1514,4 +1516,43 @@ export function codexDriverTurn(overrides: Partial<DriverTurn> = {}): DriverTurn
     folder: temporaryHome(),
     ...overrides,
   };
+}
+
+/** A turn that has entered the session of a driver's bench, without the driver. */
+export type RunningTurnBench = CodexDriverBench & {
+  running: RunningTurn;
+  queue: EventQueue;
+  /** Aborted to stop the turn. */
+  stop: AbortController;
+};
+
+/** Prepares a turn that Codex knows nothing of; needs fake timers. */
+export async function benchRunningTurn(
+  options: SessionBenchOptions = {},
+): Promise<RunningTurnBench> {
+  const bench = await benchCodexDriver(options);
+  const { session } = bench;
+  const stop = new AbortController();
+  const queue = new EventQueue();
+  const pass = await session.enter(stop.signal);
+  const events = new CodexEvents(() => session.tokens());
+  const running = new RunningTurn(codexDriverTurn(), session, pass, events, stop.signal, queue);
+  return { ...bench, running, queue, stop };
+}
+
+/** Collects what a queue gives from now on; its list grows as the events come. */
+export function readQueue(queue: EventQueue): { events: AgentEvent[]; hasEnded(): boolean } {
+  const events: AgentEvent[] = [];
+  let hasEnded = false;
+
+  /** Reads the queue until its end. */
+  async function collect(): Promise<void> {
+    for await (const event of queue.read()) {
+      events.push(event);
+    }
+    hasEnded = true;
+  }
+
+  void collect();
+  return { events, hasEnded: () => hasEnded };
 }
