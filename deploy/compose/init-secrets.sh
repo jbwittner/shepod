@@ -15,12 +15,13 @@ chmod 600 .env
 # A file edited by hand may lack its last line break: the first secret added would join the last value.
 [ -z "$(tail -c 1 .env)" ] || echo >> .env
 
-# Appends NAME=value to .env, unless NAME is already there: the value of this older secret file when it exists,
-# otherwise a new hex value, so that the database URL needs no encoding.
+# Appends NAME=value to .env, unless NAME is already there, in any form that value_of reads: a second line would win.
+# The value is that of this older secret file when it exists, otherwise a new hex one, so that the database URL needs
+# no encoding.
 add() {
   name="$1"
   old_file="$2"
-  if grep -q "^${name}=" .env; then
+  if grep -qE "^[[:space:]]*(export[[:space:]]+)?${name}[[:space:]]*[=:]" .env; then
     echo "kept    ${name}"
   else
     if [ -s "$old_file" ]; then
