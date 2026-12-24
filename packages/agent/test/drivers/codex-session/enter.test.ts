@@ -1,15 +1,19 @@
 import type * as Fs from "node:fs";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { StartCodex } from "../../../src/drivers/codex-process.ts";
+import { createStartCodex, type StartCodex } from "../../../src/drivers/codex-process.ts";
 import {
   benchSession,
   CHATGPT_ACCOUNT,
   enterTurn,
+  NO_MACHINE_FOLDER,
   outcomeOf,
   type SessionBench,
   settle,
+  temporaryHome,
 } from "../../helpers.ts";
 
 // Only the regular looks see a change of the login: the events of the system come when they want.
@@ -35,6 +39,24 @@ const LOOK_MS = 31_000;
 const NO_NETWORK = "Codex could not check the ChatGPT account. Try again when the network is back.";
 const WAITS_FOR_TURNS =
   "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
+
+/** A Node program in place of Codex, which exits at the first renewal that it is asked for. */
+const DYING_PROGRAM = `
+  import { existsSync, writeFileSync } from "node:fs";
+  import { createInterface } from "node:readline";
+  const marker = process.env.HOME + "/died";
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const { id, method, params } = JSON.parse(line);
+    const isFatal = method === "account/read" && params.refreshToken && !existsSync(marker);
+    if (isFatal) {
+      writeFileSync(marker, "");
+      process.exit(1);
+    } else if (id !== undefined) {
+      const result = { account: { type: "chatgpt" }, data: [], nextCursor: null };
+      process.stdout.write(JSON.stringify({ id, result }) + "\\n");
+    }
+  }).on("close", () => process.exit(0));
+`;
 
 /** Refuses a request as Codex does without network. */
 function noNetwork(): never {
@@ -291,5 +313,23 @@ describe("CodexSession.enter", () => {
     await vi.advanceTimersByTimeAsync(1_200);
     expect(bench.codex.starts).toHaveLength(2);
     await expect(held.value?.client.request("model/list", {})).resolves.toBeDefined();
+  });
+
+  it("waits for the next process when the real one dies during a renewal", async () => {
+    vi.useRealTimers();
+    const program = join(temporaryHome(), "codex.mjs");
+    // The first process dies at the renewal; the marker keeps the next one alive.
+    writeFileSync(program, DYING_PROGRAM);
+    const startCodex = createStartCodex({
+      environment: process.env,
+      machineFolder: NO_MACHINE_FOLDER,
+      program,
+    });
+    const { session } = benchSession({ lifeMs: 20 * MINUTE_MS, wrapStart: () => startCodex });
+    session.start();
+    const pass = await session.enter(new AbortController().signal);
+    await expect(pass.client.request("model/list", {})).resolves.toBeDefined();
+    pass.leave();
+    await session.close();
   });
 });

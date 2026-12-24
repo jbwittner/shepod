@@ -403,8 +403,18 @@ export type MadeUpLogin = {
   file: string;
 };
 
-/** Makes up a login whose tokens all depend on this name; its access token expires then, in seconds. */
-export function madeUpLogin(name: string, exp: unknown): MadeUpLogin {
+/** The workspace of the made-up logins, unless a test chooses another one. */
+const DEMO_WORKSPACE = "00000000-0000-4000-8000-000000000000";
+
+/**
+ * Makes up a login whose tokens all depend on this name; its access token expires then, in seconds.
+ * Its file does not name the workspace when it is null.
+ */
+export function madeUpLogin(
+  name: string,
+  exp: unknown,
+  workspace: string | null = DEMO_WORKSPACE,
+): MadeUpLogin {
   const accessToken = madeUpJwt({ sub: `access of ${name}`, exp });
   const idToken = madeUpJwt({ sub: `identity of ${name}`, email: "nobody@example.org" });
   const refreshToken = `rt_${createHash("sha512").update(name).digest("base64url")}`;
@@ -415,7 +425,7 @@ export function madeUpLogin(name: string, exp: unknown): MadeUpLogin {
       id_token: idToken,
       access_token: accessToken,
       refresh_token: refreshToken,
-      account_id: "00000000-0000-4000-8000-000000000000",
+      account_id: workspace ?? undefined,
     },
     last_refresh: "2026-12-24T00:00:00Z",
   });
@@ -1263,8 +1273,8 @@ export type SessionBench = {
   session: CodexSession;
   /** The log lines written so far. */
   lines(): string[];
-  /** Puts a login of this name on the disk, whose access token lives this long. */
-  writeLogin(name: string, lifeMs?: number): MadeUpLogin;
+  /** Puts a login of this name on the disk, whose access token lives this long; see madeUpLogin. */
+  writeLogin(name: string, lifeMs?: number, workspace?: string | null): MadeUpLogin;
   /** How many renewals Codex was asked for. */
   renewalCount(): number;
 };
@@ -1282,8 +1292,8 @@ export function benchSession(options: SessionBenchOptions = {}): SessionBench {
     ...options.answers,
   });
   /** Replaces the login of the disk. */
-  function writeLogin(name: string, lifeMs = LONG_LIFE_MS): MadeUpLogin {
-    const login = madeUpLogin(name, (Date.now() + lifeMs) / 1000);
+  function writeLogin(name: string, lifeMs = LONG_LIFE_MS, workspace?: string | null): MadeUpLogin {
+    const login = madeUpLogin(name, (Date.now() + lifeMs) / 1000, workspace);
     writeCodexLogin(home, login.file);
     return login;
   }

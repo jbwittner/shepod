@@ -5,7 +5,7 @@ import { isSameLogin } from "../../../src/drivers/codex-login-tracker.ts";
 
 /** A login of this digest with these tokens. */
 function login(id: string, tokens: string[]): CodexLogin {
-  return { id, tokens, expiresAt: undefined };
+  return { id, tokens, expiresAt: undefined, workspace: undefined };
 }
 
 describe("isSameLogin", () => {

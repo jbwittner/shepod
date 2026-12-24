@@ -4,7 +4,7 @@ import type { DiskLock } from "../config/disk-lock.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { CodexAccount, type CodexAccountValue, listModels, readAccount } from "./codex-account.ts";
 import type { CodexLogin } from "./codex-login.ts";
-import { CodexLoginTracker, isSameLogin } from "./codex-login-tracker.ts";
+import { CodexLoginTracker, isSameLogin, isSameWorkspace } from "./codex-login-tracker.ts";
 import type { CodexProcess, StartCodex } from "./codex-process.ts";
 import { type CodexClient, CodexRequestError } from "./codex-rpc.ts";
 import { CodexMachineSettingsError } from "./codex-settings.ts";
@@ -151,7 +151,8 @@ export class CodexSession {
   #retryTimer: NodeJS.Timeout | undefined;
   #lookTimer: NodeJS.Timeout | undefined;
   readonly #login: CodexLoginTracker;
-  #models: AgentModel[] | undefined;
+  /** The last list of models, and the login that it was read with. */
+  #models: { list: AgentModel[]; login: CodexLogin | undefined } | undefined;
 
   /** The checks of the account that ended, whatever the answer. */
   #endedChecks = 0;
@@ -200,9 +201,18 @@ export class CodexSession {
     return missing;
   }
 
-  /** The models of the account; undefined before the first confirmed one. */
+  /**
+   * The models of the account; undefined before the first confirmed one, and after a login that may be
+   * of another workspace, until its own models are read.
+   */
   models(): AgentModel[] | undefined {
-    return this.#models;
+    const login = this.#login.login;
+    const former = this.#models?.login;
+    let models: AgentModel[] | undefined;
+    if (isSameLogin(login, former) || isSameWorkspace(login, former)) {
+      models = this.#models?.list;
+    }
+    return models;
   }
 
   /** The tokens in use and the former ones, for the redaction; the same list while none is new. */
@@ -530,9 +540,10 @@ export class CodexSession {
 
   /** Takes the login of the disk for the one that Codex uses, after a renewal that it made. */
   #adoptLogin(codex: RunningCodex): void {
-    // Two changes: the owner logged in meanwhile, and nobody knows which login came last.
-    if (this.#login.login !== undefined && this.#login.changeCount <= 1) {
-      codex.held = this.#login.login;
+    // Two changes, or another workspace: the owner logged in meanwhile, and Codex does not know it.
+    const { login, changeCount } = this.#login;
+    if (changeCount <= 1 && isSameWorkspace(login, codex.held)) {
+      codex.held = login;
     }
   }
 
@@ -662,9 +673,9 @@ export class CodexSession {
     if (!codex.isListingModels) {
       codex.isListingModels = true;
       try {
-        const models = await listModels(codex.process.client);
+        const list = await listModels(codex.process.client);
         if (this.#codex === codex) {
-          this.#models = models;
+          this.#models = { list, login: codex.held };
           codex.areModelsWanted = false;
           this.#states.recover("models", "the models of codex were read");
         }

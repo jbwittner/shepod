@@ -17,6 +17,9 @@ const SECRET_NAME = /_(?:token|api_key)$/i;
 /** The token whose expiry is read. */
 const ACCESS_TOKEN = "access_token";
 
+/** The field, beside the tokens, that names the workspace: it is no claim. */
+const WORKSPACE_FIELD = "account_id";
+
 const SECOND_MS = 1_000;
 
 /** What is read in the login file: the tokens of ChatGPT, and at its root the other secrets. */
@@ -33,6 +36,8 @@ export type CodexLogin = {
   tokens: string[];
   /** When the access token expires, in milliseconds as Date.now(); undefined when it does not say. */
   expiresAt: number | undefined;
+  /** A digest that is the same for every login of one workspace; undefined when the file names none. */
+  workspace: string | undefined;
 };
 
 /** Reads Codex's login in this home; undefined, and no word of it, when there is none that is whole. */
@@ -48,15 +53,26 @@ export function readLogin(home: string): CodexLogin | undefined {
         tokens.push(value);
       }
     }
+    const workspace = chatgptTokens[WORKSPACE_FIELD];
+    let workspaceDigest: string | undefined;
+    if (typeof workspace === "string" && workspace !== "") {
+      workspaceDigest = digestOf(workspace);
+    }
     login = {
-      id: createHash("sha256").update(content).digest("hex"),
+      id: digestOf(content),
       tokens,
       expiresAt: readExpiry(chatgptTokens[ACCESS_TOKEN]),
+      workspace: workspaceDigest,
     };
   } catch {
     // The error quotes the file: nothing of it is passed on.
   }
   return login;
+}
+
+/** The SHA-256 of this content, in hexadecimal. */
+function digestOf(content: string | Buffer): string {
+  return createHash("sha256").update(content).digest("hex");
 }
 
 /** When this access token expires, in milliseconds; undefined when it is not a JWT that says it. */

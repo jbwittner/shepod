@@ -19,6 +19,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Longer than the time between two looks at the login. */
+const LOOK_MS = 31_000;
+
 /** Answers a page with this only model. */
 function page(model: string): unknown {
   const supportedReasoningEfforts = [{ reasoningEffort: "low" }, { reasoningEffort: "ultra" }];
@@ -56,7 +59,7 @@ describe("CodexSession.models", () => {
     await settle();
     expect(turn.value).toBeDefined();
     codex.answer("model/list", () => page("gpt-6.3"));
-    await vi.advanceTimersByTimeAsync(31_000);
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
     expect(session.models()).toEqual([{ name: "gpt-6.3", efforts: ["low"] }]);
     const { length } = codex.requests;
     await vi.advanceTimersByTimeAsync(120_000);
@@ -73,7 +76,7 @@ describe("CodexSession.models", () => {
       throw new Error("no network");
     });
     writeLogin("second");
-    await vi.advanceTimersByTimeAsync(31_000);
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
     expect(codex.starts).toHaveLength(2);
     expect(session.models()).toEqual([{ name: "gpt-6.3", efforts: ["low"] }]);
     codex.answer("model/list", () => page("gpt-6.4"));
@@ -81,4 +84,25 @@ describe("CodexSession.models", () => {
     await settle();
     expect(session.models()).toEqual([{ name: "gpt-6.4", efforts: ["low"] }]);
   });
+
+  it.each(["another-workspace", null])(
+    "forgets the former list for a login of workspace %j",
+    async (workspace) => {
+      const { session, codex, writeLogin } = benchSession({
+        answers: { "model/list": () => page("gpt-6.3") },
+      });
+      session.start();
+      await settle();
+      codex.answer("model/list", () => {
+        throw new Error("no network");
+      });
+      writeLogin("second", undefined, workspace);
+      await vi.advanceTimersByTimeAsync(LOOK_MS);
+      expect(codex.starts).toHaveLength(2);
+      expect(session.models()).toBeUndefined();
+      codex.answer("model/list", () => page("gpt-6.4"));
+      await vi.advanceTimersByTimeAsync(LOOK_MS);
+      expect(session.models()).toEqual([{ name: "gpt-6.4", efforts: ["low"] }]);
+    },
+  );
 });

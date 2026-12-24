@@ -73,6 +73,21 @@ describe("readLogin", () => {
     expect(readLogin(home)).toMatchObject({ tokens: ["made-up-refresh"], expiresAt: undefined });
   });
 
+  it("tells the workspaces apart, and shows nothing of them", () => {
+    const home = temporaryHome();
+    const workspaces = ["workspace-one", "workspace-one", "workspace-two", null].map(
+      (workspace, index) => {
+        writeCodexLogin(home, madeUpLogin(`login ${String(index)}`, EXPIRY_S, workspace).file);
+        return readLogin(home)?.workspace;
+      },
+    );
+    expect(workspaces[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(workspaces[1]).toBe(workspaces[0]);
+    expect(workspaces[2]).toMatch(/^[0-9a-f]{64}$/);
+    expect(workspaces[2]).not.toBe(workspaces[0]);
+    expect(workspaces[3]).toBeUndefined();
+  });
+
   it("gives nothing of a file that is cut, and logs nothing", () => {
     const home = temporaryHome();
     const { file } = madeUpLogin("first", EXPIRY_S);

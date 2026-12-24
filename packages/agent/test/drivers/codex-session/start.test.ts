@@ -331,6 +331,43 @@ describe("CodexSession.start", () => {
       expect(bench.codex.starts).toHaveLength(2);
     });
 
+    it.each([
+      { change: "in the same workspace", workspace: undefined, starts: 1 },
+      { change: "in another workspace", workspace: "another-workspace", starts: 2 },
+      { change: "without a workspace", workspace: null, starts: 2 },
+    ])("during a renewal, a login $change gives $starts start(s)", async (change) => {
+      const bench = benchSession({ lifeMs: 20 * MINUTE_MS });
+      bench.codex.answer("account/read", (params) => {
+        if ((params as { refreshToken: boolean }).refreshToken) {
+          bench.writeLogin("second", undefined, change.workspace);
+        }
+        return CHATGPT_ACCOUNT;
+      });
+      bench.session.start();
+      await vi.advanceTimersByTimeAsync(LOOK_MS);
+      expect(bench.renewalCount()).toBe(1);
+      expect(bench.codex.starts).toHaveLength(change.starts);
+      const renewed = bench.lines().filter((line) => line.includes("login was renewed"));
+      expect(renewed).toHaveLength(2 - change.starts);
+      expect(bench.lines().join("\n")).not.toContain("another-workspace");
+    });
+
+    it.each(["another-workspace", null])(
+      "restarts for a login of workspace %j made while Codex starts with a short token",
+      async (workspace) => {
+        const bench = benchSession({ lifeMs: MINUTE_MS });
+        bench.codex.answer("initialize", () => {
+          if (bench.codex.starts.length === 1) {
+            bench.writeLogin("second", undefined, workspace);
+          }
+          return {};
+        });
+        bench.session.start();
+        await vi.advanceTimersByTimeAsync(LOOK_MS);
+        expect(bench.codex.starts).toHaveLength(2);
+      },
+    );
+
     it("restarts too when the token was already expired at the start", async () => {
       const bench = benchSession({ lifeMs: -MINUTE_MS });
       bench.codex.answer("account/read", (params) => {

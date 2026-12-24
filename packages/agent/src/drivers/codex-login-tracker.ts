@@ -113,3 +113,14 @@ export function isSameLogin(one: CodexLogin | undefined, other: CodexLogin | und
     tokens.every((token, index) => token === other.tokens[index]);
   return one?.id === other?.id || haveSameTokens;
 }
+
+/**
+ * Tells whether two logins are of one workspace; false when either does not say it. Two users of one
+ * workspace are not told apart: that would take a claim of the token, and only its expiry is read.
+ */
+export function isSameWorkspace(
+  one: CodexLogin | undefined,
+  other: CodexLogin | undefined,
+): boolean {
+  return one?.workspace !== undefined && one.workspace === other?.workspace;
+}
