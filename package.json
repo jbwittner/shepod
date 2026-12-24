@@ -20,7 +20,7 @@
     "dev:db": "docker compose --file compose.dev.yaml up --detach --wait",
     "dev:db:stop": "docker compose --file compose.dev.yaml stop",
     "dev:core": "node scripts/dev-env.ts core && pnpm --filter @jbwittner/shepod-core dev",
-    "dev:agent": "node scripts/dev-env.ts agent && node scripts/dev-agent.ts",
+    "dev:agent": "node scripts/dev-env.ts agent && pnpm --filter @jbwittner/shepod-agent dev",
     "dev:front": "pnpm --filter @jbwittner/shepod-front dev"
   },
   "devDependencies": {
