@@ -112,7 +112,7 @@ describe("CodexSession.missing", () => {
     expect(session.missing()).toEqual([NO_LOGIN]);
     const text = lines().join("\n");
     expect(text).toContain("the ChatGPT login is gone");
-    expect(text).not.toContain("a new ChatGPT login");
+    expect(text).not.toContain("the ChatGPT login changed");
   });
 
   it("refuses another type of login", async () => {

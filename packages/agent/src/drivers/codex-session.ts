@@ -59,7 +59,7 @@ const MissingItem = {
 const ACCOUNT_UNKNOWN_MESSAGE =
   "Codex could not check the ChatGPT account. Try again when the network is back.";
 const HELD_BY_TURNS_MESSAGE =
-  "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
+  "The ChatGPT login changed: Codex waits for the turns in progress to end. Answer or stop them, then try again.";
 const SETTINGS_MESSAGE =
   "The settings of Codex could not be written in ~/.codex. Check the disk of the agent, then try again.";
 const STILL_STARTING_MESSAGE = "Codex is still starting. Try again in a moment.";
@@ -430,7 +430,7 @@ export class CodexSession {
       this.#login.read();
       if (this.#isReplaced(codex)) {
         // No renewal meanwhile: Codex would write the tokens of the former login over the new one.
-        let message = "a new ChatGPT login: codex restarts once no turn runs";
+        let message = "the ChatGPT login changed: codex restarts once no turn runs";
         if (this.#login.login === undefined) {
           message = "the ChatGPT login is gone: codex restarts once no turn runs";
         }

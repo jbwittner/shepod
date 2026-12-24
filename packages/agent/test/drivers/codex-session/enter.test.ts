@@ -40,7 +40,7 @@ const NO_NETWORK = "Codex could not check the ChatGPT account. Try again when th
 const CANNOT_WRITE_SETTINGS =
   "The settings of Codex could not be written in ~/.codex. Check the disk of the agent, then try again.";
 const WAITS_FOR_TURNS =
-  "Codex waits for the turns in progress to end before it uses the new login. Answer or stop them, then try again.";
+  "The ChatGPT login changed: Codex waits for the turns in progress to end. Answer or stop them, then try again.";
 
 /** A Node program in place of Codex, which exits at the first renewal that it is asked for. */
 const DYING_PROGRAM = `

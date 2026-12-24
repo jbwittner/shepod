@@ -115,12 +115,16 @@ describe("CodexSession.start", () => {
 
   describe("with a login that changes", () => {
     it("restarts Codex at once when no turn runs", async () => {
-      const { codex, session, writeLogin } = benchSession();
+      const { codex, session, writeLogin, lines } = benchSession();
       session.start();
       await settle();
       writeLogin("second");
       await vi.advanceTimersByTimeAsync(LOOK_MS);
       expect(codex.starts.map((start) => start.isRunning())).toEqual([false, true]);
+      // Not "a new login": Codex may have renewed it by itself.
+      expect(lines().join("\n")).toContain(
+        "the ChatGPT login changed: codex restarts once no turn runs",
+      );
     });
 
     it("does not restart for a file half-written, nor for the same tokens in another file", async () => {
