@@ -61,6 +61,7 @@ import { RunningTurn } from "../src/drivers/codex-running-turn.ts";
 import { type CodexPass, CodexSession } from "../src/drivers/codex-session.ts";
 import { CodexTurnQuestions } from "../src/drivers/codex-turn-questions.ts";
 import { EventQueue } from "../src/drivers/event-queue.ts";
+import { Shutdown, type ShutdownOptions } from "../src/lifecycle/shutdown.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import { QuestionDesk, type QuestionResult } from "../src/turns/question-desk.ts";
@@ -1791,3 +1792,50 @@ export function codexCard(title: string): CodexQuestion {
   const text: AgentEvent[] = [{ kind: "text_delta", text: title }];
   return { kind: CODEX_QUESTION, item, questions: readQuestions(item), isWhole: true, text };
 }
+
+/** A shutdown of an agent whose parts only note that they were stopped, in order. */
+export type ShutdownBench = {
+  shutdown: Shutdown;
+  /** What was stopped so far, in order. */
+  steps: string[];
+  /** The exit codes given so far: the real process would end at the first one. */
+  exitCodes: number[];
+  /** The log lines written so far. */
+  lines(): string[];
+};
+
+/** Prepares a shutdown, a Codex included, with the given parts replaced; needs fake timers. */
+export function benchShutdown(overrides: Partial<ShutdownOptions> = {}): ShutdownBench {
+  const lines = spyOnLogs();
+  const steps: string[] = [];
+  const exitCodes: number[] = [];
+
+  /** Notes a step that ends at once. */
+  function note(step: string): Promise<void> {
+    steps.push(step);
+    return Promise.resolve();
+  }
+
+  const shutdown = new Shutdown({
+    stopChecks: () => {
+      steps.push("checks");
+    },
+    connection: {
+      stop: () => {
+        steps.push("connection");
+      },
+    },
+    runner: { stopAll: () => note("turns") },
+    driver: { close: () => note("driver") },
+    session: { close: () => note("codex") },
+    closeApi: () => note("api"),
+    exit: (code) => {
+      exitCodes.push(code);
+    },
+    ...overrides,
+  });
+  return { shutdown, steps, exitCodes, lines };
+}
+
+/** The steps of a whole shutdown, in order. */
+export const SHUTDOWN_STEPS = ["checks", "connection", "turns", "driver", "codex", "api"];

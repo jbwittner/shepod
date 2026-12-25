@@ -68,6 +68,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `agents/` (core): the agents' registry, their WebSocket server and the turns given to them; `core-connection/` (agent): the WebSocket to the core and the `hello`;
   - `configuration/` (core): the Git repository of the profiles and skills, its validation, and the version in use; its TypeORM store is in `database/`;
   - `conversations/` (core): the rules of the conversations, the store's interface and the event stream; the TypeORM store is in `database/`;
+  - `lifecycle/` (agent): the end of the process, on a signal or after an error that nobody caught;
   - `profile/` (agent): the profile and the skills installed on the agent's disk;
   - `turns/` (agent): the `AgentDriver` interface, the `TurnRunner` and the `QuestionDesk`, common to every provider; `drivers/` (agent): one driver per provider, `claude*.ts` and `codex*.ts`;
   - logs and HTTP status codes come from the `common` module.

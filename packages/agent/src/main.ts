@@ -34,35 +34,17 @@ import { subagentFiles } from "./drivers/claude-subagents.ts";
 import { CodexDriver } from "./drivers/codex.ts";
 import { createStartCodex } from "./drivers/codex-process.ts";
 import { CodexSession } from "./drivers/codex-session.ts";
+import { Shutdown } from "./lifecycle/shutdown.ts";
 import { clearRemovedFolders } from "./profile/profile-folder.ts";
 import { ProfileStore } from "./profile/profile-store.ts";
 import type { AgentDriver } from "./turns/agent-driver.ts";
-import { endTurns } from "./turns/end-turns.ts";
 import { TurnRunner } from "./turns/turn-runner.ts";
 
 /** The agent's package.json, one folder above both src/ and dist/: it holds the version. */
 const PACKAGE_FILE = new URL("../package.json", import.meta.url);
 
-/**
- * Longest wait for the turns and their driver at a shutdown: a little more than the 10 s after which
- * the runner gives up a driver, so that the driver is closed even then.
- */
-const TURNS_END_TIMEOUT_MS = 11_000;
-
-/** Longest wait for a graceful shutdown: 11 s for the turns, 4 s left. */
-const SHUTDOWN_TIMEOUT_MS = 15_000;
-
-/** The same with Codex: 11 s for the turns, 51 s for a renewal of its login, 12 s for its end, 1 s left. */
-const CODEX_SHUTDOWN_TIMEOUT_MS = 75_000;
-
 /** Time between two checks of what the agent misses, which the core learns without a new connection. */
 const MISSING_CHECK_INTERVAL_MS = 5000;
-
-/** Exit code once the shutdown completed. */
-const EXIT_CODE_CLEAN = 0;
-
-/** Exit code when the shutdown took too long or failed. */
-const EXIT_CODE_FORCED = 1;
 
 const config = readConfig(process.env);
 const secrets: AgentSecrets = {
@@ -185,52 +167,35 @@ const missingTimer = setInterval(() => {
   connection.announce(currentMissing(), session?.models());
 }, MISSING_CHECK_INTERVAL_MS);
 
-let isShuttingDown = false;
-
-/** Closes the connection to the core, ends the turns, then Codex, closes the HTTP API, then exits. */
-async function shutdown(signal: string): Promise<void> {
-  if (!isShuttingDown) {
-    isShuttingDown = true;
-    log("info", "shutting down", { signal });
+const shutdown = new Shutdown({
+  stopChecks: () => {
     clearInterval(missingTimer);
-    let timeoutMs = SHUTDOWN_TIMEOUT_MS;
-    if (session !== undefined) {
-      timeoutMs = CODEX_SHUTDOWN_TIMEOUT_MS;
-    }
-    setTimeout(() => {
-      // In a container, Codex ends with it, even during a renewal. Elsewhere, its input is closed:
-      // it then leaves by itself.
-      process.exit(EXIT_CODE_FORCED);
-    }, timeoutMs).unref();
-    // First, so that no turn starts any more; Nest's shutdown hook then finds it already closed.
-    connection.stop();
-    await endTurns(runner, driver, TURNS_END_TIMEOUT_MS);
-    // Even if a turn was given up: this waits for a renewal of the login, then ends Codex.
-    await session?.close();
-    // Last: the health checks answer until then.
-    await app.close();
-    process.exit(EXIT_CODE_CLEAN);
-  }
-}
+  },
+  connection,
+  runner,
+  driver,
+  session,
+  closeApi: () => app.close(),
+  exit: (code) => {
+    process.exit(code);
+  },
+});
 
-/** Runs the shutdown for this signal, and forces the exit if it fails. */
-function onSignal(signal: string): void {
-  shutdown(signal).catch((error: unknown) => {
-    log("error", "shutdown failed", { error: String(error) });
-    process.exit(EXIT_CODE_FORCED);
+// Graceful shutdown: Kubernetes, Docker and systemd send SIGTERM before killing the process.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    void shutdown.stop(signal);
+  });
+}
+// Node would end at once, and cut a renewal of Codex's login.
+for (const event of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(event, (error: unknown) => {
+    void shutdown.crash(error);
   });
 }
 
-// Graceful shutdown: Kubernetes, Docker and systemd send SIGTERM before killing the process.
-process.on("SIGTERM", () => {
-  onSignal("SIGTERM");
-});
-process.on("SIGINT", () => {
-  onSignal("SIGINT");
-});
-
 // Before /readyz and the core can ask what is missing, which would seem to be nothing; and after the
-// signals above, so that a shutdown never cuts a renewal that Codex makes at its start.
+// handlers above, so that a shutdown never cuts a renewal that Codex makes at its start.
 session?.start();
 
 try {
@@ -245,7 +210,5 @@ try {
 } catch (error: unknown) {
   // The port may be taken: Codex is closed first, since it may be renewing its login.
   log("error", "agent cannot start", { error: String(error) });
-  connection.stop();
-  await session?.close();
-  process.exit(EXIT_CODE_FORCED);
+  await shutdown.fail("the HTTP API did not start");
 }
