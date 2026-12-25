@@ -1135,7 +1135,8 @@ async function make(name: string): Promise<boolean> {
   child.once("message", (message) => {
     answer.resolve(ProblemsSchema.parse(message));
   });
-  child.once("exit", (code, signal) => {
+  // Not "exit", which may come before the answer that the case sent just before it ended.
+  child.once("close", (code, signal) => {
     answer.resolve([`ended without an answer: ${code ?? signal ?? ""}`]);
   });
   const timer = setTimeout(() => {

@@ -55,6 +55,14 @@ const HELLO_TIMEOUT_MS = 5_000;
 /** How long the core's main gives the whole shutdown before it forces the exit. */
 const FORCED_EXIT_DELAY_MS = 10_000;
 
+/** Time given to a reset to reach the other side of a local connection: at once on Linux, not on macOS. */
+const RESET_DELIVERY_MS = 20;
+
+/** Blocks this process, so that the server cannot read meanwhile what reached its connections. */
+function block(delayMs: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+}
+
 let running: RunningAgentServer | undefined;
 
 afterEach(async () => {
@@ -376,6 +384,8 @@ describe("createAgentServer", () => {
           resolve();
         });
         peer.resetAndDestroy();
+        // Without it, the refusal is sometimes written before the reset arrives, and nothing fails.
+        block(RESET_DELIVERY_MS);
       });
     });
     await serverSocketClosed;
