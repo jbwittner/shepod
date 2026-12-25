@@ -5,6 +5,7 @@ import {
   AUTHORIZATION_HEADER,
   CloseCode,
   type ConfigurationMessage,
+  HEARTBEAT_INTERVAL_MS,
   HelloSchema,
   HelloVersionSchema,
   HttpStatus,
@@ -30,9 +31,6 @@ import type { AgentConnection, AgentRegistry } from "./registry.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */
 const HELLO_TIMEOUT_MS = 5_000;
-
-/** Interval between two pings; a connection that did not answer the previous one is cut. */
-export const HEARTBEAT_INTERVAL_MS = 30_000;
 
 /** Largest message an agent may send, on top of the bounds of the contract's schemas. */
 const MAX_PAYLOAD_BYTES = 1024 * 1024;

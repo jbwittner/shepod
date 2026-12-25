@@ -1,4 +1,4 @@
-import { CloseCode, type TurnStop } from "@jbwittner/shepod-common";
+import { CloseCode, HEARTBEAT_INTERVAL_MS, type TurnStop } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -30,8 +30,21 @@ afterEach(async () => {
   await core?.close();
   core = undefined;
   connection = undefined;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/** Fakes the timers of the connection, once it is welcomed: the sockets stay real. */
+async function connectWithFakeTimers(url: string): Promise<CoreConnection> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const welcomed = connectionTo(url);
+  connection = welcomed;
+  welcomed.start();
+  await vi.waitFor(() => {
+    expect(welcomed.state.state).toBe("connected");
+  });
+  return welcomed;
+}
 
 describe("CoreConnection.start", () => {
   it("is connected once the core welcomes the hello", async () => {
@@ -247,5 +260,49 @@ describe("CoreConnection.start", () => {
 
     expect(onMessage).not.toHaveBeenCalled();
     expect(connection.state.lastError).toContain("the core did not send");
+  });
+
+  it("closes the connection of a core that pings no more, then connects again", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    const welcomed = await connectWithFakeTimers(core.url);
+    // The poll of the welcome above moved the time a little: one second is left aside.
+    await vi.advanceTimersByTimeAsync(2.5 * HEARTBEAT_INTERVAL_MS - 1_000);
+    expect(welcomed.state.state).toBe("connected");
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => {
+      expect(welcomed.state).toMatchObject({
+        state: "disconnected",
+        lastError: "the core no longer answers",
+      });
+    });
+    await vi.waitFor(() => {
+      expect(welcomed.state.state).toBe("connected");
+    });
+    expect(core.received).toHaveLength(2);
+  });
+
+  it("stays connected as long as the core pings, even if one ping is late", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const welcomed = await connectWithFakeTimers(core.url);
+    for (let count = 0; count < 4; count += 1) {
+      await vi.advanceTimersByTimeAsync(2 * HEARTBEAT_INTERVAL_MS);
+      await core.ping();
+    }
+    expect(welcomed.state.state).toBe("connected");
+    expect(core.received).toHaveLength(1);
+  });
+
+  it("gives up a handshake that never ends", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "stuck" });
+    connection = connectionTo(core.url, { handshakeTimeoutMs: 50 });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state).toMatchObject({
+        state: "disconnected",
+        lastError: "core unreachable: Opening handshake has timed out",
+      });
+    });
   });
 });

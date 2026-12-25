@@ -6,6 +6,7 @@ import type { Duplex } from "node:stream";
 import {
   CloseCode,
   ConfigurationMessageSchema,
+  HEARTBEAT_INTERVAL_MS,
   PROTOCOL_VERSION,
   TurnStartSchema,
   WelcomeSchema,
@@ -13,7 +14,6 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
-import { HEARTBEAT_INTERVAL_MS } from "../../../src/agents/agent-socket.ts";
 import { ConfigurationSender } from "../../../src/agents/configuration-sender.ts";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
 import { readCoreTokens } from "../../../src/config/secrets.ts";

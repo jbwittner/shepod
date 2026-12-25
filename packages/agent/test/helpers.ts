@@ -1,11 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import { type Duplex, PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import type {
@@ -104,9 +105,10 @@ export async function startAgent(
   return { url, app, close: (): Promise<void> => app.close() };
 }
 
-/** How the fake core answers: a welcome, nothing, a 401 on the upgrade, or a close after the hello. */
+/** How the fake core answers: a welcome, nothing, a 401 or no answer to the upgrade, or a close after the hello. */
 export type FakeCoreAnswer =
   | { kind: "welcome" }
+  | { kind: "stuck" }
   | { kind: "silent" }
   | { kind: "unauthorized" }
   | { kind: "close"; code: number; reason: string };
@@ -118,6 +120,8 @@ export type FakeCore = {
   received: unknown[];
   /** Sends this text to every connected agent. */
   send(text: string): void;
+  /** Pings every connected agent, and resolves once each has answered: it has then seen the ping. */
+  ping(): Promise<void>;
   /** Closes every connection, as a core that restarts; the port stays open. */
   disconnect(): void;
   close(): Promise<void>;
@@ -134,9 +138,14 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
   const server = createServer();
   const wss = new WebSocketServer({ noServer: true });
   const received: unknown[] = [];
+  /** The connections left without an answer. */
+  const upgrades: Duplex[] = [];
 
   server.on("upgrade", (request, socket, head) => {
-    if (answer.kind === "unauthorized") {
+    if (answer.kind === "stuck") {
+      upgrades.push(socket);
+      socket.on("error", () => {});
+    } else if (answer.kind === "unauthorized") {
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     } else {
       wss.handleUpgrade(request, socket, head, (ws) => {
@@ -168,6 +177,16 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
     }
   }
 
+  /** Pings every connection, then waits for the answers. */
+  async function ping(): Promise<void> {
+    const answers = [...wss.clients].map(async (ws) => {
+      const pong = once(ws, "pong");
+      ws.ping();
+      await pong;
+    });
+    await Promise.all(answers);
+  }
+
   /** Closes every connection normally. */
   function disconnect(): void {
     for (const ws of wss.clients) {
@@ -181,13 +200,16 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
       for (const ws of wss.clients) {
         ws.terminate();
       }
+      for (const socket of upgrades) {
+        socket.destroy();
+      }
       server.close(() => {
         resolve();
       });
     });
   }
 
-  return { url: `ws://127.0.0.1:${port}`, received, send, disconnect, close };
+  return { url: `ws://127.0.0.1:${port}`, received, send, ping, disconnect, close };
 }
 
 /** A valid hello of the agent "demo". */

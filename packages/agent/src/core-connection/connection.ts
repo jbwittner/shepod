@@ -10,6 +10,7 @@ import {
   type ConnectionState,
   ConnectionStatus,
   CoreMessageSchema,
+  HEARTBEAT_INTERVAL_MS,
   type Hello,
   HttpStatus,
   log,
@@ -36,6 +37,18 @@ const MAX_RETRY_DELAY_MS = 30_000;
 /** Factor applied to the delay after each failed attempt. */
 const RETRY_DELAY_FACTOR = 2;
 
+/**
+ * Longest silence of the core before it counts as gone: two of its pings may come late or be lost.
+ * Every version of the core that this agent can talk to sends them.
+ */
+const CORE_SILENCE_TIMEOUT_MS = 2.5 * HEARTBEAT_INTERVAL_MS;
+
+/** Longest wait for the core to open the WebSocket, once the connection is tried. */
+const HANDSHAKE_TIMEOUT_MS = 10_000;
+
+/** What /status says when the core stopped its pings, such as after a power loss of its host. */
+const CORE_SILENT_ERROR = "the core no longer answers";
+
 /** Why the agent closes the connection when a turn names a configuration it did not receive. */
 const NO_CONFIGURATION_REASON = "the core did not send the configuration of a turn";
 
@@ -55,6 +68,8 @@ export type CoreConnectionOptions = {
   onLost: () => void;
   /** Installs the configurations received, and tells the core which contents it need not send. */
   profiles: ProfileStore;
+  /** For the unit tests: a shorter wait for the opening of the WebSocket. */
+  handshakeTimeoutMs?: number;
 };
 
 /** The agent's WebSocket to the core, reopened with a growing delay whenever it closes. */
@@ -170,12 +185,26 @@ export class CoreConnection {
     } else {
       this.#setState(ConnectionStatus.connecting, this.#state.lastError);
       const headers = { [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}` };
-      const ws = new WebSocket(this.#options.url, { headers });
+      const handshakeTimeout = this.#options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
+      const ws = new WebSocket(this.#options.url, { headers, handshakeTimeout });
       this.#ws = ws;
       // The first error seen explains the close better than the close code does.
       let errorBeforeClose: string | undefined;
+      let silenceTimer: NodeJS.Timeout | undefined;
+
+      /** Cuts the connection if no ping comes in time: a core that lost its network closes nothing. */
+      function limitSilence(): void {
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => {
+          errorBeforeClose = CORE_SILENT_ERROR;
+          ws.terminate();
+        }, CORE_SILENCE_TIMEOUT_MS);
+      }
+
+      ws.on("ping", limitSilence);
 
       ws.on("open", () => {
+        limitSilence();
         const { hello, profiles } = this.#options;
         const message: Hello = { ...hello(), knownContents: profiles.digests };
         ws.send(JSON.stringify(message));
@@ -208,6 +237,7 @@ export class CoreConnection {
       });
 
       ws.on("close", (code, reason) => {
+        clearTimeout(silenceTimer);
         const isCurrentConnection = this.#ws === ws;
         if (isCurrentConnection) {
           const lastError = this.#explainClose(errorBeforeClose, code, reason.toString());
