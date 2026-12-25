@@ -1,0 +1,35 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "ignorePaths": ["spikes/**", "**/node_modules/**"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The images named in the CI's workflow and scripts",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.yml$/", "/^\\.github/scripts/.+\\.sh$/"],
+      "matchStrings": [
+        "(?<depName>[a-z0-9][a-z0-9./-]*/[a-z0-9./-]+):(?<currentValue>[a-zA-Z0-9][\\w.-]*)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Node stays on its major version: a new one is a decision, for the images and the CI together",
+      "matchPackageNames": ["node", "@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The recordings and the transcripts come from exactly these versions: see AGENTS.md before merging",
+      "matchPackageNames": ["@anthropic-ai/claude-agent-sdk", "@openai/codex"],
+      "groupName": null,
+      "addLabels": ["provider"],
+      "prBodyNotes": [
+        "A provider's version: record the exchanges again when a test asks for it, and read the drivers' section of AGENTS.md."
+      ]
+    }
+  ]
+}
