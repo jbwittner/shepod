@@ -1,4 +1,4 @@
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { CorePath, MESSAGE_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
 import { type DynamicModule, Module, type Provider } from "@nestjs/common";
@@ -41,6 +41,16 @@ const POWERED_BY_SETTING = "x-powered-by";
 
 /** Express' ETag on JSON answers: the API is not cached, and Hono sent none before NestJS. */
 const ETAG_SETTING = "etag";
+
+/**
+ * Headers of every answer: no other site shows Shepod in a frame, no browser guesses the type of a file, and
+ * no address of Shepod goes to the sites it links to. The rest of the policy is in index.html (vite.config.ts).
+ */
+const SECURITY_HEADERS = new Headers({
+  "content-security-policy": "frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "same-origin",
+});
 
 /** API paths the static front end must never answer. */
 const API_PATHS = "/api/{*path}";
@@ -169,6 +179,7 @@ export class CoreModule {
 export function prepareApp(app: NestExpressApplication): void {
   app.disable(POWERED_BY_SETTING);
   app.disable(ETAG_SETTING);
+  app.use(setSecurityHeaders);
   app.useBodyParser("json", { limit: CONVERSATION_BODY_MAX_BYTES, type: isConversationJson });
   // Nest adds no JSON parser once there is one: the other routes need theirs, with Express' limit.
   app.useBodyParser("json");
@@ -184,6 +195,16 @@ export async function listenForFront(
   } else {
     await app.listen(config.httpPort, config.httpAddress);
   }
+}
+
+/** Puts the security headers on the answer, whoever gives it: the API, the event streams or the static files. */
+function setSecurityHeaders(
+  _request: IncomingMessage,
+  response: ServerResponse,
+  next: () => void,
+): void {
+  response.setHeaders(SECURITY_HEADERS);
+  next();
 }
 
 /** True when this request sends JSON to a route of the conversations. */
