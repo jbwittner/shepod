@@ -1,12 +1,11 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
 
-  import { agentProblem } from "#lib/agent-label.ts";
   import { requestedAgent } from "#lib/agent-link.ts";
   import AgentCard from "#lib/components/AgentCard.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
-  import { startConversation } from "#lib/conversations.ts";
-  import { modelOptions, requestedModel, selectedModel } from "#lib/model-choice.ts";
+  import { modelOptions, selectedModel } from "#lib/model-choice.ts";
+  import { type AgentChoice, chosenProblem, NewConversation } from "#lib/new-conversation.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -14,71 +13,49 @@
 
   const workspace = getWorkspace();
 
-  let chosenName = $state<string | undefined>(requestedAgent(page.url));
-  /** The model picked for the chosen agent; undefined for its default. */
-  let pickedModel = $state<string | undefined>(undefined);
+  const requestedName = requestedAgent(page.url);
+
+  let choice = $state.raw<AgentChoice>({ agentName: requestedName, pickedModel: undefined });
   let messageField = $state<HTMLTextAreaElement | undefined>(undefined);
-  let hasLeft = false;
+
+  const newConversation = new NewConversation({
+    fetcher: fetch,
+    workspace,
+    requestedName,
+    onChange: (next) => {
+      choice = next;
+    },
+    onStarted: (id) => goto(resolve("/(app)/conversations/[id]", { id })),
+  });
 
   const agents = $derived(workspace.agents ?? []);
-  const chosen = $derived(agents.find((agent) => agent.name === chosenName));
-  const chosenModel = $derived(selectedModel(pickedModel, undefined, chosen));
-  /** Why the chosen agent can no longer take a message; undefined while it can. */
-  const chosenProblem = $derived.by(() => {
-    let problem: string | undefined;
-    if (chosen !== undefined) {
-      problem = agentProblem(chosen);
-    }
-    return problem;
-  });
+  const chosen = $derived(agents.find((agent) => agent.name === choice.agentName));
+  const chosenModel = $derived(selectedModel(choice.pickedModel, undefined, chosen));
+  const problem = $derived(chosenProblem(agents, choice.agentName));
 
-  // Chosen once, never replaced: a message must not go to another agent because this one left.
+  // Tried again each time the lists are read: this effect follows them because chooseFirst looks at
+  // them first.
   $effect(() => {
-    const available = agents.find((agent) => agentProblem(agent) === undefined);
-    if (chosenName === undefined && available !== undefined) {
-      chosenName = available.name;
-    }
+    newConversation.chooseFirst();
   });
 
-  /** Chooses this agent and puts the cursor in the message; a model picked for another agent is dropped. */
+  /** Chooses this agent and puts the cursor in the message. */
   function choose(name: string): void {
-    if (name !== chosenName) {
-      pickedModel = undefined;
-    }
-    chosenName = name;
+    newConversation.choose(name);
     messageField?.focus();
   }
 
   // Read after each navigation: the sidebar's links lead here from this same page too, which then stays.
   afterNavigate(() => {
-    const requestedName = requestedAgent(page.url);
-    if (requestedName !== undefined) {
-      choose(requestedName);
+    const nextName = requestedAgent(page.url);
+    if (nextName !== undefined) {
+      choose(nextName);
     }
   });
 
   onDestroy(() => {
-    hasLeft = true;
+    newConversation.leave();
   });
-
-  /** Starts the conversation and goes to it, unless the visitor went elsewhere meanwhile. */
-  async function start(text: string): Promise<string | undefined> {
-    let refusal: string | undefined;
-    if (chosenName === undefined) {
-      refusal = "Choose an agent first.";
-    } else if (chosenProblem !== undefined) {
-      refusal = chosenProblem;
-    } else {
-      const result = await startConversation(chosenName, text, requestedModel(chosenModel), fetch);
-      void workspace.refresh();
-      if (!result.ok) {
-        refusal = result.message;
-      } else if (!hasLeft) {
-        await goto(resolve("/(app)/conversations/[id]", { id: result.value.id }));
-      }
-    }
-    return refusal;
-  }
 </script>
 
 <svelte:head>
@@ -107,7 +84,7 @@
         {#each agents as agent (agent.name)}
           <AgentCard
             {agent}
-            isChosen={agent.name === chosenName && chosenProblem === undefined}
+            isChosen={agent.name === choice.agentName && problem === undefined}
             onchoose={() => {
               choose(agent.name);
             }}
@@ -116,7 +93,7 @@
       </div>
     {/if}
 
-    {#if chosen !== undefined && chosenProblem !== undefined}
+    {#if chosen !== undefined && problem !== undefined}
       <p role="alert" class="m-0 text-[13px] text-warning">
         {chosen.name} can no longer take a message: choose another agent, or wait for it.
       </p>
@@ -127,15 +104,15 @@
       label="First message"
       placeholder="Describe the task…"
       rows={4}
-      agent={chosenName}
+      agent={choice.agentName}
       models={modelOptions(chosen)}
       model={chosenModel}
       onmodel={(value: string) => {
-        pickedModel = value;
+        newConversation.pickModel(value);
       }}
       sendLabel="Start"
       sendingLabel="Starting…"
-      onsend={start}
+      onsend={(text: string) => newConversation.start(text)}
     />
   </div>
 </div>

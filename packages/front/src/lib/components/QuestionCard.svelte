@@ -1,13 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import { canSendChoices, ChoiceForm, type ChoiceView, emptyChoice } from "#lib/choice-form.ts";
   import type { QuestionBlock } from "#lib/conversation-view.ts";
   import {
     answersAtOnce,
-    choose,
-    emptySelection,
     isAnsweredByChoices,
-    isComplete,
     isKeyTaken,
     optionOfKey,
   } from "#lib/question-form.ts";
@@ -27,14 +25,21 @@
   const id = $props.id();
 
   // svelte-ignore state_referenced_locally
-  let selection = $state.raw<number[][]>(emptySelection(question.questions));
-  let isSending = $state(false);
-  let refusal = $state<string | undefined>(undefined);
+  let view = $state.raw<ChoiceView>(emptyChoice(question.questions));
   let now = $state(Date.now());
 
   const isAnsweredAtOnce = $derived(answersAtOnce(question.questions));
   const hasChoices = $derived(isAnsweredByChoices(question.questions));
-  const canAnswer = $derived(!isSending && isComplete(selection));
+  const canAnswer = $derived(canSendChoices(view));
+
+  const form = new ChoiceForm({
+    // svelte-ignore state_referenced_locally
+    questions: question.questions,
+    onChange: (next) => {
+      view = next;
+    },
+    onAnswer: (choices) => onanswer(choices),
+  });
 
   onMount(() => {
     const timer = setInterval(() => {
@@ -44,26 +49,6 @@
       clearInterval(timer);
     };
   });
-
-  /** Sends the selection once; the card then waits for the end of the question, or for a refusal. */
-  async function send(): Promise<void> {
-    if (canAnswer) {
-      isSending = true;
-      refusal = undefined;
-      refusal = await onanswer(selection);
-      isSending = refusal === undefined;
-    }
-  }
-
-  /** Chooses the option at this position, and sends it when nothing else is to be chosen. */
-  function pick(index: number, option: number): void {
-    if (!isSending) {
-      selection = choose(selection, question.questions, index, option);
-      if (isAnsweredAtOnce) {
-        void send();
-      }
-    }
-  }
 </script>
 
 <svelte:window
@@ -71,7 +56,7 @@
     const option = optionOfKey(event, isKeyTaken(document), question.questions);
     if (option !== undefined) {
       event.preventDefault();
-      pick(0, option);
+      form.pick(0, option);
     }
   }}
 />
@@ -105,14 +90,14 @@
             <p class="m-0 text-xs text-muted">Choose one or more.</p>
           {/if}
           {#each one.options as option, position (position)}
-            {@const isChosen = selection[index]?.includes(position)}
+            {@const isChosen = view.selection[index]?.includes(position)}
             <!-- Not "disabled": a button that is would lose the focus while the answer is sent. -->
             <button
               type="button"
               aria-pressed={isAnsweredAtOnce ? undefined : isChosen}
-              aria-disabled={isSending}
+              aria-disabled={view.isSending}
               onclick={() => {
-                pick(index, position);
+                form.pick(index, position);
               }}
               class={[
                 "flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left text-sm text-ink aria-disabled:cursor-wait aria-disabled:opacity-70",
@@ -149,18 +134,18 @@
     {/each}
   </div>
 
-  {#if refusal !== undefined}
-    <p role="alert" class="m-0 px-1 text-[13px] wrap-anywhere text-danger">{refusal}</p>
+  {#if view.refusal !== undefined}
+    <p role="alert" class="m-0 px-1 text-[13px] wrap-anywhere text-danger">{view.refusal}</p>
   {/if}
 
   {#if hasChoices && !isAnsweredAtOnce}
     <button
       type="button"
       aria-disabled={!canAnswer}
-      onclick={send}
+      onclick={() => form.send()}
       class="min-h-11 cursor-pointer self-end rounded-lg border-0 bg-brand px-[18px] text-sm font-semibold text-on-brand aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
     >
-      {isSending ? "Answering…" : "Send these choices"}
+      {view.isSending ? "Answering…" : "Send these choices"}
     </button>
   {/if}
 </section>

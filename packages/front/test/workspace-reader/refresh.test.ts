@@ -1,5 +1,5 @@
 import type { Conversation } from "@jbwittner/shepod-common";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Fetcher } from "../../src/lib/session.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../../src/lib/workspace-reader.ts";
@@ -8,6 +8,9 @@ import { conversationOf, readerOf } from "../helpers.ts";
 const AGENT = { name: "demo", state: "online", models: [] };
 const READY = { status: 200, body: { status: "ready" } };
 const AGENTS = { status: 200, body: { agents: [AGENT] } };
+/** When the tests that look at the time read the lists. */
+const FIRST_READ = Date.parse("2026-12-25T14:05:00.000Z");
+const SECOND_READ = FIRST_READ + 10_000;
 const FAILED = { status: 503, body: {} };
 
 /** The answer that lists this conversation. */
@@ -16,6 +19,10 @@ function listing(conversation: Conversation): { status: number; body: unknown } 
 }
 
 describe("WorkspaceReader.refresh", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("gives the core's state and both lists", async () => {
     const conversation = conversationOf();
     const { reader, shown } = readerOf({
@@ -24,7 +31,12 @@ describe("WorkspaceReader.refresh", () => {
       "/api/conversations": listing(conversation),
     });
     await reader.refresh();
-    expect(shown).toEqual([{ core: "ready", agents: [AGENT], conversations: [conversation] }]);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({
+      core: "ready",
+      agents: [AGENT],
+      conversations: [conversation],
+    });
   });
 
   it("keeps a list the core does not give, and stays when the session goes on", async () => {
@@ -43,13 +55,46 @@ describe("WorkspaceReader.refresh", () => {
       "/api/conversations": FAILED,
     });
     await reader.refresh();
-    expect(shown.at(-1)).toEqual({
+    expect(shown.at(-1)).toMatchObject({
       core: "database unavailable",
       agents: [AGENT],
       conversations: [conversation],
     });
     expect(shown).toHaveLength(2);
     expect(signedOut.count).toBe(0);
+  });
+
+  it.each([
+    ["the core fails to give the agents", "/api/agents", FAILED],
+    ["the agents break the contract", "/api/agents", { status: 200, body: { agents: [{}] } }],
+    ["the core fails to give the conversations", "/api/conversations", FAILED],
+  ])(
+    "says that the lists are old, and when both were read, once %s",
+    async (_case, path, answer) => {
+      vi.useFakeTimers({ now: FIRST_READ, toFake: ["Date"] });
+      const good = {
+        "/readyz": READY,
+        "/api/agents": AGENTS,
+        "/api/conversations": listing(conversationOf()),
+      };
+      const answers = { ...good };
+      const { reader, shown } = readerOf(answers);
+      await reader.refresh();
+      expect(shown.at(-1)).toMatchObject({ isStale: false, readAt: FIRST_READ });
+      vi.setSystemTime(SECOND_READ);
+      Object.assign(answers, { [path]: answer });
+      await reader.refresh();
+      expect(shown.at(-1)).toMatchObject({ core: "ready", isStale: true, readAt: FIRST_READ });
+      Object.assign(answers, good);
+      await reader.refresh();
+      expect(shown.at(-1)).toMatchObject({ isStale: false, readAt: SECOND_READ });
+    },
+  );
+
+  it("says that the lists are missing when the first read gives none", async () => {
+    const { reader, shown } = readerOf({ "/readyz": READY });
+    await reader.refresh();
+    expect(shown.at(-1)).toMatchObject({ agents: undefined, isStale: true, readAt: undefined });
   });
 
   it("says that the session has ended when the core refuses the lists for it", async () => {

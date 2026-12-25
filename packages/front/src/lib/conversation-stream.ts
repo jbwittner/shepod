@@ -7,7 +7,7 @@ import {
 import { readConversation, ReadStatus } from "./conversations.ts";
 import { type Fetcher, readSession, SessionStatus } from "./session.ts";
 
-/** How the stream goes: unreadable while an event of the conversation breaks the contract. */
+/** How the stream goes: unreadable while an event breaks the contract, for good after a second try. */
 export const StreamStatus = {
   open: "open",
   reconnecting: "reconnecting",
@@ -78,7 +78,10 @@ export function openStream(id: string, options: StreamOptions): () => void {
     });
   }
 
-  /** Gives this event to the page, or opens the stream again when it breaks the contract. */
+  /**
+   * Gives this event to the page. One that breaks the contract opens the stream again, but only once:
+   * the core would give the same event for ever, and the page then waits to be reloaded.
+   */
   function receive(message: MessageEvent<unknown>): void {
     const event = ConversationEventSchema.safeParse(parseJson(message.data));
     if (event.success) {
@@ -88,11 +91,14 @@ export function openStream(id: string, options: StreamOptions): () => void {
         options.onStatus?.(StreamStatus.open);
       }
     } else {
+      const isSecondFailure = unreadableId !== undefined;
       unreadableId = message.lastEventId;
       source?.close();
       source = undefined;
       options.onStatus?.(StreamStatus.unreadable);
-      reopenLater();
+      if (!isSecondFailure) {
+        reopenLater();
+      }
     }
   }
 
