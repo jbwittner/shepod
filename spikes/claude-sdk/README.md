@@ -53,7 +53,7 @@ pnpm --filter @jbwittner/shepod-spike-claude-sdk test
 
 ## What was observed
 
-SDK `@anthropic-ai/claude-agent-sdk` 0.3.353 (Claude Code 2.1.353), streaming input.
+SDK `@anthropic-ai/claude-agent-sdk` 0.3.355 (Claude Code 2.1.355), streaming input.
 
 With a wrong token:
 

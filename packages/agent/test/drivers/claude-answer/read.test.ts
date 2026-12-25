@@ -193,7 +193,7 @@ describe("ClaudeAnswer.read", () => {
     "names the model of %s once, first",
     (name) => {
       const events = readAll(readRecording(name));
-      const model = { kind: "model_used", model: "claude-sonnet-5-5" };
+      const model = { kind: "model_used", model: "claude-sonnet-5-6" };
       expect(events[0]).toEqual(model);
       expect(events.filter((event) => event.kind === "model_used")).toEqual([model]);
     },

@@ -58,17 +58,20 @@ describe("translate", () => {
   );
 
   it("gives a tool's start with its command, then its end", () => {
-    const toolUseId = "toolu_0185czCE13WF75bTuXgGcfZC";
+    const toolUseId = "toolu_018A567Jc8xKKHLfnnSQg4rL";
     expect(translateRecording("tool")).toEqual([
       { kind: "tool_started", toolUseId, name: "Bash", summary: "echo hello" },
       { kind: "tool_finished", toolUseId, isError: false },
-      { kind: "text_delta", text: "Done." },
+      { kind: "text_delta", text: "Done" },
+      { kind: "text_delta", text: "." },
+      { kind: "text_delta", text: " The command printed `hello`" },
+      { kind: "text_delta", text: "." },
       { kind: "completed" },
     ]);
   });
 
   it("ends an interrupted turn as stopped, without the text written for Claude", () => {
-    const toolUseId = "toolu_0127uHAXFs1xPsd1CEcmoao2";
+    const toolUseId = "toolu_012Cp6q3XWHvJa6uMELRvqQD";
     expect(translateRecording("stopped")).toEqual([
       { kind: "tool_started", toolUseId, name: "Bash", summary: "sleep 30" },
       { kind: "tool_finished", toolUseId, isError: true },
