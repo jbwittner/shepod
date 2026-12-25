@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { AUTHORIZATION_HEADER } from "@jbwittner/shepod-common";
 
@@ -122,8 +122,9 @@ export class GitRepository {
   async latestCommit(signal: AbortSignal): Promise<string> {
     const { url } = this.#options;
     const reference = this.#reference();
-    // Away from the core's own folder, whose Git configuration could change the address.
-    const output = await this.#git(["ls-remote", "--", url, reference], tmpdir(), signal);
+    const output = await withFolder((folder) =>
+      this.#git(["ls-remote", "--", url, reference], folder, signal),
+    );
     let commit: string | undefined;
     for (const line of output.toString().split(LINE_END)) {
       const [id, name] = line.split("\t");
@@ -148,8 +149,7 @@ export class GitRepository {
     work: (commit: string, tree: RepositoryTree) => Promise<Result>,
   ): Promise<Result> {
     const reference = this.#reference();
-    const folder = await mkdtemp(join(tmpdir(), FOLDER_PREFIX));
-    try {
+    return withFolder(async (folder) => {
       const format = `--object-format=${this.#objectFormat}`;
       await this.#git(["init", "--quiet", "--bare", format], folder, signal);
       const fetch = ["fetch", "--quiet", "--depth=1", "--no-tags", "--"];
@@ -160,10 +160,8 @@ export class GitRepository {
         files: parseTree(listing.toString()),
         read: (files) => this.#readFiles(files, folder, signal),
       };
-      return await work(commit, tree);
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
+      return work(commit, tree);
+    });
   }
 
   /** The branch as Git names it in full, so that no tag of the same name is taken. */
@@ -237,6 +235,8 @@ export class GitRepository {
       LC_ALL: "C",
       GIT_CONFIG_GLOBAL: NO_FILE,
       GIT_CONFIG_NOSYSTEM: "1",
+      // Git looks for a repository in the folders above too, and any user may write in the temporary one.
+      GIT_CEILING_DIRECTORIES: dirname(folder),
       GIT_TERMINAL_PROMPT: "0",
       GIT_CONFIG_COUNT: String(settings.length),
     };
@@ -256,6 +256,16 @@ export class GitRepository {
   /** The error for a branch that the repository does not have. */
   #unknownBranch(): RepositoryError {
     return new RepositoryError(`The branch \`${this.#options.branch}\` was not found.`);
+  }
+}
+
+/** Gives this work a new folder, which no other user can write in, and deletes it once the work ends. */
+async function withFolder<Result>(work: (folder: string) => Promise<Result>): Promise<Result> {
+  const folder = await mkdtemp(join(tmpdir(), FOLDER_PREFIX));
+  try {
+    return await work(folder);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 }
 
