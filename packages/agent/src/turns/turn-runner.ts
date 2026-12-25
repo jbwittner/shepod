@@ -60,7 +60,10 @@ export type TurnRunnerOptions = {
 /** A turn the core gave, until its driver has ended or was given up. */
 type Turn = {
   start: TurnStart;
-  /** The rules of the configuration the turn names, kept while it waits; undefined when it names none. */
+  /**
+   * The settings and SOUL.md of the configuration the turn names, kept while it waits; undefined when
+   * it names none. Not its skills nor its sub-agents: the turn gets the newest ones installed.
+   */
   rules: DriverRules | undefined;
   /** Aborted to ask the driver to stop. */
   controller: AbortController;
@@ -98,7 +101,8 @@ export class TurnRunner {
     if (this.#turns.has(turnId)) {
       log("warn", "a turn given twice is ignored", { turnId });
     } else {
-      // Now: a newer configuration may come while the turn waits, and lift a restriction.
+      // Now: a newer configuration may come while the turn waits, and lift a restriction. Its files
+      // are used all the same: the disk holds those of one configuration only.
       let rules: DriverRules | undefined;
       if (configurationId !== undefined) {
         rules = this.#options.profiles.rules;

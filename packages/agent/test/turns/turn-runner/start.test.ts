@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
@@ -133,6 +133,23 @@ describe("TurnRunner.start", () => {
       settings: { permissions: "read-only" },
       soul: "Be careful.",
     });
+  });
+
+  it("gives a turn that waited the newest skills, with the rules of the configuration it names", async () => {
+    const { runner, driver, home, profiles } = createRunner();
+    const named = { ...configurationMessage({ java: "old", former: "old" }), soul: "Be careful." };
+    profiles.install(named);
+    runner.start(FIRST);
+    runner.start({ ...SECOND, configurationId: named.id });
+    await settle();
+    profiles.install({ ...configurationMessage({ java: "new" }), soul: "Be bold." });
+    driver.runs[0]?.end();
+    await settle();
+
+    const skills = join(home, ".shepod/profile/skills");
+    expect(driver.runs[1]?.turn.profile).toMatchObject({ soul: "Be careful." });
+    expect(readFileSync(join(skills, "java/SKILL.md"), "utf8")).toBe("new");
+    expect(existsSync(join(skills, "former"))).toBe(false);
   });
 
   it("gives no profile to a turn that names none, even if one is installed", async () => {
