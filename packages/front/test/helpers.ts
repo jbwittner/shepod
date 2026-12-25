@@ -1,5 +1,6 @@
 import {
   type AgentProfile,
+  type AgentSummary,
   type Configuration,
   type Conversation,
   type ConversationEvent,
@@ -12,8 +13,15 @@ import {
   type ConfigurationView,
   UNREAD_CONFIGURATION,
 } from "../src/lib/configuration-reader.ts";
+import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
+import {
+  type ConversationPage,
+  OpenConversation,
+  UNREAD_PAGE,
+} from "../src/lib/open-conversation.ts";
 import type { Fetcher } from "../src/lib/session.ts";
+import type { Workspace } from "../src/lib/workspace.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../src/lib/workspace-reader.ts";
 
 /** A request a fake fetch received: its path, method and body. */
@@ -192,14 +200,19 @@ export class SlowCore {
     });
 
   /** Answers the oldest request on this path that waits, or the newest one, and lets the page read it. */
-  async answer(path: string, body: unknown, order: "oldest" | "newest" = "oldest"): Promise<void> {
+  async answer(
+    path: string,
+    body: unknown,
+    order: "oldest" | "newest" = "oldest",
+    status = 200,
+  ): Promise<void> {
     const requests = this.waiting.filter((request) => request.path === path);
     const request = order === "oldest" ? requests[0] : requests.at(-1);
     if (request === undefined) {
       throw new Error(`nothing waits on ${path}`);
     }
     this.waiting.splice(this.waiting.indexOf(request), 1);
-    request.answer(new Response(JSON.stringify(body), { status: 200 }));
+    request.answer(new Response(JSON.stringify(body), { status }));
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
     });
@@ -255,3 +268,118 @@ export function questionOf(fields: Partial<Question> = {}): Question {
     ...fields,
   };
 }
+
+/** An agent named "demo" that can take a message, with these fields instead. */
+export function agentOf(fields: Partial<AgentSummary> = {}): AgentSummary {
+  return { name: "demo", state: "online", models: [], ...fields };
+}
+
+/** The workspace of a page, whose lists the test changes; it counts what the page asked of it. */
+export class FakeSharedLists implements Workspace {
+  agents: AgentSummary[] | undefined = [agentOf()];
+  conversations: Conversation[] = [conversationOf()];
+  refreshCount = 0;
+  leaveCount = 0;
+
+  /** Counts a new read of the lists. */
+  refresh = (): Promise<void> => {
+    this.refreshCount += 1;
+    return Promise.resolve();
+  };
+
+  /** Counts a departure to the sign-in page. */
+  leave = (): Promise<void> => {
+    this.leaveCount += 1;
+    return Promise.resolve();
+  };
+}
+
+/** The page of a conversation, with its fake stream and frames, which the test moves on. */
+export class FakeConversationPage {
+  readonly conversation: OpenConversation;
+  readonly workspace = new FakeSharedLists();
+  readonly sources: FakeSource[] = [];
+  /** What the page shows now. */
+  page: ConversationPage = UNREAD_PAGE;
+  /** How many times the core took what was sent. */
+  takenCount = 0;
+  /** The frames asked for and neither shown nor cancelled, by their number. */
+  readonly frames = new Map<number, () => void>();
+  private frameCount = 0;
+
+  /** The page of the conversation of this id, which nothing follows yet, with this fetch. */
+  constructor(fetcher: Fetcher, id: string = CONVERSATION_ID) {
+    this.conversation = new OpenConversation({
+      id,
+      fetcher,
+      createSource: (path) => {
+        const source = new FakeSource(path);
+        this.sources.push(source);
+        // An EventTarget takes the same listeners, but its type does not know the "message" event.
+        return source as unknown as StreamSource;
+      },
+      requestFrame: (show) => {
+        this.frameCount += 1;
+        this.frames.set(this.frameCount, show);
+        return this.frameCount;
+      },
+      cancelFrame: (frame) => {
+        this.frames.delete(frame);
+      },
+      workspace: this.workspace,
+      onChange: (page) => {
+        this.page = page;
+      },
+      onTaken: () => {
+        this.takenCount += 1;
+      },
+    });
+  }
+
+  /** The last source opened. */
+  get source(): FakeSource {
+    const source = this.sources.at(-1);
+    if (source === undefined) {
+      throw new Error("no source was created");
+    }
+    return source;
+  }
+
+  /** Follows the conversation and shows these contents, numbered from 1; gives what stops following. */
+  followWith(contents: EventContent[]): () => void {
+    const close = this.conversation.follow();
+    this.source.open();
+    for (const [index, content] of contents.entries()) {
+      this.source.send(index + 1, eventOf(index + 1, content));
+    }
+    this.drawFrame();
+    return close;
+  }
+
+  /** The browser draws: the frames asked for are shown. */
+  drawFrame(): void {
+    const shows = [...this.frames.values()];
+    this.frames.clear();
+    for (const show of shows) {
+      show();
+    }
+  }
+}
+
+/** The contents of a turn that runs, then of the question that it asks. */
+export const RUNNING_TURN: EventContent[] = [
+  { kind: "user_message", turnId: FIRST_TURN, text: "Paint it" },
+  { kind: "turn_started", turnId: FIRST_TURN },
+];
+export const ASKING_TURN: EventContent[] = [
+  ...RUNNING_TURN,
+  {
+    kind: "question_asked",
+    turnId: FIRST_TURN,
+    questionId: QUESTION_ID,
+    questions: [questionOf()],
+  },
+];
+
+/** Identifier of another conversation than CONVERSATION_ID. */
+export const OTHER_CONVERSATION_ID = "6f1c1a52-0f0b-4b8e-8a53-0f7f5a3c0001";
