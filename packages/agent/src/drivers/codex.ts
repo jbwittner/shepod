@@ -32,6 +32,13 @@ const FORMER_TURN_TIMEOUT_MS = 60_000;
 const FORMER_TURN_MESSAGE =
   "The former turn of this conversation has not ended yet. Try again in a moment. If it lasts, restart the agent.";
 
+/** How long a turn waits for the list of models, by which the effort of its profile is checked. */
+const MODELS_TIMEOUT_MS = 30_000;
+
+/** What the user reads when the effort of the profile cannot be checked. */
+const MODELS_UNKNOWN_MESSAGE =
+  "Codex could not read its models, which say whether the effort of the profile applies. Try again in a moment.";
+
 /** How Codex refuses to resume a thread that it no longer has. Its code is that of any wrong request. */
 const LOST_THREAD_WORDS = "no rollout found for thread id";
 
@@ -158,6 +165,11 @@ export class CodexDriver implements AgentDriver {
         throw new Error(FORMER_TURN_MESSAGE);
       }
       pass = await session.enter(stop);
+      if (turn.profile !== undefined) {
+        const reading = Promise.race([session.readModels(), whenAborted(stop)]);
+        await waitAtMost(reading, MODELS_TIMEOUT_MS);
+        stop.throwIfAborted();
+      }
       refuseWrongEffort(turn, session.models());
       running = new RunningTurn(turn, session, pass, events, stop, queue);
       const threadId = await this.#openThread(turn, pass, running);
@@ -257,8 +269,14 @@ export class CodexDriver implements AgentDriver {
   }
 }
 
-/** Throws when the account's models say that this one does not take the effort of the profile. */
+/**
+ * Throws when the account's models say that this one does not take the effort of the profile, or are
+ * not known. A model that they do not list is left to Codex.
+ */
 function refuseWrongEffort({ model, profile }: DriverTurn, models: AgentModel[] | undefined): void {
+  if (profile !== undefined && models === undefined) {
+    throw new Error(MODELS_UNKNOWN_MESSAGE);
+  }
   const listed = models?.find(({ name }) => name === model);
   if (profile !== undefined && listed !== undefined) {
     const { effort } = profile.settings;

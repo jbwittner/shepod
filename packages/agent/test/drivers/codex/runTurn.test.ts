@@ -445,6 +445,63 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.paramsOf(TURN)).toMatchObject([{ model: "gpt-9", effort: "max" }]);
     });
 
+    it("waits for the models that are being read before it checks the effort", async () => {
+      const list = Promise.withResolvers<unknown>();
+      const bench = await benchCodexDriver({ answers: { "model/list": () => list.promise } });
+      const turn = collectTurn(
+        bench.driver,
+        codexDriverTurn({ profile: profileWith({ effort: "max" }) }),
+      );
+      await settle();
+      expect(turn.events).toEqual([]);
+      list.resolve(MODELS);
+      await settle();
+      expect(turn.events).toEqual([
+        failed("The model gpt-6.3-astra does not take the effort max."),
+      ]);
+    });
+
+    it.each([
+      [
+        "cannot be read",
+        (): never => {
+          throw new Error("no network");
+        },
+        0,
+      ],
+      ["do not come", (): Promise<unknown> => new Promise(() => {}), 30_000],
+    ])("refuses the effort of a profile when the models %s", async (_, answer, waitMs) => {
+      const bench = await benchCodexDriver({ answers: { "model/list": answer } });
+      const turn = collectTurn(bench.driver, codexDriverTurn({ profile: profileWith() }));
+      await vi.advanceTimersByTimeAsync(waitMs);
+      await settle();
+      expect(turn.events).toEqual([
+        failed(
+          "Codex could not read its models, which say whether the effort of the profile applies. Try again in a moment.",
+        ),
+      ]);
+      expect(bench.methods()).toEqual([]);
+    });
+
+    it("stops at once while it waits for the models", async () => {
+      const bench = await benchCodexDriver({
+        answers: { "model/list": () => new Promise(() => {}) },
+      });
+      const turn = collectTurn(bench.driver, codexDriverTurn({ profile: profileWith() }));
+      await settle();
+      turn.controller.abort();
+      await settle();
+      expect(turn.events).toEqual([{ kind: "stopped" }]);
+    });
+
+    it("needs no models without a profile, which alone gives an effort", async () => {
+      const bench = await benchCodexDriver({
+        answers: { "model/list": () => new Promise(() => {}) },
+      });
+      await runToEnd(bench, {});
+      expect(bench.paramsOf(TURN)).toHaveLength(1);
+    });
+
     it("refuses a model of another provider before any request", async () => {
       const bench = await benchCodexDriver();
       expect(await runToEnd(bench, { model: "claude-opus-5-6" })).toEqual([

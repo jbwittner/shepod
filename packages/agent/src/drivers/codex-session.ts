@@ -124,7 +124,8 @@ type RunningCodex = {
   renewal: Promise<void> | undefined;
   /** The models are to be read; cleared once they were. */
   areModelsWanted: boolean;
-  isListingModels: boolean;
+  /** The reading of the models in progress, which never rejects. */
+  listing: Promise<void> | undefined;
   /** One entry for each turn that has not left. */
   turns: Set<symbol>;
 };
@@ -236,6 +237,18 @@ export class CodexSession {
       models = this.#models?.list;
     }
     return models;
+  }
+
+  /**
+   * The same models, read first when they are not known: waits for the reading in progress, or asks
+   * once more after a failure. Undefined when that fails too; never rejects.
+   */
+  async readModels(): Promise<AgentModel[] | undefined> {
+    const codex = this.#codex;
+    if (this.models() === undefined && codex !== undefined) {
+      await this.#listModels(codex);
+    }
+    return this.models();
   }
 
   /** The tokens in use and the former ones, for the redaction; the same list while none is new. */
@@ -511,7 +524,7 @@ export class CodexSession {
         isChecking: false,
         renewal: undefined,
         areModelsWanted: false,
-        isListingModels: false,
+        listing: undefined,
         turns: new Set(),
       };
       this.#codex = codex;
@@ -758,29 +771,34 @@ export class CodexSession {
     }
   }
 
-  /** Reads the models of the account; a failure keeps the last list. Never rejects. */
+  /** Reads the models of the account, or waits for the reading in progress. Never rejects. */
   async #listModels(codex: RunningCodex): Promise<void> {
     this.#login.read();
-    const canAsk = this.#codex === codex && this.#holdsLogin(codex) && !codex.isListingModels;
+    const canAsk = this.#codex === codex && this.#holdsLogin(codex) && codex.listing === undefined;
     if (canAsk) {
-      codex.isListingModels = true;
-      try {
-        const list = await listModels(codex.process.client);
-        if (this.#codex === codex) {
-          this.#models = { list, login: codex.held };
-          codex.areModelsWanted = false;
-          this.#states.recover("models", "the models of codex were read");
-        }
-      } catch (error: unknown) {
-        if (this.#codex === codex) {
-          const reason = describeError(error).name;
-          this.#states.report("models", "warn", "the models of codex could not be read", {
-            reason,
-          });
-        }
-      }
-      codex.isListingModels = false;
+      codex.listing = this.#finishListing(codex);
     }
+    await codex.listing;
+  }
+
+  /** Waits for the models, and keeps them; a failure keeps the last list. Never rejects. */
+  async #finishListing(codex: RunningCodex): Promise<void> {
+    try {
+      const list = await listModels(codex.process.client);
+      if (this.#codex === codex) {
+        this.#models = { list, login: codex.held };
+        codex.areModelsWanted = false;
+        this.#states.recover("models", "the models of codex were read");
+      }
+    } catch (error: unknown) {
+      if (this.#codex === codex) {
+        const reason = describeError(error).name;
+        this.#states.report("models", "warn", "the models of codex could not be read", {
+          reason,
+        });
+      }
+    }
+    codex.listing = undefined;
   }
 
   /** Tells whether a renewal may be asked: none is in progress, and Codex holds the login of the disk. */
