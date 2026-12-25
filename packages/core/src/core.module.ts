@@ -20,6 +20,7 @@ import { FRONT_TOKEN, SessionController } from "./api/session.controller.ts";
 import { SessionGuard } from "./api/session.guard.ts";
 import { SessionCookies } from "./api/session-cookies.ts";
 import { ShutdownState } from "./api/shutdown-state.ts";
+import { SignInLimit } from "./api/sign-in-limit.ts";
 import type { CoreConfig } from "./config/config.ts";
 import { CORE_CONFIG } from "./config/core-config.ts";
 import {
@@ -129,6 +130,7 @@ export class CoreModule {
       { provide: AGENT_REGISTRY, useValue: options.registry },
       { provide: FRONT_TOKEN, useValue: options.frontToken },
       { provide: SessionCookies, useValue: new SessionCookies(options.frontToken) },
+      { provide: SignInLimit, useValue: new SignInLimit() },
       // Every route goes through the session gate; only those marked @Public() are open without a session.
       { provide: APP_GUARD, useClass: SessionGuard },
       { provide: APP_FILTER, useClass: BadRequestFilter },

@@ -62,6 +62,7 @@ The core keeps what an agent announced last, even once it is offline, until the 
 | 409    | the agent does not offer the chosen model: `model_not_offered`                                             |
 | 409    | the agent no longer waits for this answer: `question_closed`                                               |
 | 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere                                               |
+| 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait             |
 | 503    | Postgres is unavailable                                                                                    |
 
 Without `model`, a message is answered by the agent's default model, whatever the previous ones chose. The models allowed are the `models` of the [agent](#agents) and its default one, with or without a configuration repository.
