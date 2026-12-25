@@ -191,14 +191,17 @@ describe("TurnRunner.start", () => {
     ]);
   });
 
-  it("fails the turn with the driver's error, which is not logged", async () => {
+  it("neither shows nor logs the words of a driver's error, which may hold a token", async () => {
     const { runner, driver, eventsOf } = createRunner();
     runner.start(turnStart({ text: "secret question" }));
     await settle();
     driver.runs[0]?.give({ kind: "text_delta", text: "secret answer" });
     driver.runs[0]?.fail(new TypeError("secret reason"));
     await settle();
-    expect(eventsOf(FIRST).at(-1)).toEqual({ kind: "failed", message: "secret reason" });
+    expect(eventsOf(FIRST).at(-1)).toEqual({
+      kind: "failed",
+      message: "The agent failed on an unexpected error: its logs name it.",
+    });
     expect(logged()).toContain("TypeError");
     expect(logged()).toContain(FIRST.turnId);
     expect(logged()).not.toContain("secret");
@@ -222,7 +225,10 @@ describe("TurnRunner.start", () => {
       driver.runs[0]?.fail(thrown);
       await settle();
       expect(eventsOf(FIRST)).toEqual([
-        { kind: "failed", message: "The agent failed without saying why." },
+        {
+          kind: "failed",
+          message: "The agent failed on an unexpected error: its logs name it.",
+        },
       ]);
       expect(driver.runs).toHaveLength(2);
       driver.runs[1]?.give({ kind: "completed" });
@@ -469,7 +475,7 @@ describe("TurnRunner.start", () => {
     await settle();
     expect(eventsOf(FIRST).slice(1)).toMatchObject([
       { kind: "question_closed", outcome: "cancelled" },
-      { kind: "failed", message: "broken" },
+      { kind: "failed", message: expect.stringContaining("unexpected error") },
     ]);
     expect(vi.getTimerCount()).toBe(0);
   });
