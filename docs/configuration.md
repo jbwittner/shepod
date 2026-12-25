@@ -33,27 +33,32 @@ A restart of the core loses the turns in progress. To avoid it, put the entries 
 
 ## Agent
 
-| Variable                    | Secret | Default               | Meaning                                                                                           |
-| --------------------------- | ------ | --------------------- | ------------------------------------------------------------------------------------------------- |
-| `SHEPOD_AGENT_NAME`         | no     | required              | its name in `SHEPOD_CORE_TOKENS`                                                                  |
-| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it  | its token in `SHEPOD_CORE_TOKENS`                                                                 |
-| `SHEPOD_PROVIDER`           | no     | not ready without it  | whose agent runs the turns: `claude-code`, the only [provider](#provider-and-model) today         |
-| `SHEPOD_MODEL`              | no     | not ready without it  | the default [model](#provider-and-model), by its full name, such as `claude-opus-5-6`             |
-| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | not ready without it  | your Claude token, from `claude setup-token`                                                      |
-| `SHEPOD_OPENAI_API_KEY`     | yes    | must not be set       | another provider's credential: with it, a `claude-code` agent is [not ready](#provider-and-model) |
-| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081` | the core's WebSocket                                                                              |
-| `SHEPOD_HTTP_PORT`          | no     | `8082`                | its status API                                                                                    |
-| `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                 | how long a [question](#questions-of-the-agent) waits for you                                      |
-| `CODEX_HOME`                | no     | none                  | read by Codex: the agent also looks there for a login [to remove](#provider-and-model)            |
+| Variable                    | Secret | Default                | Meaning                                                                                                                 |
+| --------------------------- | ------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `SHEPOD_AGENT_NAME`         | no     | required               | its name in `SHEPOD_CORE_TOKENS`                                                                                        |
+| `SHEPOD_CORE_TOKEN`         | yes    | not ready without it   | its token in `SHEPOD_CORE_TOKENS`                                                                                       |
+| `SHEPOD_PROVIDER`           | no     | not ready without it   | whose agent runs the turns: `claude-code` or `codex`, its [provider](#provider-and-model)                               |
+| `SHEPOD_MODEL`              | no     | not ready without it   | the default [model](#provider-and-model), by its full name, such as `claude-opus-5-6` or `gpt-6.3-astra`                |
+| `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | for `claude-code` only | your Claude token, from `claude setup-token`: `claude-code` is not ready without it, and `codex` with it                |
+| `SHEPOD_OPENAI_API_KEY`     | yes    | must not be set        | the credential of no provider here: with it, the agent is [not ready](#provider-and-model)                              |
+| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081`  | the core's WebSocket                                                                                                    |
+| `SHEPOD_HTTP_PORT`          | no     | `8082`                 | its status API                                                                                                          |
+| `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                  | how long a [question](#questions-of-the-agent) waits for you                                                            |
+| `CODEX_HOME`                | no     | none                   | read by Codex. A `codex` agent refuses it; a `claude-code` one looks there for a login [to remove](#provider-and-model) |
 
 ### Provider and model
 
 Both variables are **required**: no default chooses an account or a model for you. When one is missing or wrong, the agent starts but is not ready: `/readyz` answers 503 and says what to correct.
 
 - `SHEPOD_MODEL` takes a full name: an alias such as `opus`, or the model of another provider, is refused.
-- **Beside the Claude token, another provider's credential is refused,** since the agent's commands could read it. The agent is not ready until you remove:
-  - the `SHEPOD_OPENAI_API_KEY` variable, then recreate the container;
-  - a Codex login on its disk, `~/.codex/auth.json`, or `$CODEX_HOME/auth.json` when `CODEX_HOME` is set: once the file is deleted, the agent is ready without a restart. When you run it [from sources](development.md), these may be your own files: keep your login, and [give the agent another home](development.md#give-the-agent-a-home-of-its-own).
+- **An agent holds the credential of its own provider only,** since its commands could read another one. It is not ready until you remove the others. After a change of a variable, recreate the container; once a file is deleted, the agent is ready without a restart.
+- **Whatever the provider,** remove the `SHEPOD_OPENAI_API_KEY` variable.
+- **A `claude-code` agent** needs `SHEPOD_CLAUDE_OAUTH_TOKEN`. Remove:
+  - a Codex login on its disk, `~/.codex/auth.json`, or `$CODEX_HOME/auth.json` when `CODEX_HOME` is set. Run [from sources](development.md#the-agents-home) with `pnpm dev`, the agent has a home of its own, so your own login stays apart.
+- **A `codex` agent** needs a [ChatGPT login](installation.md#a-codex-agent), made in the agent itself. Remove:
+  - the `SHEPOD_CLAUDE_OAUTH_TOKEN` variable;
+  - a Claude Code login on its disk, `~/.claude/.credentials.json`;
+  - the `CODEX_HOME` variable: `codex login` would follow it, and the agent only reads `~/.codex`. An empty one counts as unset.
 
 ### Questions of the agent
 
@@ -85,6 +90,13 @@ environment:
 - `CLAUDE_CONFIG_DIR`, if set, is where Claude keeps its sessions.
 - Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`: the token could go to anyone.
 
+### Variables passed on to Codex
+
+The agent's other variables reach Codex and its commands too, such as a proxy or a certificate.
+
+- Those that start with `CODEX_`, `OPENAI_`, `ANTHROPIC_`, `SHEPOD_` or `CLAUDE_CODE_` are removed.
+- Set them on the agent, never in `~/.codex/.env`: the agent [sets this file aside](installation.md#a-codex-agent).
+
 ## Docker Compose only
 
 | Variable                  | Default             | Meaning                                                                                                    |
@@ -93,14 +105,17 @@ environment:
 | `SHEPOD_HTTP_PORT`        | `8080`              | port on your machine, on `127.0.0.1`                                                                       |
 | `SHEPOD_VERSION`          | `dev`               | tag of the images: a published one, or `dev` for a [local build](installation.md#build-the-images-locally) |
 | `SHEPOD_IMAGE_PREFIX`     | `ghcr.io/jbwittner` | registry and owner of the images                                                                           |
+| `SHEPOD_PROVIDER`         | `claude-code`       | the demo agent's [provider](#provider-and-model); with `codex`, set `SHEPOD_MODEL` too                     |
 | `SHEPOD_MODEL`            | `claude-opus-5-6`   | the demo agent's [default model](#provider-and-model)                                                      |
 | `SHEPOD_QUESTION_TIMEOUT` | `300`               | the demo agent's [waiting time](#questions-of-the-agent) of a question                                     |
 
 ## How secrets are protected
 
 - **Removed from the process** after startup, so that no child process inherits them. Only Claude's process gets the Claude token: the commands it runs may see it.
+- **Still readable by the same user on Linux:** a command of the agent can read the variables that its process started with, in `/proc/<pid>/environ`, so its `SHEPOD_CORE_TOKEN` and, for `claude-code`, the Claude token.
 - **Never quoted** in a log or an error, which name the variable only. The agent also removes the Claude token from what it sends.
 - **In a file**, the agents' tokens stay readable by the core's user: mount it read-only.
+- **The ChatGPT login of a Codex agent** is a file of its disk, `~/.codex/auth.json`, which its commands can read. It goes to no log, and the agent removes its tokens from what it sends.
 - **Still visible** to whoever can run `docker inspect`: protect access to Docker.
 - **The repository's token** goes to `git` only, and only to the host of the address.
 

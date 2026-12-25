@@ -7,10 +7,19 @@ import { AgentEnv } from "./config.ts";
 import { AgentSecretEnv, type AgentSecrets } from "./secrets.ts";
 
 /** The folder of Codex in the home folder, when CODEX_HOME names no other. */
-const CODEX_FOLDER = ".codex";
+export const CODEX_FOLDER = ".codex";
+
+/** Permissions of that folder when Shepod creates it: the login that it holds is the agent's only. */
+export const CODEX_FOLDER_MODE = 0o700;
 
 /** The file of Codex's login, in its folder. */
-const CODEX_LOGIN_FILE = "auth.json";
+export const CODEX_LOGIN_FILE = "auth.json";
+
+/** The folder of Claude Code in the home folder. */
+const CLAUDE_FOLDER = ".claude";
+
+/** The file of Claude Code's login, in its folder. */
+const CLAUDE_LOGIN_FILE = ".credentials.json";
 
 /**
  * Lists what to remove from this agent: another provider's credentials, which its commands could read.
@@ -29,7 +38,16 @@ export function listForeignCredentials(
     foreign.push(`variable ${AgentSecretEnv.openaiKey} to remove: another provider's credential`);
   }
 
-  if (provider !== AgentProvider.codex) {
+  if (provider === AgentProvider.codex) {
+    if (secrets.claudeToken !== undefined) {
+      foreign.push(
+        `variable ${AgentSecretEnv.claudeToken} to remove: another provider's credential`,
+      );
+    }
+    if (findFile(join(home, CLAUDE_FOLDER, CLAUDE_LOGIN_FILE)) !== undefined) {
+      foreign.push(`file ~/${CLAUDE_FOLDER}/${CLAUDE_LOGIN_FILE} to remove: a Claude Code login`);
+    }
+  } else {
     const homeLogin = findFile(join(home, CODEX_FOLDER, CODEX_LOGIN_FILE));
     if (homeLogin !== undefined) {
       foreign.push(`file ~/${CODEX_FOLDER}/${CODEX_LOGIN_FILE} to remove: a Codex login`);

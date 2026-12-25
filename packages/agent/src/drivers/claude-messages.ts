@@ -7,6 +7,7 @@ import { type AgentEvent, AgentEventKind, HttpStatus } from "@jbwittner/shepod-c
 
 import { AgentSecretEnv } from "../config/secrets.ts";
 import { QUESTION_TOOL } from "./claude-questions.ts";
+import { oneLine } from "./one-line.ts";
 
 /** Starts the failure of a turn that Claude Code could not even begin. */
 export const START_FAILURE_PREFIX = "Claude Code could not start: ";
@@ -45,9 +46,6 @@ const TELLING_FIELDS: ReadonlyMap<string, string> = new Map([
 
 /** The model Claude Code names in the messages it writes itself, such as an error. */
 const NO_MODEL = "<synthetic>";
-
-/** What a one-line summary cannot hold: line breaks, repeated spaces and control characters. */
-const BLANKS = /[\s\p{Cc}]+/gu;
 
 /**
  * The events that a message of the Claude SDK gives, none for a sub-agent's. The text comes from
@@ -121,7 +119,7 @@ function summarizeTool(name: string, input: unknown): string {
   if (canBeRead) {
     const value = (input as Record<string, unknown>)[field];
     if (typeof value === "string") {
-      summary = value.replace(BLANKS, " ").trim();
+      summary = oneLine(value);
     }
   }
   return summary;

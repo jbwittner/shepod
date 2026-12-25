@@ -6,6 +6,7 @@ import {
   FIRST,
   lastQuestionId,
   OTHER,
+  QUESTION,
   questionAnswer,
   settle,
   THIRD,
@@ -49,5 +50,20 @@ describe("TurnRunner.answer", () => {
     runner.answer(questionAnswer(THIRD, questionId));
     runner.answer(questionAnswer(OTHER, questionId));
     expect(sent).toHaveLength(1);
+  });
+
+  it("reports the reply once the driver has delivered it", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    const [run] = driver.runs;
+    const delivery = Promise.withResolvers<undefined>();
+    void run?.turn.ask?.([QUESTION], run.signal, () => delivery.promise);
+    runner.answer(questionAnswer(FIRST, lastQuestionId(eventsOf(FIRST))));
+    await settle();
+    expect(eventsOf(FIRST)).toHaveLength(1);
+    delivery.resolve(undefined);
+    await settle();
+    expect(eventsOf(FIRST)[1]).toMatchObject({ kind: "question_closed", outcome: "answered" });
   });
 });

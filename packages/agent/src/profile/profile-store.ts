@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 
 import {
+  type AgentProviderValue,
   type ConfigurationMessage,
   DIGEST_ALGORITHM,
   log,
   type ProfileFile,
   type Subagent,
+  unsupportedSetting,
+  unsupportedSettingMessage,
 } from "@jbwittner/shepod-common";
 
 import type { DriverRules } from "../turns/agent-driver.ts";
@@ -26,14 +29,23 @@ type SubagentWriter = (subagents: readonly Subagent[]) => ProfileFile[];
 export class ProfileStore {
   readonly #home: string;
   readonly #writeSubagents: SubagentWriter;
+  readonly #provider: AgentProviderValue | undefined;
   /** The contents of the last configuration, or those found on the disk before the first; by digest, in base64. */
   #contents: ReadonlyMap<string, string>;
   #installed: Installed | undefined;
 
-  /** The profile of this home folder, whose files an earlier process may have installed, for the driver of this writer. */
-  constructor(home: string, writeSubagents: SubagentWriter) {
+  /**
+   * The profile of this home folder, whose files an earlier process may have installed, for the driver
+   * of this writer and provider; without a valid provider, which /readyz tells, no setting is refused.
+   */
+  constructor(
+    home: string,
+    writeSubagents: SubagentWriter,
+    provider: AgentProviderValue | undefined,
+  ) {
     this.#home = home;
     this.#writeSubagents = writeSubagents;
+    this.#provider = provider;
     this.#contents = new Map(
       readProfileFolder(home).map((content) => [
         createHash(DIGEST_ALGORITHM).update(content).digest("hex"),
@@ -88,10 +100,19 @@ export class ProfileStore {
     }
   }
 
-  /** The profile's folder for a turn that starts now, its files put back as received; throws when that fails. */
+  /**
+   * The profile's folder for a turn that starts now, its files put back as received; throws when that
+   * fails, or when the provider cannot apply a setting of the profile.
+   */
   prepare(): string {
     if (this.#installed === undefined) {
       throw new Error("The agent has received no configuration.");
+    }
+    if (this.#provider !== undefined) {
+      const unsupported = unsupportedSetting(this.#provider, this.#installed);
+      if (unsupported !== undefined) {
+        throw new Error(unsupportedSettingMessage(unsupported));
+      }
     }
     const { soul, subagents, files } = this.#installed;
     const allFiles = [...files, ...this.#writeSubagents(subagents)];

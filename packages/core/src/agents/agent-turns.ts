@@ -9,6 +9,8 @@ import {
   MessageType,
   type QuestionAnswer,
   type TurnEvent,
+  unsupportedSetting,
+  unsupportedSettingMessage,
 } from "@jbwittner/shepod-common";
 
 import {
@@ -79,17 +81,21 @@ export class AgentTurns implements TurnGateway {
   }
 
   /**
-   * What the repository gives this agent now, or why it gives nothing usable, such as a sub-agent
-   * whose model is not of the last provider that the agent announced.
+   * What the repository gives this agent now, or why it gives nothing usable, such as a setting that
+   * the last provider it announced cannot apply, or a sub-agent with a model of another one.
    */
   configurationOf(agent: string): ResolvedConfiguration {
     let resolved = this.#configuration.resolve(agent);
     const provider = this.#registry.providerOf(agent);
     if (resolved.kind === ResolutionKind.ready && provider !== undefined) {
+      const unsupported = unsupportedSetting(provider, resolved.configuration);
       const wrong = resolved.configuration.subagents.find(
         ({ model }) => model !== undefined && isModelOfAnother(provider, model),
       );
-      if (wrong !== undefined) {
+      if (unsupported !== undefined) {
+        const message = unsupportedSettingMessage(unsupported);
+        resolved = { kind: ResolutionKind.refused, message };
+      } else if (wrong !== undefined) {
         const message = `The sub-agent \`${wrong.name}\` uses the model \`${wrong.model}\`, which ${provider} does not have.`;
         resolved = { kind: ResolutionKind.refused, message };
       }

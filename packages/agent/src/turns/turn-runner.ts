@@ -201,7 +201,8 @@ export class TurnRunner {
           driverTurn.profile = { ...turn.rules, folder: profiles.prepare() };
         }
         if (questionTimeout !== NO_QUESTION) {
-          driverTurn.ask = (questions, askSignal) => turn.desk.ask(questions, askSignal);
+          driverTurn.ask = (questions, askSignal, deliver) =>
+            turn.desk.ask(questions, askSignal, deliver);
         }
         for await (const event of this.#options.driver.runTurn(driverTurn, signal)) {
           if (turn.isGivenUp) {

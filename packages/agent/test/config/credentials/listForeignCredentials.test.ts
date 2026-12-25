@@ -4,10 +4,19 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { listForeignCredentials } from "../../../src/config/credentials.ts";
-import { SECRETS, temporaryHome, writeCodexLogin } from "../../helpers.ts";
+import {
+  CODEX_SECRETS,
+  SECRETS,
+  temporaryHome,
+  writeClaudeLogin,
+  writeCodexLogin,
+} from "../../helpers.ts";
 
 const KEY_ITEM = "variable SHEPOD_OPENAI_API_KEY to remove: another provider's credential";
 const LOGIN_ITEM = "file ~/.codex/auth.json to remove: a Codex login";
+const CLAUDE_TOKEN_ITEM =
+  "variable SHEPOD_CLAUDE_OAUTH_TOKEN to remove: another provider's credential";
+const CLAUDE_LOGIN_ITEM = "file ~/.claude/.credentials.json to remove: a Claude Code login";
 const CODEX_HOME_ITEM = "file $CODEX_HOME/auth.json to remove: a Codex login";
 
 describe("listForeignCredentials", () => {
@@ -43,7 +52,7 @@ describe("listForeignCredentials", () => {
   it("leaves its login to a Codex agent", () => {
     const home = temporaryHome();
     writeCodexLogin(home);
-    expect(listForeignCredentials("codex", SECRETS, home, undefined)).toEqual([]);
+    expect(listForeignCredentials("codex", CODEX_SECRETS, home, undefined)).toEqual([]);
   });
 
   it("names a Codex login left in CODEX_HOME, until it is deleted", () => {
@@ -81,6 +90,40 @@ describe("listForeignCredentials", () => {
 
   it("leaves the login of CODEX_HOME to a Codex agent", () => {
     const codexHome = dirname(writeCodexLogin(temporaryHome()));
-    expect(listForeignCredentials("codex", SECRETS, temporaryHome(), codexHome)).toEqual([]);
+    expect(listForeignCredentials("codex", CODEX_SECRETS, temporaryHome(), codexHome)).toEqual([]);
+  });
+
+  it("names the Claude token of a Codex agent, never its value", () => {
+    const secrets = { ...CODEX_SECRETS, claudeToken: "sk-made-up" };
+    expect(listForeignCredentials("codex", secrets, temporaryHome(), undefined)).toEqual([
+      CLAUDE_TOKEN_ITEM,
+    ]);
+  });
+
+  it("names a Claude Code login on the disk of a Codex agent, until it is deleted", () => {
+    const home = temporaryHome();
+    const login = writeClaudeLogin(home);
+    expect(listForeignCredentials("codex", CODEX_SECRETS, home, undefined)).toEqual([
+      CLAUDE_LOGIN_ITEM,
+    ]);
+    rmSync(login);
+    expect(listForeignCredentials("codex", CODEX_SECRETS, home, undefined)).toEqual([]);
+  });
+
+  it("names everything that a Codex agent must not hold, the OpenAI key too", () => {
+    const home = temporaryHome();
+    writeClaudeLogin(home);
+    const secrets = { ...SECRETS, openaiKey: "sk-made-up" };
+    expect(listForeignCredentials("codex", secrets, home, undefined)).toEqual([
+      KEY_ITEM,
+      CLAUDE_TOKEN_ITEM,
+      CLAUDE_LOGIN_ITEM,
+    ]);
+  });
+
+  it("leaves its own login to a Claude Code agent", () => {
+    const home = temporaryHome();
+    writeClaudeLogin(home);
+    expect(listForeignCredentials("claude-code", SECRETS, home, undefined)).toEqual([]);
   });
 });

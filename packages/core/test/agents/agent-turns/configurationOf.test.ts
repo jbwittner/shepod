@@ -7,7 +7,10 @@ import {
   agentTokens,
   configurationUnderTest,
   fakeConnection,
+  PROFILE_TEXT,
   profileWithSubagent,
+  skillDocument,
+  type TestFile,
   turnsUnderTest,
 } from "../../helpers.ts";
 
@@ -18,11 +21,30 @@ const WRONG_MODEL = {
     "The sub-agent `code-reviewer` uses the model `gpt-5.5`, which claude-code does not have.",
 };
 
-/** The configuration of the agent "demo", already read, whose sub-agent has this line in its header. */
-async function configurationWithSubagent(line: string): Promise<ConfigurationService> {
-  const { service } = configurationUnderTest("{ demo: { profile: p } }", profileWithSubagent(line));
+/** A repository of each setting that Codex cannot apply yet, alone in the profile "p". */
+const CODEX_REFUSALS: [string, Record<string, TestFile>][] = [
+  ["permissions: read-only", { "p/profile.yaml": `${PROFILE_TEXT}permissions: read-only\n` }],
+  ["maxTurns", { "p/profile.yaml": `${PROFILE_TEXT}maxTurns: 3\n` }],
+  ["SOUL.md", { "p/profile.yaml": PROFILE_TEXT, "p/SOUL.md": "You are kind." }],
+  [
+    "the skills",
+    { "p/profile.yaml": PROFILE_TEXT, "p/skills/java/SKILL.md": skillDocument("java") },
+  ],
+  ["the sub-agents", profileWithSubagent("effort: low")],
+];
+
+/** The configuration of the agent "demo", already read, whose profile "p" holds these files. */
+async function configurationOfFiles(
+  files: Record<string, TestFile>,
+): Promise<ConfigurationService> {
+  const { service } = configurationUnderTest("{ demo: { profile: p } }", files);
   await service.check();
   return service;
+}
+
+/** The configuration of the agent "demo", already read, whose sub-agent has this line in its header. */
+function configurationWithSubagent(line: string): Promise<ConfigurationService> {
+  return configurationOfFiles(profileWithSubagent(line));
 }
 
 describe("AgentTurns.configurationOf", () => {
@@ -75,6 +97,44 @@ describe("AgentTurns.configurationOf", () => {
     expect(turns.configurationOf("demo")).toEqual(WRONG_MODEL);
 
     registry.accept("demo", fakeConnection("i2", { provider: "codex" }));
+    expect(turns.configurationOf("demo")).toEqual({
+      kind: "refused",
+      message: "Codex agents cannot apply the sub-agents yet.",
+    });
+  });
+
+  it.each(CODEX_REFUSALS)(
+    "refuses %s for a Codex agent, and not for a Claude Code one",
+    async (setting, files) => {
+      const service = await configurationOfFiles(files);
+
+      expect(turnsUnderTest({ provider: "codex" }, service).turns.configurationOf("demo")).toEqual({
+        kind: "refused",
+        message: `Codex agents cannot apply ${setting} yet.`,
+      });
+      expect(turnsUnderTest({}, service).turns.configurationOf("demo")).toMatchObject({
+        kind: "ready",
+      });
+    },
+  );
+
+  it("accepts a description, an effort and every right for a Codex agent", async () => {
+    const profile = `${PROFILE_TEXT}description: Develops\npermissions: all\n`;
+    const service = await configurationOfFiles({ "p/profile.yaml": profile });
+    const { turns } = turnsUnderTest({ provider: "codex" }, service);
+
     expect(turns.configurationOf("demo")).toMatchObject({ kind: "ready" });
+  });
+
+  it("accepts a setting that Codex lacks for an agent that never connected", async () => {
+    const registry = new AgentRegistry(agentTokens({ demo: "t" }));
+    const service = await configurationOfFiles({
+      "p/profile.yaml": PROFILE_TEXT,
+      "p/SOUL.md": "You are kind.",
+    });
+
+    expect(new AgentTurns(registry, service).configurationOf("demo")).toMatchObject({
+      kind: "ready",
+    });
   });
 });

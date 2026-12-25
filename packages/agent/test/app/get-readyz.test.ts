@@ -1,7 +1,16 @@
 import { AgentReadySchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { type RunningAgent, startAgent } from "../helpers.ts";
+import { subagentFiles } from "../../src/drivers/claude-subagents.ts";
+import { ProfileStore } from "../../src/profile/profile-store.ts";
+import {
+  configurationMessage,
+  createRunner,
+  FIRST,
+  type RunningAgent,
+  startAgent,
+  temporaryHome,
+} from "../helpers.ts";
 
 let agent: RunningAgent | undefined;
 
@@ -25,5 +34,24 @@ describe("GET /readyz", () => {
       status: "not_ready",
       missing: ["variable SHEPOD_CORE_TOKEN"],
     });
+  });
+
+  it("stays ready while the turns of a Codex agent are refused for a setting of its profile", async () => {
+    // Nothing on the agent is to correct: the profile comes from the core.
+    const missing = (): string[] => [];
+    const profiles = new ProfileStore(temporaryHome(), subagentFiles, "codex");
+    const configuration = { ...configurationMessage({}), soul: "Be kind." };
+    profiles.install(configuration);
+    const { runner, driver, eventsOf } = createRunner({ profiles, missing });
+    agent = await startAgent({ missing });
+
+    runner.start({ ...FIRST, configurationId: configuration.id });
+
+    await expect
+      .poll(() => eventsOf(FIRST))
+      .toEqual([{ kind: "failed", message: "Codex agents cannot apply SOUL.md yet." }]);
+    expect(driver.runs).toEqual([]);
+    const response = await fetch(`${agent.url}/readyz`);
+    expect(response.status).toBe(200);
   });
 });

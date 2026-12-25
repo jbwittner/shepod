@@ -195,7 +195,7 @@ async function observe(scenario: Scenario): Promise<Observation> {
   };
   const turnId = randomUUID();
   const configurationId = "check";
-  const profiles = new ProfileStore(home, subagentFiles);
+  const profiles = new ProfileStore(home, subagentFiles, "claude-code");
   profiles.install({
     type: MessageType.configuration,
     id: configurationId,

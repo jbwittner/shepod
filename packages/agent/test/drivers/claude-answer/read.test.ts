@@ -7,6 +7,7 @@ import {
   assistantMessage,
   CLAUDE_TOKEN,
   claudeMessage,
+  madeUpJwt,
   MESSAGE_START,
   messageStart,
   readRecording,
@@ -38,6 +39,13 @@ function wholeText(text: string): SDKMessage {
 }
 
 describe("ClaudeAnswer.read", () => {
+  it("shows at once a JWT, which is not the token of Claude", () => {
+    const jwt = madeUpJwt({ sub: "an example" });
+    expect(readAll([textDelta(`It is ${jwt}`)])).toEqual([
+      { kind: "text_delta", text: `It is ${jwt}` },
+    ]);
+  });
+
   it.each<RecordingName>(["text", "resumed"])("gives the text of %s exactly once", (name) => {
     const messages = readRecording(name);
     const result = messages.find((message) => message.type === "result");

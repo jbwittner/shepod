@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import {
+  type AgentModel,
   type AgentUpdate,
   AUTHORIZATION_HEADER,
   BEARER_PREFIX,
@@ -68,6 +69,12 @@ export class CoreConnection {
   #welcomedWs: WebSocket | undefined;
   /** What the core was last told that the agent lacks, by this connection's hello or by an update. */
   #toldMissing: string[] = [];
+  /** The models to tell the core, the empty list when they went unknown; undefined when there are none to tell. */
+  #models: AgentModel[] | undefined;
+  /** True while #models only withdraws a former list: told once, it is forgotten. */
+  #isWithdrawingModels = false;
+  /** The models that this connection was told; undefined before it is told any. */
+  #toldModels: AgentModel[] | undefined;
   #timer: NodeJS.Timeout | undefined;
   #retryDelay = MIN_RETRY_DELAY_MS;
   #isStopped = false;
@@ -105,15 +112,40 @@ export class CoreConnection {
   }
 
   /**
-   * Tells the core what the agent lacks now, if it was last told something else. Sends nothing while
-   * the core has not welcomed the connection: a later call does it.
+   * Tells the core what the agent now lacks and offers, if that changed; unknown models withdraw a
+   * former list. Before the welcome, nothing is sent: the welcome or a later call does it.
    */
-  announceMissing(missing: string[]): void {
-    const current = cutMissing(missing);
-    if (!isDeepStrictEqual(current, this.#toldMissing)) {
-      const isSent = this.#sendWelcomed({ type: MessageType.agentUpdate, missing: current });
+  announce(missing: string[], models: AgentModel[] | undefined): void {
+    if (models !== undefined) {
+      this.#models = models;
+      this.#isWithdrawingModels = false;
+    } else if (this.#models !== undefined) {
+      this.#models = [];
+      this.#isWithdrawingModels = true;
+    }
+    this.#tell(cutMissing(missing));
+  }
+
+  /** Sends an agent_update when this connection was not told what is missing, or the models. */
+  #tell(missing: string[]): void {
+    const isMissingNew = !isDeepStrictEqual(missing, this.#toldMissing);
+    const areModelsNew =
+      this.#models !== undefined && !isDeepStrictEqual(this.#models, this.#toldModels);
+    if (isMissingNew || areModelsNew) {
+      const update: AgentUpdate = { type: MessageType.agentUpdate, missing };
+      if (areModelsNew) {
+        update.models = this.#models;
+      }
+      const isSent = this.#sendWelcomed(update);
       if (isSent) {
-        this.#toldMissing = current;
+        this.#toldMissing = missing;
+      }
+      if (isSent && areModelsNew) {
+        this.#toldModels = this.#models;
+        if (this.#isWithdrawingModels) {
+          this.#models = undefined;
+          this.#isWithdrawingModels = false;
+        }
       }
     }
   }
@@ -148,6 +180,7 @@ export class CoreConnection {
         const message: Hello = { ...hello(), knownContents: profiles.digests };
         ws.send(JSON.stringify(message));
         this.#toldMissing = message.missing ?? [];
+        this.#toldModels = undefined;
       });
 
       ws.on("message", (data) => {
@@ -207,6 +240,8 @@ export class CoreConnection {
       this.#retryDelay = MIN_RETRY_DELAY_MS;
       this.#setState(ConnectionStatus.connected, undefined);
       log("info", "connected to the core", { url: this.#options.url });
+      // The models again, since the core may have restarted; what is missing is in the hello.
+      this.#tell(this.#toldMissing);
     }
   }
 

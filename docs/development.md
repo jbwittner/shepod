@@ -30,12 +30,12 @@ flowchart LR
 
 Every change reloads by itself, and no build is needed between modules. `Ctrl+C` stops everything but Postgres.
 
-| Command          | What it runs                                              |
-| ---------------- | --------------------------------------------------------- |
-| `pnpm dev:db`    | Postgres; `pnpm dev:db:stop` stops it, and keeps its data |
-| `pnpm dev:core`  | the core                                                  |
-| `pnpm dev:agent` | the agent `demo`                                          |
-| `pnpm dev:front` | the front end                                             |
+| Command          | What it runs                                                 |
+| ---------------- | ------------------------------------------------------------ |
+| `pnpm dev:db`    | Postgres; `pnpm dev:db:stop` stops it, and keeps its data    |
+| `pnpm dev:core`  | the core                                                     |
+| `pnpm dev:agent` | the agent `demo`, with [a home of its own](#the-agents-home) |
+| `pnpm dev:front` | the front end                                                |
 
 > **Ports must be free.** Stop a Docker Compose installation of Shepod first: it uses 8080 too.
 
@@ -51,26 +51,16 @@ After an update that changes an example, delete your `dev.env` to start again fr
 
 ### Talk to the agent
 
-Without a Claude token, `demo` is online but takes no message. To run real turns, add `SHEPOD_CLAUDE_OAUTH_TOKEN` to `packages/agent/dev.env`.
+Without a Claude token, `demo` is online but takes no message. To run real turns, add `SHEPOD_CLAUDE_OAUTH_TOKEN` to `packages/agent/dev.env`, or [make it a Codex agent](installation.md#run-from-sources).
 
-> **Careful:** this agent runs outside any container. Claude would act on **your machine**, with your rights, without asking. Prefer [Docker Compose](installation.md).
+> **Careful:** this agent runs outside any container. Claude or Codex would act on **your machine**, with your rights, without asking. Prefer [Docker Compose](installation.md).
 
-### Give the agent a home of its own
+### The agent's home
 
-From sources, the agent's disk is **your own home folder**. If you use Codex on this machine, the agent finds your login, `auth.json` in `~/.codex` or in `$CODEX_HOME`, and is "not ready". **Keep your login:** give the agent another home, without `CODEX_HOME`.
+From sources, the agent's disk is `~/.shepod-dev/<agent>`, a folder of your home that `pnpm dev` and `pnpm dev:agent` create. So it does not pick up your logins, such as Codex's: `CODEX_HOME` is emptied, whether your shell or `dev.env` sets it. This is **not a sandbox**: the agent still has your rights, and can read your home by its full path.
 
-`pnpm dev` cannot do it, since it starts everything with one home. Start each piece in its own terminal, and the agent with `HOME`:
-
-```bash
-pnpm dev:db
-pnpm dev:core
-pnpm dev:front
-
-mkdir -p "$HOME/.shepod-dev/demo"
-env -u CODEX_HOME HOME="$HOME/.shepod-dev/demo" pnpm dev:agent
-```
-
-> **Never choose a folder of this repository.** The agent works in `<home>/sessions/`: Claude would read Shepod's own `AGENTS.md` as its instructions, and its `git` commands would act on your checkout.
+- **The agent's name** comes from your shell's `SHEPOD_AGENT_NAME`, else `demo`: a name that you change only in `dev.env` keeps the home of `demo`.
+- **Older sessions** of an agent that ran in your own home stay there, in `~/sessions/` and `~/.claude/`: the agent no longer finds them.
 
 `HOME` has no effect in `dev.env`: the shell always sets it, and wins.
 
@@ -82,12 +72,10 @@ env -u CODEX_HOME HOME="$HOME/.shepod-dev/demo" pnpm dev:agent
    SHEPOD_CORE_TOKENS=demo=dev-token-demo,other=dev-token-other
    ```
 
-2. Start it, with a home of its own, since an agent keeps its profile there:
+2. Start it, with its own name, token and port:
 
    ```bash
-   mkdir -p "$HOME/.shepod-dev/other"
-   env -u CODEX_HOME HOME="$HOME/.shepod-dev/other" \
-     SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other \
+   SHEPOD_AGENT_NAME=other SHEPOD_CORE_TOKEN=dev-token-other \
      SHEPOD_HTTP_PORT=8083 SHEPOD_PROVIDER=claude-code SHEPOD_MODEL=claude-sonnet-5-6 pnpm dev:agent
    ```
 
@@ -110,7 +98,19 @@ src/agents/registry.ts                  ← class AgentRegistry
 test/agents/registry/accept.test.ts     ← its method accept()
 ```
 
-No test calls Claude: they replay the exchanges of `packages/agent/test/recordings/`.
+No test calls Claude nor Codex: they replay the exchanges of `packages/agent/test/recordings/`, or use a fake Codex.
+
+Three checks run the real programs against a fake API, without any account. `pnpm check` leaves them out: run each one after a new version of its program, or a change of its files.
+
+| Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                        | Its files                                                                            |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories | `drivers/` except `claude*.ts`, `disk-lock.ts`, `question-desk.ts`, `turn-runner.ts` |
+| `check:questions`                                      | the questions of Claude Code                                                  | `claude-questions.ts`, `question-desk.ts`                                            |
+| `check:read-only`                                      | a `read-only` Claude Code agent writes no file and runs no command            | `claude-profile.ts`                                                                  |
+
+`check:codex renewal` runs only the cases whose name holds "renewal".
+
+With a new version of Codex, change the one written in [Installation](installation.md#installed-with-npm) too.
 
 ## Propose a change
 

@@ -10,7 +10,7 @@ Paste the access token of your installation: the `SHEPOD_FRONT_TOKEN` of the cor
 
 ## Start a conversation
 
-Choose an agent, describe the task, then press "Start". Each card says what the agent is for, which provider runs it and with which default model, and why it cannot answer when it cannot. The model can be changed for a message, among those that the agent offers; the first choice is its default.
+Choose an agent, describe the task, then press "Start". Each card says what the agent is for, which provider runs it and with which default model, and why it cannot answer when it cannot. The model can be changed for a message, among those that the agent offers; the first choice is its default. In a conversation with a Codex agent, the page warns beside the choice when another model would answer: Codex may replace the history with a summary when the model changes.
 
 The agents and their conversations stay in the sidebar:
 
@@ -40,6 +40,8 @@ An agent can ask you a question in the middle of a turn. An amber card then appe
 - one question with one choice to take: click it, or press its number when you are not writing;
 - several questions, or several choices to take: select them, then press "Send these choices";
 - or write your answer in the message bar, and press "Answer": only the text is sent, not the choices you selected.
+
+Claude Code waits for your answer before it goes on. A Codex agent goes on working meanwhile: text and tools can arrive while the card is open, and the line under them says `is working, and waits for your answer`.
 
 The conversation keeps the question, its choices and your answer. If nobody answers in time, the agent decides alone and the conversation says so. How long an agent waits is set with [`SHEPOD_QUESTION_TIMEOUT`](configuration.md).
 

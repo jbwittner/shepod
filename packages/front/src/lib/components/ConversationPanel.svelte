@@ -36,6 +36,7 @@
   import {
     type ModelOption,
     modelOptions,
+    modelWarning,
     requestedModel,
     selectedModel,
   } from "#lib/model-choice.ts";
@@ -82,6 +83,7 @@
   const agent = $derived(workspace.agents?.find((one) => one.name === conversation?.agent));
   const chosenModel = $derived(selectedModel(pickedModel, conversation?.model, agent));
   const models = $derived(modelOptions(agent));
+  const warning = $derived(modelWarning(chosenModel, conversation?.model, agent));
   const messagePlaceholder = $derived(`Write to ${conversation?.agent ?? "the agent"}…`);
   const running = $derived(runningTurn(view));
   const asked = $derived(openQuestion(view));
@@ -308,6 +310,7 @@
           isQueued={turn.state === TurnState.waiting && running !== undefined}
           isAsking={turn.turnId === asked?.turnId}
           agent={conversation?.agent}
+          provider={agent?.provider}
         />
       {:else}
         <p class="m-0 text-muted">Loading the conversation…</p>
@@ -357,6 +360,7 @@
         pickedModel = value;
       }}
       bind:modelField
+      modelWarning={warning}
       sendLabel={asked === undefined ? "Send" : "Answer"}
       sendingLabel={asked === undefined ? "Sending…" : "Answering…"}
       onsend={send}

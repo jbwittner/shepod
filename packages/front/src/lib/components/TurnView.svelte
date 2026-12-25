@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { AgentProviderValue } from "@jbwittner/shepod-common";
+
   import AgentMarkdown from "#lib/components/AgentMarkdown.svelte";
   import {
     BlockKind,
@@ -9,6 +11,7 @@
     type TurnView,
   } from "#lib/conversation-view.ts";
   import { replyText } from "#lib/question-form.ts";
+  import { turnStatus } from "#lib/turn-status.ts";
 
   type Props = {
     turn: TurnView;
@@ -18,9 +21,11 @@
     isAsking: boolean;
     /** Name of the agent; undefined until it is known. */
     agent: string | undefined;
+    /** Who runs the agent; undefined until it is known. */
+    provider: AgentProviderValue | undefined;
   };
 
-  let { turn, isQueued, isAsking, agent }: Props = $props();
+  let { turn, isQueued, isAsking, agent, provider }: Props = $props();
 
   /** How each state of a tool shows: a mark for the eye, a word for a screen reader. */
   const TOOL_MARKS: Record<ToolStateValue, { mark: string; word: string; color: string }> = {
@@ -105,10 +110,8 @@
     {/if}
   {/each}
 
-  {#if isAsking}
-    <p class="m-0 text-muted">{agent ?? "The agent"} waits for your answer</p>
-  {:else if isRunning}
-    <p class="m-0 text-muted">{agent ?? "The agent"} is working…</p>
+  {#if isRunning}
+    <p class="m-0 text-muted">{turnStatus(agent, provider, isAsking)}</p>
   {:else if turn.state === TurnState.stopped}
     <p class="m-0 text-[13px] text-muted">This turn was stopped.</p>
   {:else if turn.state === TurnState.failed}

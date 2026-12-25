@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 import type {
   Options,
@@ -37,13 +38,31 @@ import { onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
+import { DiskLock } from "../src/config/disk-lock.ts";
 import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
 import { subagentFiles } from "../src/drivers/claude-subagents.ts";
+import { CodexDriver } from "../src/drivers/codex.ts";
+import { CodexEvents, type FollowedTurn } from "../src/drivers/codex-events.ts";
+import {
+  type CodexProcess,
+  createStartCodex,
+  type StartCodex,
+} from "../src/drivers/codex-process.ts";
+import {
+  CODEX_QUESTION,
+  type CodexQuestion,
+  readQuestions,
+} from "../src/drivers/codex-questions.ts";
+import { CodexClient, CodexRequestError } from "../src/drivers/codex-rpc.ts";
+import { RunningTurn } from "../src/drivers/codex-running-turn.ts";
+import { type CodexPass, CodexSession } from "../src/drivers/codex-session.ts";
+import { CodexTurnQuestions } from "../src/drivers/codex-turn-questions.ts";
+import { EventQueue } from "../src/drivers/event-queue.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
-import type { QuestionResult } from "../src/turns/question-desk.ts";
+import { QuestionDesk, type QuestionResult } from "../src/turns/question-desk.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
 /**
@@ -192,7 +211,7 @@ export function connectionTo(
     readToken: () => "t",
     onMessage: () => {},
     onLost: () => {},
-    profiles: new ProfileStore(temporaryHome(), subagentFiles),
+    profiles: new ProfileStore(temporaryHome(), subagentFiles, "claude-code"),
     ...overrides,
   });
 }
@@ -271,6 +290,11 @@ export class FakeDriver implements AgentDriver {
     });
     return readEvents(events);
   }
+
+  /** Does nothing: the test ends the turns. */
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 /** The events written in this stream, until its end or a value to throw. */
@@ -305,13 +329,158 @@ export function temporaryHome(): string {
   return home;
 }
 
-/** Leaves an empty file in this home where Codex keeps its login, and gives its path. */
-export function writeCodexLogin(home: string): string {
+/** The source of the disk's lock, as a URL that another Node process can import. */
+const DISK_LOCK_SOURCE = new URL("../src/config/disk-lock.ts", import.meta.url).href;
+
+/** What the other process prints once it holds the lock. */
+const LOCK_HELD_LINE = "locked";
+
+/** The period of the timer that keeps the other process running. */
+const KEEP_ALIVE_MS = 1000;
+
+/** Has another Node process take the lock of this home; kill() ends it with SIGKILL, and waits for it. */
+export async function holdDiskLockElsewhere(home: string): Promise<{ kill(): Promise<void> }> {
+  // The lock stays in a variable that the timer reads, so that it is never collected.
+  const script = `
+    import { DiskLock } from ${JSON.stringify(DISK_LOCK_SOURCE)};
+    const lock = new DiskLock(${JSON.stringify(home)});
+    if (lock.tryLock()) {
+      console.log(${JSON.stringify(LOCK_HELD_LINE)});
+      setInterval(() => lock, ${KEEP_ALIVE_MS});
+    }
+  `;
+  const holder = spawn(
+    process.execPath,
+    ["--conditions=source", "--input-type=module", "--eval", script],
+    // In the agent's folder, so that the common module is found.
+    { cwd: fileURLToPath(new URL("..", import.meta.url)), stdio: ["ignore", "pipe", "inherit"] },
+  );
+  const ended = new Promise<void>((resolve) => {
+    holder.once("exit", () => {
+      resolve();
+    });
+  });
+  /** Kills the holder as a crash would, without leaving it any time to free the lock. */
+  async function kill(): Promise<void> {
+    holder.kill("SIGKILL");
+    await ended;
+  }
+  onTestFinished(kill);
+  await new Promise<void>((resolve, reject) => {
+    holder.stdout.once("data", () => {
+      resolve();
+    });
+    void ended.then(() => {
+      reject(new Error("the other process did not take the lock"));
+    });
+  });
+  return { kill };
+}
+
+/** A lock on the disk of this home, freed at the end of the test. */
+export function lockOn(home: string): DiskLock {
+  const lock = new DiskLock(home);
+  onTestFinished(() => {
+    lock.release();
+  });
+  return lock;
+}
+
+/** Leaves this file in this home where Codex keeps its login, empty by default, and gives its path. */
+export function writeCodexLogin(home: string, content = ""): string {
   const folder = join(home, ".codex");
-  mkdirSync(folder);
+  mkdirSync(folder, { recursive: true });
   const login = join(folder, "auth.json");
+  writeFileSync(login, content);
+  return login;
+}
+
+/** Leaves an empty file in this home where Claude Code keeps its login, and gives its path. */
+export function writeClaudeLogin(home: string): string {
+  const folder = join(home, ".claude");
+  mkdirSync(folder, { recursive: true });
+  const login = join(folder, ".credentials.json");
   writeFileSync(login, "");
   return login;
+}
+
+/** The header that many JWTs share, encoded: it is public, and built here so that no file holds it. */
+export const JWT_HEADER: string = encodeJwtPart({ alg: "RS256", typ: "JWT" });
+
+/** A part of a JWT, encoded. */
+function encodeJwtPart(part: Record<string, unknown>): string {
+  return Buffer.from(JSON.stringify(part)).toString("base64url");
+}
+
+/** A made-up JWT with these claims; its signature, which is not one, depends on them. */
+export function madeUpJwt(claims: Record<string, unknown>): string {
+  const payload = encodeJwtPart(claims);
+  const signature = createHash("sha512").update(payload).digest("base64url");
+  return [JWT_HEADER, payload, signature].join(".");
+}
+
+/** A made-up login of ChatGPT: its three tokens, and the text of the file that Codex keeps. */
+export type MadeUpLogin = {
+  accessToken: string;
+  idToken: string;
+  refreshToken: string;
+  file: string;
+};
+
+/** The workspace of the made-up logins, unless a test chooses another one. */
+const DEMO_WORKSPACE = "00000000-0000-4000-8000-000000000000";
+
+/**
+ * Makes up a login whose tokens all depend on this name; its access token expires then, in seconds.
+ * Its file does not name the workspace when it is null.
+ */
+export function madeUpLogin(
+  name: string,
+  exp: unknown,
+  workspace: string | null = DEMO_WORKSPACE,
+): MadeUpLogin {
+  const accessToken = madeUpJwt({ sub: `access of ${name}`, exp });
+  const idToken = madeUpJwt({ sub: `identity of ${name}`, email: "nobody@example.org" });
+  const refreshToken = `rt_${createHash("sha512").update(name).digest("base64url")}`;
+  const file = JSON.stringify({
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: idToken,
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      account_id: workspace ?? undefined,
+    },
+    last_refresh: "2026-12-24T00:00:00Z",
+  });
+  return { accessToken, idToken, refreshToken, file };
+}
+
+/** Fewest letters of a token that must never be shown together. */
+const HIDDEN_LENGTH = 16;
+
+/** The pieces of these tokens that a text shows although they are long, but for the shared header. */
+export function leaksOf(text: string, tokens: readonly string[]): string[] {
+  const leaks: string[] = [];
+  for (const token of tokens) {
+    for (let start = 0; start + HIDDEN_LENGTH <= token.length; start += 1) {
+      const piece = token.slice(start, start + HIDDEN_LENGTH);
+      const isLeak = text.includes(piece) && !`${JWT_HEADER}.`.includes(piece);
+      if (isLeak) {
+        leaks.push(piece);
+      }
+    }
+  }
+  return leaks;
+}
+
+/** This many letters of base64url, always the same, which hold no token. */
+export function longText(length: number): string {
+  let text = "";
+  while (text.length < length) {
+    text += createHash("sha512").update(text).digest("base64url");
+  }
+  return text.slice(0, length);
 }
 
 /** The secrets of a Claude Code agent that has them all, and no other. */
@@ -321,6 +490,9 @@ export const SECRETS: AgentSecrets = {
   openaiKey: undefined,
 };
 
+/** The secrets of a Codex agent, whose login is a file: its core token only. */
+export const CODEX_SECRETS: AgentSecrets = { ...SECRETS, claudeToken: undefined };
+
 /** The default model of the test runners; not the one of SETTINGS, to tell them apart. */
 export const DEFAULT_MODEL = "claude-sonnet-5-6";
 
@@ -328,7 +500,7 @@ export const DEFAULT_MODEL = "claude-sonnet-5-6";
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
   const home = temporaryHome();
-  const profiles = new ProfileStore(home, subagentFiles);
+  const profiles = new ProfileStore(home, subagentFiles, "claude-code");
   const sent: TurnEvent[] = [];
   const runner = new TurnRunner({
     driver,
@@ -700,3 +872,900 @@ export const SETTINGS: AgentSettings = {
   effort: "high",
   permissions: "all",
 };
+
+/** A client on two streams in memory, and the side of Codex. */
+export type ConnectedClient = {
+  client: CodexClient;
+  /** What Codex writes: the test gives it whole lines, or pieces of them. */
+  output: PassThrough;
+  /** What Codex reads; ending it is what CodexProcess.close() does. */
+  input: PassThrough;
+  /** Every message that Codex got so far, in order. */
+  received(): unknown[];
+  /** How many times the client said that a line was too long. */
+  overflowCount(): number;
+};
+
+/** Connects a client to streams in memory, where nobody answers but the test. */
+export function connectCodexClient(): ConnectedClient {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let written = "";
+  let overflows = 0;
+  input.setEncoding("utf8");
+  input.on("data", (chunk: string) => {
+    written += chunk;
+  });
+  const client = new CodexClient({
+    input,
+    output,
+    onLineTooLong: () => {
+      overflows += 1;
+    },
+  });
+  return {
+    client,
+    input,
+    output,
+    received: () => readJsonLines(written),
+    overflowCount: () => overflows,
+  };
+}
+
+/** The messages of a text that holds one JSON object per line. */
+function readJsonLines(text: string): unknown[] {
+  const lines = text.split("\n").filter((line) => line !== "");
+  return lines.map((line) => JSON.parse(line) as unknown);
+}
+
+/** Lets the streams in memory deliver what was written; the timers may be fake. */
+export async function flushStreams(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+/** What the Node program that stands for Codex says of itself, to the request "inspect". */
+export type InspectedCodex = {
+  arguments: string[];
+  environment: Record<string, string>;
+  folder: string;
+  processId: number;
+  /** The process of its own group that it started, as the launcher of Codex may. */
+  childId: number;
+  /** The methods and parameters it received, in order. */
+  received: { method: string; params?: unknown }[];
+};
+
+/** How the program behaves where the real Codex may differ. */
+export type CodexProgramOptions = {
+  /** It goes on after the end of its input. */
+  ignoresInputEnd?: boolean;
+  /** Its child has a group of its own, as a command that Codex leaves behind. */
+  childLeavesGroup?: boolean;
+  /** What it does in place of answering "initialize". */
+  initialize?: "refuses" | "ends";
+};
+
+/** Writes a Node program that speaks like `codex app-server`, and gives its path; it lasts one test. */
+export function writeCodexProgram(options: CodexProgramOptions = {}): string {
+  const path = join(temporaryHome(), "codex.mjs");
+  // Its child keeps the output open, and would outlive it alone.
+  const source = `
+    import { spawn } from "node:child_process";
+    import { createInterface } from "node:readline";
+    const options = ${JSON.stringify(options)};
+    const keepAlive = "setInterval(() => {}, 1000)";
+    const child = spawn(process.execPath, ["--eval", keepAlive], {
+      detached: options.childLeavesGroup === true, stdio: ["ignore", "inherit", "ignore"],
+    });
+    const received = [];
+    const answer = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+    console.error("secret words");
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === "inspect") {
+        answer({ id, result: {
+          arguments: process.argv.slice(2), environment: process.env, folder: process.cwd(),
+          processId: process.pid, childId: child.pid, received,
+        } });
+      } else if (method === "end") {
+        process.stdout.write(JSON.stringify({ id, result: "last words" }), () => process.exit(3));
+      } else if (method === "flood") {
+        const piece = "a".repeat(1024 * 1024);
+        for (let count = 0; count < 40; count += 1) { process.stdout.write(piece); }
+      } else if (method === "initialize" && options.initialize === "refuses") {
+        answer({ id, error: { code: -32600, message: "not today" } });
+      } else if (method === "initialize" && options.initialize === "ends") {
+        process.exit(1);
+      } else {
+        received.push({ method, params });
+        if (method === "initialize") { answer({ id, result: {} }); }
+      }
+    }).on("close", () => {
+      if (options.ignoresInputEnd) { setInterval(() => {}, 1000); } else { process.exit(0); }
+    });
+  `;
+  writeFileSync(path, source);
+  return path;
+}
+
+/** A folder that is not there, in place of the settings that the machine of the test may have. */
+export const NO_MACHINE_FOLDER = "/nonexistent/codex";
+
+/** Starts this program in place of Codex, in a new home; it is closed at the end of the test. */
+export async function startCodexProgram(
+  options: CodexProgramOptions = {},
+): Promise<{ codex: CodexProcess; inspected: InspectedCodex }> {
+  const startCodex = createStartCodex({
+    environment: process.env,
+    machineFolder: NO_MACHINE_FOLDER,
+    program: writeCodexProgram(options),
+  });
+  const codex = await startCodex(temporaryHome());
+  const inspected = (await codex.client.request("inspect", {})) as InspectedCodex;
+  onTestFinished(async () => {
+    for (const processId of [inspected.processId, inspected.childId]) {
+      if (isRunning(processId)) {
+        process.kill(processId, "SIGKILL");
+      }
+    }
+    await codex.ended;
+  });
+  return { codex, inspected };
+}
+
+/** Tells whether a process of this id is still there. */
+export function isRunning(processId: number): boolean {
+  let isThere = true;
+  try {
+    process.kill(processId, 0);
+  } catch {
+    isThere = false;
+  }
+  return isThere;
+}
+
+/** A message of Codex or of its client: which fields it has tells what it is. */
+type CodexMessage = {
+  id?: string | number;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string };
+};
+
+/** One line of a transcript of the prototype; "sent" is what the client wrote. */
+export type TranscriptEntry = { direction: "sent" | "received"; message: CodexMessage };
+
+/** The messages of a transcript of the prototype, in order. */
+export function readTranscript(file: URL): TranscriptEntry[] {
+  return readJsonLines(readFileSync(file, "utf8")) as TranscriptEntry[];
+}
+
+/** What gives the result of a request: a value, a promise that the test resolves, or a thrown error. */
+export type FakeAnswer = (params: unknown) => unknown;
+
+/** A request that the fake Codex received. */
+export type FakeRequest = { method: string; params: unknown };
+
+/** One start of the fake Codex. */
+export type FakeStart = {
+  home: string;
+  /** What this process received, without "initialize". */
+  requests: FakeRequest[];
+  /** Whether close() was called, or something else closed its input. */
+  wasClosed(): boolean;
+  isRunning(): boolean;
+};
+
+/** A Codex in memory, and what the test does with it. */
+export type FakeAppServer = {
+  startCodex: StartCodex;
+  /** Every start, in order, even one that failed. */
+  starts: FakeStart[];
+  /** The requests of every start, in the order received, without "initialize". */
+  requests: FakeRequest[];
+  /** Chooses the answer of a method from now on; a CodexRequestError thrown keeps its code. */
+  answer(method: string, answer: FakeAnswer): void;
+  /** Answers from this transcript first, as long as it has the method asked. */
+  replay(transcript: TranscriptEntry[]): void;
+  /** Sends a notification from the process that runs; throws when there is none. */
+  notify(method: string, params: unknown): void;
+  /** Lets the test say itself that the next turns start, with a notification. */
+  holdTurnStarts(): void;
+  /** Ends the process that runs, as if it died; throws when there is none. */
+  end(): void;
+};
+
+/** How long after its answer to "turn/start" the fake Codex starts the turn, as the real one does. */
+export const TURN_START_DELAY_MS = 3;
+
+/** How Codex refuses to interrupt a turn that has not started, or that is over. */
+export const NO_ACTIVE_TURN = { code: -32_600, message: "no active turn to interrupt" };
+
+/** How Codex refuses a text for a turn that is over, and for another turn than the active one. */
+export const NO_TURN_TO_STEER = "no active turn to steer";
+const WRONG_TURN_TO_STEER = "expected active turn id";
+
+/** What the fake Codex reads of the messages that start, steer, interrupt and end a turn. */
+type TurnFields =
+  { threadId?: string; expectedTurnId?: string; turn?: { id?: string } } | null | undefined;
+
+/** The request that every start sends first, answered by default. */
+const INITIALIZE_METHOD = "initialize";
+
+/** The error code of a request that the test does not answer, or whose answer is another error. */
+const FAKE_ERROR_CODE = -32_603;
+
+/**
+ * A Codex in memory, behind the real client. A method without an answer is refused by its name, so
+ * that a test never waits for it; an answer that never comes is a promise that never resolves. As the
+ * real one, it starts a turn a little after its answer, refuses to interrupt it before, and to steer
+ * another turn or one that is over.
+ */
+export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeAppServer {
+  const chosenAnswers = new Map<string, FakeAnswer>([
+    [INITIALIZE_METHOD, () => ({})],
+    ["turn/steer", (params) => ({ turnId: (params as TurnFields)?.expectedTurnId })],
+  ]);
+  for (const [method, answer] of Object.entries(answers)) {
+    chosenAnswers.set(method, answer);
+  }
+  const starts: FakeStart[] = [];
+  const requests: FakeRequest[] = [];
+  let transcript: TranscriptEntry[] = [];
+  /** The real id of each request of the transcript that the running process received. */
+  let realIds = new Map<string | number, string | number>();
+  /** The output of the process that runs. */
+  let running: PassThrough | undefined;
+  /** The threads whose turn has started and has not ended. */
+  const activeThreads = new Set<string>();
+  /** The turn that takes a text in each thread: from the answer to its start until its end. */
+  const steerableTurns = new Map<string, string>();
+  /** The turns answered that start soon, by thread. */
+  const comingStarts = new Map<string, NodeJS.Timeout>();
+  let areStartsHeld = false;
+
+  /** Keeps which threads have an active turn, from what the process says. */
+  function noteTurn({ method, params }: CodexMessage): void {
+    const fields = params as TurnFields;
+    const threadId = fields?.threadId ?? "";
+    const isStart = method === "turn/started";
+    const isEnd = method === "turn/completed";
+    if (isStart) {
+      activeThreads.add(threadId);
+      steerableTurns.set(threadId, fields?.turn?.id ?? "");
+    } else if (isEnd) {
+      activeThreads.delete(threadId);
+      steerableTurns.delete(threadId);
+    }
+    if (isStart || isEnd) {
+      clearTimeout(comingStarts.get(threadId));
+      comingStarts.delete(threadId);
+    }
+  }
+
+  /** Refuses, as Codex does, a text for a turn that is not the active one of its thread. */
+  function refuseWrongSteer(method: string, params: unknown): void {
+    const fields = params as TurnFields;
+    const active = steerableTurns.get(fields?.threadId ?? "");
+    const expected = fields?.expectedTurnId ?? "";
+    if (active === undefined) {
+      throw new CodexRequestError(method, NO_ACTIVE_TURN.code, NO_TURN_TO_STEER);
+    }
+    if (active !== expected) {
+      const message = `${WRONG_TURN_TO_STEER} \`${expected}\` but found \`${active}\``;
+      throw new CodexRequestError(method, NO_ACTIVE_TURN.code, message);
+    }
+  }
+
+  /** Lets the turn of this answer take texts at once, before it starts. */
+  function noteAnswer(params: unknown, result: unknown): void {
+    const threadId = (params as TurnFields)?.threadId;
+    const turnId = (result as TurnFields)?.turn?.id;
+    if (threadId !== undefined && turnId !== undefined) {
+      steerableTurns.set(threadId, turnId);
+    }
+  }
+
+  /** Starts the turn of this answer after the delay, unless the test does it or it is over by then. */
+  function startSoon(output: PassThrough, params: unknown, result: unknown): void {
+    const threadId = (params as TurnFields)?.threadId;
+    const turn = (result as TurnFields)?.turn;
+    const isToStart = !areStartsHeld && threadId !== undefined && turn?.id !== undefined;
+    if (isToStart && !activeThreads.has(threadId)) {
+      const timer = setTimeout(() => {
+        write(output, { method: "turn/started", params: { threadId, turn } });
+      }, TURN_START_DELAY_MS);
+      comingStarts.set(threadId, timer);
+    }
+  }
+
+  /** Writes a message of this process, unless it has ended. */
+  function write(output: PassThrough, message: CodexMessage): void {
+    if (output.writable) {
+      noteTurn(message);
+      output.write(`${JSON.stringify(message)}\n`);
+    }
+  }
+
+  /** Answers a request as the test chose. */
+  async function answerRequest(
+    output: PassThrough,
+    id: string | number,
+    { method, params }: FakeRequest,
+  ): Promise<void> {
+    const answer = chosenAnswers.get(method);
+    let reply: CodexMessage;
+    try {
+      if (answer === undefined) {
+        throw new Error(`the test gives no answer to ${method}`);
+      }
+      const threadId = (params as TurnFields)?.threadId ?? "";
+      if (method === "turn/interrupt" && !activeThreads.has(threadId)) {
+        throw new CodexRequestError(method, NO_ACTIVE_TURN.code, NO_ACTIVE_TURN.message);
+      }
+      if (method === "turn/steer") {
+        refuseWrongSteer(method, params);
+      }
+      reply = { id, result: (await answer(params)) ?? null };
+    } catch (error: unknown) {
+      let code = FAKE_ERROR_CODE;
+      if (error instanceof CodexRequestError) {
+        code = error.code;
+      }
+      reply = { id, error: { code, message: error instanceof Error ? error.message : "failed" } };
+    }
+    write(output, reply);
+    if (method === "turn/start") {
+      noteAnswer(params, reply.result);
+      startSoon(output, params, reply.result);
+    }
+  }
+
+  /**
+   * Gives what follows this request in the transcript, until the next request; false when the
+   * transcript has no such request left. Those before it that never came are passed over.
+   */
+  function replayRequest(output: PassThrough, id: string | number, method: string): boolean {
+    const position = transcript.findIndex(
+      ({ direction, message }) =>
+        direction === "sent" && message.id !== undefined && message.method === method,
+    );
+    const isFound = position !== -1;
+    if (isFound) {
+      const transcriptId = transcript[position]?.message.id;
+      if (transcriptId !== undefined) {
+        realIds.set(transcriptId, id);
+      }
+      const next = transcript.findIndex(
+        ({ direction, message }, index) =>
+          index > position &&
+          direction === "sent" &&
+          message.id !== undefined &&
+          message.method !== undefined,
+      );
+      const end = next === -1 ? transcript.length : next;
+      for (const { direction, message } of transcript.slice(0, end)) {
+        const isAnswer = message.method === undefined;
+        const realId = realIds.get(message.id ?? "");
+        if (direction === "received" && !isAnswer) {
+          write(output, message);
+        } else if (direction === "received" && realId !== undefined) {
+          write(output, { ...message, id: realId });
+        }
+      }
+      transcript = transcript.slice(end);
+    }
+    return isFound;
+  }
+
+  /** Records a request, then answers it; what is not a request is ignored. */
+  function receive(output: PassThrough, start: FakeStart, message: CodexMessage): void {
+    const { id, method, params } = message;
+    if (id !== undefined && method !== undefined) {
+      const request: FakeRequest = { method, params };
+      let isReplayed = false;
+      if (method !== INITIALIZE_METHOD) {
+        start.requests.push(request);
+        requests.push(request);
+        isReplayed = replayRequest(output, id, method);
+      }
+      if (!isReplayed) {
+        void answerRequest(output, id, request);
+      }
+    }
+  }
+
+  /** Starts a process in memory, and initializes it as the real one. */
+  async function startCodex(home: string): Promise<CodexProcess> {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const ending = Promise.withResolvers<undefined>();
+    const start: FakeStart = {
+      home,
+      requests: [],
+      wasClosed: () => input.writableEnded,
+      isRunning: () => output.writable,
+    };
+    starts.push(start);
+    running = output;
+    activeThreads.clear();
+    steerableTurns.clear();
+    realIds = new Map();
+    let unfinishedLine = "";
+    input.setEncoding("utf8");
+    input.on("data", (chunk: string) => {
+      const lines = `${unfinishedLine}${chunk}`.split("\n");
+      unfinishedLine = lines.pop() ?? "";
+      for (const line of lines) {
+        receive(output, start, JSON.parse(line) as CodexMessage);
+      }
+    });
+    input.on("end", () => {
+      output.end();
+    });
+    const client = new CodexClient({
+      input,
+      output,
+      onLineTooLong: () => {
+        output.destroy();
+      },
+    });
+    output.on("close", () => {
+      ending.resolve(undefined);
+    });
+
+    /** Closes the input, unless the process has ended, then waits for the end. */
+    async function close(): Promise<void> {
+      if (output.writable) {
+        input.end();
+      }
+      await ending.promise;
+    }
+
+    try {
+      await client.request(INITIALIZE_METHOD, {});
+    } catch (error: unknown) {
+      await close();
+      throw error;
+    }
+    client.notify("initialized");
+    return { client, ended: ending.promise, close };
+  }
+
+  /** The output of the process that runs; throws when there is none. */
+  function runningOutput(): PassThrough {
+    if (running?.writable !== true) {
+      throw new Error("no Codex runs");
+    }
+    return running;
+  }
+
+  return {
+    startCodex,
+    starts,
+    requests,
+    answer: (method, answer) => {
+      chosenAnswers.set(method, answer);
+    },
+    replay: (entries) => {
+      const initialize = entries.find(({ message }) => message.method === INITIALIZE_METHOD);
+      const initializeId = initialize?.message.id;
+      // Every start is initialized by itself: only what follows is replayed.
+      transcript = entries.filter(({ message }) => {
+        const isAnswer = message.method === undefined && message.id === initializeId;
+        return message.method !== INITIALIZE_METHOD && !isAnswer;
+      });
+    },
+    holdTurnStarts: () => {
+      areStartsHeld = true;
+    },
+    notify: (method, params) => {
+      write(runningOutput(), { method, params });
+    },
+    end: () => {
+      runningOutput().end();
+    },
+  };
+}
+
+/** Keeps the log lines of the test instead of printing them, and gives those written so far. */
+export function spyOnLogs(): () => string[] {
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  return () => output.mock.calls.map(([line]) => String(line));
+}
+
+/** How long the access token of a test lives by default: no renewal is near. */
+const LONG_LIFE_MS = 10 * 24 * 3_600_000;
+
+/** What the bench of a session may do differently. */
+export type SessionBenchOptions = {
+  /** No login on the disk at first. */
+  hasNoLogin?: boolean;
+  /** How long the access token of the first login still lives. */
+  lifeMs?: number;
+  /** Answers of Codex that replace those of an account that works. */
+  answers?: Record<string, FakeAnswer>;
+  /** Changes how Codex starts. */
+  wrapStart?: (startCodex: StartCodex) => StartCodex;
+};
+
+/** A session on a made-up login and a Codex in memory; needs fake timers. */
+export type SessionBench = {
+  home: string;
+  codex: FakeAppServer;
+  lock: DiskLock;
+  session: CodexSession;
+  /** The log lines written so far. */
+  lines(): string[];
+  /** Puts a login of this name on the disk, whose access token lives this long; see madeUpLogin. */
+  writeLogin(name: string, lifeMs?: number, workspace?: string | null): MadeUpLogin;
+  /** How many renewals Codex was asked for. */
+  renewalCount(): number;
+};
+
+/** What Codex answers when the login is the one wanted. */
+export const CHATGPT_ACCOUNT = { account: { type: "chatgpt", email: "nobody@example.org" } };
+
+/** Prepares a session that is not started; Codex confirms the account, and has no model, by default. */
+export function benchSession(options: SessionBenchOptions = {}): SessionBench {
+  const home = temporaryHome();
+  const lines = spyOnLogs();
+  const codex = fakeAppServer({
+    "account/read": () => CHATGPT_ACCOUNT,
+    "model/list": () => ({ data: [], nextCursor: null }),
+    ...options.answers,
+  });
+  /** Replaces the login of the disk. */
+  function writeLogin(name: string, lifeMs = LONG_LIFE_MS, workspace?: string | null): MadeUpLogin {
+    const login = madeUpLogin(name, (Date.now() + lifeMs) / 1000, workspace);
+    writeCodexLogin(home, login.file);
+    return login;
+  }
+  if (options.hasNoLogin !== true) {
+    writeLogin("first", options.lifeMs);
+  }
+  const lock = lockOn(home);
+  let { startCodex } = codex;
+  if (options.wrapStart !== undefined) {
+    startCodex = options.wrapStart(startCodex);
+  }
+  const session = new CodexSession({ home, lock, startCodex });
+  return {
+    home,
+    codex,
+    lock,
+    session,
+    lines,
+    writeLogin,
+    renewalCount: () =>
+      codex.requests.filter(({ params }) => JSON.stringify(params) === '{"refreshToken":true}')
+        .length,
+  };
+}
+
+/** What became of a promise so far; empty while it is pending. */
+export type Outcome<Value> = { value?: Value; error?: string };
+
+/** Follows a promise without waiting for it. */
+export function outcomeOf<Value>(promise: Promise<Value>): Outcome<Value> {
+  const outcome: Outcome<Value> = {};
+  promise.then(
+    (value) => {
+      outcome.value = value;
+    },
+    (error: unknown) => {
+      outcome.error = error instanceof Error ? error.message : String(error);
+    },
+  );
+  return outcome;
+}
+
+/** Enters a turn that nobody stops. */
+export function enterTurn(session: CodexSession): Outcome<CodexPass> {
+  return outcomeOf(session.enter(new AbortController().signal));
+}
+
+/** The names of the exchanges recorded with the real Codex, by the prototype. */
+export type CodexRecordingName =
+  "renewal-expired-session" | "turns-full-turn" | "turns-interruption" | "turns-parallel-threads";
+
+/** The messages of an exchange recorded with the real Codex, in order. */
+export function readCodexRecording(name: CodexRecordingName): TranscriptEntry[] {
+  return readTranscript(new URL(`recordings/codex/${name}.jsonl`, import.meta.url));
+}
+
+/** A turn of Codex, in the tests that make its notifications up. */
+export const CODEX_TURN: FollowedTurn = {
+  threadId: "thread-1",
+  turnId: "turn-1",
+  model: "gpt-6.3-astra",
+};
+
+/** What reads the notifications of CODEX_TURN, once it has begun. */
+export function followedEvents(tokens: readonly string[] = []): CodexEvents {
+  const events = new CodexEvents(() => tokens);
+  events.begin(CODEX_TURN);
+  return events;
+}
+
+/** The parameters of a notification of CODEX_TURN, with these fields. */
+export function codexParams(fields: Record<string, unknown> = {}): Record<string, unknown> {
+  const { threadId, turnId } = CODEX_TURN;
+  return { threadId, turnId, ...fields };
+}
+
+/** The parameters of a piece of this message of the agent, in CODEX_TURN. */
+export function codexDelta(itemId: string, delta: string): Record<string, unknown> {
+  return codexParams({ itemId, delta });
+}
+
+/** The parameters of an `error` of CODEX_TURN, after which Codex tries again or not. */
+export function codexError(willRetry: boolean): Record<string, unknown> {
+  return codexParams({ willRetry, error: { message: "reconnecting", codexErrorInfo: "other" } });
+}
+
+/** The parameters of a complete message of Codex that asks one question, with these choices. */
+export function codexQuestion(
+  id: string,
+  title: string,
+  options: string[] | null = ["red", "blue"],
+): Record<string, unknown> {
+  const text = [title, ...(options ?? []).map((option) => `- ${option}`)].join("\n");
+  const questions = [{ title, options }];
+  return codexParams({ item: { type: "agentMessage", id, text, questions } });
+}
+
+/** The parameters of the end of CODEX_TURN, with this status and maybe its error. */
+export function codexEnd(status: string, error: unknown = null): Record<string, unknown> {
+  const { threadId, turnId } = CODEX_TURN;
+  return { threadId, turn: { id: turnId, status, error, items: [] } };
+}
+
+/** A Codex driver on a session in memory that has started, and what the test does with it. */
+export type CodexDriverBench = SessionBench & {
+  driver: CodexDriver;
+  /** Another driver on the same disk and session, as after a restart of the agent. */
+  restart(): CodexDriver;
+  /** The methods that the driver asked Codex for, in order. */
+  methods(): string[];
+  /** The parameters of each request of this method, in order. */
+  paramsOf(method: string): Record<string, unknown>[];
+  /** Tells whether every turn gave its pass back: only then does a new login restart Codex. */
+  isFree(): Promise<boolean>;
+};
+
+/** The requests of the session itself, which the tests of the driver leave out. */
+const SESSION_METHODS = ["account/read", "model/list"];
+
+/** Longer than the time between two looks at the login. */
+const LOGIN_LOOK_MS = 31_000;
+
+/**
+ * Prepares a Codex driver; needs fake timers. By default, the threads are named "thread-1", "thread-2"
+ * and so on, their turns "turn-1", and an interruption ends the turn at once.
+ */
+export async function benchCodexDriver(
+  options: SessionBenchOptions = {},
+): Promise<CodexDriverBench> {
+  let threadCount = 0;
+  const { model } = CODEX_TURN;
+  const bench = benchSession({
+    ...options,
+    answers: {
+      "thread/start": () => {
+        threadCount += 1;
+        return { thread: { id: `thread-${threadCount}` }, model };
+      },
+      "thread/resume": (params) => ({
+        thread: { id: (params as { threadId: string }).threadId },
+        model,
+      }),
+      "thread/inject_items": () => ({}),
+      "turn/start": () => ({ turn: { id: "turn-1" } }),
+      "turn/interrupt": (params) => {
+        const { threadId, turnId } = params as { threadId: string; turnId: string };
+        const turn = { id: turnId, status: "interrupted", error: null, items: [] };
+        bench.codex.notify("turn/completed", { threadId, turn });
+        return {};
+      },
+      "thread/backgroundTerminals/clean": () => ({}),
+      ...options.answers,
+    },
+  });
+  bench.session.start();
+  await settle();
+
+  /** A driver on this session. */
+  function createDriver(): CodexDriver {
+    return new CodexDriver({ session: bench.session, home: bench.home });
+  }
+
+  /** The requests of the driver, in order. */
+  function requests(): FakeRequest[] {
+    return bench.codex.requests.filter(({ method }) => !SESSION_METHODS.includes(method));
+  }
+
+  /** Writes a new login, then looks whether Codex restarted for it. */
+  async function isFree(): Promise<boolean> {
+    const startCount = bench.codex.starts.length;
+    bench.writeLogin("to see whether a turn is left");
+    await vi.advanceTimersByTimeAsync(LOGIN_LOOK_MS);
+    return bench.codex.starts.length > startCount;
+  }
+
+  return {
+    ...bench,
+    driver: createDriver(),
+    restart: createDriver,
+    methods: () => requests().map(({ method }) => method),
+    paramsOf: (method) =>
+      requests()
+        .filter((request) => request.method === method)
+        .map((request) => request.params as Record<string, unknown>),
+    isFree,
+  };
+}
+
+/** A turn of a driver, and what it gave so far. */
+export type CollectedTurn = {
+  events: AgentEvent[];
+  controller: AbortController;
+  /** Whether the driver's iteration has ended. */
+  isOver(): boolean;
+};
+
+/** Runs a turn and collects its events; a driver that throws fails the test. */
+export function collectTurn(driver: AgentDriver, turn: DriverTurn): CollectedTurn {
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  let isOver = false;
+
+  /** Reads the turn until its end. */
+  async function collect(): Promise<void> {
+    for await (const event of driver.runTurn(turn, controller.signal)) {
+      events.push(event);
+    }
+    isOver = true;
+  }
+
+  void collect();
+  return { events, controller, isOver: () => isOver };
+}
+
+/** A turn of the demo conversation in a new folder, with the given fields replaced. */
+export function codexDriverTurn(overrides: Partial<DriverTurn> = {}): DriverTurn {
+  return {
+    conversationId: FIRST.conversationId,
+    text: "Hello",
+    model: CODEX_TURN.model,
+    hasHistory: false,
+    folder: temporaryHome(),
+    ...overrides,
+  };
+}
+
+/** A turn that has entered the session of a driver's bench, without the driver. */
+export type RunningTurnBench = CodexDriverBench & {
+  running: RunningTurn;
+  queue: EventQueue;
+  /** Aborted to stop the turn. */
+  stop: AbortController;
+};
+
+/** Prepares a turn that Codex knows nothing of; needs fake timers. */
+export async function benchRunningTurn(
+  options: SessionBenchOptions = {},
+): Promise<RunningTurnBench> {
+  const bench = await benchCodexDriver(options);
+  const { session } = bench;
+  const stop = new AbortController();
+  const queue = new EventQueue();
+  const pass = await session.enter(stop.signal);
+  const events = new CodexEvents(() => session.tokens());
+  const running = new RunningTurn(codexDriverTurn(), session, pass, events, stop.signal, queue);
+  return { ...bench, running, queue, stop };
+}
+
+/** Collects what a queue gives from now on; its list grows as the events come. */
+export function readQueue(queue: EventQueue): { events: AgentEvent[]; hasEnded(): boolean } {
+  const events: AgentEvent[] = [];
+  let hasEnded = false;
+
+  /** Reads the queue until its end. */
+  async function collect(): Promise<void> {
+    for await (const event of queue.read()) {
+      events.push(event);
+    }
+    hasEnded = true;
+  }
+
+  void collect();
+  return { events, hasEnded: () => hasEnded };
+}
+
+/** The questions of a turn of Codex on a real desk, whose cards wait 30 s. */
+export type TurnQuestionsBench = {
+  questions: CodexTurnQuestions;
+  /** Shows a question to its end, and gives the texts shown. */
+  show(question: CodexQuestion): AgentEvent[];
+  desk: QuestionDesk;
+  /** What the desk reported. */
+  reported: AgentEvent[];
+  /** What was given apart from the results of show(). */
+  given: AgentEvent[];
+  /** The texts that Codex was given. */
+  steered: string[];
+  stop: AbortController;
+  /** Says that Codex does not run the turn any more. */
+  endTurn(): void;
+  /** Makes Codex refuse the next texts, with words that no log may hold. */
+  refuseSteers(): void;
+  /** Lets the test say what Codex does with the next texts. */
+  holdSteers(): PromiseWithResolvers<undefined>;
+};
+
+/** Prepares the questions of a turn; the agent may never ask, or the contract may refuse its cards. */
+export function benchTurnQuestions(
+  options: { isAsking?: boolean; isReportRefused?: boolean } = {},
+): TurnQuestionsBench {
+  const { isAsking = true, isReportRefused = false } = options;
+  const reported: AgentEvent[] = [];
+  const given: AgentEvent[] = [];
+  const steered: string[] = [];
+  const stop = new AbortController();
+  let isRunning = true;
+  let verdict: Promise<undefined> = Promise.resolve(undefined);
+  const desk = new QuestionDesk(30, (event) => {
+    if (isReportRefused) {
+      throw new TypeError("private words");
+    }
+    reported.push(event);
+  });
+  let ask: DriverTurn["ask"];
+  if (isAsking) {
+    ask = (asked, signal, deliver) => desk.ask(asked, signal, deliver);
+  }
+  const questions = new CodexTurnQuestions({
+    ask,
+    steer: async (text) => {
+      steered.push(text);
+      await verdict;
+    },
+    give: (events) => {
+      given.push(...events);
+    },
+    stop: stop.signal,
+    isRunning: () => isRunning,
+  });
+  return {
+    questions,
+    show: (question) => [...questions.show(question)],
+    desk,
+    reported,
+    given,
+    steered,
+    stop,
+    endTurn: () => {
+      isRunning = false;
+    },
+    refuseSteers: () => {
+      verdict = Promise.reject(new Error("private words"));
+      verdict.catch(() => {});
+    },
+    holdSteers: () => {
+      const held = Promise.withResolvers<undefined>();
+      verdict = held.promise;
+      return held;
+    },
+  };
+}
+
+/** A question of Codex between red and blue, ready to be shown. */
+export function codexCard(title: string): CodexQuestion {
+  const item = { text: title, questions: [{ title, options: ["red", "blue"] }] };
+  const text: AgentEvent[] = [{ kind: "text_delta", text: title }];
+  return { kind: CODEX_QUESTION, item, questions: readQuestions(item), isWhole: true, text };
+}

@@ -91,6 +91,21 @@ permissions: read-only
 
 **`read-only`** means files and the web, nothing else: no command, no written file, not even through a sub-agent or a skill. A skill that runs a script does not work with it.
 
+### What each provider applies
+
+| Setting                  | `claude-code` | `codex` |
+| ------------------------ | ------------- | ------- |
+| `effort`                 | yes           | yes     |
+| `description`            | yes           | yes     |
+| `permissions: all`       | yes           | yes     |
+| `permissions: read-only` | yes           | not yet |
+| `maxTurns`               | yes           | not yet |
+| `SOUL.md`                | yes           | not yet |
+| skills                   | yes           | not yet |
+| sub-agents               | yes           | not yet |
+
+A `codex` agent whose profile or skills use one of the last five **takes no message**: its card names the setting, as in `Codex agents cannot apply SOUL.md yet.` Give it a profile of its own, such as [`codex-developer`](../examples/agents-config/profiles/codex-developer/profile.yaml).
+
 ### The model
 
 A profile names no model, and no provider. Both belong to the agent: its [`SHEPOD_PROVIDER` and `SHEPOD_MODEL`](configuration.md#provider-and-model) variables.

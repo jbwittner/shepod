@@ -4,7 +4,14 @@ import type { AgentEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { QuestionDesk } from "../../../src/turns/question-desk.ts";
-import { lastQuestionId, NEXT_QUESTION, QUESTION, reportOnlyAsked } from "../../helpers.ts";
+import {
+  lastQuestionId,
+  NEXT_QUESTION,
+  QUESTION,
+  reportOnlyAsked,
+  settle,
+  spyOnLogs,
+} from "../../helpers.ts";
 
 const CANCELLED = { outcome: "cancelled" };
 
@@ -72,4 +79,31 @@ describe("QuestionDesk.close", () => {
     expect(getEventListeners(signal, "abort")).toHaveLength(0);
     expect(output).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["accepted", "refused"])(
+    "cancels once a question whose reply is being delivered, even if it is %s later",
+    async (verdict) => {
+      const logs = spyOnLogs();
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
+      const delivery = Promise.withResolvers<undefined>();
+      const result = desk.ask([QUESTION], signal, () => delivery.promise);
+      const questionId = lastQuestionId(events);
+      desk.answer(questionId, { kind: "choices", choices: [[1]] });
+      desk.close();
+      if (verdict === "accepted") {
+        delivery.resolve(undefined);
+      } else {
+        delivery.reject(new Error("too late"));
+      }
+      await expect(result).resolves.toEqual(CANCELLED);
+      await settle();
+      expect(events.slice(1)).toEqual([
+        { kind: "question_closed", questionId, outcome: "cancelled" },
+      ]);
+      expect(logs()).toEqual([]);
+      expect(getEventListeners(signal, "abort")).toHaveLength(0);
+    },
+  );
 });

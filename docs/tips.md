@@ -8,15 +8,15 @@ docker compose logs -f core agent-demo
 
 ## An agent does not answer
 
-| You see                                      | Do this                                                                                                                                                            |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| "not ready"                                  | correct what it names: often the [Claude token](installation.md#give-the-agent-its-claude-token), or the [provider and model](configuration.md#provider-and-model) |
-| "needs updating"                             | [update it](installation.md#stop-update-remove): its image is older than the core's                                                                                |
-| "offline"                                    | check its name and token (below), and that only one instance runs. If it is too old, [update it](installation.md#stop-update-remove)                               |
-| "This agent cannot be used: …"               | open the "Configuration" page, and fix the [repository](profiles.md#when-something-is-wrong)                                                                       |
-| it waits for you, but runs alone             | set [`SHEPOD_QUESTION_TIMEOUT`](configuration.md#questions-of-the-agent) to `0`: it never asks                                                                     |
-| "canUseTool will not be invoked" in its logs | ignore this warning of the SDK: it is false for a question, which still reaches you                                                                                |
-| a new token is ignored                       | `docker compose up -d`: a `restart` keeps the old value                                                                                                            |
+| You see                                      | Do this                                                                                                                                                                                                                |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "not ready"                                  | correct what it names: often the [Claude token](installation.md#give-the-agent-its-claude-token), the [ChatGPT login](installation.md#a-codex-agent), or the [provider and model](configuration.md#provider-and-model) |
+| "needs updating"                             | [update it](installation.md#stop-update-remove): its image is older than the core's                                                                                                                                    |
+| "offline"                                    | check its name and token (below), and that only one instance runs. If it is too old, [update it](installation.md#stop-update-remove)                                                                                   |
+| "This agent cannot be used: …"               | open the "Configuration" page, and fix the [repository](profiles.md#when-something-is-wrong)                                                                                                                           |
+| it waits for you, but runs alone             | set [`SHEPOD_QUESTION_TIMEOUT`](configuration.md#questions-of-the-agent) to `0`: it never asks                                                                                                                         |
+| "canUseTool will not be invoked" in its logs | ignore this warning of the SDK: it is false for a question, which still reaches you                                                                                                                                    |
+| a new token is ignored                       | `docker compose up -d`: a `restart` keeps the old value                                                                                                                                                                |
 
 The name and the token must match on both sides:
 
@@ -31,6 +31,26 @@ The agent's status gives the last reason the core refused it. From sources, with
 ```bash
 curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
 ```
+
+## A Codex agent does not answer
+
+The commands name the service `agent-codex`: replace it with yours.
+
+| You see                                                     | Do this                                                                                                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| "ChatGPT login: run …", or "new ChatGPT login, …"           | [log in](installation.md#a-codex-agent): `docker compose exec agent-codex codex login --device-auth`. No restart is needed                |
+| "ChatGPT login in place of the API key: …"                  | the same: an API key would be billed by usage                                                                                             |
+| "disk already in use by another instance of this agent"     | stop the other one, or give each agent [its own disk](installation.md#its-login-lives-on-its-disk). This one takes over within 10 seconds |
+| "~/.shepod cannot be used, see the logs"                    | read the `reason` of `the disk was not locked`: often a full disk, or a volume that the user of the agent (`node`, 1000) cannot write     |
+| "codex does not start: see the logs of this agent"          | read the `reason` of `codex did not start: tried again`: often `~/.codex` that cannot be written. The agent tries again by itself         |
+| "Codex settings of this machine to remove: /etc/codex"      | [remove them](installation.md#the-settings-of-codex), or run the agent in a container                                                     |
+| "The settings of Codex could not be written in ~/.codex. …" | free some space, or give the folder back to the user of the agent, then send the message again                                            |
+| "The ChatGPT login changed: Codex waits for the turns …"    | let the turns in progress end, answer their questions or stop them: Codex then restarts with the login of the disk                        |
+| "Codex is still starting. Try again in a moment."           | send the message again. If it lasts, read the logs of the agent                                                                           |
+| "Codex could not check the ChatGPT account. …"              | check the network of the agent, and its proxy if it has one, then send the message again. No new login is needed for this                 |
+| "Codex lost the network."                                   | the same: Codex tried again for 2 minutes, then the turn failed                                                                           |
+| "A command of this turn may still run in the agent."        | look at what it does, with `docker compose top agent-codex`. `docker compose restart agent-codex` ends it, with the turns in progress     |
+| "The former turn of this conversation has not ended yet. …" | try again in a moment. If it lasts, `docker compose restart agent-codex`, which ends the turns in progress                                |
 
 ## The core does not start
 

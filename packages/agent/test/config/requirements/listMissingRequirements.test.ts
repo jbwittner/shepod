@@ -7,10 +7,19 @@ import { describe, expect, it } from "vitest";
 import { readConfig } from "../../../src/config/config.ts";
 import { listMissingRequirements } from "../../../src/config/requirements.ts";
 import type { AgentSecrets } from "../../../src/config/secrets.ts";
-import { DEMO_HELLO, SECRETS, temporaryHome, writeCodexLogin } from "../../helpers.ts";
+import {
+  CODEX_SECRETS,
+  DEMO_HELLO,
+  SECRETS,
+  temporaryHome,
+  writeClaudeLogin,
+  writeCodexLogin,
+} from "../../helpers.ts";
 
-const PROVIDER_ITEM = "variable SHEPOD_PROVIDER: must be claude-code";
+const PROVIDER_ITEM = "variable SHEPOD_PROVIDER: must be claude-code or codex";
 const MODEL_ITEM = "variable SHEPOD_MODEL: a full name, such as claude-opus-5-6";
+const CODEX_MODEL_ITEM = "variable SHEPOD_MODEL: a full name, such as gpt-6.3-astra";
+const CODEX_HOME_ITEM = "variable CODEX_HOME to remove: the login must stay in ~/.codex";
 const CLAUDE_TOKEN_ITEM = "variable SHEPOD_CLAUDE_OAUTH_TOKEN";
 
 /** The secrets of an agent that holds another provider's credential instead of its own. */
@@ -19,6 +28,9 @@ const WRONG_SECRETS: AgentSecrets = {
   claudeToken: undefined,
   openaiKey: "sk-made-up",
 };
+
+/** What the session of Codex misses in these tests. */
+const SESSION_ITEM = 'ChatGPT login: run "codex login --device-auth" in this agent';
 
 /** What an agent with these variables misses, with everything else right unless given. */
 function missingWith(
@@ -32,7 +44,23 @@ function missingWith(
     SHEPOD_MODEL: "claude-opus-5-6",
     ...variables,
   });
-  return listMissingRequirements(config, secrets, home);
+  return listMissingRequirements(config, secrets, home, []);
+}
+
+/** The same for a Codex agent, with what its session misses. */
+function missingWithCodex(
+  variables: NodeJS.ProcessEnv,
+  secrets: AgentSecrets = CODEX_SECRETS,
+  home: string = temporaryHome(),
+  driverMissing: string[] = [],
+): string[] {
+  const config = readConfig({
+    SHEPOD_AGENT_NAME: "demo",
+    SHEPOD_PROVIDER: "codex",
+    SHEPOD_MODEL: "gpt-6.3-astra",
+    ...variables,
+  });
+  return listMissingRequirements(config, secrets, home, driverMissing);
 }
 
 describe("listMissingRequirements", () => {
@@ -55,7 +83,7 @@ describe("listMissingRequirements", () => {
     expect(missingWith({}, { ...SECRETS, claudeToken: undefined })).toEqual([CLAUDE_TOKEN_ITEM]);
   });
 
-  it.each([undefined, "claude", "codex", "openai"])(
+  it.each([undefined, "claude", "openai"])(
     "says what the provider must be when it is %s, and nothing about the credentials",
     (provider) => {
       const home = temporaryHome();
@@ -125,8 +153,63 @@ describe("listMissingRequirements", () => {
     expect(HelloSchema.parse({ ...DEMO_HELLO, missing }).missing).toEqual(missing);
   });
 
+  it("gives items that the contract accepts in full for a Codex agent that lacks everything", () => {
+    const home = temporaryHome();
+    writeClaudeLogin(home);
+    const variables = { CODEX_HOME: "/elsewhere", SHEPOD_MODEL: "", SHEPOD_QUESTION_TIMEOUT: "5m" };
+    const secrets = { ...WRONG_SECRETS, coreToken: undefined, claudeToken: "sk-made-up" };
+    const missing = missingWithCodex(variables, secrets, home, [SESSION_ITEM]);
+    expect(missing).toHaveLength(8);
+    expect(HelloSchema.parse({ ...DEMO_HELLO, missing }).missing).toEqual(missing);
+  });
+
   it("accepts an agent that never asks, and one that waits without a limit", () => {
     expect(missingWith({ SHEPOD_QUESTION_TIMEOUT: "0" })).toEqual([]);
     expect(missingWith({ SHEPOD_QUESTION_TIMEOUT: "never" })).toEqual([]);
+  });
+
+  describe("for a Codex agent", () => {
+    it("is empty with its login and no Claude token", () => {
+      const home = temporaryHome();
+      writeCodexLogin(home);
+      expect(missingWithCodex({}, CODEX_SECRETS, home)).toEqual([]);
+    });
+
+    it("gives what its session misses, and nothing about the Claude token", () => {
+      expect(missingWithCodex({}, CODEX_SECRETS, temporaryHome(), [SESSION_ITEM])).toEqual([
+        SESSION_ITEM,
+      ]);
+    });
+
+    it("asks to remove a Claude token", () => {
+      expect(missingWithCodex({}, SECRETS)).toEqual([
+        "variable SHEPOD_CLAUDE_OAUTH_TOKEN to remove: another provider's credential",
+      ]);
+    });
+
+    it("asks to remove a Claude Code login, until it is deleted", () => {
+      const home = temporaryHome();
+      const login = writeClaudeLogin(home);
+      expect(missingWithCodex({}, CODEX_SECRETS, home)).toEqual([
+        "file ~/.claude/.credentials.json to remove: a Claude Code login",
+      ]);
+      rmSync(login);
+      expect(missingWithCodex({}, CODEX_SECRETS, home)).toEqual([]);
+    });
+
+    it("asks to remove CODEX_HOME, which codex login would follow", () => {
+      expect(missingWithCodex({ CODEX_HOME: "/elsewhere" })).toEqual([CODEX_HOME_ITEM]);
+    });
+
+    it("takes an empty CODEX_HOME for none, as the dev script leaves it", () => {
+      expect(missingWithCodex({ CODEX_HOME: "" })).toEqual([]);
+    });
+
+    it.each([undefined, "claude-opus-5-6"])(
+      "asks for a full name of its own models when the model is %s",
+      (model) => {
+        expect(missingWithCodex({ SHEPOD_MODEL: model })).toEqual([CODEX_MODEL_ITEM]);
+      },
+    );
   });
 });

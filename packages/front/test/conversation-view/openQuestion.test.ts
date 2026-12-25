@@ -19,6 +19,19 @@ describe("openQuestion", () => {
     expect(openQuestion(view)?.block.questionId).toBe(QUESTION_ID);
   });
 
+  it("gives the question still when text and tools follow it, as with Codex", () => {
+    const text = { kind: "text", turnId: FIRST_TURN, text: "Meanwhile" } as const;
+    const tool = {
+      kind: "tool_started",
+      turnId: FIRST_TURN,
+      toolUseId: "tool-1",
+      name: "Bash",
+      summary: "pnpm build",
+    } as const;
+    const view = viewOf([MESSAGE, STARTED, ASKED, text, tool]);
+    expect(openQuestion(view)?.block.questionId).toBe(QUESTION_ID);
+  });
+
   it("is undefined without a question", () => {
     expect(openQuestion(EMPTY_VIEW)).toBeUndefined();
     expect(openQuestion(viewOf([MESSAGE, STARTED]))).toBeUndefined();

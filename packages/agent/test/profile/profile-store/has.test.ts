@@ -6,7 +6,7 @@ import { configurationMessage, temporaryHome } from "../../helpers.ts";
 
 describe("ProfileStore.has", () => {
   it("is true for the last configuration only, and for none before the first", () => {
-    const store = new ProfileStore(temporaryHome(), subagentFiles);
+    const store = new ProfileStore(temporaryHome(), subagentFiles, "claude-code");
     const first = configurationMessage({ java: "One" });
     const second = configurationMessage({ java: "Two" });
     expect(store.has(first.id)).toBe(false);

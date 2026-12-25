@@ -256,6 +256,7 @@ describe("TurnRunner.start", () => {
             await new Promise<void>(() => {});
           }
         },
+        close: () => Promise.resolve(),
       },
     });
     runner.start(FIRST);
@@ -284,6 +285,7 @@ describe("TurnRunner.start", () => {
         runTurn: () => {
           throw new Error("no binary");
         },
+        close: () => Promise.resolve(),
       },
     });
     runner.start(FIRST);

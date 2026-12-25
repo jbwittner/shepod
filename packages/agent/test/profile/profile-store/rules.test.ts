@@ -6,7 +6,7 @@ import { configurationMessage, SETTINGS, temporaryHome } from "../../helpers.ts"
 
 describe("ProfileStore.rules", () => {
   it("gives the settings and SOUL.md of the last configuration, undefined before the first", () => {
-    const store = new ProfileStore(temporaryHome(), subagentFiles);
+    const store = new ProfileStore(temporaryHome(), subagentFiles, "claude-code");
     expect(store.rules).toBeUndefined();
 
     store.install({ ...configurationMessage({ a: "a" }), soul: "Be kind." });

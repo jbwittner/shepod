@@ -21,12 +21,19 @@ export type QuestionResult =
   | { outcome: typeof QuestionOutcome.timedOut }
   | { outcome: typeof QuestionOutcome.cancelled };
 
+/** Gives the user's reply to the model: the question is answered once it resolves, cancelled if it rejects. */
+export type ReplyDelivery = (reply: QuestionReply) => Promise<void>;
+
 /** Questions asked together, until they are closed. */
 type PendingQuestion = {
   questionId: string;
   questions: Question[];
   /** Aborted by the driver when it no longer needs the reply. */
   signal: AbortSignal;
+  /** Undefined when the driver delivers the reply after the end of the question. */
+  deliver: ReplyDelivery | undefined;
+  /** True once a reply came and is being delivered: no other one is taken. */
+  isDelivering: boolean;
   /** Cancels these questions; listens to the signal until they are closed. */
   onAbort: () => void;
   /** The end of the wait; undefined until they are asked, or without a limit. */
@@ -54,14 +61,20 @@ export class QuestionDesk {
   }
 
   /**
-   * Asks these questions together, once those before are closed; cancelled when the signal is aborted
-   * or the desk closed. Rejects when they cannot be reported, as when the contract refuses them.
+   * Asks these questions once those before are closed; cancelled when aborted, when the desk is closed,
+   * or when `deliver`, if given, rejects. Rejects when they cannot be reported.
    */
-  ask(questions: Question[], signal: AbortSignal): Promise<QuestionResult> {
+  ask(
+    questions: Question[],
+    signal: AbortSignal,
+    deliver?: ReplyDelivery,
+  ): Promise<QuestionResult> {
     const pending: PendingQuestion = {
       questionId: randomUUID(),
       questions,
       signal,
+      deliver,
+      isDelivering: false,
       onAbort: () => {
         this.#cancel(pending);
       },
@@ -78,11 +91,19 @@ export class QuestionDesk {
     return pending.result.promise;
   }
 
-  /** Gives the user's reply to the open question; ignored when it names another one. */
+  /** Gives the user's reply to the open question; ignored when it names another one, or comes second. */
   answer(questionId: string, reply: QuestionReply): void {
     const open = this.#open;
-    if (open !== undefined && open.questionId === questionId) {
-      this.#closeOpen(open, { outcome: QuestionOutcome.answered, reply });
+    const isExpected = open?.questionId === questionId && !open.isDelivering;
+    if (open !== undefined && isExpected) {
+      if (open.deliver === undefined) {
+        this.#closeOpen(open, { outcome: QuestionOutcome.answered, reply });
+      } else {
+        open.isDelivering = true;
+        // The user answered in time, however long the delivery takes.
+        clearTimeout(open.timer);
+        void this.#deliver(open, open.deliver, reply);
+      }
     }
   }
 
@@ -139,6 +160,30 @@ export class QuestionDesk {
         this.#release(pending);
       }
       pending.result.reject(error);
+    }
+  }
+
+  /** Delivers this reply, then closes the question as it went, unless it was closed meanwhile. */
+  async #deliver(
+    open: PendingQuestion,
+    deliver: ReplyDelivery,
+    reply: QuestionReply,
+  ): Promise<void> {
+    let result: QuestionResult = { outcome: QuestionOutcome.answered, reply };
+    let failure: string | undefined;
+    try {
+      await deliver(reply);
+    } catch (error: unknown) {
+      failure = describeError(error).name;
+      result = { outcome: QuestionOutcome.cancelled };
+    }
+    if (this.#open === open) {
+      if (failure !== undefined) {
+        const { questionId } = open;
+        // Without its message, which may quote the reply.
+        log("warn", "a reply could not be delivered", { questionId, error: failure });
+      }
+      this.#closeOpen(open, result);
     }
   }
 

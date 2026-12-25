@@ -10,3 +10,4 @@ deploy
 spikes
 **/.env
 **/.env.*
+**/dev.env

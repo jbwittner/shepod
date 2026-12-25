@@ -75,7 +75,7 @@ export function disallowedTools(canAsk: boolean): string[] {
  * Claude, without this token, and refuses everything else. Never rejects.
  */
 export function askUser(ask: NonNullable<DriverTurn["ask"]>, token: string): CanUseTool {
-  const redactor = new TokenRedactor(token);
+  const redactor = new TokenRedactor(() => [token]);
   return async (tool, input, { signal }): Promise<PermissionResult> => {
     let permission: PermissionResult = { behavior: "deny", message: NOT_APPROVED_MESSAGE };
     if (tool === QUESTION_TOOL) {

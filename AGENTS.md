@@ -4,7 +4,7 @@ This file provides guidance to coding agents (Codex, Claude Code and others) wor
 
 ## What Shepod is
 
-A self-hosted harness for coding agents. A **core** holds the conversations and serves a **front end**. Each **agent** (worker) runs in its own container, VM or VPS, and runs the turns with the Claude or Codex SDK. The V1 design is the reference for any decision: [docs/specs/2026-12-18-v1-scope-design.md](docs/specs/2026-12-18-v1-scope-design.md). Its "Milestone order", "Open questions" and "Left to the builder" sections say what is planned and what is still undecided.
+A self-hosted harness for coding agents. A **core** holds the conversations and serves a **front end**. Each **agent** (worker) runs in its own container, VM or VPS, and runs the turns with the Claude SDK or `codex app-server`. The V1 design is the reference for any decision: [docs/specs/2026-12-18-v1-scope-design.md](docs/specs/2026-12-18-v1-scope-design.md). Its "Milestone order", "Open questions" and "Left to the builder" sections say what is planned and what is still undecided.
 
 The design of the application, its screens and how they look, is here: [Shepod — agents hub](https://claude.ai/code/artifact/a580fa55-fdf7-4548-badc-bd18dee0a6a5). The front end follows it.
 
@@ -69,14 +69,14 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `configuration/` (core): the Git repository of the profiles and skills, its validation, and the version in use; its TypeORM store is in `database/`;
   - `conversations/` (core): the rules of the conversations, the store's interface and the event stream; the TypeORM store is in `database/`;
   - `profile/` (agent): the profile and the skills installed on the agent's disk;
-  - `turns/` (agent): the `AgentDriver` interface, the `TurnRunner` and the `QuestionDesk`, common to every SDK; `drivers/` (agent): one driver per SDK, only Claude's today;
+  - `turns/` (agent): the `AgentDriver` interface, the `TurnRunner` and the `QuestionDesk`, common to every provider; `drivers/` (agent): one driver per provider, `claude*.ts` and `codex*.ts`;
   - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
-  - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**, with one exception: the agents' tokens, below;
-  - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
+  - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**, with two exceptions: the agents' tokens, below, and the ChatGPT login, which Codex keeps on the agent's disk;
+  - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. On Linux, a command run by the same user can still read them in `/proc/<pid>/environ`: never promise that an agent cannot read its own `SHEPOD_CORE_TOKEN` or Claude token. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
   - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries) or from the file that `SHEPOD_CORE_TOKENS_FILE` names, never both. The file is read again at each connection of an agent (`AgentRegistry.authenticate`), so that adding an agent does not restart the core, which would lose the turns in progress; when it cannot be read, the last tokens stay. Any other change of a secret needs a restart.
 - **Provider of an agent** ([docs/configuration.md](docs/configuration.md#provider-and-model)):
-  - the provider and the default model come from the agent's variables only, `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, both required: never from a profile, and never from a default in the code. `claude-code` is the only provider accepted today;
+  - the provider and the default model come from the agent's variables only, `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, both required: never from a profile, and never from a default in the code. The providers accepted are `claude-code` and `codex`;
   - `listMissingRequirements()` (agent) checks them, the provider's credential, and that no other provider's credential is there (`config/credentials.ts`), since the agent's commands could read it. It only tests that a login file exists, and never reads it;
   - what it lists makes `/readyz` answer 503, never stops the process, and reaches the core within seconds (`agent_update`). A wrong profile leaves `/readyz` at 200: the core refuses the messages;
   - the core offers the models of the provider that the agent announced, and sends the one chosen for a message in `turn_start`.
@@ -96,7 +96,16 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - a `read-only` profile must run no command and write no file, by any route. No unit test can prove it: after a change of the SDK's version or of `claude-profile.ts`, run `pnpm --filter @jbwittner/shepod-agent check:read-only`, which tries each route with the real Claude Code against a fake API, without a token;
   - `canUseTool` (`claude-questions.ts`) allows nothing but `AskUserQuestion`, and only once the user has replied; it refuses everything else, such as the few dangerous commands for which Claude Code asks despite `bypassPermissions`. The SDK warns that `canUseTool` will not be invoked (`CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`): this is false for a question, so ignore it;
   - after a change of the SDK's version, `claude-questions.ts` or `question-desk.ts`, run `pnpm --filter @jbwittner/shepod-agent check:questions`, which asks questions with the real Claude Code and a fake API, without a token. The model must not be called during the wait;
-  - a driver may fail in any way: the `TurnRunner` gives the single final event. It bounds the driver's time only after a stop or a final event: a turn itself has no time limit.
+- **Codex driver** (`packages/agent/src/drivers/codex*.ts`; [design](docs/specs/2026-12-22-agent-provider-design.md#codexs-process)):
+  - `CodexSession` alone owns the Codex process, its login and its renewal, and **alone says whether a turn may start**: never add another check elsewhere;
+  - it starts Codex only once it holds `DiskLock` (`~/.shepod/agent.lock`), whose path never goes through a link: two Codex on one disk would lose the login;
+  - never stop Codex during a renewal, which would lose the login. This is why the shutdown (`endTurns`, then `CodexSession.close`) may take up to 75 seconds;
+  - `codex-settings.ts` imposes the settings, and every working folder is `untrusted`: no variable of the agent nor repository may change where the requests or the tokens go;
+  - Codex reads `~/.codex/config.toml` at its start, and again at each start or resumption of a thread. Shepod therefore writes it again before each of them (`CodexPass.restoreSettings`), with no `await` before the request. A command of the agent can still change it in between, and add an MCP server: never promise that it cannot. The addresses of the requests and the provider (`openai_base_url`, `chatgpt_base_url`, `model_provider`) are arguments, which win over this file; no other setting was tried;
+  - no token, claim or login file goes to a log, an event or an error. No test or script starts Codex with the real `HOME`, nor holds a made-up token as such. A script starts the real Codex only through `createLocalStartCodex`, which refuses any address outside this machine;
+  - a setting of a profile that Codex cannot apply yet is refused, never ignored;
+  - after a change of the version of `@openai/codex`, of any file of `drivers/` not named `claude*.ts`, or of `disk-lock.ts`, `question-desk.ts` or `turn-runner.ts`, run `pnpm --filter @jbwittner/shepod-agent check:codex`, which runs the real Codex with a fake ChatGPT, without a login. A new version also goes in [docs/installation.md](docs/installation.md#installed-with-npm).
+- **Any driver may fail in any way:** the `TurnRunner` gives the single final event. It bounds the driver's time only after a stop or a final event: a turn itself has no time limit.
 - **Health checks:** `/livez` (process alive) and `/readyz` (ready) on the core and on each agent. An agent's `/livez` must never depend on the core or the WebSocket.
 - **Deployment:**
   - one `Dockerfile` with `core` and `agent` targets, which share a build stage that runs `pnpm deploy`;

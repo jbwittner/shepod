@@ -1,6 +1,6 @@
 import type { AgentEvent, AgentSettings, Question } from "@jbwittner/shepod-common";
 
-import type { QuestionResult } from "./question-desk.ts";
+import type { QuestionResult, ReplyDelivery } from "./question-desk.ts";
 
 /** What a configuration imposes on a turn. */
 export type DriverRules = {
@@ -29,17 +29,27 @@ export type DriverTurn = {
   /** Absent when no repository configures the agents: the SDK's own settings apply. */
   profile?: DriverProfile;
   /**
-   * Asks the user and waits for the reply, the end of the time or the abort of this signal. Sent at
-   * once, before any event not yet given by runTurn. Absent when the agent never asks.
+   * Asks at once, before any event not yet given, and waits for the reply, the end of the time or the
+   * abort. `deliver` gives the reply to the model before it counts as taken. Absent if never asking.
    */
-  ask?: (questions: Question[], signal: AbortSignal) => Promise<QuestionResult>;
+  ask?: (
+    questions: Question[],
+    signal: AbortSignal,
+    deliver?: ReplyDelivery,
+  ) => Promise<QuestionResult>;
 };
 
-/** Runs turns with one SDK. Provisional until the Codex driver exists. */
+/** Runs turns with one SDK, or one program of a provider. */
 export interface AgentDriver {
   /**
    * Runs the turn and gives its events, the final one last; the signal asks it to stop. The turn
    * is over once the iteration ends: nothing may then use the folder or the session any more.
    */
   runTurn(turn: DriverTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
+
+  /**
+   * Stops the turns in progress and waits for their end, when the agent shuts down; no turn runs
+   * afterwards. A second call is harmless.
+   */
+  close(): Promise<void>;
 }

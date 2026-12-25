@@ -8,9 +8,11 @@ name: shepod
 x-agent: &agent
   image: ${SHEPOD_IMAGE_PREFIX:-ghcr.io/jbwittner}/shepod-agent:${SHEPOD_VERSION:-dev}
   restart: unless-stopped
-  # Docker's init is process 1 instead of Node, which would not reap the commands Claude leaves behind.
+  # Docker's init is process 1 instead of Node, which would not reap the commands the agent leaves behind.
   init: true
-  stop_grace_period: 30s
+  # Used in full only while Codex renews its login: cut in the middle, that login would be lost. An
+  # agent gives up by itself after 75 s; it most often stops within a few seconds.
+  stop_grace_period: 90s
   # The agent keeps sudo (see the spec), so no no-new-privileges here.
   healthcheck:
     test:
@@ -107,18 +109,37 @@ services:
       SHEPOD_AGENT_NAME: demo
       SHEPOD_CORE_URL: ws://core:8081
       SHEPOD_CORE_TOKEN: ${SHEPOD_CORE_TOKEN_DEMO:?run ./init-secrets.sh demo first}
-      # Whose agent runs the turns: claude-code is the only value today. Not ready without it.
-      SHEPOD_PROVIDER: claude-code
-      # The default model, by its full name: an alias such as opus is refused. Not ready without it.
+      # Whose agent runs the turns: claude-code or codex. With codex, set SHEPOD_MODEL too, such as
+      # gpt-6.3-astra, remove the line of the Claude token below, then log in, as for agent-codex.
+      SHEPOD_PROVIDER: ${SHEPOD_PROVIDER:-claude-code}
+      # The default model, by its full name: an alias such as opus is refused.
       SHEPOD_MODEL: ${SHEPOD_MODEL:-claude-opus-5-6}
-      # Your Claude token, created by `claude setup-token` and added to .env by hand. Without it, the
-      # agent starts but stays not ready, and so unhealthy: nothing else waits for it nor restarts it.
+      # Your Claude token, created by `claude setup-token` and added to .env by hand. Without it, an
+      # agent claude-code starts but stays not ready, and so unhealthy: nothing else waits for it nor
+      # restarts it. An agent codex is not ready with it: remove this line, not the one of .env, which
+      # your other agents may read.
       SHEPOD_CLAUDE_OAUTH_TOKEN: ${SHEPOD_CLAUDE_OAUTH_TOKEN:-}
       # How long a question of the agent waits for you: 30 to 86400 seconds, 0 (it never asks) or never.
       SHEPOD_QUESTION_TIMEOUT: ${SHEPOD_QUESTION_TIMEOUT:-300}
     volumes:
-      # The agent's disk: disposable, deleting the volume loses worktrees and sessions.
+      # The agent's disk: deleting the volume loses worktrees and sessions. It is not disposable for a
+      # Codex agent, whose ChatGPT login it holds: one volume per agent, never copied nor restored.
       - agent-demo-home:/home/node
+
+  # An agent run by Codex, with your ChatGPT account. Uncomment it here and its volume at the end, add
+  # codex=${SHEPOD_CORE_TOKEN_CODEX} to SHEPOD_CORE_TOKENS above, then run ./init-secrets.sh codex and
+  # docker compose up -d. It is not ready until you log in, once:
+  #   docker compose exec agent-codex codex login --device-auth
+  # agent-codex:
+  #   <<: *agent
+  #   environment:
+  #     SHEPOD_AGENT_NAME: codex
+  #     SHEPOD_CORE_URL: ws://core:8081
+  #     SHEPOD_CORE_TOKEN: ${SHEPOD_CORE_TOKEN_CODEX:?run ./init-secrets.sh codex first}
+  #     SHEPOD_PROVIDER: codex
+  #     SHEPOD_MODEL: gpt-6.3-astra
+  #   volumes:
+  #     - agent-codex-home:/home/node
 
 networks:
   # Postgres and the core only; no Internet access through it.
@@ -135,4 +156,6 @@ networks:
 volumes:
   # The core's state: deleting it loses every conversation. Its backups are the user's responsibility.
   postgres-data: {}
+  # An agent's disk: for a Codex agent, deleting it costs a new login.
   agent-demo-home: {}
+  # agent-codex-home: {}

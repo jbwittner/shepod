@@ -23,7 +23,7 @@ import {
 } from "@jbwittner/shepod-common";
 
 /** Folder of the agent's home that belongs to Shepod: what the owner of the disk keeps elsewhere is never touched. */
-const SHEPOD_FOLDER = ".shepod";
+export const SHEPOD_FOLDER = ".shepod";
 
 /** Folder of Shepod's that holds the profile. Claude names the skills after it, as in "profile:java". */
 const PROFILE_FOLDER = "profile";
@@ -45,6 +45,28 @@ const PERMISSION_BITS = 0o777;
 type WantedFile = { content: Buffer; mode: number };
 
 /**
+ * Gives the path of Shepod's folder in this home, made when it is missing and put in place of a link
+ * or a file, which is logged. Throws when the disk refuses it.
+ */
+export function ensureShepodFolder(home: string): string {
+  const folder = join(home, SHEPOD_FOLDER);
+  if (!isFolder(folder)) {
+    const isReplaced = lstatSync(folder, { throwIfNoEntry: false }) !== undefined;
+    // A link would have Shepod write and delete elsewhere: only the link itself is removed.
+    rmSync(folder, { force: true });
+    mkdirSync(folder, { recursive: true });
+    if (isReplaced) {
+      log(
+        "warn",
+        "~/.shepod was a link or a file, now a folder: what a link named is not followed",
+        { lost: "what was kept there is no longer seen" },
+      );
+    }
+  }
+  return folder;
+}
+
+/**
  * Makes the agent's profile folder hold exactly these files, and gives its path. Only what differs
  * is written: a new version, or what a turn changed. Throws when the disk refuses it.
  */
@@ -64,12 +86,7 @@ export function updateProfileFolder(
     const mode = isExecutable ? EXECUTABLE_MODE : FILE_MODE;
     wanted.set(path, { content: Buffer.from(content, "base64"), mode });
   }
-  const shepodFolder = join(home, SHEPOD_FOLDER);
-  if (!isFolder(shepodFolder)) {
-    // A link would have Shepod write and delete elsewhere: only the link itself is removed.
-    rmSync(shepodFolder, { force: true });
-    mkdirSync(shepodFolder, { recursive: true });
-  }
+  const shepodFolder = ensureShepodFolder(home);
   const folder = join(shepodFolder, PROFILE_FOLDER);
   try {
     writeFolder(folder, wanted);

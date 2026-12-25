@@ -25,6 +25,8 @@
     /** The value of the selected one. */
     model: string;
     onmodel: (value: string) => void;
+    /** What choosing the selected model costs, shown beside the selector. */
+    modelWarning?: string | undefined;
     sendLabel: string;
     sendingLabel: string;
     /** Sends the text; gives why it was refused, and the text then stays, or undefined once sent. Never throws. */
@@ -43,6 +45,7 @@
     models,
     model,
     onmodel,
+    modelWarning,
     sendLabel,
     sendingLabel,
     onsend,
@@ -123,6 +126,7 @@
       <select
         bind:this={modelField}
         aria-label="Model"
+        aria-describedby="{id}-model-warning"
         bind:value={() => model, onmodel}
         class="min-w-0 cursor-pointer truncate rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
       >
@@ -130,6 +134,12 @@
           <option value={option.value}>{option.label}</option>
         {/each}
       </select>
+      <!-- A status: a description alone is not read again when the choice changes. -->
+      <div id="{id}-model-warning" role="status" class="min-w-0 empty:hidden">
+        {#if modelWarning !== undefined}
+          <p class="m-0 text-[13px] text-warning">{modelWarning}</p>
+        {/if}
+      </div>
     {/if}
     <!-- Not "disabled": a button that is would lose the focus while the message is sent. -->
     <button

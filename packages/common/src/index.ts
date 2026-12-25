@@ -2,6 +2,7 @@ export {
   AGENT_MODELS_MAX,
   type AgentMessage,
   AgentMessageSchema,
+  type AgentModel,
   type AgentUpdate,
   AgentUpdateSchema,
 } from "./agent-protocol/agent-messages.ts";
@@ -68,6 +69,11 @@ export {
   isModelOf,
   isModelOfAnother,
 } from "./agent-protocol/provider.ts";
+export {
+  type ProviderSettings,
+  unsupportedSetting,
+  unsupportedSettingMessage,
+} from "./agent-protocol/provider-support.ts";
 export {
   OPTION_DESCRIPTION_MAX_LENGTH,
   OPTION_LABEL_MAX_LENGTH,
