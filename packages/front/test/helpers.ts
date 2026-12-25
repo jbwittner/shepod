@@ -8,6 +8,7 @@ import {
   type Question,
 } from "@jbwittner/shepod-common";
 
+import { ChoiceForm, type ChoiceView, emptyChoice } from "../src/lib/choice-form.ts";
 import {
   ConfigurationReader,
   type ConfigurationView,
@@ -383,3 +384,36 @@ export const ASKING_TURN: EventContent[] = [
 
 /** Identifier of another conversation than CONVERSATION_ID. */
 export const OTHER_CONVERSATION_ID = "6f1c1a52-0f0b-4b8e-8a53-0f7f5a3c0001";
+
+/** The card of a question: what it shows, the choices it sent, and the answers the test gives them. */
+export class FakeCard {
+  readonly form: ChoiceForm;
+  view: ChoiceView;
+  readonly sent: number[][][] = [];
+  private settle: ((refusal: string | undefined) => void) | undefined;
+
+  /** A card with nothing chosen among these questions. */
+  constructor(questions: Question[]) {
+    this.view = emptyChoice(questions);
+    this.form = new ChoiceForm({
+      questions,
+      onChange: (view) => {
+        this.view = view;
+      },
+      onAnswer: (choices) => {
+        this.sent.push(choices);
+        return new Promise((resolve) => {
+          this.settle = resolve;
+        });
+      },
+    });
+  }
+
+  /** The core takes the last choices sent, or refuses them for this reason, and the card shows it. */
+  async answer(refusal: string | undefined): Promise<void> {
+    this.settle?.(refusal);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+}
