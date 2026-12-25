@@ -258,6 +258,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### CI-1 — The security rules are proven by scripts that nothing runs
 
+**Done:** #37
+
 - **Severity:** major · **Status:** confirmed
 - **Where:** `packages/agent/package.json:34-36` (`check:codex`, `check:questions`, `check:read-only`); none is in `pnpm check` nor in `.github/workflows/ci.yml`. They need no token.
 - **Problem:** `AGENTS.md` says that no unit test can prove that a `read-only` profile runs no command. A change of the SDK's version can break it without anyone seeing.
@@ -266,6 +268,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### CI-2 — What is published is never started
 
+**Done:** #37
+
 - **Severity:** major · **Status:** reported
 - **Where:** tests and `pnpm dev` run SWC's output (`packages/core/vitest.config.ts:8-10`, `scripts/register-swc.ts`); the images and the npm packages ship `tsc`'s output. The CI builds the images and never starts them (`.github/workflows/ci.yml:102-107`).
 - **Problem:** a difference in the decorators' metadata, or a dependency that `pnpm deploy --prod` drops, reaches the users unseen.
@@ -273,17 +277,23 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### CI-3 — The base images float, and nothing renews the pins
 
+**Done:** #37
+
 - **Severity:** medium · **Status:** confirmed
 - **Where:** `Dockerfile:1,5` (`docker/dockerfile:1`, `node:24-trixie-slim`, without a digest), while `.github/workflows/ci.yml:2` says that everything is pinned. No `renovate.json` nor `dependabot.yml`, though the design promises Renovate (`docs/specs/2026-12-18-v1-scope-design.md:452`).
 - **Correction:** pin both by digest; add a Renovate configuration that also covers the images named in `ci.yml` and the two SDKs pinned exactly.
 
 ### CI-4 — No scan of the images nor of the dependencies
 
+**Done:** #37
+
 - **Severity:** medium · **Status:** reported
 - **Problem:** the agent's image holds Claude tokens and ChatGPT logins. Nothing scans it, and there is no `pnpm audit`, SBOM nor provenance.
 - **Correction:** a scan step (Trivy or Grype) on both images, `pnpm audit` as a report, and the build attestation of GitHub.
 
 ### CI-5 — Small corrections of the CI
+
+**Done:** #37
 
 - **Severity:** minor · **Status:** reported
 - gitleaks runs after `pnpm check` (`ci.yml:41-46`): run it first, it is the fastest refusal.
@@ -297,6 +307,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 - **Correction:** a `no-restricted-syntax` selector for a second `return`, `jsdoc/require-jsdoc`, and a script that compares `test/` with `src/`.
 
 ### CI-7 — Nothing fails when a contract changes without its version
+
+**Done:** #37
 
 - **Severity:** medium · **Status:** reported
 - **Where:** `packages/common/test/agent-protocol/version/isSupportedProtocolVersion.test.ts` only pins the numbers.
