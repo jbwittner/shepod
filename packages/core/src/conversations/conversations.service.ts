@@ -105,6 +105,12 @@ const QUESTION_CLOSED: ApiError = {
   message: "The agent no longer waits for this answer.",
 };
 
+/** Why an answer is refused about which the agent said nothing: its question is still open. */
+const ANSWER_NOT_CONFIRMED: ApiError = {
+  code: ApiErrorCode.questionClosed,
+  message: "The agent did not confirm this answer in time. You can send it again.",
+};
+
 /** Why the turns of a lost connection failed. */
 const AGENT_LOST_MESSAGE = "The agent disconnected, turn lost.";
 
@@ -119,6 +125,12 @@ const TOO_MANY_EVENTS_MESSAGE = "The agent sent too many events, turn lost.";
 
 /** Most events of one turn that wait to be written: past it, they would fill the memory. */
 const MAX_WAITING_EVENTS = 1000;
+
+/**
+ * Longest silence of the agent about a reply it was sent. An agent may need 30 seconds to give the
+ * reply to its provider: a shorter limit would refuse replies that it takes.
+ */
+const DELIVERY_TIMEOUT_MS = 45_000;
 
 /** Delay before the core tries again to record a failure. */
 const FAILURE_RETRY_DELAY_MS = 5000;
@@ -145,6 +157,8 @@ type OpenQuestion = {
   questions: Question[];
   /** The request whose reply is on its way: settled once the agent, or the end of the turn, decides. */
   delivery: PromiseWithResolvers<void> | undefined;
+  /** Ends the wait for an agent that says nothing of this reply. */
+  deliveryTimer: NodeJS.Timeout | undefined;
 };
 
 /** The turn an agent runs now. */
@@ -281,6 +295,9 @@ export class ConversationsService {
     const delivery: PromiseWithResolvers<void> = Promise.withResolvers();
     // Set before answer(), during which the turn may already be lost.
     question.delivery = delivery;
+    question.deliveryTimer = setTimeout(() => {
+      refuseDelivery(question, ANSWER_NOT_CONFIRMED);
+    }, DELIVERY_TIMEOUT_MS);
     const message: QuestionAnswer = { type: MessageType.questionAnswer, turnId, questionId, reply };
     if (!this.#gateway.answer(work.agent, message)) {
       // The question stays open: the user can answer it again.
@@ -603,12 +620,14 @@ export class ConversationsService {
       // Agents ask one question at a time; if one did not, the reply to the first would wait for ever.
       refuseDelivery(open);
       const { questionId, questions } = event;
-      turn.question = { questionId, questions, delivery: undefined };
+      turn.question = { questionId, questions, delivery: undefined, deliveryTimer: undefined };
     } else if (
       event.kind === AgentEventKind.questionClosed &&
       open?.questionId === event.questionId
     ) {
       turn.question = undefined;
+      // The agent has spoken: a write that takes long must not refuse the reply it took.
+      clearTimeout(open.deliveryTimer);
       if (event.outcome === QuestionOutcome.answered) {
         void written.then((isWritten) => {
           if (isWritten) {
@@ -732,9 +751,10 @@ export class ConversationsService {
 }
 
 /** Refuses the reply on its way to this question, if any; the question can then take another one. */
-function refuseDelivery(question: OpenQuestion | undefined): void {
+function refuseDelivery(question: OpenQuestion | undefined, reason = QUESTION_CLOSED): void {
   if (question?.delivery !== undefined) {
-    question.delivery.reject(new TurnRefusedError(QUESTION_CLOSED));
+    clearTimeout(question.deliveryTimer);
+    question.delivery.reject(new TurnRefusedError(reason));
     question.delivery = undefined;
   }
 }

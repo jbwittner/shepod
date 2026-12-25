@@ -60,7 +60,7 @@ The core keeps what an agent announced last, even once it is offline, until the 
 | 404    | unknown conversation or agent, or an agent without a usable configuration                                  |
 | 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured` |
 | 409    | the agent does not offer the chosen model: `model_not_offered`                                             |
-| 409    | the agent no longer waits for this answer: `question_closed`                                               |
+| 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                |
 | 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere                                               |
 | 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait             |
 | 503    | Postgres is unavailable                                                                                    |
