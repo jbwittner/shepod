@@ -46,6 +46,23 @@ async function connectWithFakeTimers(url: string): Promise<CoreConnection> {
   return welcomed;
 }
 
+/** Has the core close a welcomed connection after this time, then gives the delay before the next one. */
+async function delayAfter(durationMs: number, welcomed: CoreConnection): Promise<number> {
+  await vi.waitFor(() => {
+    expect(welcomed.state.state).toBe("connected");
+  });
+  await vi.advanceTimersByTimeAsync(durationMs);
+  core?.disconnect();
+  await vi.waitFor(() => {
+    expect(welcomed.state.state).toBe("disconnected");
+  });
+  const closedAt = Date.parse(welcomed.state.since);
+  while (welcomed.state.state === "disconnected") {
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  return Date.parse(welcomed.state.since) - closedAt;
+}
+
 describe("CoreConnection.start", () => {
   it("is connected once the core welcomes the hello", async () => {
     core = await startFakeCore({ kind: "welcome" });
@@ -304,5 +321,42 @@ describe("CoreConnection.start", () => {
         lastError: "core unreachable: Opening handshake has timed out",
       });
     });
+  });
+
+  it("doubles the delay after each attempt in vain, up to 30 seconds", async () => {
+    vi.useFakeTimers();
+    const attempts: number[] = [];
+    connection = connectionTo("ws://127.0.0.1:9", {
+      readToken: () => {
+        attempts.push(Date.now());
+        return undefined;
+      },
+    });
+    connection.start();
+    await vi.advanceTimersByTimeAsync(100_000);
+    const delays = attempts.slice(1).map((time, index) => time - (attempts[index] ?? 0));
+    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+  });
+
+  it("goes on doubling the delay when the core welcomes the agent, then closes at once", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+    connection = connectionTo(core.url);
+    connection.start();
+    expect(await delayAfter(0, connection)).toBe(1_000);
+    expect(await delayAfter(0, connection)).toBe(2_000);
+    expect(await delayAfter(0, connection)).toBe(4_000);
+  });
+
+  it("starts again from one second once a connection has lasted", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+    connection = connectionTo(core.url);
+    connection.start();
+    expect(await delayAfter(0, connection)).toBe(1_000);
+    expect(await delayAfter(0, connection)).toBe(2_000);
+    expect(await delayAfter(30_000, connection)).toBe(1_000);
   });
 });

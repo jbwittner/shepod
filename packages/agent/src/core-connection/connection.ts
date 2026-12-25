@@ -28,11 +28,14 @@ import { AgentSecretEnv } from "../config/secrets.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
 import { cutMissing } from "./hello.ts";
 
-/** First delay before reconnecting, doubled after each failed attempt. */
+/** First delay before reconnecting, doubled after each attempt that gave no lasting connection. */
 const MIN_RETRY_DELAY_MS = 1_000;
 
 /** Longest delay between two connection attempts. */
 const MAX_RETRY_DELAY_MS = 30_000;
+
+/** How long a welcomed connection must last for the next delay to be the first one again. */
+const LASTING_CONNECTION_MS = 30_000;
 
 /** Factor applied to the delay after each failed attempt. */
 const RETRY_DELAY_FACTOR = 2;
@@ -82,6 +85,8 @@ export class CoreConnection {
   #ws: WebSocket | undefined;
   /** The socket the core welcomed, until it closes: turns pass through no other. */
   #welcomedWs: WebSocket | undefined;
+  /** When the core last welcomed the agent, as performance.now(): the clock may be set meanwhile. */
+  #welcomedAt = 0;
   /** What the core was last told that the agent lacks, by this connection's hello or by an update. */
   #toldMissing: string[] = [];
   /** The models to tell the core, the empty list when they went unknown; undefined when there are none to tell. */
@@ -245,6 +250,13 @@ export class CoreConnection {
           if (lastError !== undefined) {
             log("warn", "disconnected from the core", { code, error: lastError });
           }
+          const hasLasted =
+            this.#welcomedWs === ws &&
+            performance.now() - this.#welcomedAt >= LASTING_CONNECTION_MS;
+          if (hasLasted) {
+            // Not at the welcome: a core that closes right after it would be tried every second.
+            this.#retryDelay = MIN_RETRY_DELAY_MS;
+          }
           this.#tellLost(ws);
           this.#scheduleRetry();
         }
@@ -267,7 +279,7 @@ export class CoreConnection {
       }
     } else if (!isWelcomed) {
       this.#welcomedWs = ws;
-      this.#retryDelay = MIN_RETRY_DELAY_MS;
+      this.#welcomedAt = performance.now();
       this.#setState(ConnectionStatus.connected, undefined);
       log("info", "connected to the core", { url: this.#options.url });
       // The models again, since the core may have restarted; what is missing is in the hello.
