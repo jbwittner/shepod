@@ -1,4 +1,4 @@
-# Verifies every pull request; on main, also publishes the images and the npm packages.
+# Verifies every pull request, runs the real providers and starts the deployment; on main, also publishes the images and the npm packages.
 # Actions and images are pinned by SHA or digest; the version is in the comment.
 name: CI
 
@@ -31,6 +31,12 @@ jobs:
           persist-credentials: false
           # The whole history, for gitleaks: a secret removed in a later commit is still published.
           fetch-depth: 0
+      # First: it is the fastest refusal, and it needs nothing installed.
+      - name: Scan the history for secrets
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --verbose
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -39,11 +45,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Lint and formatting, module boundaries and versions, typecheck, tests, build.
       - run: pnpm check
-      - name: Scan the history for secrets
-        run: >-
-          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo"
-          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-          git /repo --redact --verbose
+      # A report only: an advisory published today must not block a change that has nothing to do with it.
+      - name: Audit the dependencies (report)
+        continue-on-error: true
+        run: pnpm audit --prod
       # <version of the package.json files>-main-<first 7 characters of the commit SHA>.
       - name: Set the version to publish
         id: version
@@ -57,6 +62,9 @@ jobs:
         run: >-
           pnpm --filter @jbwittner/shepod-common --filter @jbwittner/shepod-agent
           pack --pack-destination "${GITHUB_WORKSPACE}/npm-packages"
+      # The tests run SWC's output from the sources: only this starts what npm users install.
+      - name: Start the packed agent
+        run: .github/scripts/start-packed-agent.sh npm-packages "${{ steps.version.outputs.version }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-packages
@@ -64,9 +72,59 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # What no unit test can prove: the real Claude Code and the real Codex, against fake APIs, without a
+  # token nor a login. At every run and not only when the drivers change: it takes about a minute.
+  providers:
+    name: providers (${{ matrix.check }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [read-only, questions, codex]
+    concurrency:
+      group: ci-providers-${{ matrix.check }}-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 15
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @jbwittner/shepod-agent "check:${{ matrix.check }}"
+
+  # Builds both images, starts them with Docker Compose as a user does, then scans them.
+  deployment:
+    name: deployment
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: ci-deployment-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the images
+        run: |
+          docker build --target core --tag shepod-ci/shepod-core:check .
+          docker build --target agent --tag shepod-ci/shepod-agent:check .
+      - name: Start the deployment
+        run: .github/scripts/start-deployment.sh shepod-ci check
+      - name: Scan the images
+        run: .github/scripts/scan-images.sh shepod-ci/shepod-core:check shepod-ci/shepod-agent:check
+
   publish:
     name: publish
-    needs: verify
+    needs: [verify, providers, deployment]
+    # Also after a failure, which its first step reports: GitHub counts a skipped job as a passed check,
+    # and the rules of main require this one. Not after a cancellation: a newer run replaces this one.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     # On main, a publication in progress is never cut halfway: the next one waits for it, so the
     # images and packages are pushed in commit order. On a pull request, it is only a dry run.
@@ -82,6 +140,9 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
+      - name: Refuse to publish what a check refused
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped')
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -97,11 +158,7 @@ jobs:
           scope: "@jbwittner"
 
       # On a pull request: a dry run, with no login and no secret, so that forks run safely too.
-      - name: Build the images (dry run)
-        if: github.event_name == 'pull_request'
-        run: |
-          docker build --target core --build-arg "VERSION=${VERSION}" --tag shepod-core:dry-run .
-          docker build --target agent --build-arg "VERSION=${VERSION}" --tag shepod-agent:dry-run .
+      # The images are built by the deployment job.
       - name: Pack the npm packages (dry run)
         if: github.event_name == 'pull_request'
         run: |
@@ -131,9 +188,13 @@ jobs:
           # The builder runs privileged and holds the ghcr credentials: its image is pinned too.
           docker buildx create --use \
             --driver-opt "image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+          # Attached to each image: how it was built, and the list of what it holds.
+          sbom_generator="docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430"
           for target in core agent; do
             docker buildx build --platform linux/amd64,linux/arm64 --target "${target}" \
               --build-arg "VERSION=${VERSION}" \
+              --attest type=provenance,mode=max \
+              --attest "type=sbom,generator=${sbom_generator}" \
               --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
               --tag "ghcr.io/${owner}/shepod-${target}:${tag}" --push .
           done
