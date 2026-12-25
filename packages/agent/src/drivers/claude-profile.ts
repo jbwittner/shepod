@@ -1,11 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { cutText, Permissions } from "@jbwittner/shepod-common";
+import { Permissions } from "@jbwittner/shepod-common";
 
 import type { DriverProfile } from "../turns/agent-driver.ts";
 import { QUESTION_TOOL } from "./claude-questions.ts";
+import { readInstructions } from "./instructions.ts";
 
 /** The tools of a read-only agent: none of them runs a command or writes a file. */
 const READ_ONLY_TOOLS = ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "Agent", "Skill"];
@@ -20,11 +18,8 @@ const READ_ONLY_SETTINGS: Options["settings"] = {
   permissions: { deny: ["Agent(isolation:worktree)", "Agent(isolation:remote)"] },
 };
 
-/** The instructions that a repository gives to Claude. */
+/** The instructions that a repository gives to Claude, which does not load them without its settings. */
 const INSTRUCTIONS_FILE = "CLAUDE.md";
-
-/** Longest part of these instructions given to a read-only agent. */
-const INSTRUCTIONS_MAX_LENGTH = 40_000;
 
 /** Between SOUL.md and these instructions. */
 const PARAGRAPH_BREAK = "\n\n";
@@ -59,7 +54,7 @@ export function profileOptions(
       }
       options.settings = READ_ONLY_SETTINGS;
       options.strictMcpConfig = true;
-      const projectInstructions = readInstructions(folder);
+      const projectInstructions = readInstructions(folder, INSTRUCTIONS_FILE);
       if (projectInstructions !== "") {
         instructions.push(projectInstructions);
       }
@@ -76,15 +71,4 @@ export function profileOptions(
     }
   }
   return options;
-}
-
-/** The CLAUDE.md of this folder, which Claude Code does not load without its settings; empty without one. */
-function readInstructions(folder: string): string {
-  let instructions = "";
-  try {
-    instructions = readFileSync(join(folder, INSTRUCTIONS_FILE), "utf8");
-  } catch {
-    // Most often there is none.
-  }
-  return cutText(instructions, INSTRUCTIONS_MAX_LENGTH);
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -115,6 +115,19 @@ describe("profileOptions", () => {
     ).toMatchObject({
       systemPrompt: { append: "Use tabs." },
     });
+  });
+
+  it("ignores a CLAUDE.md that leads out of the folder: a repository would have any file sent", () => {
+    const folder = temporaryHome();
+    const secret = join(temporaryHome(), "secret");
+    writeFileSync(secret, "secret");
+    symlinkSync(secret, join(folder, "CLAUDE.md"));
+    const settings = { ...SETTINGS, permissions: "read-only" as const };
+
+    expect(
+      profileOptions({ settings, soul: undefined, folder: "/p" }, MODEL, folder, false)
+        .systemPrompt,
+    ).not.toHaveProperty("append");
   });
 
   it("ignores a CLAUDE.md that cannot be read", () => {
