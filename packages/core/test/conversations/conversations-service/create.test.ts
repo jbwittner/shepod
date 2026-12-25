@@ -255,7 +255,94 @@ describe("ConversationsService.create", () => {
     expect(tested.store.storedEvents(id).at(-1)).toMatchObject({ kind: "turn_failed" });
   });
 
-  it("stops the agent when an event cannot be stored, and records the failure 5 s later", async () => {
+  it("writes an event again until the database takes it: the turn goes on, each event once and in order", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    const received = followed(tested.events, id);
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    tested.store.failure = "before";
+    listener.onEvent({ kind: "text_delta", text: "One" });
+    listener.onEvent({ kind: "context_lost" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    listener.onEvent({ kind: "text_delta", text: "Two" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(tested.store.storedEvents(id)).toHaveLength(2);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(1_000);
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.stops).toEqual([]);
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { kind: "text", text: "One" },
+      { kind: "context_lost" },
+      { kind: "text", text: "Two" },
+      { kind: "turn_completed" },
+    ]);
+    expect(received).toEqual(tested.store.storedEvents(id).slice(1));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps the end of a turn that the database could not take at once", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    await tested.service.addTurn(id, "And then?");
+    await settle();
+    tested.store.failure = "before";
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(tested.store.storedEvents(id).slice(3)).toMatchObject([
+      { kind: "turn_completed" },
+      { kind: "turn_started" },
+    ]);
+    expect(tested.gateway.turnAt(1).turn.text).toBe("And then?");
+  });
+
+  it("stores what the agent said before its connection was lost, then the loss, once the database is back", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    tested.store.failure = "before";
+    listener.onEvent({ kind: "context_lost" });
+    await settle();
+    listener.onLost();
+    await vi.advanceTimersByTimeAsync(5_000);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { kind: "context_lost" },
+      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+    ]);
+  });
+
+  it("starts a stored message once the database is back, with the configuration of that moment", async () => {
+    const startNextTurn = vi.spyOn(tested.store, "startNextTurn");
+    startNextTurn.mockRejectedValueOnce(new StoreUnavailableError("unknown", false));
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    expect(tested.gateway.given).toEqual([]);
+    const configuration = { commit: COMMIT, settings: SETTINGS, subagents: [], files: [] };
+    tested.gateway.configuration = { kind: "ready", configuration };
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(tested.gateway.turnAt(0).turn).toMatchObject({ text: "Hello", configuration });
+    expect(tested.store.storedEvents(id)[1]).toMatchObject({
+      kind: "turn_started",
+      commit: COMMIT,
+    });
+  });
+
+  it("never writes again an event that may have been stored", async () => {
+    await tested.service.create("demo", "Hello");
+    await settle();
+    const append = vi.spyOn(tested.store, "append");
+    append.mockRejectedValueOnce(new StoreUnavailableError("57P01", true));
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "context_lost" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(tested.gateway.stops).toHaveLength(1);
+  });
+
+  it("stops the agent when an event cannot be stored for 30 s, and records the failure 5 s later", async () => {
     const { id } = await tested.service.create("demo", "Hello");
     const received = followed(tested.events, id);
     await settle();
@@ -263,7 +350,9 @@ describe("ConversationsService.create", () => {
     tested.store.failure = "before";
     listener.onEvent({ kind: "context_lost" });
     listener.onEvent({ kind: "completed" });
-    await settle();
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(tested.gateway.stops).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
     expect(tested.gateway.stops).toEqual([{ agent: "demo", turnId: turn.turnId }]);
     await vi.advanceTimersByTimeAsync(4_000);
     tested.store.failure = "none";

@@ -22,6 +22,9 @@ import {
 /** Most events of one turn that wait to be written. */
 const MAX_WAITING_EVENTS = 1000;
 
+/** How long an event is written again before its turn is given up. */
+const WRITE_RETRY_PERIOD_MS = 30_000;
+
 /** Why a turn past that bound failed. */
 const TOO_MANY_EVENTS_MESSAGE = "The agent sent too many events, turn lost.";
 
@@ -181,12 +184,14 @@ describe("ConversationsService.addTurn", () => {
     expect(await tested.service.find(id)).toMatchObject({ state: "running" });
   });
 
-  it("answers at once while the database is down, then takes messages again", async () => {
+  it("answers at once while the database is down, even once the turn is given up, then takes messages again", async () => {
     const { id } = await tested.service.create("demo", "One");
     await settle();
     tested.store.failure = "before";
     tested.gateway.turnAt(0).listener.onEvent({ kind: "context_lost" });
     await settle();
+    await expect(tested.service.addTurn(id, "Two")).rejects.toThrow(StoreUnavailableError);
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_PERIOD_MS);
     await expect(tested.service.addTurn(id, "Two")).rejects.toThrow(StoreUnavailableError);
     tested.store.failure = "none";
     // Before the 5 s: the failure of the first turn is recorded first, and spares this message.

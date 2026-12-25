@@ -37,6 +37,24 @@ describe("ConversationsService.close", () => {
     expect(tested.store.storedEvents(writing.id)).toHaveLength(2);
   });
 
+  it("ends at once a write that is tried again, and those that wait behind it", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const waiting = tested.service.addTurn(id, "Two");
+    await settle();
+    tested.store.failure = "before";
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "context_lost" });
+    await waiting;
+    await settle();
+    const append = vi.spyOn(tested.store, "append");
+    tested.service.close();
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(append).not.toHaveBeenCalled();
+  });
+
   it("gives no turn that was still being started", async () => {
     const startNextTurn = tested.store.startNextTurn.bind(tested.store);
     let release = (): void => {};

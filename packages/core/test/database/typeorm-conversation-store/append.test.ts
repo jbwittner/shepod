@@ -18,8 +18,8 @@ import {
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
 
-/** Longest wait for a store to give up on a silent database, and to work again. */
-const SILENCE_LIMIT_MS = 30_000;
+/** Longest wait for a turn to be given up on a silent database, or for a store to work again. */
+const SILENCE_LIMIT_MS = 60_000;
 
 let running: RunningStore;
 
@@ -128,6 +128,44 @@ describe("TypeormConversationStore.append", () => {
   );
 
   it(
+    "goes on with a turn during which the database is silent for a moment, each event stored once",
+    async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const proxy = await startDatabaseProxy(running.url);
+      const { store, dataSource } = await openStore(proxy.url);
+      const gateway = new FakeTurnGateway();
+      const service = new ConversationsService(store, gateway, new EventStream());
+      const { id } = await service.create("demo", "One");
+      await vi.waitFor(() => gateway.turnAt(0));
+      const { listener } = gateway.turnAt(0);
+      proxy.silence();
+      const names = Array.from({ length: 20 }, (_, index) => `tool ${index}`);
+      for (const name of names) {
+        listener.onEvent({ kind: "tool_started", toolUseId: name, name, summary: "" });
+      }
+      listener.onEvent({ kind: "completed" });
+      // Longer than one call: the first attempt is given up during the silence.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 7_000);
+      });
+      proxy.restore();
+      await vi.waitFor(async () => {
+        expect(await running.store.lastEventNumber(id)).toBe(names.length + 3);
+      }, SILENCE_LIMIT_MS);
+      const events = await running.store.eventsAfter(id, 2, 100);
+      expect(events.map((event) => ("name" in event ? event.name : event.kind))).toEqual([
+        ...names,
+        "turn_completed",
+      ]);
+      expect(gateway.stops).toEqual([]);
+      service.close();
+      await dataSource.destroy();
+      proxy.close();
+    },
+    POSTGRES_TEST_TIMEOUT_MS,
+  );
+
+  it(
     "gives its connection up after a silence, and the server frees the conversation",
     async () => {
       const proxy = await startDatabaseProxy(running.url);
@@ -142,8 +180,8 @@ describe("TypeormConversationStore.append", () => {
       await expect(failure).rejects.toMatchObject({ code: "timed_out", mayBeStored: false });
       expect(Date.now() - start).toBeLessThan(8_000);
       proxy.restore();
-      // Every connection of the pool answers: none of them holds a query or a transaction left open.
-      const appended = Array.from({ length: 10 }, () =>
+      // More calls than the pool has connections: each answers: none of them holds a query or a transaction left open.
+      const appended = Array.from({ length: 30 }, () =>
         store.append(input.id, input.turnId, event),
       );
       expect((await Promise.all(appended)).map((stored) => stored?.kind)).not.toContain(undefined);

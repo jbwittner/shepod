@@ -68,6 +68,24 @@ describe("ConversationsService.stop", () => {
     expect(tested.gateway.stops).toHaveLength(1);
   });
 
+  it("reaches the agent while an event is being written again", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const { listener, turn } = tested.gateway.turnAt(0);
+    tested.store.failure = "before";
+    listener.onEvent({ kind: "context_lost" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    await tested.service.stop(id, turn.turnId);
+    expect(tested.gateway.stops).toHaveLength(1);
+    listener.onEvent({ kind: "stopped" });
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { kind: "context_lost" },
+      { kind: "turn_stopped" },
+    ]);
+  });
+
   it("leaves the next turn alone when it names the one that completed", async () => {
     const { id } = await tested.service.create("demo", "One");
     await tested.service.addTurn(id, "Two");

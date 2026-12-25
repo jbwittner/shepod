@@ -14,6 +14,9 @@ import { questionOf, type ServiceUnderTest, serviceUnderTest, settle } from "../
 /** Most events of one turn that wait to be written. */
 const MAX_WAITING_EVENTS = 1000;
 
+/** How long an event is written again before its turn is given up. */
+const WRITE_RETRY_PERIOD_MS = 30_000;
+
 /** The user's choice for the only question of questionOf(). */
 const RED: QuestionReply = { kind: "choices", choices: [[0]] };
 
@@ -194,7 +197,7 @@ describe("ConversationsService.answer", () => {
     const sent = await send(id, request);
     tested.store.failure = "before";
     listener.onEvent({ kind: "context_lost" });
-    await settle();
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_PERIOD_MS);
     expectRefused(sent);
   });
 
@@ -274,7 +277,7 @@ describe("ConversationsService.answer", () => {
     tested.store.failure = "before";
     const { questionId, reply } = request;
     listener.onEvent({ kind: "question_closed", questionId, outcome: "answered", reply });
-    await settle();
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_PERIOD_MS);
     expectRefused(sent);
   });
 
