@@ -195,7 +195,7 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### ROB-6 — The shutdown budget of 75 seconds forgets a start in progress
 
-**Done:** #39 (one case of about 93 s remains, for the owner to decide)
+**Done:** #39 (the budget is now 94 seconds, and 110 in the Compose file)
 
 - **Severity:** medium · **Status:** to confirm
 - **Where:** `packages/agent/src/main.ts:55`; `packages/agent/src/drivers/codex-session.ts:329-339` (`#shutDown` awaits `#transition` first, up to 30 seconds for `initialize`).

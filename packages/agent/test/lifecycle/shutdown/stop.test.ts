@@ -48,9 +48,9 @@ describe("Shutdown.stop", () => {
 
   it.each([
     [
-      "75 s with Codex, whose login may be being renewed",
+      "94 s with Codex, whose login may be being renewed",
       { session: { prepareClose: () => {}, close: NEVER } },
-      75_000,
+      94_000,
     ],
     ["15 s without Codex", { session: undefined, closeApi: NEVER }, 15_000],
   ])("exits with 1 after %s", async (_, parts, timeoutMs) => {
@@ -105,6 +105,40 @@ describe("Shutdown.stop", () => {
     await vi.advanceTimersByTimeAsync(74_999);
     expect(exitCodes).toEqual([0]);
     expect(codex.starts).toHaveLength(1);
+  });
+
+  it("ends in time when a start did not renew a login to renew, and a whole renewal follows", async () => {
+    // The longest of each: 30 s for the start, 50 s for the renewal, 12 s for the end of Codex.
+    const answers = {
+      initialize: () => pause(29_900),
+      "account/read": (params: unknown) => {
+        let account = NEVER();
+        if ((params as { refreshToken: boolean }).refreshToken) {
+          account = pause(49_900);
+        }
+        return account;
+      },
+    };
+    const { session, renewalCount } = benchSession({
+      lifeMs: 4 * 60_000,
+      answers,
+      wrapStart: (start) => async (home, signal) => {
+        const process = await start(home, signal);
+        const end = process.close.bind(process);
+        process.close = async () => {
+          await pause(11_900);
+          await end();
+        };
+        return process;
+      },
+    });
+    session.start();
+    await settle();
+    const { shutdown, exitCodes } = benchShutdown({ session, runner: { stopAll: NEVER } });
+    void shutdown.stop("SIGTERM");
+    await vi.advanceTimersByTimeAsync(93_999);
+    expect(renewalCount()).toBe(1);
+    expect(exitCodes).toEqual([0]);
   });
 
   it("ends in time during a start that renews the login", async () => {

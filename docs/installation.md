@@ -195,7 +195,7 @@ Codex renews its login by itself, and each renewal cancels the former tokens. So
 - **One login per agent, never a copy.** Do not copy `auth.json` from your machine nor from another agent.
 - **Never restore `.codex` from a backup,** nor clone its volume: its tokens are already used. Log in again.
 - **One agent per disk.** A second one on the same volume is not ready, `disk already in use by another instance of this agent`, and takes over within 10 seconds once the first is gone. This lock was tried on a Docker volume, **not on a network volume** such as NFS.
-- **Let it stop.** An agent usually stops within seconds, but may need up to 75 during a renewal: killed then, it may lose its login. Keep `stop_grace_period: 90s`.
+- **Let it stop.** An agent usually stops within seconds, but may need up to 94 during a renewal: killed then, it may lose its login. Keep `stop_grace_period: 110s`.
 
 ### The settings of Codex
 
@@ -211,7 +211,7 @@ The agent imposes its own, so that an old file or a cloned repository does not s
 There is no manifest yet. In yours:
 
 - `strategy: { type: Recreate }`, one replica, and one volume per pod, mounted on `/home/node`: two pods never share it.
-- `terminationGracePeriodSeconds: 90`.
+- `terminationGracePeriodSeconds: 110`: the default, 30, may cut a renewal of the login.
 - Log in with `kubectl exec -it <pod> -- codex login --device-auth`: the pod runs, even while it is not ready.
 
 ### Installed with npm
@@ -230,7 +230,7 @@ With systemd, start `shepod-agent` directly in `ExecStart`, not through a shell 
 ```ini
 [Service]
 KillMode=mixed
-TimeoutStopSec=90
+TimeoutStopSec=110
 ```
 
 By default, systemd also sends the stop signal to Codex, which then leaves at once, even during a renewal, and may lose its login. With `mixed`, only the agent receives it, and it closes Codex at the right time.

@@ -17,10 +17,10 @@ const TURNS_END_TIMEOUT_MS = 11_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
 /**
- * The same with Codex: 11 s for the turns, 51 s for a renewal of its login, 12 s for its end, 1 s left.
- * Too short in one case, of 93 s: a start of 30 s, during the turns, that did not renew a login to renew.
+ * The same with Codex: 30 s for a start in progress, during which the turns end, 51 s for a renewal of
+ * its login, 12 s for its end, 1 s left. Whoever stops the agent must wait longer: see compose.yaml.
  */
-const CODEX_SHUTDOWN_TIMEOUT_MS = 75_000;
+const CODEX_SHUTDOWN_TIMEOUT_MS = 94_000;
 
 /** Exit code once the shutdown completed. */
 const EXIT_CODE_CLEAN = 0;
