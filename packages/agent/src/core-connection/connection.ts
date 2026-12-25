@@ -24,6 +24,7 @@ import {
 } from "@jbwittner/shepod-common";
 import WebSocket from "ws";
 
+import { AgentEnv } from "../config/config.ts";
 import { AgentSecretEnv } from "../config/secrets.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
 import { cutMissing } from "./hello.ts";
@@ -60,7 +61,8 @@ export type TurnMessage = TurnStart | TurnStop | QuestionAnswer;
 
 /** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
-  url: string;
+  /** Undefined when the variable is wrong: no attempt is made, since only a restart corrects it. */
+  url: string | undefined;
   /** Called for each connection, since what the agent lacks may change between two of them. */
   hello: () => Hello;
   /** Called before each attempt; undefined when the agent has no token, which retries later. */
@@ -183,15 +185,18 @@ export class CoreConnection {
 
   /** Opens one connection attempt with the current token, or schedules a retry without one. */
   #connect(): void {
+    const { url } = this.#options;
     const token = this.#options.readToken();
-    if (token === undefined) {
+    if (url === undefined) {
+      this.#setState(ConnectionStatus.disconnected, `${AgentEnv.coreUrl} is wrong`);
+    } else if (token === undefined) {
       this.#setState(ConnectionStatus.disconnected, `${AgentSecretEnv.coreToken} is missing`);
       this.#scheduleRetry();
     } else {
       this.#setState(ConnectionStatus.connecting, this.#state.lastError);
       const headers = { [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}` };
       const handshakeTimeout = this.#options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
-      const ws = new WebSocket(this.#options.url, { headers, handshakeTimeout });
+      const ws = new WebSocket(url, { headers, handshakeTimeout });
       this.#ws = ws;
       // The first error seen explains the close better than the close code does.
       let errorBeforeClose: string | undefined;

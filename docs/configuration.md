@@ -41,7 +41,7 @@ A restart of the core loses the turns in progress. To avoid it, put the entries 
 | `SHEPOD_MODEL`              | no     | not ready without it   | the default [model](#provider-and-model), by its full name, such as `claude-opus-5-6` or `gpt-6.3-astra`                |
 | `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | for `claude-code` only | your Claude token, from `claude setup-token`: `claude-code` is not ready without it, and `codex` with it                |
 | `SHEPOD_OPENAI_API_KEY`     | yes    | must not be set        | the credential of no provider here: with it, the agent is [not ready](#provider-and-model)                              |
-| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081`  | the core's WebSocket                                                                                                    |
+| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081`  | the core's WebSocket: with a wrong address, the agent is not ready                                                      |
 | `SHEPOD_HTTP_PORT`          | no     | `8082`                 | its status API                                                                                                          |
 | `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                  | how long a [question](#questions-of-the-agent) waits for you                                                            |
 | `CODEX_HOME`                | no     | none                   | read by Codex. A `codex` agent refuses it; a `claude-code` one looks there for a login [to remove](#provider-and-model) |

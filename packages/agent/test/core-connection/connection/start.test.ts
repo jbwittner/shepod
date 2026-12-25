@@ -106,6 +106,15 @@ describe("CoreConnection.start", () => {
     });
   });
 
+  it("reports a wrong address without trying to connect, and without throwing", () => {
+    connection = connectionTo(undefined);
+    connection.start();
+    expect(connection.state).toMatchObject({
+      state: "disconnected",
+      lastError: "SHEPOD_CORE_URL is wrong",
+    });
+  });
+
   it("gives the turns to start and to stop, once welcomed", async () => {
     core = await startFakeCore({ kind: "welcome" });
     const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();

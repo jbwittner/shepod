@@ -224,7 +224,7 @@ export const DEMO_HELLO: Hello = {
 
 /** A connection of the agent "demo" to this address, with the given options replaced. */
 export function connectionTo(
-  url: string,
+  url: string | undefined,
   overrides: Partial<CoreConnectionOptions> = {},
 ): CoreConnection {
   return new CoreConnection({

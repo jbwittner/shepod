@@ -137,6 +137,12 @@ describe("listMissingRequirements", () => {
     expect(items.join()).not.toContain(token);
   });
 
+  it("says what the address of the core must be when it is wrong, without quoting it", () => {
+    expect(missingWith({ SHEPOD_CORE_URL: "core:8081" })).toEqual([
+      "variable SHEPOD_CORE_URL: a WebSocket address, such as ws://core:8081",
+    ]);
+  });
+
   it("says what to correct when the time of a question is wrong", () => {
     expect(missingWith({ SHEPOD_QUESTION_TIMEOUT: "5m" })).toEqual([
       "variable SHEPOD_QUESTION_TIMEOUT: 30 to 86400 seconds, 0 or never",

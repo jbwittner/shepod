@@ -69,6 +69,11 @@ describe("readConfig", () => {
     expect(() => readConfig(env)).toThrow("invalid SHEPOD_HTTP_PORT: 70000");
   });
 
+  it("does not throw on a wrong address of the core, which the agent reports as missing", () => {
+    const env = { SHEPOD_AGENT_NAME: "demo", SHEPOD_CORE_URL: "core:8081" };
+    expect(readConfig(env).coreUrl).toBeUndefined();
+  });
+
   it("does not throw on a wrong time of a question, which the agent reports as missing", () => {
     const env = { SHEPOD_AGENT_NAME: "demo", SHEPOD_QUESTION_TIMEOUT: "5m" };
     expect(readConfig(env).questionTimeout).toBeUndefined();

@@ -20,6 +20,9 @@ import { AgentSecretEnv, type AgentSecrets } from "./secrets.ts";
 /** The values accepted for the time of a question, for the user to correct a wrong one. */
 const QUESTION_TIMEOUT_RULE = `${QUESTION_TIMEOUT_MIN_SECONDS} to ${QUESTION_TIMEOUT_MAX_SECONDS} seconds, ${NO_QUESTION} or ${NO_TIME_LIMIT}`;
 
+/** What the address of the core must be. */
+const CORE_URL_RULE = "a WebSocket address, such as ws://core:8081";
+
 /** The values accepted for the provider. */
 const PROVIDER_RULE = `must be ${AVAILABLE_PROVIDERS.join(" or ")}`;
 
@@ -34,17 +37,23 @@ const MODEL_EXAMPLES: Record<AgentProviderValue, string> = {
  * The disk is checked on each call; driverMissing is what the driver itself found, such as its login.
  */
 export function listMissingRequirements(
-  config: Pick<AgentConfig, "provider" | "model" | "questionTimeout" | "codexHome">,
+  config: Pick<AgentConfig, "coreUrl" | "provider" | "model" | "questionTimeout" | "codexHome">,
   secrets: AgentSecrets,
   home: string,
   driverMissing: string[],
 ): string[] {
-  const { provider, model, questionTimeout, codexHome } = config;
+  const { coreUrl, provider, model, questionTimeout, codexHome } = config;
   const missing: string[] = [];
 
   // Without its token, the agent can neither connect to the core nor check calls to /status.
   if (secrets.coreToken === undefined) {
     missing.push(`variable ${AgentSecretEnv.coreToken}`);
+  }
+
+  // The core cannot show this one: only /readyz and /status tell it. Without the value, which may
+  // hold a password.
+  if (coreUrl === undefined) {
+    missing.push(`variable ${AgentEnv.coreUrl}: ${CORE_URL_RULE}`);
   }
 
   // Reported rather than thrown at startup, so that the user reads in the front end what to correct.
