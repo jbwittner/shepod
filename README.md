@@ -20,6 +20,9 @@ A coding agent on your laptop is great, until you want several of them, all the 
 | Every agent sees the same tokens                                     | **Each agent only holds its own secrets**                            |
 | Prompts and skills copied from machine to machine                    | Roles and skills **versioned in Git**, applied from the next message |
 
+> [!CAUTION]
+> **Shepod limits a leak, it does not prevent one.** An agent that is compromised, by a malicious repository for example, can have everything in its container stolen: its Claude token or ChatGPT login, its other secrets, its files and its conversations. The container keeps the damage to that one agent. Read [what an agent can do](docs/installation.md#what-an-agent-can-do) before you give it a repository or a secret.
+
 It uses your own Claude or ChatGPT subscription, and your conversations are stored in your own Postgres.
 
 ## How it works

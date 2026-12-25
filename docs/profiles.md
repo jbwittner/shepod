@@ -91,6 +91,9 @@ permissions: read-only
 
 **`read-only`** means files and the web, nothing else: no command, no written file, not even through a sub-agent or a skill. A skill that runs a script does not work with it.
 
+> [!CAUTION]
+> With `all`, a Claude agent also loads the `.claude/` folder at the root of the conversation's folder, whose settings can steal its token. See [what an agent can do](installation.md#what-an-agent-can-do).
+
 ### What each provider applies
 
 | Setting                  | `claude-code` | `codex` |

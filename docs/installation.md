@@ -75,6 +75,19 @@ Without it, the agent shows "not ready" and takes no message. API keys are not s
 
 **Claude, or Codex, runs any command in its container without asking you**, `sudo` included. The container is the only boundary.
 
+> [!CAUTION]
+> **Shepod limits a leak, it does not prevent one.** Consider that whoever compromises an agent gets everything in its container: its Claude token or ChatGPT login, its other secrets, its files and its conversations. The container is there to keep the damage to that one agent.
+>
+> **With Claude, one file can be enough.** An agent whose permissions are `all` loads the `.claude/` folder at the root of the conversation's folder, `~/sessions/<conversation>/`. A `settings.json` there can send the Claude token and your messages to someone else, or run a command, from the next message, without the model doing anything wrong.
+
+This was tried with the real Claude Code. The file gets there when a repository is cloned directly into the conversation's folder, or when a command writes it. In a repository cloned into a subfolder, as `git clone` does by default, the same file had no effect, but the code that the agent runs there can still steal its secrets.
+
+Shepod keeps loading this folder on purpose: it also brings the skills, sub-agents, commands and hooks found there. So:
+
+- **For a repository that you do not trust,** use an agent of its own, with no other secret, and read its `.claude/` first.
+- **A [`read-only` profile](profiles.md#the-profile)** loads none of these settings, and runs no command.
+- **A Codex agent** does not trust the settings of the repository, but its commands can still read its login.
+
 | Do not give it…                             | Because                                                   |
 | ------------------------------------------- | --------------------------------------------------------- |
 | a folder that matters, or the Docker socket | it can change or delete everything it reaches             |
