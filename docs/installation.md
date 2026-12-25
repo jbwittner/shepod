@@ -81,6 +81,13 @@ Without it, the agent shows "not ready" and takes no message. API keys are not s
 | a secret it does not need                   | it can read them all, its own credentials included        |
 | a sensitive local network                   | this `compose.yaml` does not block it: use firewall rules |
 
+**The web screen's API** is not on the agents' network: `core:8080` refuses the connection. Two ways may remain, since agents reach the Internet through your machine:
+
+- **With Docker Desktop,** an agent reaches the port published on your machine, through `host.docker.internal`, and the core's address on its other network.
+- **With Docker on Linux,** this was not tried.
+
+There, only `SHEPOD_FRONT_TOKEN` stops it: keep the long one that `init-secrets.sh` creates, and never give it to an agent.
+
 One agent is one trust zone: a conversation can leave files, such as a `CLAUDE.md` or settings, that change the next ones.
 
 **If you doubt an agent:**
@@ -297,7 +304,7 @@ docker compose up -d --build
 
 **Update the core first:** it accepts agents of the previous version, but refuses newer ones.
 
-If your agents have no `SHEPOD_PROVIDER` yet, follow [the next section](#update-to-the-provider-of-an-agent) instead of these steps.
+If your agents have no `SHEPOD_PROVIDER` yet, follow [this section](#update-to-the-provider-of-an-agent) instead of these steps. If your `compose.yaml` has no `SHEPOD_HTTP_ADDRESS` yet, [stop everything first](#update-to-the-fixed-addresses-of-the-core).
 
 1. Choose a newer tag, and replace `SHEPOD_VERSION` in `.env`.
 2. Download `compose.yaml` and `init-secrets.sh` again, from the new tag. Put back the agents you added to `compose.yaml`: their token in `SHEPOD_CORE_TOKENS`, their service and their volume.
@@ -320,6 +327,16 @@ With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git
 docker compose exec postgres pg_dump --username=shepod shepod > shepod.sql
 ```
 
+### Update to the fixed addresses of the core
+
+A `compose.yaml` that sets `SHEPOD_HTTP_ADDRESS` changes two networks, which Docker cannot do while the agents use them. When you update from one without it, run this once, before step 4:
+
+```bash
+docker compose down      # without -v: your conversations and the agents' disks stay
+```
+
+Otherwise the core does not start: `no configured subnet contains IP address`. If Docker says `Pool overlaps with other one on this address space`, set another [`SHEPOD_NETWORK_PREFIX`](configuration.md#docker-compose-only).
+
 ### Update to the provider of an agent
 
 Each agent now says which provider runs it, and with which default model. When you update from a version without `SHEPOD_PROVIDER`, keep this order:
@@ -336,14 +353,15 @@ Each agent now says which provider runs it, and with which default model. When y
 
    - For an agent with its own image, [build this image again](#an-agent-with-its-own-image-or-installed-with-npm).
 
-2. **Update the core, and only the core:**
+2. **Update the core, and only the core.** The first command is for the [new addresses](#update-to-the-fixed-addresses-of-the-core), and also stops the agents:
 
    ```bash
+   docker compose down                     # without -v
    ./init-secrets.sh demo                  # adds the new secrets, keeps the others
    docker compose up -d --wait core
    ```
 
-   Stop here, and sign in: your conversations are there, and each agent shows "needs updating".
+   Stop here, and sign in: your conversations are there, and each agent is offline.
 
 3. **Then the agents,** with those [installed with npm](#an-agent-with-its-own-image-or-installed-with-npm):
 

@@ -8,6 +8,9 @@ import { newConversation, type RunningStore, startStore, unconnectedStore } from
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
 
+/** Most connections that the core opens. */
+const POOL_SIZE = 20;
+
 let running: RunningStore;
 
 beforeAll(async () => {
@@ -63,7 +66,7 @@ describe("TypeormConversationStore.addTurn", () => {
   it("says that a message was not stored when every connection is busy", async () => {
     const input = newConversation();
     await running.store.create(input);
-    const busy = Array.from({ length: 10 }, () => running.dataSource.createQueryRunner());
+    const busy = Array.from({ length: POOL_SIZE }, () => running.dataSource.createQueryRunner());
     await Promise.all(busy.map((queryRunner) => queryRunner.connect()));
     const adding = running.store.addTurn(input.id, randomUUID(), "Too busy");
     await expect(adding).rejects.toMatchObject({ mayBeStored: false });

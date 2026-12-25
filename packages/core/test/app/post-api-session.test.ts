@@ -1,11 +1,12 @@
 import { SessionSchema } from "@jbwittner/shepod-common";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type RunningCore, startCore, TEST_FRONT_TOKEN } from "../helpers.ts";
 
 let core: RunningCore | undefined;
 
 afterEach(async () => {
+  vi.useRealTimers();
   await core?.close();
 });
 
@@ -47,6 +48,29 @@ describe("POST /api/session", () => {
     core = await startCore();
     const response = await postSession(core, JSON.stringify({ token: "a".repeat(110_000) }));
     expect(response.status).toBe(413);
+  });
+
+  it("answers 429 after ten wrong tokens, even to the right one, then signs in a minute later", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    core = await startCore();
+    const wrong = JSON.stringify({ token: "not-the-front-token" });
+    const right = JSON.stringify({ token: TEST_FRONT_TOKEN });
+    // What cannot be a token is no attempt.
+    await postSession(core, "{}");
+    for (let attempt = 1; attempt <= 10; attempt += 1) {
+      expect((await postSession(core, wrong)).status).toBe(401);
+    }
+
+    const refused = await postSession(core, right);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(refused.headers.get("set-cookie")).toBeNull();
+
+    vi.advanceTimersByTime(30_000);
+    const refusedAgain = await postSession(core, wrong);
+    expect(refusedAgain.headers.get("retry-after")).toBe("30");
+    vi.advanceTimersByTime(30_000);
+    expect((await postSession(core, right)).status).toBe(200);
   });
 
   it("refuses a sign-in from another origin with 403", async () => {

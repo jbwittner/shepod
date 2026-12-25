@@ -17,6 +17,7 @@ export const SignInResult = {
   signedIn: "signed_in",
   wrongToken: "wrong_token",
   cookieRefused: "cookie_refused",
+  tooManyAttempts: "too_many_attempts",
   unreachable: "unreachable",
 } as const;
 
@@ -40,8 +41,8 @@ export type SessionState =
   | { status: typeof SessionStatus.unreachable };
 
 /**
- * Signs in with this token, then reads the session back; wrong_token when the core refuses it or the
- * field cannot be a token, cookie_refused when the browser kept no cookie, unreachable on an error.
+ * Signs in with this token, then reads the session back; wrong_token when the core refuses it or it cannot be
+ * one, too_many_attempts on a 429, cookie_refused when the browser kept no cookie, unreachable on an error.
  */
 export async function signIn(token: string, fetcher: Fetcher): Promise<SignInResultValue> {
   let result: SignInResultValue = SignInResult.wrongToken;
@@ -68,6 +69,8 @@ export async function signIn(token: string, fetcher: Fetcher): Promise<SignInRes
         }
       } else if (isRefused) {
         result = SignInResult.wrongToken;
+      } else if (response.status === HttpStatus.tooManyRequests) {
+        result = SignInResult.tooManyAttempts;
       } else {
         result = SignInResult.unreachable;
       }
@@ -131,6 +134,8 @@ export function signInMessage(result: SignInResultValue): string | undefined {
     message = "This is not the access token of this instance.";
   } else if (result === SignInResult.cookieRefused) {
     message = "Your browser kept no session: open Shepod over HTTPS, or on localhost or 127.0.0.1.";
+  } else if (result === SignInResult.tooManyAttempts) {
+    message = "Too many wrong tokens were tried. Wait a minute, then try again.";
   } else if (result === SignInResult.unreachable) {
     message = "The core cannot be reached. Try again in a moment.";
   }

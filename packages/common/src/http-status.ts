@@ -10,5 +10,6 @@ export const HttpStatus = {
   notFound: 404,
   conflict: 409,
   upgradeRequired: 426,
+  tooManyRequests: 429,
   serviceUnavailable: 503,
 } as const;

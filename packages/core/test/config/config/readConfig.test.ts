@@ -5,7 +5,9 @@ import { readConfig } from "../../../src/config/config.ts";
 describe("readConfig", () => {
   it("uses the defaults when nothing is set", () => {
     expect(readConfig({})).toEqual({
+      httpAddress: undefined,
       httpPort: 8080,
+      agentAddress: undefined,
       agentPort: 8081,
       staticDir: undefined,
       coreTokensFile: undefined,
@@ -13,15 +15,19 @@ describe("readConfig", () => {
     });
   });
 
-  it("reads the ports and the front end folder from the environment", () => {
+  it("reads the addresses, the ports and the front end folder from the environment", () => {
     const env = {
+      SHEPOD_HTTP_ADDRESS: "10.0.0.2",
+      SHEPOD_AGENT_ADDRESS: "::1",
       SHEPOD_HTTP_PORT: "9080",
       SHEPOD_AGENT_PORT: "9081",
       SHEPOD_STATIC_DIR: "/app/front",
       SHEPOD_CORE_TOKENS_FILE: "/run/shepod/tokens",
     };
     expect(readConfig(env)).toEqual({
+      httpAddress: "10.0.0.2",
       httpPort: 9080,
+      agentAddress: "::1",
       agentPort: 9081,
       staticDir: "/app/front",
       coreTokensFile: "/run/shepod/tokens",
@@ -97,6 +103,15 @@ describe("readConfig", () => {
     const env = { SHEPOD_HTTP_PORT: "", SHEPOD_STATIC_DIR: "" };
     expect(readConfig(env)).toMatchObject({ httpPort: 8080, staticDir: undefined });
   });
+
+  it.each(["SHEPOD_HTTP_ADDRESS", "SHEPOD_AGENT_ADDRESS"])(
+    "refuses a %s that is not an IP address, such as a name that could lead elsewhere",
+    (name) => {
+      for (const address of ["core", "10.0.0", "10.0.0.2:8080", "10.0.0.0/24"]) {
+        expect(() => readConfig({ [name]: address })).toThrow(`${name} must be an IP address`);
+      }
+    },
+  );
 
   it("rejects a port that is not a number between 1 and 65535", () => {
     expect(() => readConfig({ SHEPOD_HTTP_PORT: "http" })).toThrow("invalid port: http");

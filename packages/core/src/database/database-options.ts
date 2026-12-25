@@ -22,6 +22,12 @@ class SilentLogger extends AbstractLogger {
 const QUERY_TIMEOUT_MS = 5000;
 
 /**
+ * Most connections of the core to Postgres, which allows 100 by default. A write takes one for a few
+ * milliseconds: the conversations that write at the same moment share them.
+ */
+const POOL_SIZE = 20;
+
+/**
  * Limits kept by the server itself, for the connections the core gave up without the server knowing:
  * they stop holding a conversation's lock. The first two are shorter than the core's own limit.
  */
@@ -46,6 +52,7 @@ export function databaseOptions(url: string): DataSourceOptions {
     // A connection attempt that hangs fails in time, so that retries and shutdown go on.
     // A query that hangs fails too: without it, connecting to a silent database would never end.
     extra: {
+      max: POOL_SIZE,
       connectionTimeoutMillis: DATABASE_CHECK_TIMEOUT_MS,
       query_timeout: QUERY_TIMEOUT_MS,
       ...SERVER_LIMITS_MS,

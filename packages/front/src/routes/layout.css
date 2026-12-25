@@ -1,5 +1,5 @@
 @import "tailwindcss";
-/* Self-hosted fonts: the page loads nothing from another origin, so a strict CSP holds. */
+/* Self-hosted fonts: the Content-Security-Policy of vite.config.ts lets nothing come from another origin. */
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 

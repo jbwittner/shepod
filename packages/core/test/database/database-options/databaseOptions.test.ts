@@ -12,6 +12,10 @@ afterEach(() => {
 });
 
 describe("databaseOptions", () => {
+  it("says how many connections the core may open, instead of the driver's default", () => {
+    expect(databaseOptions("postgres://unused")).toMatchObject({ extra: { max: 20 } });
+  });
+
   it(
     "lets TypeORM print nothing, even when a query or a migration fails",
     async () => {

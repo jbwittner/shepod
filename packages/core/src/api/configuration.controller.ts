@@ -1,5 +1,7 @@
 import {
   type AgentProfile,
+  type ApiError,
+  ApiErrorCode,
   type Configuration,
   type ConfigurationCheck,
   ConfigurationPath,
@@ -9,6 +11,7 @@ import {
   type SkillDocument,
 } from "@jbwittner/shepod-common";
 import {
+  ConflictException,
   Controller,
   Get,
   HttpCode,
@@ -24,6 +27,12 @@ import { ConfigurationService } from "../configuration/configuration.service.ts"
 
 /** Name of the agent's name in the route's path. */
 const NAME_PARAMETER = "name";
+
+/** Why a check is refused when the core follows no repository. */
+const NO_REPOSITORY: ApiError = {
+  code: ApiErrorCode.noRepository,
+  message: "No repository is configured.",
+};
 
 /** The agents' configuration for the front end: it is read here, and changed in Git only. */
 @Controller()
@@ -46,10 +55,16 @@ export class ConfigurationController {
     return this.#configuration.view(this.#registry.knownAgents());
   }
 
-  /** Checks the repository now, and answers once this is done; a check that fails is an answer too. */
+  /**
+   * Checks the repository now, and answers once this is done; a check that fails is an answer too.
+   * 409 without a repository: nothing was checked, so nothing failed.
+   */
   @Post(CorePath.configurationCheck)
   @HttpCode(HttpStatus.ok)
   async check(): Promise<ConfigurationCheck> {
+    if (this.view().repository === undefined) {
+      throw new ConflictException(NO_REPOSITORY);
+    }
     const outcome = await this.#configuration.check();
     return { outcome, configuration: this.view() };
   }

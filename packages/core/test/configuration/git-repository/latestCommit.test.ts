@@ -1,4 +1,5 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -87,6 +88,22 @@ describe("GitRepository.latestCommit", () => {
     await expect(repository.latestCommit(NO_LIMIT)).rejects.toThrow(
       "The repository is too large for the temporary folder of the core.",
     );
+  });
+
+  it("ignores the Git configuration of the temporary folder, and leaves nothing there", async () => {
+    const host = await startGitHost();
+    const commit = host.commit({ a: "1" });
+    const elsewhere = await startGitHost();
+    elsewhere.commit({ a: "2" });
+    const folder = mkdtempSync(join(tmpdir(), "shepod-shared-"));
+    execFileSync("git", ["init", "--quiet", folder]);
+    const setting = `url.${elsewhere.url}.insteadOf`;
+    execFileSync("git", ["-C", folder, "config", setting, host.url]);
+    vi.stubEnv("TMPDIR", folder);
+    const repository = new GitRepository({ url: host.url, branch: "main", token: undefined });
+
+    expect(await repository.latestCommit(NO_LIMIT)).toBe(commit);
+    expect(readdirSync(folder)).toEqual([".git"]);
   });
 
   it("explains a refused token, without quoting it", async () => {
