@@ -295,18 +295,22 @@ export function testConfig(overrides: Partial<CoreConfig> = {}): CoreConfig {
 /** A core listening on a free local port; close() stops it as a SIGTERM would. */
 export type RunningCore = { url: string; app: NestExpressApplication; close(): Promise<void> };
 
-/** Starts the core's HTTP application with no agent and a ready database, with the given options replaced. */
-export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Promise<RunningCore> {
-  const options: CoreModuleOptions = {
-    config: testConfig(),
+/** The options of a core with no agent and a ready database, with these fields of its configuration replaced. */
+export function coreOptions(config: Partial<CoreConfig> = {}): CoreModuleOptions {
+  return {
+    config: testConfig(config),
     registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     conversationStore: new InMemoryConversationStore(),
     configurationStore: new InMemoryConfigurationStore(),
     databaseUrl: UNUSED_DATABASE_URL,
     frontToken: TEST_FRONT_TOKEN,
-    ...overrides,
   };
+}
+
+/** Starts the core's HTTP application with no agent and a ready database, with the given options replaced. */
+export async function startCore(overrides: Partial<CoreModuleOptions> = {}): Promise<RunningCore> {
+  const options: CoreModuleOptions = { ...coreOptions(), ...overrides };
   const app = await NestFactory.create<NestExpressApplication>(CoreModule.register(options), {
     logger: false,
     abortOnError: false,
@@ -530,6 +534,20 @@ export async function closedPort(): Promise<number> {
     });
   });
   return port;
+}
+
+/** Whether a TCP connection to this address opens. */
+export function isPortOpen(address: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(port, address);
+    socket.on("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.on("error", () => {
+      resolve(false);
+    });
+  });
 }
 
 /** A local TCP server that accepts connections and never answers, like a hung database. */
@@ -1295,6 +1313,11 @@ export function profileWithSubagent(line: string): Record<string, TestFile> {
     "p/profile.yaml": PROFILE_TEXT,
     "p/agents/reviewer.md": `---\n${header}\n---\nYou review.\n`,
   };
+}
+
+/** Closes this application when the test ends, even if it never listened. */
+export function stopApplicationAfterTest(app: NestExpressApplication): void {
+  onTestFinished(() => app.close());
 }
 
 /** Closes this core when the test ends, and gives it back. */

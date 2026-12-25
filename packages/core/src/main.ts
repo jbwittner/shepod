@@ -11,7 +11,7 @@ import {
   readFrontToken,
   readRepositoryToken,
 } from "./config/secrets.ts";
-import { CoreModule, prepareApp } from "./core.module.ts";
+import { CoreModule, listenForFront, prepareApp } from "./core.module.ts";
 
 /** Longest wait for a graceful shutdown before the process is forced to exit. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -59,8 +59,9 @@ const app: NestExpressApplication = await NestFactory.create<NestExpressApplicat
   { logger: new JsonLogger() },
 );
 prepareApp(app);
-await app.listen(config.httpPort);
+await listenForFront(app, config);
 log("info", "core started", {
+  address: config.httpAddress,
   port: config.httpPort,
   protocolVersion: PROTOCOL_VERSION,
   agents: registry.knownAgents(),

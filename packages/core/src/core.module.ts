@@ -172,6 +172,18 @@ export function prepareApp(app: NestExpressApplication): void {
   app.useBodyParser("json");
 }
 
+/** Opens the front end's port on its configured address, or on every one; rejects when it cannot. */
+export async function listenForFront(
+  app: NestExpressApplication,
+  config: CoreConfig,
+): Promise<void> {
+  if (config.httpAddress === undefined) {
+    await app.listen(config.httpPort);
+  } else {
+    await app.listen(config.httpPort, config.httpAddress);
+  }
+}
+
 /** True when this request sends JSON to a route of the conversations. */
 function isConversationJson(request: IncomingMessage): boolean {
   const isForConversations = request.url?.startsWith(CorePath.conversations) ?? false;

@@ -19,8 +19,18 @@ Everything is an environment variable, read **once at startup**: after a change,
 | `SHEPOD_CONFIG_REPOSITORY_BRANCH` | no     | `main`                    | its branch                                                                                             |
 | `SHEPOD_CONFIG_REPOSITORY_TOKEN`  | yes    | none                      | reads it, when it is private                                                                           |
 | `SHEPOD_HTTP_PORT`                | no     | `8080`                    | web screen and API                                                                                     |
+| `SHEPOD_HTTP_ADDRESS`             | no     | every address             | the only IP address where they [listen](#one-address-per-port)                                         |
 | `SHEPOD_AGENT_PORT`               | no     | `8081`                    | the agents' WebSocket                                                                                  |
+| `SHEPOD_AGENT_ADDRESS`            | no     | every address             | the only IP address where it [listens](#one-address-per-port)                                          |
 | `SHEPOD_STATIC_DIR`               | no     | `/app/front` in the image | built front end; without it, only the API is served                                                    |
+
+### One address per port
+
+An agent runs any command, so it should not reach the web screen's API. On a core with two networks, set `SHEPOD_HTTP_ADDRESS` to its address on yours, and `SHEPOD_AGENT_ADDRESS` to its address on the agents'. Each takes one IP address, not a name.
+
+- **Docker Compose** sets both, on fixed addresses: see [`SHEPOD_NETWORK_PREFIX`](#docker-compose-only).
+- **A health check** must then call this address: `127.0.0.1` no longer answers.
+- **The access token stays the last barrier.** An agent may still find another way to the published port, see [what an agent can do](installation.md#what-an-agent-can-do).
 
 ### Add an agent without a restart
 
@@ -99,15 +109,16 @@ The agent's other variables reach Codex and its commands too, such as a proxy or
 
 ## Docker Compose only
 
-| Variable                  | Default             | Meaning                                                                                                    |
-| ------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`       | required            | goes into `SHEPOD_DATABASE_URL`                                                                            |
-| `SHEPOD_HTTP_PORT`        | `8080`              | port on your machine, on `127.0.0.1`                                                                       |
-| `SHEPOD_VERSION`          | `dev`               | tag of the images: a published one, or `dev` for a [local build](installation.md#build-the-images-locally) |
-| `SHEPOD_IMAGE_PREFIX`     | `ghcr.io/jbwittner` | registry and owner of the images                                                                           |
-| `SHEPOD_PROVIDER`         | `claude-code`       | the demo agent's [provider](#provider-and-model); with `codex`, set `SHEPOD_MODEL` too                     |
-| `SHEPOD_MODEL`            | `claude-opus-5-6`   | the demo agent's [default model](#provider-and-model)                                                      |
-| `SHEPOD_QUESTION_TIMEOUT` | `300`               | the demo agent's [waiting time](#questions-of-the-agent) of a question                                     |
+| Variable                  | Default             | Meaning                                                                                                                                                                                               |
+| ------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`       | required            | goes into `SHEPOD_DATABASE_URL`                                                                                                                                                                       |
+| `SHEPOD_HTTP_PORT`        | `8080`              | port on your machine, on `127.0.0.1`                                                                                                                                                                  |
+| `SHEPOD_NETWORK_PREFIX`   | `10.213.80`         | first three numbers of the addresses of the core's networks: change it when another network of yours has them, or for a second Shepod on the same machine. Then run `docker compose down` and `up -d` |
+| `SHEPOD_VERSION`          | `dev`               | tag of the images: a published one, or `dev` for a [local build](installation.md#build-the-images-locally)                                                                                            |
+| `SHEPOD_IMAGE_PREFIX`     | `ghcr.io/jbwittner` | registry and owner of the images                                                                                                                                                                      |
+| `SHEPOD_PROVIDER`         | `claude-code`       | the demo agent's [provider](#provider-and-model); with `codex`, set `SHEPOD_MODEL` too                                                                                                                |
+| `SHEPOD_MODEL`            | `claude-opus-5-6`   | the demo agent's [default model](#provider-and-model)                                                                                                                                                 |
+| `SHEPOD_QUESTION_TIMEOUT` | `300`               | the demo agent's [waiting time](#questions-of-the-agent) of a question                                                                                                                                |
 
 ## How secrets are protected
 

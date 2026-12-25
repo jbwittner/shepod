@@ -17,8 +17,9 @@ import { AGENT_REGISTRY, type AgentRegistry } from "./registry.ts";
 export class AgentSocketService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   readonly #agents: AgentServer;
   readonly #configuredPort: number;
+  readonly #address: string | undefined;
 
-  /** The agents' server of this registry, on the configured agent port. */
+  /** The agents' server of this registry, on the configured address and port. */
   constructor(
     @Inject(AGENT_REGISTRY) registry: AgentRegistry,
     @Inject(CORE_CONFIG) config: CoreConfig,
@@ -26,6 +27,7 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
   ) {
     this.#agents = createAgentServer(registry, turns);
     this.#configuredPort = config.agentPort;
+    this.#address = config.agentAddress;
   }
 
   /** The port the agents' server listens on; the configured one until it listens. */
@@ -42,9 +44,10 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
   /** Opens the agents' port before the HTTP server listens. */
   async onApplicationBootstrap(): Promise<void> {
     await new Promise<void>((resolve) => {
-      this.#agents.server.listen(this.#configuredPort, resolve);
+      // Without an address, Node listens on every one.
+      this.#agents.server.listen(this.#configuredPort, this.#address, resolve);
     });
-    log("info", "agent port open", { port: this.port });
+    log("info", "agent port open", { address: this.#address, port: this.port });
   }
 
   /** Tells every agent the core is going away, then closes the port. */
