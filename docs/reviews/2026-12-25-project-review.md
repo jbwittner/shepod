@@ -101,6 +101,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### SEC-1 — The agents' containers reach the front API
 
+**Done:** #38 (with Docker Desktop, the published port stays reachable)
+
 - **Severity:** major · **Status:** confirmed
 - **Where:** `deploy/compose/compose.yaml:104` (the core is on `front`, `agents` and `db`); `packages/core/src/main.ts:62` (`app.listen(config.httpPort)`, on every interface).
 - **Problem:** a command run by an agent reaches `core:8080`. The design's own check for Compose (§7) says it must not. The only barrier left is `SHEPOD_FRONT_TOKEN`: the `Origin` check (`packages/core/src/api/session.guard.ts:68-78`) is satisfied by any client that is not a browser.
@@ -108,6 +110,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 - **Done when:** a test starts the core with the front API bound apart, and a request to it through the agents' listener is refused; with the Compose deployment running, `docker compose exec agent-demo` cannot open `core:8080`.
 
 ### SEC-2 — Nothing slows down the attempts to sign in
+
+**Done:** #38
 
 - **Severity:** major (with SEC-1) · **Status:** confirmed
 - **Where:** `packages/core/src/api/session.controller.ts:44-57`.
@@ -117,6 +121,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### SEC-3 — No Content-Security-Policy is sent
 
+**Done:** #38
+
 - **Severity:** major · **Status:** confirmed
 - **Where:** `packages/front/src/routes/layout.css:2` says "a strict CSP holds"; no `content-security-policy` exists in the repository; `packages/core/src/core.module.ts:167-173` serves the front end without a header.
 - **Problem:** the front end renders Markdown written by agents. The only barrier against an injected script is the properties given to a library (`packages/front/src/lib/components/AgentMarkdown.svelte:31-65`), and a script in that page can post messages to agents that run commands. The built `index.html` has an inline script, so `script-src 'self'` would not even work as built.
@@ -124,6 +130,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 - **Done when:** a test of the core reads the headers on `/` and on a file of the front end; a test renders `AgentMarkdown` with hostile Markdown (`<script>`, `javascript:` link, `<img onerror>`, raw HTML) and finds no executable node; the application still loads in a browser.
 
 ### SEC-4 — The agents' tokens are checked less than the front token
+
+**Done:** #38
 
 - **Severity:** minor · **Status:** confirmed
 - **Where:** `packages/core/src/config/secrets.ts:128-146`; `packages/core/src/agents/registry.ts:82-95,239-245`.
@@ -136,6 +144,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### SEC-5 — `git ls-remote` runs in the temporary folder
 
+**Done:** #38
+
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/core/src/configuration/git-repository.ts:126`.
 - **Problem:** with `cwd = tmpdir()`, a `/tmp/.git/config` written by the same user would be read by Git.
@@ -143,6 +153,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 - **Done when:** a test plants a `.git/config` in the parent folder and sees that Git ignores it.
 
 ### SEC-6 — A comment of the Compose file is wrong
+
+**Done:** #38
 
 - **Severity:** minor · **Status:** reported
 - **Where:** `deploy/compose/compose.yaml:78-79` says that the core "calls its /status"; the core has no HTTP client.
@@ -160,6 +172,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### ROB-2 — One failed write of an event loses the turn and those that wait
 
+**Done:** #38
+
 - **Severity:** major · **Status:** confirmed
 - **Where:** `packages/core/src/conversations/conversations.service.ts:606-608`: the `catch` calls `#abandonTurns` for any error. `#storeMessage` (line 384) does read `mayBeStored`. No pool size in `packages/core/src/database/database-options.ts`.
 - **Problem:** a restart of Postgres, or two seconds of wait for one of the ten default connections, returns `mayBeStored = false`: nothing was written, and the turn fails with "The database was unavailable".
@@ -168,6 +182,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### ROB-3 — `answer()` may wait for ever
 
+**Done:** #38
+
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/core/src/conversations/conversations.service.ts:272-280` (`await delivery.promise`, without a limit).
 - **Problem:** if the agent takes the reply and never sends `question_closed`, the HTTP request stays open, and every new attempt gets 409 until the turn ends.
@@ -175,6 +191,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 - **Done when:** a test with an agent that stays silent sees the request answered after the limit, and a second reply accepted.
 
 ### ROB-4 — The core's memory of conversations only grows
+
+**Done:** #38
 
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/core/src/conversations/conversations.service.ts:182,357` (`#works` has no `delete`); `packages/core/src/agents/agent-turns.ts:150` (`#turns` keeps a turn that the service ended while the agent ignores the stop).
@@ -213,11 +231,15 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### ROB-9 — Some errors at the start of the core leave the JSON logs
 
+**Done:** #38
+
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/core/src/main.ts:28` calls `readConfig` outside the `try` of lines 34-43; `packages/core/src/agents/agent-socket.service.ts:44-46` has no `error` listener for a port already in use.
 - **Correction:** `main.ts` is wiring and has no test: move what can be moved into a tested function, and check the rest with a real run.
 
 ### ROB-10 — A check without a repository answers "failed"
+
+**Done:** #38
 
 - **Severity:** minor · **Status:** confirmed
 - **Where:** `packages/core/src/configuration/configuration.service.ts:247-253`: the outcome starts at `failed`, and the `if` is skipped when no repository is set.

@@ -21,9 +21,9 @@ docker compose logs -f core agent-demo
 The name and the token must match on both sides:
 
 ```yaml
-SHEPOD_CORE_TOKENS: demo=abc123 # core
+SHEPOD_CORE_TOKENS: demo=the-token-of-demo # core
 SHEPOD_AGENT_NAME: demo # agent
-SHEPOD_CORE_TOKEN: abc123 # agent
+SHEPOD_CORE_TOKEN: the-token-of-demo # agent
 ```
 
 The agent's status gives the last reason the core refused it. From sources, with its token in `SHEPOD_CORE_TOKEN`:

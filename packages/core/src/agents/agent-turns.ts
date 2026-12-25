@@ -172,6 +172,12 @@ export class AgentTurns implements TurnGateway {
     }
   }
 
+  /** Asks the agent to stop a turn that the core has ended, then forgets it, even if the agent goes on. */
+  abandon(agent: string, turnId: string): void {
+    this.stop(agent, turnId);
+    this.#turns.delete(turnId);
+  }
+
   /** Sends the user's answer to the agent; false when its connection does not run the turn, or is closing. */
   answer(agent: string, message: QuestionAnswer): boolean {
     let isSent = false;

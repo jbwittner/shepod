@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
 import { type ServiceUnderTest, serviceUnderTest, settle } from "../../helpers.ts";
 
 let tested: ServiceUnderTest;
@@ -35,6 +36,27 @@ describe("ConversationsService.close", () => {
     await settle();
     expect(vi.getTimerCount()).toBe(0);
     expect(tested.store.storedEvents(writing.id)).toHaveLength(2);
+  });
+
+  it("ends at once a write that is tried again, and those that wait behind it", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const append = vi.spyOn(tested.store, "append");
+    append.mockRejectedValue(new StoreUnavailableError("unknown", false));
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "context_lost" });
+    await settle();
+    let isAnswered = false;
+    void tested.service.addTurn(id, "Two").finally(() => {
+      isAnswered = true;
+    });
+    await settle();
+    expect(isAnswered).toBe(false);
+    tested.service.close();
+    await settle();
+    expect(isAnswered).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(append).toHaveBeenCalledTimes(1);
   });
 
   it("gives no turn that was still being started", async () => {

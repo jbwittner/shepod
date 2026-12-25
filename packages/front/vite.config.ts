@@ -37,6 +37,24 @@ export default defineConfig({
       },
       // Static application (SPA): the core serves build/ and returns index.html for any unknown route.
       adapter: adapter({ fallback: "index.html" }),
+      // Written in index.html, with the hash of its only inline script: an answer that got around the
+      // Markdown's rules would still run nothing. The core adds frame-ancestors, which a page cannot set.
+      csp: {
+        mode: "hash",
+        directives: {
+          "default-src": ["none"],
+          "script-src": ["self"],
+          "style-src": ["self"],
+          // The style attributes of the components, which run nothing.
+          "style-src-attr": ["unsafe-inline"],
+          // Vite puts the smallest font files in the stylesheet itself.
+          "font-src": ["self", "data:"],
+          "img-src": ["self", "data:"],
+          "connect-src": ["self"],
+          "base-uri": ["none"],
+          "form-action": ["self"],
+        },
+      },
     }),
   ],
 });

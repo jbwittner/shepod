@@ -14,6 +14,12 @@ import { questionOf, type ServiceUnderTest, serviceUnderTest, settle } from "../
 /** Most events of one turn that wait to be written. */
 const MAX_WAITING_EVENTS = 1000;
 
+/** How long the agent may stay silent about a reply before the user can answer again. */
+const DELIVERY_TIMEOUT_MS = 45_000;
+
+/** How long an event is written again before its turn is given up. */
+const WRITE_RETRY_PERIOD_MS = 30_000;
+
 /** The user's choice for the only question of questionOf(). */
 const RED: QuestionReply = { kind: "choices", choices: [[0]] };
 
@@ -194,7 +200,7 @@ describe("ConversationsService.answer", () => {
     const sent = await send(id, request);
     tested.store.failure = "before";
     listener.onEvent({ kind: "context_lost" });
-    await settle();
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_PERIOD_MS);
     expectRefused(sent);
   });
 
@@ -274,7 +280,7 @@ describe("ConversationsService.answer", () => {
     tested.store.failure = "before";
     const { questionId, reply } = request;
     listener.onEvent({ kind: "question_closed", questionId, outcome: "answered", reply });
-    await settle();
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_PERIOD_MS);
     expectRefused(sent);
   });
 
@@ -316,6 +322,51 @@ describe("ConversationsService.answer", () => {
       listener.onLost();
     };
     expectRefused(await send(id, request));
+  });
+
+  it("refuses a reply about which the agent stays silent, then accepts a second one", async () => {
+    const { id, listener, request } = await startAsking();
+    const first = await send(id, request);
+    await vi.advanceTimersByTimeAsync(DELIVERY_TIMEOUT_MS - 1);
+    expect(first.result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.result).toBeInstanceOf(TurnRefusedError);
+    expect(first.result).toMatchObject({
+      reason: {
+        code: "question_closed",
+        message: "The agent did not confirm this answer in time. You can send it again.",
+      },
+    });
+    const second = await send(id, request);
+    expect(tested.gateway.answers).toHaveLength(2);
+    const { questionId, reply } = request;
+    listener.onEvent({ kind: "question_closed", questionId, outcome: "answered", reply });
+    await settle();
+    expect(second.result).toBe("accepted");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not count the time of the write against the agent, which took the reply", async () => {
+    const { id, listener, request } = await startAsking();
+    const sent = await send(id, request);
+    await vi.advanceTimersByTimeAsync(DELIVERY_TIMEOUT_MS - 1_000);
+    tested.store.failure = "before";
+    const { questionId, reply } = request;
+    listener.onEvent({ kind: "question_closed", questionId, outcome: "answered", reply });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sent.result).toBeUndefined();
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sent.result).toBe("accepted");
+  });
+
+  it("leaves no timer behind when the reply is refused before the limit", async () => {
+    const { id, listener, request } = await startAsking();
+    await send(id, request);
+    expect(vi.getTimerCount()).toBe(1);
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("refuses an unknown conversation", async () => {

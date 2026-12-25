@@ -32,6 +32,10 @@ describe("signIn", () => {
     expect(core.sent).toEqual([]);
   });
 
+  it("is too many attempts when the core reads no more token for now", async () => {
+    expect(await signIn("the-front-token", answering(429).fetcher)).toBe("too_many_attempts");
+  });
+
   it("is unreachable when the core does not answer, or answers something else", async () => {
     expect(await signIn("the-front-token", unreachable())).toBe("unreachable");
     expect(await signIn("the-front-token", answering(503).fetcher)).toBe("unreachable");

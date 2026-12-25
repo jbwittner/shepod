@@ -73,10 +73,13 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      # Each port on one network only: the web screen and its API never on the agents' network.
+      SHEPOD_HTTP_ADDRESS: ${SHEPOD_NETWORK_PREFIX:-10.213.80}.10
+      SHEPOD_AGENT_ADDRESS: ${SHEPOD_NETWORK_PREFIX:-10.213.80}.130
       # Postgres connection URL, password included; /readyz answers 503 while Postgres does not answer.
       SHEPOD_DATABASE_URL: postgres://shepod:${POSTGRES_PASSWORD:?run ./init-secrets.sh demo first}@postgres:5432/shepod
-      # One <agent>=<token> entry per agent, separated by commas: the core checks each agent's token
-      # and calls its /status with it. Read at startup: a new agent needs a restart of the core.
+      # One <agent>=<token> entry per agent, separated by commas: the core finds an agent by the token
+      # it connects with. Read at startup: a new agent needs a restart of the core.
       SHEPOD_CORE_TOKENS: demo=${SHEPOD_CORE_TOKEN_DEMO:?run ./init-secrets.sh demo first}
       # The access token of the sign-in page. The session cookie is Secure: open the front end over
       # HTTPS, or on 127.0.0.1 or localhost, where browsers accept it over HTTP.
@@ -92,7 +95,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:8080/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+          "fetch('http://' + process.env.SHEPOD_HTTP_ADDRESS + ':8080/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
         ]
       interval: 10s
       timeout: 3s
@@ -101,7 +104,16 @@ services:
     deploy:
       resources:
         limits: { cpus: "1", memory: 512m }
-    networks: [front, agents, db]
+    sysctls:
+      # Linux answers for the address of a network on the others too: an agent could ask for it there.
+      net.ipv4.conf.all.arp_ignore: 1
+    networks:
+      # Docker sends the published port here: the two other networks are internal.
+      front:
+        ipv4_address: ${SHEPOD_NETWORK_PREFIX:-10.213.80}.10
+      agents:
+        ipv4_address: ${SHEPOD_NETWORK_PREFIX:-10.213.80}.130
+      db: {}
 
   agent-demo:
     <<: *agent
@@ -146,10 +158,21 @@ networks:
   db:
     internal: true
   # Published port of the core, and its way out to the configuration repository.
-  front: {}
-  # Core's port 8081 and agents' port 8082; no Internet access through it.
+  # Its addresses and those of the agents' network are fixed, since the core listens on them. When
+  # another network of yours has them, set SHEPOD_NETWORK_PREFIX in .env, their first three numbers.
+  front:
+    ipam:
+      config:
+        - subnet: ${SHEPOD_NETWORK_PREFIX:-10.213.80}.0/28
+  # Core's port 8081; no Internet access through it. The agents also open 8082 on it, for their status,
+  # which the core does not call: it is for their health check and for you.
   agents:
     internal: true
+    ipam:
+      config:
+        - subnet: ${SHEPOD_NETWORK_PREFIX:-10.213.80}.128/25
+          # For the agents, so that none takes the core's address.
+          ip_range: ${SHEPOD_NETWORK_PREFIX:-10.213.80}.192/26
   # The agents' way out to the Internet (GitHub, model providers).
   egress: {}
 

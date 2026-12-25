@@ -1,8 +1,12 @@
+import { isIP } from "node:net";
+
 import { BRANCH_MAX_LENGTH, REPOSITORY_URL_MAX_LENGTH } from "@jbwittner/shepod-common";
 
-/** Environment variables of the core's configuration: ports and paths; its secrets are in secrets.ts. */
+/** Environment variables of the core's configuration: addresses, ports and paths; its secrets are in secrets.ts. */
 export const CoreEnv = {
+  httpAddress: "SHEPOD_HTTP_ADDRESS",
   httpPort: "SHEPOD_HTTP_PORT",
+  agentAddress: "SHEPOD_AGENT_ADDRESS",
   agentPort: "SHEPOD_AGENT_PORT",
   staticDir: "SHEPOD_STATIC_DIR",
   coreTokensFile: "SHEPOD_CORE_TOKENS_FILE",
@@ -15,6 +19,9 @@ export const DEFAULT_HTTP_PORT = 8080;
 
 /** Port of the agents' WebSocket when SHEPOD_AGENT_PORT is not set. */
 export const DEFAULT_AGENT_PORT = 8081;
+
+/** What isIP answers for a text that is no IP address. */
+const NOT_AN_IP = 0;
 
 /** Lowest valid TCP port number. */
 const MIN_PORT = 1;
@@ -36,8 +43,12 @@ export type RepositoryConfig = { url: string; branch: string };
 
 /** The core's configuration, read once at startup. */
 export type CoreConfig = {
+  /** The only address of this machine that serves the front end; when absent, every one does. */
+  httpAddress: string | undefined;
   /** Port of the front end: API, built front end, /livez, /readyz. */
   httpPort: number;
+  /** The only address of this machine that takes the agents' connections; when absent, every one does. */
+  agentAddress: string | undefined;
   /** Port of the agents: WebSocket only. */
   agentPort: number;
   /** Folder of the built front end; when absent, the core serves the API only. */
@@ -51,7 +62,9 @@ export type CoreConfig = {
 /** Reads the core's configuration from the environment; throws when a value is invalid. */
 export function readConfig(env: NodeJS.ProcessEnv): CoreConfig {
   const config: CoreConfig = {
+    httpAddress: readAddress(env, CoreEnv.httpAddress),
     httpPort: readPort(env, CoreEnv.httpPort, DEFAULT_HTTP_PORT),
+    agentAddress: readAddress(env, CoreEnv.agentAddress),
     agentPort: readPort(env, CoreEnv.agentPort, DEFAULT_AGENT_PORT),
     staticDir: readText(env, CoreEnv.staticDir),
     coreTokensFile: readText(env, CoreEnv.coreTokensFile),
@@ -107,6 +120,15 @@ function readText(env: NodeJS.ProcessEnv, name: string): string | undefined {
     value = raw;
   }
   return value;
+}
+
+/** An IP address read from the environment; undefined when not set, an error for a name or anything else. */
+function readAddress(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const address = readText(env, name);
+  if (address !== undefined && isIP(address) === NOT_AN_IP) {
+    throw new Error(`${name} must be an IP address`);
+  }
+  return address;
 }
 
 /** A port read from the environment; the fallback when not set, an error when not a valid port. */

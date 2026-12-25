@@ -81,16 +81,16 @@ describe("createAgentServer", () => {
   });
 
   it("welcomes an agent added to the tokens' file while it runs, without cutting the others", async () => {
-    const file = tokensFile("demo=token-demo");
+    const file = tokensFile("demo=token-of-demo");
     const readTokens = (): Map<string, string> => readCoreTokens({ SHEPOD_CORE_TOKENS_FILE: file });
     const registry = new AgentRegistry(readTokens(), readTokens);
     running = await startAgentServer(undefined, registry);
-    const demo = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const demo = await connectAgent(running.url, "token-of-demo", helloOf(), true);
     const other = helloOf({ agent: "other" });
-    expect(await exchange(running.url, "token-other", other)).toEqual({ status: 401 });
+    expect(await exchange(running.url, "token-of-other", other)).toEqual({ status: 401 });
 
-    writeFileSync(file, "demo=token-demo,other=token-other");
-    const result = await exchange(running.url, "token-other", other);
+    writeFileSync(file, "demo=token-of-demo,other=token-of-other");
+    const result = await exchange(running.url, "token-of-other", other);
     expect(WelcomeSchema.parse(result.welcome).type).toBe("welcome");
     await roundTrip(demo);
     expect(running.registry.list()).toMatchObject([
