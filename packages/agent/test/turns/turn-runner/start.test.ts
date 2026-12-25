@@ -45,6 +45,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** What the user reads when a driver throws, whatever it throws. */
+const DRIVER_ERROR_MESSAGE = "The agent failed on an unexpected error: its logs name it.";
+
 describe("TurnRunner.start", () => {
   it("starts the driver in the conversation's folder, which exists", async () => {
     const { runner, driver, home } = createRunner();
@@ -200,7 +203,7 @@ describe("TurnRunner.start", () => {
     await settle();
     expect(eventsOf(FIRST).at(-1)).toEqual({
       kind: "failed",
-      message: "The agent failed on an unexpected error: its logs name it.",
+      message: DRIVER_ERROR_MESSAGE,
     });
     expect(logged()).toContain("TypeError");
     expect(logged()).toContain(FIRST.turnId);
@@ -227,7 +230,7 @@ describe("TurnRunner.start", () => {
       expect(eventsOf(FIRST)).toEqual([
         {
           kind: "failed",
-          message: "The agent failed on an unexpected error: its logs name it.",
+          message: DRIVER_ERROR_MESSAGE,
         },
       ]);
       expect(driver.runs).toHaveLength(2);
@@ -296,7 +299,7 @@ describe("TurnRunner.start", () => {
     });
     runner.start(FIRST);
     await settle();
-    expect(eventsOf(FIRST)).toEqual([{ kind: "failed", message: "no binary" }]);
+    expect(eventsOf(FIRST)).toEqual([{ kind: "failed", message: DRIVER_ERROR_MESSAGE }]);
   });
 
   it("fails the turn when the folder cannot be created", async () => {
@@ -475,7 +478,7 @@ describe("TurnRunner.start", () => {
     await settle();
     expect(eventsOf(FIRST).slice(1)).toMatchObject([
       { kind: "question_closed", outcome: "cancelled" },
-      { kind: "failed", message: expect.stringContaining("unexpected error") },
+      { kind: "failed", message: DRIVER_ERROR_MESSAGE },
     ]);
     expect(vi.getTimerCount()).toBe(0);
   });
