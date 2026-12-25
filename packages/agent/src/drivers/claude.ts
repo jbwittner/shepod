@@ -4,10 +4,8 @@ import { type AgentEvent, AgentEventKind, isFinalEvent } from "@jbwittner/shepod
 import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
 import { ClaudeAnswer } from "./claude-answer.ts";
 import { listComponents, missingComponents } from "./claude-components.ts";
-import { claudeEnvironment } from "./claude-environment.ts";
 import { START_FAILURE_PREFIX } from "./claude-messages.ts";
-import { profileOptions } from "./claude-profile.ts";
-import { askUser, disallowedTools } from "./claude-questions.ts";
+import { claudeOptions } from "./claude-options.ts";
 
 /**
  * Longest wait for Claude to end by itself, once interrupted or once it gave its result, before its
@@ -45,8 +43,7 @@ export class ClaudeDriver implements AgentDriver {
    */
   async *runTurn(turn: DriverTurn, signal: AbortSignal): AsyncGenerator<AgentEvent> {
     const { token, environment, sdk } = this.#options;
-    const { profile, ask } = turn;
-    const canAsk = ask !== undefined;
+    const { profile } = turn;
     const answer = new ClaudeAnswer(token);
     const abortController = new AbortController();
     const input = Promise.withResolvers<undefined>();
@@ -82,20 +79,9 @@ export class ClaudeDriver implements AgentDriver {
       }
       if (!signal.aborted) {
         const options: ClaudeSdk.Options = {
-          ...profileOptions(profile, turn.model, turn.folder, canAsk),
-          // The agent's container is the boundary: nobody could answer a permission request.
-          permissionMode: "bypassPermissions",
-          allowDangerouslySkipPermissions: true,
-          disallowedTools: disallowedTools(canAsk),
-          includePartialMessages: true,
-          cwd: turn.folder,
-          env: claudeEnvironment(environment, token),
+          ...claudeOptions(turn, environment, token),
           abortController,
         };
-        if (ask !== undefined) {
-          // Called although the permissions are bypassed: for a question, and a few dangerous commands.
-          options.canUseTool = askUser(ask, token);
-        }
         // A session exists even after a first turn that was stopped: its id is then refused as new.
         if (session === undefined) {
           options.sessionId = turn.conversationId;
