@@ -16,6 +16,7 @@ import {
 } from "../src/lib/configuration-reader.ts";
 import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
+import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import {
   type ConversationPage,
   OpenConversation,
@@ -414,6 +415,31 @@ export class FakeCard {
     this.settle?.(refusal);
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
+    });
+  }
+}
+
+/** The page of a new conversation: the choice it shows, and the conversations it went to. */
+export class FakeNewPage {
+  readonly newConversation: NewConversation;
+  readonly workspace = new FakeSharedLists();
+  choice: AgentChoice;
+  readonly startedIds: string[] = [];
+
+  /** The page with this fetch, opened at an address that asks for this agent, or for none. */
+  constructor(fetcher: Fetcher, requestedName?: string) {
+    this.choice = { agentName: requestedName, pickedModel: undefined };
+    this.newConversation = new NewConversation({
+      fetcher,
+      workspace: this.workspace,
+      requestedName,
+      onChange: (choice) => {
+        this.choice = choice;
+      },
+      onStarted: (id) => {
+        this.startedIds.push(id);
+        return Promise.resolve();
+      },
     });
   }
 }
