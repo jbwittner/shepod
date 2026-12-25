@@ -18,9 +18,11 @@
     /** Undefined until the core gave them once. */
     agents: AgentSummary[] | undefined;
     conversations: Conversation[];
+    /** Why the lists may be old; undefined while they are not. */
+    notice: string | undefined;
   };
 
-  let { agents, conversations }: Props = $props();
+  let { agents, conversations, notice }: Props = $props();
 
   const groups = $derived(groupByAgent(agents ?? [], conversations));
   const isOnHome = $derived(page.url.pathname === resolve("/(app)"));
@@ -69,6 +71,12 @@
   >
     + New conversation
   </a>
+
+  <div role="status" class="empty:hidden">
+    {#if notice !== undefined}
+      <p class="m-0 px-2 text-[13px] text-warning">{notice}</p>
+    {/if}
+  </div>
 
   <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
     <div class="flex items-center justify-between px-2">

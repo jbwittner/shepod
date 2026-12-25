@@ -8,7 +8,12 @@
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
   import { setWorkspace } from "#lib/workspace.ts";
-  import { UNREAD_LISTS, type WorkspaceLists, WorkspaceReader } from "#lib/workspace-reader.ts";
+  import {
+    staleNotice,
+    UNREAD_LISTS,
+    type WorkspaceLists,
+    WorkspaceReader,
+  } from "#lib/workspace-reader.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -148,7 +153,11 @@
   <div class="flex min-h-0 flex-1">
     {#if isWide.current}
       <aside class="flex w-[280px] shrink-0 flex-col border-r border-line">
-        <Sidebar agents={lists.agents} conversations={lists.conversations} />
+        <Sidebar
+          agents={lists.agents}
+          conversations={lists.conversations}
+          notice={staleNotice(lists)}
+        />
       </aside>
     {:else}
       <!-- A modal dialog: the browser closes it with Escape, and gives the focus back to its button. -->
@@ -167,7 +176,11 @@
         class="m-0 h-dvh max-h-none w-[min(320px,85vw)] max-w-none border-0 border-r border-line bg-canvas p-0 text-ink backdrop:bg-black/50"
       >
         <div class="flex h-full flex-col">
-          <Sidebar agents={lists.agents} conversations={lists.conversations} />
+          <Sidebar
+            agents={lists.agents}
+            conversations={lists.conversations}
+            notice={staleNotice(lists)}
+          />
           <div class="flex flex-col gap-3 border-t border-line p-4">
             {@render account()}
             <button

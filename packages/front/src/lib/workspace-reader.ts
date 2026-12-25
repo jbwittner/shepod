@@ -10,6 +10,10 @@ export type WorkspaceLists = {
   core: CoreStateValue;
   agents: AgentSummary[] | undefined;
   conversations: Conversation[];
+  /** When the core last gave both lists, in milliseconds; undefined before the first time. */
+  readAt: number | undefined;
+  /** Whether the last read missed a list: the one shown may be old. */
+  isStale: boolean;
 };
 
 /** The lists before the first read. */
@@ -17,7 +21,32 @@ export const UNREAD_LISTS: WorkspaceLists = {
   core: CoreState.checking,
   agents: undefined,
   conversations: [],
+  readAt: undefined,
+  isStale: false,
 };
+
+/** Writes a date the way the page's language does: Dec 25, 14:05. */
+const READ_AT_FORMAT = new Intl.DateTimeFormat("en", {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * Says that the lists shown are out of date, and since when; undefined while they are not. The words
+ * do not change with each read: a screen reader would read them again each time.
+ */
+export function staleNotice({ isStale, readAt }: WorkspaceLists): string | undefined {
+  let notice: string | undefined;
+  if (isStale && readAt === undefined) {
+    notice = "The agents and the conversations could not be read.";
+  } else if (isStale) {
+    notice = `These lists are out of date: last read on ${READ_AT_FORMAT.format(readAt)}.`;
+  }
+  return notice;
+}
 
 /** What a reader needs, and whom it tells what it read. */
 export type WorkspaceReaderOptions = {
@@ -56,10 +85,17 @@ export class WorkspaceReader {
     ]);
     if (number > this.shownRead) {
       this.shownRead = number;
+      const isStale = agents === undefined || conversations === undefined;
+      let { readAt } = this.lists;
+      if (!isStale) {
+        readAt = Date.now();
+      }
       this.lists = {
         core,
         agents: agents ?? this.lists.agents,
         conversations: conversations ?? this.lists.conversations,
+        readAt,
+        isStale,
       };
       onRead(this.lists);
     }
