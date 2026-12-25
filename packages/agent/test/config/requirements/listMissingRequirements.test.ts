@@ -20,6 +20,8 @@ const PROVIDER_ITEM = "variable SHEPOD_PROVIDER: must be claude-code or codex";
 const MODEL_ITEM = "variable SHEPOD_MODEL: a full name, such as claude-opus-5-6";
 const CODEX_MODEL_ITEM = "variable SHEPOD_MODEL: a full name, such as gpt-6.3-astra";
 const CODEX_HOME_ITEM = "variable CODEX_HOME to remove: the login must stay in ~/.codex";
+const CLAUDE_CONFIG_ITEM =
+  "file $CLAUDE_CONFIG_DIR/.credentials.json to remove: a Claude Code login";
 const CLAUDE_TOKEN_ITEM = "variable SHEPOD_CLAUDE_OAUTH_TOKEN";
 
 /** The secrets of an agent that holds another provider's credential instead of its own. */
@@ -162,10 +164,15 @@ describe("listMissingRequirements", () => {
   it("gives items that the contract accepts in full for a Codex agent that lacks everything", () => {
     const home = temporaryHome();
     writeClaudeLogin(home);
-    const variables = { CODEX_HOME: "/elsewhere", SHEPOD_MODEL: "", SHEPOD_QUESTION_TIMEOUT: "5m" };
+    const variables = {
+      CODEX_HOME: "/elsewhere",
+      CLAUDE_CONFIG_DIR: dirname(writeClaudeLogin(temporaryHome())),
+      SHEPOD_MODEL: "",
+      SHEPOD_QUESTION_TIMEOUT: "5m",
+    };
     const secrets = { ...WRONG_SECRETS, coreToken: undefined, claudeToken: "sk-made-up" };
     const missing = missingWithCodex(variables, secrets, home, [SESSION_ITEM]);
-    expect(missing).toHaveLength(8);
+    expect(missing).toHaveLength(9);
     expect(HelloSchema.parse({ ...DEMO_HELLO, missing }).missing).toEqual(missing);
   });
 
@@ -201,6 +208,11 @@ describe("listMissingRequirements", () => {
       ]);
       rmSync(login);
       expect(missingWithCodex({}, CODEX_SECRETS, home)).toEqual([]);
+    });
+
+    it("names a Claude Code login in the folder that CLAUDE_CONFIG_DIR gives", () => {
+      const variables = { CLAUDE_CONFIG_DIR: dirname(writeClaudeLogin(temporaryHome())) };
+      expect(missingWithCodex(variables)).toEqual([CLAUDE_CONFIG_ITEM]);
     });
 
     it("asks to remove CODEX_HOME, which codex login would follow", () => {

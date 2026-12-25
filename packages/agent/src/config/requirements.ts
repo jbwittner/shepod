@@ -37,7 +37,10 @@ const MODEL_EXAMPLES: Record<AgentProviderValue, string> = {
  * The disk is checked on each call; driverMissing is what the driver itself found, such as its login.
  */
 export function listMissingRequirements(
-  config: Pick<AgentConfig, "coreUrl" | "provider" | "model" | "questionTimeout" | "codexHome">,
+  config: Pick<
+    AgentConfig,
+    "coreUrl" | "provider" | "model" | "questionTimeout" | "codexHome" | "claudeConfigDir"
+  >,
   secrets: AgentSecrets,
   home: string,
   driverMissing: string[],
@@ -73,7 +76,7 @@ export function listMissingRequirements(
     if (lacksClaudeToken) {
       missing.push(`variable ${AgentSecretEnv.claudeToken}`);
     }
-    missing.push(...listForeignCredentials(provider, secrets, home, codexHome));
+    missing.push(...listForeignCredentials(provider, secrets, home, config));
     // "codex login" would follow it, and the agent would not.
     const divertsLogin = provider === AgentProvider.codex && codexHome !== undefined;
     if (divertsLogin) {

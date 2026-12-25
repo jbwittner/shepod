@@ -57,7 +57,7 @@ Both variables are **required**: no default chooses an account or a model for yo
   - a Codex login on its disk, `~/.codex/auth.json`, or `$CODEX_HOME/auth.json` when `CODEX_HOME` is set. Run [from sources](development.md#the-agents-home) with `pnpm dev`, the agent has a home of its own, so your own login stays apart.
 - **A `codex` agent** needs a [ChatGPT login](installation.md#a-codex-agent), made in the agent itself. Remove:
   - the `SHEPOD_CLAUDE_OAUTH_TOKEN` variable;
-  - a Claude Code login on its disk, `~/.claude/.credentials.json`;
+  - a Claude Code login on its disk, `~/.claude/.credentials.json`, or `$CLAUDE_CONFIG_DIR/.credentials.json` when `CLAUDE_CONFIG_DIR` is set;
   - the `CODEX_HOME` variable: `codex login` would follow it, and the agent only reads `~/.codex`. An empty one counts as unset.
 
 ### Questions of the agent
@@ -87,7 +87,7 @@ environment:
 - Those that would change the account or send the token elsewhere are removed: `ANTHROPIC_*` (except the model's), `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_*`… Full list in [`claude-environment.ts`](../packages/agent/src/drivers/claude-environment.ts).
 - `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`, another provider's credentials, are removed too.
 - `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is always `1`.
-- `CLAUDE_CONFIG_DIR`, if set, is where Claude keeps its sessions.
+- `CLAUDE_CONFIG_DIR`, if set, is where Claude keeps its sessions. A `codex` agent looks there for a login [to remove](#provider-and-model).
 - Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`: the token could go to anyone.
 
 ### Variables passed on to Codex

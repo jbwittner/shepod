@@ -18,6 +18,8 @@ export const AgentEnv = {
   model: AgentProviderEnv.model,
   /** Read by Codex itself, which keeps its login in this folder. */
   codexHome: "CODEX_HOME",
+  /** Read by Claude Code itself, which keeps its sessions and its login in this folder. */
+  claudeConfigDir: "CLAUDE_CONFIG_DIR",
 } as const;
 
 /** The providers whose driver this agent has: the only ones that SHEPOD_PROVIDER may name. */
@@ -75,6 +77,8 @@ export type AgentConfig = {
   model: string | undefined;
   /** The folder that CODEX_HOME gives to Codex; undefined when it is ~/.codex, its default one. */
   codexHome: string | undefined;
+  /** The folder that CLAUDE_CONFIG_DIR gives to Claude Code; undefined when it is ~/.claude. */
+  claudeConfigDir: string | undefined;
 };
 
 /** Reads the agent's configuration from the environment; throws on an invalid name or port. */
@@ -93,6 +97,7 @@ export function readConfig(env: NodeJS.ProcessEnv): AgentConfig {
     provider,
     model: readModel(env, provider),
     codexHome: readText(env, AgentEnv.codexHome),
+    claudeConfigDir: readText(env, AgentEnv.claudeConfigDir),
   };
   return config;
 }

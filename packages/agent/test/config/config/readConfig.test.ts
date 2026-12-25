@@ -12,6 +12,7 @@ describe("readConfig", () => {
       provider: undefined,
       model: undefined,
       codexHome: undefined,
+      claudeConfigDir: undefined,
     });
   });
 
@@ -24,6 +25,7 @@ describe("readConfig", () => {
       SHEPOD_PROVIDER: "claude-code",
       SHEPOD_MODEL: "claude-opus-5-6",
       CODEX_HOME: "/data/codex",
+      CLAUDE_CONFIG_DIR: "/data/claude",
     };
     expect(readConfig(env)).toEqual({
       agent: "demo",
@@ -33,6 +35,7 @@ describe("readConfig", () => {
       provider: "claude-code",
       model: "claude-opus-5-6",
       codexHome: "/data/codex",
+      claudeConfigDir: "/data/claude",
     });
   });
 
@@ -56,6 +59,7 @@ describe("readConfig", () => {
       coreUrl: "ws://localhost:8081",
       httpPort: 8082,
       codexHome: undefined,
+      claudeConfigDir: undefined,
     });
   });
 
