@@ -16,6 +16,7 @@ import {
 } from "../src/lib/configuration-reader.ts";
 import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
+import type { AgentGroup } from "../src/lib/conversations.ts";
 import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import {
   type ConversationPage,
@@ -442,4 +443,10 @@ export class FakeNewPage {
       },
     });
   }
+}
+
+/** The conversations of the agent of this name, as many as this. */
+export function groupOf(name: string, count: number): AgentGroup {
+  const conversations = Array.from({ length: count }, () => conversationOf({ agent: name }));
+  return { name, agent: agentOf({ name }), conversations };
 }

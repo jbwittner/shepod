@@ -10,7 +10,13 @@
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import AgentState from "#lib/components/AgentState.svelte";
   import { type AgentGroup, groupByAgent, shownConversations } from "#lib/conversations.ts";
-  import { readFoldedAgents, saveFoldedAgents, toggleFoldedAgent } from "#lib/folded-agents.ts";
+  import {
+    isEveryHistoryFolded,
+    readFoldedAgents,
+    saveFoldedAgents,
+    toggleEveryHistory,
+    toggleFoldedAgent,
+  } from "#lib/folded-agents.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
 
@@ -30,24 +36,12 @@
   /** Names of the agents whose conversations are hidden, except those that wait for an answer. */
   let folded = $state.raw<string[]>(readFoldedAgents(localStorage));
 
-  const groupsWithHistory = $derived(groups.filter((group) => group.conversations.length > 0));
-  const isEveryHistoryFolded = $derived(
-    groupsWithHistory.every((group) => folded.includes(group.name)),
-  );
+  const hasHistory = $derived(groups.some((group) => group.conversations.length > 0));
 
   /** Hides the conversations of these agents only, at once and for the next visits. */
   function fold(names: string[]): void {
     folded = names;
     saveFoldedAgents(localStorage, names);
-  }
-
-  /** Leaves only the agents, or shows every history again when they all are hidden. */
-  function toggleEveryHistory(): void {
-    let names: string[] = [];
-    if (!isEveryHistoryFolded) {
-      names = groups.map((group) => group.name);
-    }
-    fold(names);
   }
 </script>
 
@@ -81,13 +75,15 @@
   <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
     <div class="flex items-center justify-between px-2">
       <h2 class="m-0 text-[11px] font-semibold tracking-[1.5px] text-muted uppercase">Agents</h2>
-      {#if groupsWithHistory.length > 0}
+      {#if hasHistory}
         <button
           type="button"
-          onclick={toggleEveryHistory}
+          onclick={() => {
+            fold(toggleEveryHistory(groups, folded));
+          }}
           class="cursor-pointer rounded border-0 bg-transparent px-1 py-0.5 text-xs text-muted hover:text-ink"
         >
-          {isEveryHistoryFolded ? "Expand all" : "Collapse all"}
+          {isEveryHistoryFolded(groups, folded) ? "Expand all" : "Collapse all"}
         </button>
       {/if}
     </div>
