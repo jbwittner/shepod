@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { subagentFiles } from "../../../src/drivers/claude-subagents.ts";
 import { ProfileStore } from "../../../src/profile/profile-store.ts";
-import { configurationMessage, subagentOf, temporaryHome } from "../../helpers.ts";
+import { configurationMessage, digestOf, subagentOf, temporaryHome } from "../../helpers.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -72,6 +72,23 @@ describe("ProfileStore.install", () => {
     }).toThrow("the core did not send a content of the profile");
     expect(store.has(first.id)).toBe(true);
     expect(store.has(wrong.id)).toBe(false);
+  });
+
+  it("throws for a content that is not the one of its digest, and holds nothing of it", () => {
+    const home = temporaryHome();
+    const store = new ProfileStore(home, subagentFiles, "claude-code");
+    const first = configurationMessage({ java: "Java" });
+    store.install(first);
+    const wrong = configurationMessage({ java: "Java", other: "Other" });
+    for (const file of wrong.files) {
+      file.content = Buffer.from("Wrong").toString("base64");
+    }
+
+    expect(() => {
+      store.install(wrong);
+    }).toThrow("a content of the profile is not the one that its digest names");
+    expect(store.has(first.id)).toBe(true);
+    expect(store.digests).toEqual([digestOf("Java")]);
   });
 
   it("keeps a configuration that the disk refuses: the turn will say so", () => {

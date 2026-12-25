@@ -47,10 +47,7 @@ export class ProfileStore {
     this.#writeSubagents = writeSubagents;
     this.#provider = provider;
     this.#contents = new Map(
-      readProfileFolder(home).map((content) => [
-        createHash(DIGEST_ALGORITHM).update(content).digest("hex"),
-        content,
-      ]),
+      readProfileFolder(home).map((content) => [contentDigest(content), content]),
     );
   }
 
@@ -75,8 +72,8 @@ export class ProfileStore {
   }
 
   /**
-   * Installs a configuration in place of the previous one. Throws, and changes nothing, when the
-   * core left out a content that is not held; prepare() tells a refusal of the disk or of a sub-agent.
+   * Installs a configuration in place of the previous one. Throws, and changes nothing, for a content
+   * neither sent nor held, or with a wrong digest; prepare() tells a refusal of the disk or a sub-agent.
    */
   install(message: ConfigurationMessage): void {
     const { id, settings, soul, subagents } = message;
@@ -86,6 +83,10 @@ export class ProfileStore {
       const content = received ?? contents.get(digest) ?? this.#contents.get(digest);
       if (content === undefined) {
         throw new Error("the core did not send a content of the profile");
+      }
+      if (received !== undefined && contentDigest(received) !== digest) {
+        // Kept under this digest, it would take the place of the right one in the next configurations.
+        throw new Error("a content of the profile is not the one that its digest names");
       }
       contents.set(digest, content);
       files.push({ path, isExecutable, content });
@@ -118,4 +119,9 @@ export class ProfileStore {
     const allFiles = [...files, ...this.#writeSubagents(subagents)];
     return updateProfileFolder(this.#home, soul, allFiles);
   }
+}
+
+/** The digest by which the core and the agent name a content, given in base64 as it travels. */
+function contentDigest(content: string): string {
+  return createHash(DIGEST_ALGORITHM).update(content).digest("hex");
 }
