@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -110,6 +111,9 @@ const INSTRUCTIONS = "INSTRUCTIONS-OF-THE-REPOSITORY";
 
 /** A command that runs until it is killed; its name holds the home, by which it is found. */
 const ENDLESS_COMMAND = "endless.sh";
+
+/** Where Codex keeps its threads, in its folder. */
+const THREADS_FOLDER = "sessions";
 
 /** How long the model waits for a command that it leaves in the background. */
 const BACKGROUND_WAIT_MS = 250;
@@ -221,6 +225,27 @@ async function checkResume(home: string): Promise<string[]> {
     if (countWords(input, words) !== 1) {
       problems.push(`the model read "${words}" ${countWords(input, words)} times`);
     }
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/**
+ * A conversation whose thread Codex no longer has. The driver knows it by the words of the refusal
+ * alone, which another version may change: the conversation would then fail for ever.
+ */
+async function checkLostThread(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home);
+  const first = bench.send("first message");
+  const problems = await findEndProblems(first, AgentEventKind.completed);
+  await bench.restart();
+  renameSync(join(home, ".codex", THREADS_FOLDER), join(home, "former-threads"));
+  const second = bench.send("second message", first);
+  await second.ended;
+  const kinds = second.events.map(({ kind }) => kind);
+  const isStartedAgain =
+    kinds.includes(AgentEventKind.contextLost) && kinds.at(-1) === AgentEventKind.completed;
+  if (!isStartedAgain) {
+    problems.push(`the conversation did not start again: ${kinds.join(", ")}`);
   }
   return [...problems, ...(await findFinalProblems(bench))];
 }
@@ -949,6 +974,7 @@ async function runVictim(home: string, addresses: string): Promise<string[]> {
 /** Everything to check. */
 const CASES: Case[] = [
   { name: "command, then the same conversation after a restart", findProblems: checkResume },
+  { name: "conversation whose thread is lost", findProblems: checkLostThread },
   { name: "stop during a command", findProblems: checkStopDuringCommand },
   {
     name: "stop with a command in the background",
