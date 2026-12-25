@@ -17,9 +17,9 @@ describe("staleNotice", () => {
     );
   });
 
-  it("says that the lists could not be read when they never were", () => {
+  it("says that a list could not be read when they never both were", () => {
     expect(staleNotice({ ...UNREAD_LISTS, isStale: true })).toBe(
-      "The agents and the conversations could not be read.",
+      "The agents or the conversations could not be read.",
     );
   });
 });

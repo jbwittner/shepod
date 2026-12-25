@@ -41,7 +41,7 @@ const READ_AT_FORMAT = new Intl.DateTimeFormat("en", {
 export function staleNotice({ isStale, readAt }: WorkspaceLists): string | undefined {
   let notice: string | undefined;
   if (isStale && readAt === undefined) {
-    notice = "The agents and the conversations could not be read.";
+    notice = "The agents or the conversations could not be read.";
   } else if (isStale) {
     notice = `These lists are out of date: last read on ${READ_AT_FORMAT.format(readAt)}.`;
   }
