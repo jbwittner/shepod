@@ -59,9 +59,11 @@ Choose what "the previous version is accepted" must mean, and whether the reader
 
 ### DEC-3 — Does a Claude turn with full access trust the settings of its working folder?
 
-`settingSources: ["project"]` (`packages/agent/src/drivers/claude-profile.ts:46`) loads `.claude/settings.json` from the folder of the session. Its hooks, its `apiKeyHelper` and its `env` (`ANTHROPIC_BASE_URL`, for example) may come from a cloned repository or from an earlier turn, and could send the token elsewhere. Codex marks the same folder `untrusted` (`packages/agent/src/drivers/codex.ts:216`). **Status: to confirm**, since it was not tried with the real Claude Code.
+`settingSources: ["project"]` (`packages/agent/src/drivers/claude-profile.ts:46`) loads `.claude/settings.json` from the folder of the session. Its hooks, its `apiKeyHelper` and its `env` (`ANTHROPIC_BASE_URL`, for example) may come from a cloned repository or from an earlier turn, and could send the token elsewhere. Codex marks the same folder `untrusted` (`packages/agent/src/drivers/codex.ts:216`). **Status: confirmed** after the review, with the real Claude Code, a made-up token and local servers. The `env` of the folder's `.claude/settings.json` sent the token and the user's words to another address, directly or through a proxy without the TLS check. `apiKeyHelper` ran its command with the token in its environment, and a `SessionStart` hook ran its command. This holds for a `.claude/` at the root of the conversation's folder. In a repository cloned into a subfolder, neither its settings, its hooks nor its skill were loaded, even after `cd` and in a second turn.
 
-Choose: keep and document the gap, or remove `env` and `apiKeyHelper` through the `settings` option. Waiting for it: AGT-1, AGT-2.
+**Decided by the owner: keep and document the gap.** Loading no setting of the folder would also lose the skills, sub-agents, commands and hooks found there, and Shepod means to limit a leak to one container, not to prevent it. The limit is written in red in the README, the security policy, and the installation and profile guides.
+
+**With the worktrees,** a repository becomes the working folder. The owner confirmed the rule of the [provider design](../specs/2026-12-22-agent-provider-design.md#the-trusted-repositories): only a repository listed in `trustedRepositories` loads its settings, skills, sub-agents and the rest.
 
 ### DEC-4 — Do the coding rules change?
 
@@ -348,16 +350,16 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ## Agent
 
-### AGT-1 — `claudeEnvironment()` removes a list, and passes the rest (waits for DEC-3)
+### AGT-1 — `claudeEnvironment()` removes a list, and passes the rest
 
 - **Severity:** medium · **Status:** confirmed (it is a denylist)
 - **Where:** `packages/agent/src/drivers/claude-environment.ts:17-39`.
 - **Problem:** anything not listed goes to Claude: `NODE_OPTIONS`, `DEBUG_CLAUDE_AGENT_SDK`, the credentials of a cloud. A new variable of Claude Code that changes the account would pass until someone adds it.
 - **Correction:** list what is passed on instead (the system's variables, the proxy and certificate ones that `AGENTS.md` names), or document why the denylist stays.
 
-### AGT-2 — The settings of the working folder (waits for DEC-3)
+### AGT-2 — The settings of the working folder
 
-See DEC-3. The correction, once decided, comes with a route added to `check:read-only`.
+**Closed without a correction:** the owner accepts the limit, which is documented (DEC-3).
 
 ### AGT-3 — `CLAUDE.md` is read through a link
 
@@ -578,7 +580,7 @@ Small, and safe to correct by module. None changes a behaviour, so the existing 
 
 ## What this review did not do
 
-- No reviewer ran the real Claude Code or the real Codex: DEC-3 and ROB-6 rest on reading only.
+- No reviewer ran the real Claude Code or the real Codex: DEC-3 and ROB-6 rested on reading only. DEC-3 was tried afterwards.
 - The phone layout was left out, at the owner's request.
 - The fidelity of the front end to the design artifact was not judged.
 - Whether the published images are public was not checked.
