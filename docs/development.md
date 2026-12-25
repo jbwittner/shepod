@@ -100,13 +100,13 @@ test/agents/registry/accept.test.ts     ← its method accept()
 
 No test calls Claude nor Codex: they replay the exchanges of `packages/agent/test/recordings/`, or use a fake Codex.
 
-Three checks run the real programs against a fake API, without any account. `pnpm check` leaves them out: run each one after a new version of its program, or a change of its files.
+Three checks run the real programs against a fake API, without any account. `pnpm check` leaves them out, and the CI runs them on every pull request: run each one yourself after a new version of its program, or a change of its files.
 
 | Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                        | Its files                                                                            |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories | `drivers/` except `claude*.ts`, `disk-lock.ts`, `question-desk.ts`, `turn-runner.ts` |
 | `check:questions`                                      | the questions of Claude Code                                                  | `claude-questions.ts`, `question-desk.ts`                                            |
-| `check:read-only`                                      | a `read-only` Claude Code agent writes no file and runs no command            | `claude-profile.ts`                                                                  |
+| `check:read-only`                                      | a `read-only` Claude Code agent writes no file and runs no command            | `claude-options.ts`, `claude-profile.ts`                                             |
 
 `check:codex renewal` runs only the cases whose name holds "renewal".
 
@@ -122,16 +122,19 @@ With a new version of Codex, change the one written in [Installation](installati
 
 The CI then runs:
 
-| Job       | On a pull request                       | On `main`                                                       |
-| --------- | --------------------------------------- | --------------------------------------------------------------- |
-| `verify`  | `pnpm check`, and a scan for secrets    | the same                                                        |
-| `publish` | builds the images and packages, no push | [publishes them](installation.md#published-images-and-packages) |
+| Job          | On a pull request                                                  | On `main`                                                                          |
+| ------------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `verify`     | `pnpm check`, a scan for secrets, and a start of the packed agent  | the same                                                                           |
+| `providers`  | the three checks with the real Claude Code and the real Codex      | the same                                                                           |
+| `deployment` | builds the images, starts them with Docker Compose, and scans them | the same                                                                           |
+| `publish`    | packs the packages, no push                                        | [publishes the images and packages](installation.md#published-images-and-packages) |
 
 ## Common tasks
 
 - **Add a library:** its version in the catalog of `pnpm-workspace.yaml`, `"<name>": "catalog:"` in the module, then `pnpm install`.
 - **Add a variable:** update `dev.env.example` and [Configuration](configuration.md) in the same commit.
 - **Change a setting of `shepod.yaml` or `profile.yaml`:** write their [JSON Schemas](../schemas/) again with `pnpm --filter @jbwittner/shepod-core schemas`, then `pnpm format`. `pnpm check` fails while they differ from the code.
+- **Change a message between the core and the agents:** raise `PROTOCOL_VERSION` if the current version is on `main` already, then write the contract again with `pnpm --filter @jbwittner/shepod-common contract`, then `pnpm format`.
 - **Empty the database:** `docker compose --file compose.dev.yaml down -v`.
 - **Build one image:** `docker build --target core -t ghcr.io/jbwittner/shepod-core:dev .`, or `--target agent`.
 

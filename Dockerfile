@@ -1,8 +1,9 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The Shepod images, built from the same commit:
 #   docker build --target core  -t ghcr.io/jbwittner/shepod-core:dev .
 #   docker build --target agent -t ghcr.io/jbwittner/shepod-agent:dev .
-ARG NODE_IMAGE=node:24-trixie-slim
+# Pinned by digest, renewed by Renovate (renovate.json).
+ARG NODE_IMAGE=node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 
 # ---------- Build: the whole workspace, then one self-contained folder per image ----------
 FROM ${NODE_IMAGE} AS build
@@ -69,4 +70,8 @@ ENV NODE_ENV=production \
 USER 1000:1000
 WORKDIR /home/node
 EXPOSE 8082
+# The process answers: /readyz would call an agent without its credential unhealthy, and some hosts
+# restart those. compose.yaml, which never does, checks /readyz instead.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:8082/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 ENTRYPOINT ["shepod-agent"]

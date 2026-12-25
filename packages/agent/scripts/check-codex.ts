@@ -87,6 +87,9 @@ const OTHER_ACCOUNT = "acct-made-up-too";
 /** Time left to what must not happen. */
 const LATE_DELAY_MS = 1_000;
 
+/** Time between two looks at a command that was killed. */
+const KILL_POLL_MS = 20;
+
 /** Between two looks at what the agent asks its owner to correct. */
 const LOOK_INTERVAL_MS = 50;
 
@@ -192,6 +195,20 @@ function isEndlessRunning(home: string): boolean {
   return listProcesses().some(({ command }) => command.endsWith(`sh ${path}`));
 }
 
+/**
+ * Whether the endless command outlives its turn. Codex answers as soon as it has killed the command,
+ * whose process may still be listed for a few milliseconds.
+ */
+async function doesEndlessStay(home: string): Promise<boolean> {
+  const deadline = Date.now() + LATE_DELAY_MS;
+  let isRunning = isEndlessRunning(home);
+  while (isRunning && Date.now() < deadline) {
+    await pause(KILL_POLL_MS);
+    isRunning = isEndlessRunning(home);
+  }
+  return isRunning;
+}
+
 /** Whether Codex itself said that a turn was interrupted. */
 function wasInterrupted(bench: CodexBench): boolean {
   return bench.notifications.some(
@@ -257,7 +274,7 @@ async function checkStopDuringCommand(home: string): Promise<string[]> {
   await waitFor("the command", () => isEndlessRunning(home));
   bench.stop(turn.turnId);
   const problems = await findEndProblems(turn, AgentEventKind.stopped);
-  if (isEndlessRunning(home)) {
+  if (await doesEndlessStay(home)) {
     problems.push("the command still runs after the stop");
   }
   if (!wasInterrupted(bench)) {
@@ -293,7 +310,7 @@ async function checkBackgroundCommand(home: string, isStopped: boolean): Promise
     isReleased.resolve(undefined);
     problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
   }
-  if (isEndlessRunning(home)) {
+  if (await doesEndlessStay(home)) {
     problems.push("the command still runs after the turn");
   }
   return [...problems, ...(await findFinalProblems(bench))];

@@ -25,13 +25,15 @@ pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept
 
 - **Prettier formats more than TypeScript:** it also formats Markdown, YAML (the compose files), JSON, HTML and Svelte, and `pnpm lint` (`prettier --check`, then `eslint`) fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
 
-The CI (`.github/workflows/ci.yml`) has two jobs:
+The CI (`.github/workflows/ci.yml`) has four jobs:
 
-- `verify` runs `pnpm check` and gitleaks;
-- `publish` runs after it. On a pull request, it is a dry run: it builds the images and packs the npm packages. On `main`, it pushes the images as `main-<UTC commit date>-<sha>` (sortable, for Renovate) and publishes the npm packages to the GitHub npm registry as `<version>-main-<sha>`.
+- `verify` runs gitleaks and `pnpm check`, then installs the packed npm packages and starts `shepod-agent` from them;
+- `providers` runs the three `check:*` scripts of the agent, with the real Claude Code and the real Codex;
+- `deployment` builds the images, starts them with `deploy/compose/compose.yaml`, and scans them: a critical vulnerability that has a fix fails it;
+- `publish` runs after the three others, and fails when one of them failed. On a pull request, it is a dry run of the npm packages. On `main`, it pushes the images as `main-<UTC commit date>-<sha>` (sortable, for Renovate) and publishes the npm packages to the GitHub npm registry as `<version>-main-<sha>`.
 - A new push cancels the `verify` in progress, on `main` too; a `publish` in progress on `main` always finishes, and the next one waits for it.
 
-There is only one long-lived branch, `main`, and every change goes through a pull request to it. Actions are pinned by SHA, with the version in a comment.
+There is only one long-lived branch, `main`, and every change goes through a pull request to it. Actions are pinned by SHA, with the version in a comment, and images by digest; `renovate.json` renews both.
 
 To run the project, see [docs/installation.md](docs/installation.md) and [docs/development.md](docs/development.md):
 
@@ -54,6 +56,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 - **`common` holds both contracts, apart:** `src/agent-protocol/` (core ↔ agent: WebSocket messages, agent HTTP API, contract version) and `src/front-api/` (core ↔ front: JSON bodies, SSE events), plus `src/log/` and `src/http-status.ts`. One entry point exports it all.
   - The front end imports `common` too, so nothing in it may import `node:` or load Nest: `JsonLogger` matches Nest's `LoggerService` by shape instead of importing it.
   - A fact both contracts need (the agent name format, the `/livez` value) is defined once and imported by the other folder. The core still translates agent events into front-end events.
+- **The core ↔ agent contract is committed** in `packages/common/contracts/`, one file per version, and a test compares it with the code. After a change, raise `PROTOCOL_VERSION` if that version is on `main` already, then run `pnpm --filter @jbwittner/shepod-common contract` and `pnpm format`. A check written in code (`refine`) does not show in it.
 - **Shared values live in `common`:** paths, the `Bearer ` prefix and `Authorization` header, close codes, HTTP status codes and enum values (`AgentState`, `ReadyStatus`…) are exported by `common` and used by every side, never retyped.
 - **Contracts are code-first zod:** a schema is the single source of truth. Each schema has bounds (`.max()`) and is a strict object, and types are inferred from it. The design plans to generate OpenAPI documents from these schemas with zod-openapi, as `openapi.yaml` files committed and checked by `pnpm check`; that is not implemented yet.
 - **Core ↔ agent connection:**
@@ -94,7 +97,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;
   - `claudeEnvironment()` chooses the variables passed on to Claude. It removes those that would change the account or send the token elsewhere, but the proxy and certificate variables are passed on (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`);
   - **tests never call the SDK:** they give the driver a fake `query` and `getSessionInfo`, and replay the exchanges of `test/recordings/`. The owner supplies the token for a new recording, which goes through a redaction function; the SDK's version in the catalog is the one that was recorded;
-  - a `read-only` profile must run no command and write no file, by any route. No unit test can prove it: after a change of the SDK's version or of `claude-profile.ts`, run `pnpm --filter @jbwittner/shepod-agent check:read-only`, which tries each route with the real Claude Code against a fake API, without a token;
+  - a `read-only` profile must run no command and write no file, by any route. No unit test can prove it: after a change of the SDK's version, of `claude-options.ts` or of `claude-profile.ts`, run `pnpm --filter @jbwittner/shepod-agent check:read-only`, which tries each route with the real Claude Code against a fake API, without a token;
   - `canUseTool` (`claude-questions.ts`) allows nothing but `AskUserQuestion`, and only once the user has replied; it refuses everything else, such as the few dangerous commands for which Claude Code asks despite `bypassPermissions`. The SDK warns that `canUseTool` will not be invoked (`CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`): this is false for a question, so ignore it;
   - after a change of the SDK's version, `claude-questions.ts` or `question-desk.ts`, run `pnpm --filter @jbwittner/shepod-agent check:questions`, which asks questions with the real Claude Code and a fake API, without a token. The model must not be called during the wait;
 - **Codex driver** (`packages/agent/src/drivers/codex*.ts`; [design](docs/specs/2026-12-22-agent-provider-design.md#codexs-process)):

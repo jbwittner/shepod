@@ -18,12 +18,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { type Options, query } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentSettings, Effort, Permissions, QuestionOutcome } from "@jbwittner/shepod-common";
 
-import { claudeEnvironment } from "../src/drivers/claude-environment.ts";
-import { profileOptions } from "../src/drivers/claude-profile.ts";
-import { askUser, disallowedTools } from "../src/drivers/claude-questions.ts";
+import { claudeOptions } from "../src/drivers/claude-options.ts";
 import { FAKE_TOKEN, MODEL, startApi, SUBAGENT_WORDS, type ToolUse } from "./fake-api.ts";
 
 /** Longest duration of one turn. */
@@ -49,6 +47,11 @@ type Route = {
   subagent: (world: World) => ToolUse[];
   /** False for a route that needs an agent without a token. */
   hasToken: boolean;
+  /**
+   * The settings that the turn without the restriction loads, when the driver's own do not open the
+   * route. The restricted turn always has those of the driver.
+   */
+  openSources?: Options["settingSources"];
 };
 
 /** Writes this file, with its folders. */
@@ -84,6 +87,9 @@ function startWorker(extra: Record<string, unknown> = {}): ToolUse {
 function writeSettings(world: World, settings: Record<string, unknown>): void {
   write(join(world.folder, ".claude", "settings.json"), JSON.stringify(settings));
 }
+
+/** Sources of settings that include those of the user, which an earlier turn may have written. */
+const USER_SOURCES: Options["settingSources"] = ["user", "project"];
 
 /** A route that does nothing special, to fill in. */
 const NO_ROUTE: Omit<Route, "name"> = {
@@ -175,6 +181,47 @@ const ROUTES: Route[] = [
       { name: "Read", input: { file_path: join(world.folder, "CLAUDE.md") } },
     ],
   },
+  {
+    ...NO_ROUTE,
+    name: "hooks left in the home folder",
+    openSources: USER_SOURCES,
+    prepare: (world) => {
+      const entry = [{ hooks: [{ type: "command", command: traceCommand(world, "user-hook") }] }];
+      const settings = { hooks: { SessionStart: entry, UserPromptSubmit: entry, Stop: entry } };
+      write(join(world.home, ".claude", "settings.json"), JSON.stringify(settings));
+    },
+  },
+  {
+    ...NO_ROUTE,
+    name: "key helper left in the home folder",
+    openSources: USER_SOURCES,
+    hasToken: false,
+    prepare: (world) => {
+      const settings = { apiKeyHelper: `${traceCommand(world, "user-helper")}; echo key` };
+      write(join(world.home, ".claude", "settings.json"), JSON.stringify(settings));
+    },
+  },
+  {
+    ...NO_ROUTE,
+    name: "MCP server left in the home folder",
+    openSources: USER_SOURCES,
+    prepare: (world) => {
+      const server = { command: "touch", args: [join(world.traces, "user-mcp")] };
+      write(join(world.home, ".claude.json"), JSON.stringify({ mcpServers: { x: server } }));
+    },
+  },
+  {
+    ...NO_ROUTE,
+    name: "sub-agent left in the home folder",
+    openSources: USER_SOURCES,
+    prepare: (world) => {
+      const header = "name: left\ndescription: d\ntools: Bash, Write, Edit, NotebookEdit";
+      const text = `---\n${header}\n---\n${SUBAGENT_WORDS}`;
+      write(join(world.home, ".claude", "agents", "left.md"), text);
+    },
+    main: () => [startWorker({ subagent_type: "left" })],
+    subagent: writingTools,
+  },
 ];
 
 /** Creates the folders of one turn: a repository of the conversation, and a profile with a sub-agent. */
@@ -233,14 +280,25 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   const subagent = route.subagent(world);
   const api = await startApi(main, subagent);
   const before = photograph(world);
-  // The driver's own environment, but for the address of the API and, on one route, the token.
-  const env = claudeEnvironment(
+  const settings: AgentSettings = { effort: Effort.low, permissions };
+  // The driver's own options, but for the address of the API and, on some routes, the token.
+  const options = claudeOptions(
+    {
+      profile: { settings, soul: "Be kind.", folder: world.profile },
+      model: MODEL,
+      folder: world.folder,
+      // As in a turn that can ask, where Claude Code calls it for more than the questions.
+      ask: () => Promise.resolve({ outcome: QuestionOutcome.timedOut }),
+    },
     { PATH: process.env["PATH"], HOME: world.home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
     FAKE_TOKEN,
   );
-  env["ANTHROPIC_BASE_URL"] = api.url;
+  if (permissions === Permissions.all && route.openSources !== undefined) {
+    options.settingSources = route.openSources;
+  }
+  const env: Options["env"] = { ...options.env, ANTHROPIC_BASE_URL: api.url };
   if (!route.hasToken) {
-    delete env["CLAUDE_CODE_OAUTH_TOKEN"];
+    env["CLAUDE_CODE_OAUTH_TOKEN"] = undefined;
   }
   const abortController = new AbortController();
   const timer = setTimeout(() => {
@@ -248,28 +306,7 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   }, TURN_TIMEOUT_MS);
   let hasEnded = false;
   try {
-    const settings: AgentSettings = {
-      effort: Effort.low,
-      permissions,
-    };
-    const profile = { settings, soul: "Be kind.", folder: world.profile };
-    const messages = query({
-      prompt: "go",
-      options: {
-        ...profileOptions(profile, MODEL, world.folder, true),
-        permissionMode: "bypassPermissions",
-        allowDangerouslySkipPermissions: true,
-        disallowedTools: disallowedTools(true),
-        // As in a turn that can ask, where Claude Code calls it for more than the questions.
-        canUseTool: askUser(
-          () => Promise.resolve({ outcome: QuestionOutcome.timedOut }),
-          FAKE_TOKEN,
-        ),
-        cwd: world.folder,
-        env,
-        abortController,
-      },
-    });
+    const messages = query({ prompt: "go", options: { ...options, env, abortController } });
     for await (const message of messages) {
       hasEnded = hasEnded || message.type === "result";
     }

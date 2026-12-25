@@ -25,7 +25,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "contract": "node --conditions=source scripts/write-contract.ts"
   },
   "dependencies": {
     "zod": "catalog:"
