@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   statSync,
   symlinkSync,
   utimesSync,
@@ -15,6 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { restoreCodexConfig } from "../../../src/drivers/codex-settings.ts";
 import { spyOnLogs, temporaryHome } from "../../helpers.ts";
+
+// The real functions, which a test may replace for one call.
+vi.mock("node:fs", { spy: true });
 
 /** The whole file that Shepod writes. */
 const WRITTEN = `# Written by Shepod at each start.
@@ -103,6 +107,21 @@ describe("restoreCodexConfig", () => {
     writeFileSync(join(folder, ".env"), "A=1\n");
     restoreCodexConfig(home);
     expect(readdirSync(folder).sort()).toEqual([".env", "config.toml"]);
+  });
+
+  it("never writes through a link that a command puts back at its temporary file", () => {
+    const { home, folder } = homeWithConfig(WRITTEN + SERVER);
+    const target = join(home, "precious");
+    writeFileSync(target, "precious");
+    vi.mocked(rmSync).mockImplementationOnce((path) => {
+      symlinkSync(target, path);
+    });
+    expect(() => {
+      restoreCodexConfig(home);
+    }).toThrow(/EEXIST/);
+    expect(readFileSync(target, "utf8")).toBe("precious");
+    restoreCodexConfig(home);
+    expect(read(folder, "config.toml")).toBe(WRITTEN);
   });
 
   it("throws when the disk refuses it", () => {

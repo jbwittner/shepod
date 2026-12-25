@@ -1,4 +1,4 @@
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -48,6 +48,7 @@ export class DiskLock {
       try {
         // Never through a link: the profile would replace it by a folder without the lock.
         const path = join(ensureShepodFolder(this.#home), LOCK_FILE);
+        refuseLink(path);
         database = new DatabaseSync(path, { timeout: NO_WAIT_MS });
         // SQLite opens a read-only file anyway, then gives this "lock" to everyone who asks.
         accessSync(path, constants.W_OK);
@@ -79,5 +80,17 @@ export class DiskLock {
   release(): void {
     this.#database?.close();
     this.#database = undefined;
+  }
+}
+
+/**
+ * Throws when something else than a file has the name of the lock, such as a link to another disk.
+ * Never opens it: closing any descriptor of the file would free the lock that SQLite holds on it.
+ */
+function refuseLink(path: string): void {
+  const stats = lstatSync(path, { throwIfNoEntry: false });
+  const isOther = stats !== undefined && !stats.isFile();
+  if (isOther) {
+    throw new Error(`${LOCK_FILE} is not a file`);
   }
 }

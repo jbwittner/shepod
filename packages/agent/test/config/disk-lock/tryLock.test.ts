@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -59,6 +59,23 @@ describe("DiskLock.tryLock", () => {
     updateProfileFolder(home, "Be kind.", []);
     expect(lockOn(home).tryLock()).toBe(false);
   });
+
+  it.each(["a file", "nothing"])(
+    "is false when the lock file is a link to %s, which it leaves alone",
+    (target) => {
+      const lines = loggedLines();
+      const home = temporaryHome();
+      const outside = join(home, "outside");
+      if (target === "a file") {
+        writeFileSync(outside, "");
+      }
+      mkdirSync(join(home, ".shepod"));
+      symlinkSync(outside, join(home, ".shepod", "agent.lock"));
+      expect(lockOn(home).tryLock()).toBe(false);
+      expect(existsSync(outside)).toBe(target === "a file");
+      expect(lines().join()).toContain("agent.lock is not a file");
+    },
+  );
 
   it("is false when the folder cannot be written", () => {
     const home = temporaryHome();
