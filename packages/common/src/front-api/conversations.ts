@@ -151,7 +151,7 @@ export const ConversationEventSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-/** Why the core refuses a message. */
+/** Why the core refuses a message, an answer or a check of the repository. */
 export const ApiErrorCode = {
   agentOffline: "agent_offline",
   agentNotReady: "agent_not_ready",
@@ -162,6 +162,8 @@ export const ApiErrorCode = {
   modelNotOffered: "model_not_offered",
   /** The question answered is no longer open. */
   questionClosed: "question_closed",
+  /** The core follows no configuration repository: there is nothing to check. */
+  noRepository: "no_repository",
 } as const;
 
 /** Body of a 409 answer. */
