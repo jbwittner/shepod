@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
@@ -44,6 +44,9 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/** What the user reads when a driver throws, whatever it throws. */
+const DRIVER_ERROR_MESSAGE = "The agent failed on an unexpected error: its logs name it.";
 
 describe("TurnRunner.start", () => {
   it("starts the driver in the conversation's folder, which exists", async () => {
@@ -132,6 +135,23 @@ describe("TurnRunner.start", () => {
     });
   });
 
+  it("gives a turn that waited the newest skills, with the rules of the configuration it names", async () => {
+    const { runner, driver, home, profiles } = createRunner();
+    const named = { ...configurationMessage({ java: "old", former: "old" }), soul: "Be careful." };
+    profiles.install(named);
+    runner.start(FIRST);
+    runner.start({ ...SECOND, configurationId: named.id });
+    await settle();
+    profiles.install({ ...configurationMessage({ java: "new" }), soul: "Be bold." });
+    driver.runs[0]?.end();
+    await settle();
+
+    const skills = join(home, ".shepod/profile/skills");
+    expect(driver.runs[1]?.turn.profile).toMatchObject({ soul: "Be careful." });
+    expect(readFileSync(join(skills, "java/SKILL.md"), "utf8")).toBe("new");
+    expect(existsSync(join(skills, "former"))).toBe(false);
+  });
+
   it("gives no profile to a turn that names none, even if one is installed", async () => {
     const { runner, driver, profiles } = createRunner();
     profiles.install(configurationMessage({ java: "skill" }));
@@ -191,14 +211,17 @@ describe("TurnRunner.start", () => {
     ]);
   });
 
-  it("fails the turn with the driver's error, which is not logged", async () => {
+  it("neither shows nor logs the words of a driver's error, which may hold a token", async () => {
     const { runner, driver, eventsOf } = createRunner();
     runner.start(turnStart({ text: "secret question" }));
     await settle();
     driver.runs[0]?.give({ kind: "text_delta", text: "secret answer" });
     driver.runs[0]?.fail(new TypeError("secret reason"));
     await settle();
-    expect(eventsOf(FIRST).at(-1)).toEqual({ kind: "failed", message: "secret reason" });
+    expect(eventsOf(FIRST).at(-1)).toEqual({
+      kind: "failed",
+      message: DRIVER_ERROR_MESSAGE,
+    });
     expect(logged()).toContain("TypeError");
     expect(logged()).toContain(FIRST.turnId);
     expect(logged()).not.toContain("secret");
@@ -222,7 +245,10 @@ describe("TurnRunner.start", () => {
       driver.runs[0]?.fail(thrown);
       await settle();
       expect(eventsOf(FIRST)).toEqual([
-        { kind: "failed", message: "The agent failed without saying why." },
+        {
+          kind: "failed",
+          message: DRIVER_ERROR_MESSAGE,
+        },
       ]);
       expect(driver.runs).toHaveLength(2);
       driver.runs[1]?.give({ kind: "completed" });
@@ -290,7 +316,7 @@ describe("TurnRunner.start", () => {
     });
     runner.start(FIRST);
     await settle();
-    expect(eventsOf(FIRST)).toEqual([{ kind: "failed", message: "no binary" }]);
+    expect(eventsOf(FIRST)).toEqual([{ kind: "failed", message: DRIVER_ERROR_MESSAGE }]);
   });
 
   it("fails the turn when the folder cannot be created", async () => {
@@ -469,7 +495,7 @@ describe("TurnRunner.start", () => {
     await settle();
     expect(eventsOf(FIRST).slice(1)).toMatchObject([
       { kind: "question_closed", outcome: "cancelled" },
-      { kind: "failed", message: "broken" },
+      { kind: "failed", message: DRIVER_ERROR_MESSAGE },
     ]);
     expect(vi.getTimerCount()).toBe(0);
   });

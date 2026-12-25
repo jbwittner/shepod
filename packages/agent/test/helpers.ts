@@ -1,11 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import { type Duplex, PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import type {
@@ -60,6 +61,7 @@ import { RunningTurn } from "../src/drivers/codex-running-turn.ts";
 import { type CodexPass, CodexSession } from "../src/drivers/codex-session.ts";
 import { CodexTurnQuestions } from "../src/drivers/codex-turn-questions.ts";
 import { EventQueue } from "../src/drivers/event-queue.ts";
+import { Shutdown, type ShutdownOptions } from "../src/lifecycle/shutdown.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import { QuestionDesk, type QuestionResult } from "../src/turns/question-desk.ts";
@@ -104,9 +106,10 @@ export async function startAgent(
   return { url, app, close: (): Promise<void> => app.close() };
 }
 
-/** How the fake core answers: a welcome, nothing, a 401 on the upgrade, or a close after the hello. */
+/** How the fake core answers: a welcome, nothing, a 401 or no answer to the upgrade, or a close after the hello. */
 export type FakeCoreAnswer =
   | { kind: "welcome" }
+  | { kind: "stuck" }
   | { kind: "silent" }
   | { kind: "unauthorized" }
   | { kind: "close"; code: number; reason: string };
@@ -118,6 +121,8 @@ export type FakeCore = {
   received: unknown[];
   /** Sends this text to every connected agent. */
   send(text: string): void;
+  /** Pings every connected agent, and resolves once each has answered: it has then seen the ping. */
+  ping(): Promise<void>;
   /** Closes every connection, as a core that restarts; the port stays open. */
   disconnect(): void;
   close(): Promise<void>;
@@ -134,9 +139,14 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
   const server = createServer();
   const wss = new WebSocketServer({ noServer: true });
   const received: unknown[] = [];
+  /** The connections left without an answer. */
+  const upgrades: Duplex[] = [];
 
   server.on("upgrade", (request, socket, head) => {
-    if (answer.kind === "unauthorized") {
+    if (answer.kind === "stuck") {
+      upgrades.push(socket);
+      socket.on("error", () => {});
+    } else if (answer.kind === "unauthorized") {
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     } else {
       wss.handleUpgrade(request, socket, head, (ws) => {
@@ -168,6 +178,16 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
     }
   }
 
+  /** Pings every connection, then waits for the answers. */
+  async function ping(): Promise<void> {
+    const answers = [...wss.clients].map(async (ws) => {
+      const pong = once(ws, "pong");
+      ws.ping();
+      await pong;
+    });
+    await Promise.all(answers);
+  }
+
   /** Closes every connection normally. */
   function disconnect(): void {
     for (const ws of wss.clients) {
@@ -181,13 +201,16 @@ export async function startFakeCore(answer: FakeCoreAnswer): Promise<FakeCore> {
       for (const ws of wss.clients) {
         ws.terminate();
       }
+      for (const socket of upgrades) {
+        socket.destroy();
+      }
       server.close(() => {
         resolve();
       });
     });
   }
 
-  return { url: `ws://127.0.0.1:${port}`, received, send, disconnect, close };
+  return { url: `ws://127.0.0.1:${port}`, received, send, ping, disconnect, close };
 }
 
 /** A valid hello of the agent "demo". */
@@ -202,7 +225,7 @@ export const DEMO_HELLO: Hello = {
 
 /** A connection of the agent "demo" to this address, with the given options replaced. */
 export function connectionTo(
-  url: string,
+  url: string | undefined,
   overrides: Partial<CoreConnectionOptions> = {},
 ): CoreConnection {
   return new CoreConnection({
@@ -944,7 +967,7 @@ export type CodexProgramOptions = {
   /** Its child has a group of its own, as a command that Codex leaves behind. */
   childLeavesGroup?: boolean;
   /** What it does in place of answering "initialize". */
-  initialize?: "refuses" | "ends";
+  initialize?: "refuses" | "ends" | "hangs";
 };
 
 /** Writes a Node program that speaks like `codex app-server`, and gives its path; it lasts one test. */
@@ -953,6 +976,7 @@ export function writeCodexProgram(options: CodexProgramOptions = {}): string {
   // Its child keeps the output open, and would outlive it alone.
   const source = `
     import { spawn } from "node:child_process";
+    import { writeFileSync } from "node:fs";
     import { createInterface } from "node:readline";
     const options = ${JSON.stringify(options)};
     const keepAlive = "setInterval(() => {}, 1000)";
@@ -978,6 +1002,8 @@ export function writeCodexProgram(options: CodexProgramOptions = {}): string {
         answer({ id, error: { code: -32600, message: "not today" } });
       } else if (method === "initialize" && options.initialize === "ends") {
         process.exit(1);
+      } else if (method === "initialize" && options.initialize === "hangs") {
+        writeFileSync("process-id", String(process.pid));
       } else {
         received.push({ method, params });
         if (method === "initialize") { answer({ id, result: {} }); }
@@ -1278,8 +1304,8 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
     }
   }
 
-  /** Starts a process in memory, and initializes it as the real one. */
-  async function startCodex(home: string): Promise<CodexProcess> {
+  /** Starts a process in memory, and initializes it as the real one; the signal closes it meanwhile. */
+  async function startCodex(home: string, signal?: AbortSignal): Promise<CodexProcess> {
     const input = new PassThrough();
     const output = new PassThrough();
     const ending = Promise.withResolvers<undefined>();
@@ -1325,6 +1351,7 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
       await ending.promise;
     }
 
+    signal?.addEventListener("abort", () => void close());
     try {
       await client.request(INITIALIZE_METHOD, {});
     } catch (error: unknown) {
@@ -1769,3 +1796,55 @@ export function codexCard(title: string): CodexQuestion {
   const text: AgentEvent[] = [{ kind: "text_delta", text: title }];
   return { kind: CODEX_QUESTION, item, questions: readQuestions(item), isWhole: true, text };
 }
+
+/** A shutdown of an agent whose parts only note that they were stopped, in order. */
+export type ShutdownBench = {
+  shutdown: Shutdown;
+  /** What was stopped so far, in order. */
+  steps: string[];
+  /** The exit codes given so far: the real process would end at the first one. */
+  exitCodes: number[];
+  /** The log lines written so far. */
+  lines(): string[];
+};
+
+/** Prepares a shutdown, a Codex included, with the given parts replaced; needs fake timers. */
+export function benchShutdown(overrides: Partial<ShutdownOptions> = {}): ShutdownBench {
+  const lines = spyOnLogs();
+  const steps: string[] = [];
+  const exitCodes: number[] = [];
+
+  /** Notes a step that ends at once. */
+  function note(step: string): Promise<void> {
+    steps.push(step);
+    return Promise.resolve();
+  }
+
+  const shutdown = new Shutdown({
+    stopChecks: () => {
+      steps.push("checks");
+    },
+    connection: {
+      stop: () => {
+        steps.push("connection");
+      },
+    },
+    runner: { stopAll: () => note("turns") },
+    driver: { close: () => note("driver") },
+    session: {
+      prepareClose: () => {
+        steps.push("start");
+      },
+      close: () => note("codex"),
+    },
+    closeApi: () => note("api"),
+    exit: (code) => {
+      exitCodes.push(code);
+    },
+    ...overrides,
+  });
+  return { shutdown, steps, exitCodes, lines };
+}
+
+/** The steps of a whole shutdown, in order. */
+export const SHUTDOWN_STEPS = ["checks", "connection", "start", "turns", "driver", "codex", "api"];

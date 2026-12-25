@@ -52,6 +52,8 @@ mkdirSync(home, { recursive: true });
 const environment: NodeJS.ProcessEnv = { ...process.env, HOME: home };
 // Codex would follow it to your own login. Empty, not deleted: dev.env cannot bring it back.
 environment["CODEX_HOME"] = "";
+// It leads to your own login too. Deleted: Claude Code could take an empty one for a folder.
+delete environment["CLAUDE_CONFIG_DIR"];
 
 console.log(`the home of the agent ${agentName} is ${home}`);
 const agent = spawn(process.execPath, AGENT_ARGUMENTS, {

@@ -172,9 +172,10 @@ export function restoreCodexConfig(home: string): void {
       setAside(folder, CONFIG_FILE);
     }
     const newFile = join(folder, NEW_CONFIG_FILE);
-    // Written apart, then renamed: Codex never reads half of it, and no link is followed.
+    // Written apart, then renamed: Codex never reads half of it. "wx" refuses whatever a command puts
+    // there meanwhile: a link would have another file written.
     rmSync(newFile, { recursive: true, force: true });
-    writeFileSync(newFile, content, { mode: CONFIG_FILE_MODE });
+    writeFileSync(newFile, content, { mode: CONFIG_FILE_MODE, flag: "wx" });
     renameSync(newFile, file);
   }
 }

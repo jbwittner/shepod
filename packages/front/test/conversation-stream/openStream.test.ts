@@ -171,6 +171,45 @@ describe("openStream", () => {
     expect(stream.statuses.at(-1)).toBe("open");
   });
 
+  it("stops for good when the same event cannot be read twice, and stays unreadable", async () => {
+    const stream = start(unreachable());
+    for (const count of [1, 2]) {
+      expect(stream.sources).toHaveLength(count);
+      stream.latest().open();
+      stream.latest().send(1, FIRST);
+      stream.latest().send(2, "{");
+      await vi.advanceTimersByTimeAsync(10 * RETRY_DELAY_MS);
+    }
+    expect(stream.sources).toHaveLength(2);
+    expect(stream.latest().readyState).toBe(2);
+    expect(stream.statuses.at(-1)).toBe("unreadable");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops too when the core went away between the two readings of the event", async () => {
+    const stream = start(unreachable());
+    stream.latest().open();
+    stream.latest().send(1, "{");
+    await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+    stream.latest().fail();
+    await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+    expect(stream.sources).toHaveLength(3);
+    stream.latest().send(1, "{");
+    await vi.advanceTimersByTimeAsync(10 * RETRY_DELAY_MS);
+    expect(stream.sources).toHaveLength(3);
+    expect(stream.statuses.at(-1)).toBe("unreadable");
+  });
+
+  it("tries once again for a later event, once the one that could not be read is", async () => {
+    const stream = start(unreachable());
+    stream.latest().send(1, "{");
+    await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+    stream.latest().send(1, FIRST);
+    stream.latest().send(2, "{");
+    await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+    expect(stream.sources).toHaveLength(3);
+  });
+
   it("closes its source, and gives nothing more, once the page left", () => {
     const stream = start(unreachable());
     stream.latest().open();

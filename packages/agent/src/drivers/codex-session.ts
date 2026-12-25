@@ -82,7 +82,7 @@ const Phase = {
   running: "running",
   /** Codex is being closed, to be started with the new login. */
   stopping: "stopping",
-  /** close() was called; nothing starts any more. */
+  /** prepareClose() or close() was called; nothing starts any more. */
   closing: "closing",
 } as const;
 
@@ -124,7 +124,8 @@ type RunningCodex = {
   renewal: Promise<void> | undefined;
   /** The models are to be read; cleared once they were. */
   areModelsWanted: boolean;
-  isListingModels: boolean;
+  /** The reading of the models in progress, which never rejects. */
+  listing: Promise<void> | undefined;
   /** One entry for each turn that has not left. */
   turns: Set<symbol>;
 };
@@ -159,6 +160,8 @@ export class CodexSession {
   #codex: RunningCodex | undefined;
   /** The start or the stop of Codex in progress, which never rejects. */
   #transition: Promise<void> = Promise.resolve();
+  /** Aborted to give up the start in progress; undefined before the first one. */
+  #start: AbortController | undefined;
   /** What close() returns. */
   #closed: Promise<void> | undefined;
   readonly #waiters = new Set<Waiter>();
@@ -234,6 +237,18 @@ export class CodexSession {
       models = this.#models?.list;
     }
     return models;
+  }
+
+  /**
+   * The same models, read first when they are not known: waits for the reading in progress, or asks
+   * once more after a failure. Undefined when that fails too; never rejects.
+   */
+  async readModels(): Promise<AgentModel[] | undefined> {
+    const codex = this.#codex;
+    if (this.models() === undefined && codex !== undefined) {
+      await this.#listModels(codex);
+    }
+    return this.models();
   }
 
   /** The tokens in use and the former ones, for the redaction; the same list while none is new. */
@@ -314,12 +329,29 @@ export class CodexSession {
   }
 
   /**
-   * Refuses the turns that wait, then waits for a start or a renewal in progress, closes Codex and
-   * frees the lock. Nothing starts afterwards; never rejects.
+   * The first step of a shutdown, before the end of the turns: refuses those that wait and starts
+   * nothing any more. A start in progress is given up, unless Codex may be renewing its login.
+   */
+  prepareClose(): void {
+    if (this.#phase !== Phase.closing) {
+      const isStartUseless = this.#phase === Phase.starting && !this.#mayRenewAtStart();
+      this.#phase = Phase.closing;
+      clearTimeout(this.#retryTimer);
+      clearInterval(this.#lookTimer);
+      if (isStartUseless) {
+        this.#start?.abort();
+      }
+      this.#update();
+    }
+  }
+
+  /**
+   * Prepares the close if it is not, waits for a start that may renew the login, or for a renewal,
+   * then closes Codex and frees the lock. Nothing starts afterwards; never rejects.
    */
   close(): Promise<void> {
     if (this.#closed === undefined) {
-      this.#phase = Phase.closing;
+      this.prepareClose();
       this.#closed = this.#shutDown();
     }
     return this.#closed;
@@ -327,9 +359,6 @@ export class CodexSession {
 
   /** Ends everything, in an order that never cuts a renewal nor frees the disk of a running Codex. */
   async #shutDown(): Promise<void> {
-    clearTimeout(this.#retryTimer);
-    clearInterval(this.#lookTimer);
-    this.#update();
     await this.#transition;
     await this.settled();
     await this.#codex?.process.close();
@@ -483,7 +512,9 @@ export class CodexSession {
       this.#login.changeCount = 0;
       const held = this.#login.login;
       const mayHaveRenewed = this.#login.timeLeft() < CODEX_RENEWS_MS;
-      const process = await this.#startCodex(this.#home);
+      const start = new AbortController();
+      this.#start = start;
+      const process = await this.#startCodex(this.#home, start.signal);
       const codex: RunningCodex = {
         process,
         held,
@@ -493,7 +524,7 @@ export class CodexSession {
         isChecking: false,
         renewal: undefined,
         areModelsWanted: false,
-        isListingModels: false,
+        listing: undefined,
         turns: new Set(),
       };
       this.#codex = codex;
@@ -505,7 +536,9 @@ export class CodexSession {
         this.#phase = Phase.running;
       }
     } catch (error: unknown) {
-      this.#onStartFailure(error);
+      if (this.#phase === Phase.starting) {
+        this.#onStartFailure(error);
+      }
     }
     this.#update();
   }
@@ -540,14 +573,12 @@ export class CodexSession {
     }
   }
 
-  /** Starts Codex after this delay, unless the session is closed. */
+  /** Starts Codex after this delay. */
   #pause(delayMs: number): void {
-    if (this.#phase !== Phase.closing) {
-      this.#phase = Phase.pausing;
-      this.#retryTimer = setTimeout(() => {
-        this.#launch();
-      }, delayMs);
-    }
+    this.#phase = Phase.pausing;
+    this.#retryTimer = setTimeout(() => {
+      this.#launch();
+    }, delayMs);
   }
 
   /** Closes this Codex, which no turn uses, then starts another one. */
@@ -582,6 +613,17 @@ export class CodexSession {
   /** Tells whether Codex uses exactly the login of the disk. */
   #holdsLogin(codex: RunningCodex): boolean {
     return isSameLogin(this.#login.login, codex.held);
+  }
+
+  /**
+   * Tells whether Codex may renew its login at a start in progress: when the token ends soon, with a
+   * margin since the start, or does not say when. The login of the disk is read now: it may be new.
+   */
+  #mayRenewAtStart(): boolean {
+    this.#login.read();
+    const { login, hasFile } = this.#login;
+    const isExpiryKnown = login?.expiresAt !== undefined;
+    return hasFile && (!isExpiryKnown || this.#login.timeLeft() < RENEW_ANYWAY_MS);
   }
 
   /** Tells whether the login of the disk names no workspace: it may be Codex's own or a new one. */
@@ -729,29 +771,34 @@ export class CodexSession {
     }
   }
 
-  /** Reads the models of the account; a failure keeps the last list. Never rejects. */
+  /** Reads the models of the account, or waits for the reading in progress. Never rejects. */
   async #listModels(codex: RunningCodex): Promise<void> {
     this.#login.read();
-    const canAsk = this.#codex === codex && this.#holdsLogin(codex) && !codex.isListingModels;
+    const canAsk = this.#codex === codex && this.#holdsLogin(codex) && codex.listing === undefined;
     if (canAsk) {
-      codex.isListingModels = true;
-      try {
-        const list = await listModels(codex.process.client);
-        if (this.#codex === codex) {
-          this.#models = { list, login: codex.held };
-          codex.areModelsWanted = false;
-          this.#states.recover("models", "the models of codex were read");
-        }
-      } catch (error: unknown) {
-        if (this.#codex === codex) {
-          const reason = describeError(error).name;
-          this.#states.report("models", "warn", "the models of codex could not be read", {
-            reason,
-          });
-        }
-      }
-      codex.isListingModels = false;
+      codex.listing = this.#finishListing(codex);
     }
+    await codex.listing;
+  }
+
+  /** Waits for the models, and keeps them; a failure keeps the last list. Never rejects. */
+  async #finishListing(codex: RunningCodex): Promise<void> {
+    try {
+      const list = await listModels(codex.process.client);
+      if (this.#codex === codex) {
+        this.#models = { list, login: codex.held };
+        codex.areModelsWanted = false;
+        this.#states.recover("models", "the models of codex were read");
+      }
+    } catch (error: unknown) {
+      if (this.#codex === codex) {
+        const reason = describeError(error).name;
+        this.#states.report("models", "warn", "the models of codex could not be read", {
+          reason,
+        });
+      }
+    }
+    codex.listing = undefined;
   }
 
   /** Tells whether a renewal may be asked: none is in progress, and Codex holds the login of the disk. */

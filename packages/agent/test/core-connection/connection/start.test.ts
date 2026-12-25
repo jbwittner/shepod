@@ -1,4 +1,4 @@
-import { CloseCode, type TurnStop } from "@jbwittner/shepod-common";
+import { CloseCode, HEARTBEAT_INTERVAL_MS, type TurnStop } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -30,8 +30,38 @@ afterEach(async () => {
   await core?.close();
   core = undefined;
   connection = undefined;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/** Fakes the timers of the connection, once it is welcomed: the sockets stay real. */
+async function connectWithFakeTimers(url: string): Promise<CoreConnection> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const welcomed = connectionTo(url);
+  connection = welcomed;
+  welcomed.start();
+  await vi.waitFor(() => {
+    expect(welcomed.state.state).toBe("connected");
+  });
+  return welcomed;
+}
+
+/** Has the core close a welcomed connection after this time, then gives the delay before the next one. */
+async function delayAfter(durationMs: number, welcomed: CoreConnection): Promise<number> {
+  await vi.waitFor(() => {
+    expect(welcomed.state.state).toBe("connected");
+  });
+  await vi.advanceTimersByTimeAsync(durationMs);
+  core?.disconnect();
+  await vi.waitFor(() => {
+    expect(welcomed.state.state).toBe("disconnected");
+  });
+  const closedAt = Date.parse(welcomed.state.since);
+  while (welcomed.state.state === "disconnected") {
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  return Date.parse(welcomed.state.since) - closedAt;
+}
 
 describe("CoreConnection.start", () => {
   it("is connected once the core welcomes the hello", async () => {
@@ -73,6 +103,15 @@ describe("CoreConnection.start", () => {
     expect(connection.state).toMatchObject({
       state: "disconnected",
       lastError: "SHEPOD_CORE_TOKEN is missing",
+    });
+  });
+
+  it("reports a wrong address without trying to connect, and without throwing", () => {
+    connection = connectionTo(undefined);
+    connection.start();
+    expect(connection.state).toMatchObject({
+      state: "disconnected",
+      lastError: "SHEPOD_CORE_URL is wrong",
     });
   });
 
@@ -247,5 +286,105 @@ describe("CoreConnection.start", () => {
 
     expect(onMessage).not.toHaveBeenCalled();
     expect(connection.state.lastError).toContain("the core did not send");
+  });
+
+  it("closes the connection of a core that pings no more, then connects again", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    const welcomed = await connectWithFakeTimers(core.url);
+    // The poll of the welcome above moved the time a little: one second is left aside.
+    await vi.advanceTimersByTimeAsync(2.5 * HEARTBEAT_INTERVAL_MS - 1_000);
+    expect(welcomed.state.state).toBe("connected");
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => {
+      expect(welcomed.state).toMatchObject({
+        state: "disconnected",
+        lastError: "the core no longer answers",
+      });
+    });
+    await vi.waitFor(() => {
+      expect(welcomed.state.state).toBe("connected");
+    });
+    expect(core.received).toHaveLength(2);
+  });
+
+  it("stays connected as long as the core pings, even if one ping is late", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const welcomed = await connectWithFakeTimers(core.url);
+    for (let count = 0; count < 4; count += 1) {
+      await vi.advanceTimersByTimeAsync(2 * HEARTBEAT_INTERVAL_MS);
+      await core.ping();
+    }
+    expect(welcomed.state.state).toBe("connected");
+    expect(core.received).toHaveLength(1);
+  });
+
+  it("gives up a handshake that never ends", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "stuck" });
+    connection = connectionTo(core.url, { handshakeTimeoutMs: 50 });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state).toMatchObject({
+        state: "disconnected",
+        lastError: "core unreachable: Opening handshake has timed out",
+      });
+    });
+  });
+
+  it("closes the connection even when the reason is longer than a WebSocket accepts", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    const profiles = new ProfileStore(temporaryHome(), subagentFiles, "claude-code");
+    vi.spyOn(profiles, "install").mockImplementation(() => {
+      throw new Error("é".repeat(200));
+    });
+    const welcomed = connectionTo(core.url, { profiles });
+    connection = welcomed;
+    welcomed.start();
+    await vi.waitFor(() => {
+      expect(welcomed.state.state).toBe("connected");
+    });
+    core.send(JSON.stringify(configurationMessage({ java: "Java" })));
+    await vi.waitFor(() => {
+      expect(welcomed.state.lastError).toContain("(code 4422: Error: éé");
+    });
+  });
+
+  it("doubles the delay after each attempt in vain, up to 30 seconds", async () => {
+    vi.useFakeTimers();
+    const attempts: number[] = [];
+    connection = connectionTo("ws://127.0.0.1:9", {
+      readToken: () => {
+        attempts.push(Date.now());
+        return undefined;
+      },
+    });
+    connection.start();
+    await vi.advanceTimersByTimeAsync(100_000);
+    const delays = attempts.slice(1).map((time, index) => time - (attempts[index] ?? 0));
+    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+  });
+
+  it("goes on doubling the delay when the core welcomes the agent, then closes at once", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+    connection = connectionTo(core.url);
+    connection.start();
+    expect(await delayAfter(0, connection)).toBe(1_000);
+    expect(await delayAfter(0, connection)).toBe(2_000);
+    expect(await delayAfter(0, connection)).toBe(4_000);
+  });
+
+  it("starts again from one second once a connection has lasted", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+    connection = connectionTo(core.url);
+    connection.start();
+    expect(await delayAfter(0, connection)).toBe(1_000);
+    expect(await delayAfter(0, connection)).toBe(2_000);
+    expect(await delayAfter(30_000, connection)).toBe(1_000);
   });
 });

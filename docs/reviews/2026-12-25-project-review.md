@@ -164,6 +164,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### ROB-1 — The agent never notices that the core is dead
 
+**Done:** #39
+
 - **Severity:** major · **Status:** confirmed
 - **Where:** `packages/agent/src/core-connection/connection.ts:173-221`: no `ping` listener, no timer, no `handshakeTimeout`. Only the core pings (`packages/core/src/agents/agent-socket.ts:95-104`).
 - **Problem:** after a power loss of the core's host or a network partition, no close reaches the agent. It stays `connected` in `/status` and never connects again until someone restarts it; a turn in progress keeps using the quota.
@@ -201,6 +203,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### ROB-5 — A crash of the agent does not close Codex
 
+**Done:** #39
+
 - **Severity:** medium · **Status:** confirmed (no handler); the triggers are latent
 - **Where:** `packages/agent/src/main.ts` has no `uncaughtException` nor `unhandledRejection` handler. Two latent triggers: `ws.close(code, String(error))` at `packages/agent/src/core-connection/connection.ts:255` throws a `RangeError` above 123 bytes; `hello()` is parsed inside the `open` handler (line 180).
 - **Problem:** a throw in a listener ends the process without `CodexSession.close()`: this is the loss of the login that the renewal logic exists to prevent.
@@ -208,6 +212,8 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 - **Done when:** a test of the extracted shutdown function sees Codex closed after a thrown error; a test sees a long close reason shortened.
 
 ### ROB-6 — The shutdown budget of 75 seconds forgets a start in progress
+
+**Done:** #39 (the budget is now 94 seconds, and 110 in the Compose file)
 
 - **Severity:** medium · **Status:** to confirm
 - **Where:** `packages/agent/src/main.ts:55`; `packages/agent/src/drivers/codex-session.ts:329-339` (`#shutDown` awaits `#transition` first, up to 30 seconds for `initialize`).
@@ -217,12 +223,16 @@ Proposal: put `capabilities`, `models()`, `missing()` and a shutdown budget on t
 
 ### ROB-7 — The agent's delay between attempts goes back to one second at each welcome
 
+**Done:** #39
+
 - **Severity:** minor · **Status:** confirmed
 - **Where:** `packages/agent/src/core-connection/connection.ts:240`.
 - **Problem:** a welcome followed by a close, or a constant refusal, makes the agent connect again about every second, for ever. The doubling, the bound of 30 seconds and the reset have no test.
 - **Correction:** reset the delay only once the connection has lasted some time; test the three behaviours with fake timers.
 
 ### ROB-8 — A wrong `SHEPOD_CORE_URL` stops the agent
+
+**Done:** #39
 
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/agent/src/core-connection/connection.ts:173` (`new WebSocket` throws during the start); `readConfig` does not check the address.
@@ -351,11 +361,15 @@ See DEC-3. The correction, once decided, comes with a route added to `check:read
 
 ### AGT-3 — `CLAUDE.md` is read through a link
 
+**Done:** #39
+
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/agent/src/drivers/claude-profile.ts:82-90`; the Codex twin checks that the file stays in the folder (`packages/agent/src/drivers/codex.ts:278-291`).
 - **Correction:** one `readInstructions` for both drivers, with the check.
 
 ### AGT-4 — `install()` trusts a digest without computing it
+
+**Done:** #39
 
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/agent/src/profile/profile-store.ts:85-91`.
@@ -364,17 +378,23 @@ See DEC-3. The correction, once decided, comes with a route added to `check:read
 
 ### AGT-5 — The temporary file of Codex's settings may be written through a link
 
+**Done:** #39
+
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/agent/src/drivers/codex-settings.ts:176-178`: written after an `rm`, without the `wx` flag. Also `packages/agent/src/config/disk-lock.ts:50-51`: `~/.shepod` is safe from links, but `agent.lock` itself is opened through one.
 - **Correction:** open both with a flag that refuses an existing file or a link; then run `check:codex`.
 
 ### AGT-6 — A thrown error of a driver is not redacted
 
+**Done:** #39
+
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/agent/src/turns/turn-runner.ts:216-217`. The redactor covers the events of both drivers, but not encoded forms nor pieces under 16 characters.
 - **Correction:** pass the message of a thrown error through the redactor of the turn, or send a fixed message.
 
 ### AGT-7 — Other checks that are skipped
+
+**Done:** #39
 
 - **Severity:** minor · **Status:** reported
 - The effort of a profile is not checked when Codex's list of models is unknown (`packages/agent/src/drivers/codex.ts:266-275`), while a setting that Codex cannot apply must be refused.
@@ -384,6 +404,8 @@ See DEC-3. The correction, once decided, comes with a route added to `check:read
 
 ### AGT-8 — A comment that the code contradicts
 
+**Done:** #39
+
 - **Severity:** minor · **Status:** reported
 - **Where:** `packages/agent/src/turns/turn-runner.ts:98` says that the rules are a snapshot, but `prepare()` installs the newest files (line 201): a waiting turn mixes two configurations.
 - **Correction:** decide which is right, then correct the code or the comment, with a test.
@@ -391,6 +413,8 @@ See DEC-3. The correction, once decided, comes with a route added to `check:read
 ## Front end
 
 ### FRT-1 — An event that cannot be read opens the stream again every three seconds, for ever
+
+**Done:** #39
 
 - **Severity:** major · **Status:** confirmed
 - **Where:** `packages/front/src/lib/conversation-stream.ts:91-96,119-121`.
@@ -400,12 +424,16 @@ See DEC-3. The correction, once decided, comes with a route added to `check:read
 
 ### FRT-2 — The lists go stale in silence (waits for DEC-2 for its cause)
 
+**Done:** #39 (the symptom; its cause waits for DEC-2)
+
 - **Severity:** medium · **Status:** reported
 - **Where:** `packages/front/src/lib/workspace-reader.ts:57-71`, `packages/front/src/lib/agents.ts:11-14`.
 - **Problem:** when the list of agents or of conversations cannot be parsed, or the core answers 500, the old lists stay, with nothing shown, and the header still says that the core is ready.
 - **Correction:** keep the time of the last good read, and show that the lists are out of date.
 
 ### FRT-3 — The logic of the conversation lives in a component, without a test
+
+**Done:** #39
 
 - **Severity:** medium · **Status:** reported
 - **Where:** `packages/front/src/lib/components/ConversationPanel.svelte:93-143,162-210` (369 lines: stream, frames, `send`, `answer`, `stop`); also `QuestionCard.svelte:49-66`, `routes/(app)/+page.svelte:36-41,65-81`, `Sidebar.svelte:32-49`, and the polling of `routes/(app)/+layout.svelte:70-93`.
@@ -475,6 +503,8 @@ See DEC-2 and CI-7.
 - **Correction:** wait for an event instead of a duration.
 
 ### TST-3 — Paths without a test
+
+**Done:** #39 (the shutdown sequence only)
 
 - **Severity:** minor · **Status:** reported
 - Core: `/livez` and `/readyz` with `SHEPOD_STATIC_DIR` set, which is the layout in production; `/readyz` with a database that hangs; `prepareApp`, `TerminusDatabaseHealth.isReady`, `DatabaseModule.register`.

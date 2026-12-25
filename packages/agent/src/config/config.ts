@@ -18,6 +18,8 @@ export const AgentEnv = {
   model: AgentProviderEnv.model,
   /** Read by Codex itself, which keeps its login in this folder. */
   codexHome: "CODEX_HOME",
+  /** Read by Claude Code itself, which keeps its sessions and its login in this folder. */
+  claudeConfigDir: "CLAUDE_CONFIG_DIR",
 } as const;
 
 /** The providers whose driver this agent has: the only ones that SHEPOD_PROVIDER may name. */
@@ -28,6 +30,9 @@ export const AVAILABLE_PROVIDERS: AgentProviderValue[] = [
 
 /** Address of the core's WebSocket when SHEPOD_CORE_URL is not set: a core on the same machine. */
 export const DEFAULT_CORE_URL = "ws://localhost:8081";
+
+/** What the address of a WebSocket may start with: those that the ws library takes for one. */
+const WEBSOCKET_PROTOCOLS = ["ws:", "wss:", "http:", "https:"];
 
 /** Port of the agent's HTTP API when SHEPOD_HTTP_PORT is not set. */
 export const DEFAULT_HTTP_PORT = 8082;
@@ -60,8 +65,8 @@ export type QuestionTimeout = number | typeof NO_TIME_LIMIT;
 export type AgentConfig = {
   /** The agent's name, the same as in the core's SHEPOD_CORE_TOKENS. */
   agent: string;
-  /** Address of the core's WebSocket (port 8081). */
-  coreUrl: string;
+  /** Address of the core's WebSocket (port 8081); undefined when the variable is wrong. */
+  coreUrl: string | undefined;
   /** Port of the agent's HTTP API: /livez, /readyz, /status. */
   httpPort: number;
   /** How long a question waits for the user; undefined when the variable is wrong. */
@@ -72,6 +77,8 @@ export type AgentConfig = {
   model: string | undefined;
   /** The folder that CODEX_HOME gives to Codex; undefined when it is ~/.codex, its default one. */
   codexHome: string | undefined;
+  /** The folder that CLAUDE_CONFIG_DIR gives to Claude Code; undefined when it is ~/.claude. */
+  claudeConfigDir: string | undefined;
 };
 
 /** Reads the agent's configuration from the environment; throws on an invalid name or port. */
@@ -84,14 +91,30 @@ export function readConfig(env: NodeJS.ProcessEnv): AgentConfig {
   const provider = readProvider(env);
   const config: AgentConfig = {
     agent: agent.data,
-    coreUrl: readText(env, AgentEnv.coreUrl) ?? DEFAULT_CORE_URL,
+    coreUrl: readCoreUrl(env),
     httpPort: readPort(env, AgentEnv.httpPort, DEFAULT_HTTP_PORT),
     questionTimeout: readQuestionTimeout(env),
     provider,
     model: readModel(env, provider),
     codexHome: readText(env, AgentEnv.codexHome),
+    claudeConfigDir: readText(env, AgentEnv.claudeConfigDir),
   };
   return config;
+}
+
+/** The address of the core, on this machine when not set; undefined when no WebSocket can be opened with it. */
+export function readCoreUrl(env: NodeJS.ProcessEnv): string | undefined {
+  let coreUrl: string | undefined;
+  const text = readText(env, AgentEnv.coreUrl) ?? DEFAULT_CORE_URL;
+  const url = URL.parse(text);
+  if (url !== null) {
+    // The library refuses a fragment.
+    const isWebSocket = WEBSOCKET_PROTOCOLS.includes(url.protocol) && url.hash === "";
+    if (isWebSocket) {
+      coreUrl = text;
+    }
+  }
+  return coreUrl;
 }
 
 /** How long a question waits for the user, 300 seconds when not set; undefined for a wrong value. */

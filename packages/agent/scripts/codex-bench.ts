@@ -229,6 +229,7 @@ export class CodexBench {
   /** Ends the agent as its shutdown does, then gives the processes that it left. */
   async shutDown(): Promise<RunningProcess[]> {
     const started = listDescendants(process.pid);
+    this.#session.prepareClose();
     await this.#runner.stopAll();
     await this.#driver.close();
     await this.#session.close();
@@ -277,8 +278,8 @@ export class CodexBench {
 
   /** The same start of Codex, whose notifications and answers are looked at. */
   #watch(startCodex: StartCodex): StartCodex {
-    return async (home): Promise<CodexProcess> => {
-      const codex = await startCodex(home);
+    return async (home, signal): Promise<CodexProcess> => {
+      const codex = await startCodex(home, signal);
       this.starts += 1;
       const { client } = codex;
       client.onNotification((method, params) => {

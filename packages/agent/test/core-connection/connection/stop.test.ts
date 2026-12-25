@@ -4,6 +4,7 @@ import type { CoreConnectionOptions } from "../../../src/core-connection/connect
 import {
   connectionTo,
   type FakeCore,
+  spyOnLogs,
   startFakeCore,
   turnStart,
   WELCOME_TEXT,
@@ -14,6 +15,7 @@ let core: FakeCore | undefined;
 afterEach(async () => {
   await core?.close();
   core = undefined;
+  vi.restoreAllMocks();
 });
 
 describe("CoreConnection.stop", () => {
@@ -84,5 +86,19 @@ describe("CoreConnection.stop", () => {
       expect(connection.state.state).toBe("disconnected");
     });
     expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("reports no error either when the connection was still opening", async () => {
+    const lines = spyOnLogs();
+    core = await startFakeCore({ kind: "stuck" });
+    const connection = connectionTo(core.url);
+    connection.start();
+    expect(connection.state.state).toBe("connecting");
+    connection.stop();
+    await vi.waitFor(() => {
+      expect(connection.state.state).toBe("disconnected");
+    });
+    expect(connection.state.lastError).toBeUndefined();
+    expect(lines()).toEqual([]);
   });
 });

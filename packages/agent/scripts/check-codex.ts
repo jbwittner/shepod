@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -114,8 +115,17 @@ const INSTRUCTIONS = "INSTRUCTIONS-OF-THE-REPOSITORY";
 /** A command that runs until it is killed; its name holds the home, by which it is found. */
 const ENDLESS_COMMAND = "endless.sh";
 
+/** Where Codex keeps its threads, in its folder. */
+const THREADS_FOLDER = "sessions";
+
 /** How long the model waits for a command that it leaves in the background. */
 const BACKGROUND_WAIT_MS = 250;
+
+/**
+ * How long the login server takes to renew a login, when the agent is stopped meanwhile: more than the
+ * 10 s after which a closed Codex is killed, and less than the 20 s after which it asks again.
+ */
+const HELD_RENEWAL_MS = 13_000;
 
 /** One thing to check, in a home of its own; gives what is wrong, nothing when all is well. */
 type Case = { name: string; findProblems: (home: string) => Promise<string[]> };
@@ -232,6 +242,27 @@ async function checkResume(home: string): Promise<string[]> {
     if (countWords(input, words) !== 1) {
       problems.push(`the model read "${words}" ${countWords(input, words)} times`);
     }
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/**
+ * A conversation whose thread Codex no longer has. The driver knows it by the words of the refusal
+ * alone, which another version may change: the conversation would then fail for ever.
+ */
+async function checkLostThread(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home);
+  const first = bench.send("first message");
+  const problems = await findEndProblems(first, AgentEventKind.completed);
+  await bench.restart();
+  renameSync(join(home, ".codex", THREADS_FOLDER), join(home, "former-threads"));
+  const second = bench.send("second message", first);
+  await second.ended;
+  const kinds = second.events.map(({ kind }) => kind);
+  const isStartedAgain =
+    kinds.includes(AgentEventKind.contextLost) && kinds.at(-1) === AgentEventKind.completed;
+  if (!isStartedAgain) {
+    problems.push(`the conversation did not start again: ${kinds.join(", ")}`);
   }
   return [...problems, ...(await findFinalProblems(bench))];
 }
@@ -754,6 +785,38 @@ async function checkExpiredLogin(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
+/** An agent stopped while Codex renews an expired login at its start: the new login is on the disk. */
+async function checkStopDuringExpiredStart(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home, {
+    lifetimeS: -MINUTE_S,
+    beforeRenewal: () => pause(HELD_RENEWAL_MS),
+  });
+  await waitFor("the renewal", () => bench.api.renewals.length > 0);
+  const problems: string[] = [];
+  if (bench.starts > 0) {
+    // The session relies on it: it waits for the start, which then says that the renewal ended.
+    problems.push("codex was initialized before the end of the renewal");
+  }
+  problems.push(...(await findFinalProblems(bench)));
+  if (readLoginNumber(home, bench.api) !== 2) {
+    problems.push("the renewed login is not on the disk");
+  }
+  return problems;
+}
+
+/** An agent stopped while Codex starts with a login that lives long: the start is given up. */
+async function checkStopDuringStart(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home);
+  const problems = await findFinalProblems(bench);
+  if (bench.starts > 0) {
+    problems.push("the start was not given up");
+  }
+  if (readLoginNumber(home, bench.api) !== 1 || bench.api.renewals.length > 0) {
+    problems.push("the login changed");
+  }
+  return problems;
+}
+
 /**
  * A login that expired while the agent was off, and a login server that is down: nobody is asked to log
  * in again, and the first message after its return is answered.
@@ -928,6 +991,7 @@ async function runVictim(home: string, addresses: string): Promise<string[]> {
 /** Everything to check. */
 const CASES: Case[] = [
   { name: "command, then the same conversation after a restart", findProblems: checkResume },
+  { name: "conversation whose thread is lost", findProblems: checkLostThread },
   { name: "stop during a command", findProblems: checkStopDuringCommand },
   {
     name: "stop with a command in the background",
@@ -959,6 +1023,8 @@ const CASES: Case[] = [
   { name: "renewal in progress at the next request", findProblems: checkRenewalDuringRequest },
   { name: "first login, logout and new login while codex runs", findProblems: checkLogins },
   { name: "login already expired at the start", findProblems: checkExpiredLogin },
+  { name: "agent stopped during a start that renews", findProblems: checkStopDuringExpiredStart },
+  { name: "agent stopped during a start", findProblems: checkStopDuringStart },
   { name: "login server down at the start, login expired", findProblems: checkLoginServerDown },
   {
     name: "other account during a turn, before a renewal",

@@ -7,8 +7,14 @@
   import Sidebar from "#lib/components/Sidebar.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
+  import { VisiblePoller } from "#lib/visible-poller.ts";
   import { setWorkspace } from "#lib/workspace.ts";
-  import { UNREAD_LISTS, type WorkspaceLists, WorkspaceReader } from "#lib/workspace-reader.ts";
+  import {
+    staleNotice,
+    UNREAD_LISTS,
+    type WorkspaceLists,
+    WorkspaceReader,
+  } from "#lib/workspace-reader.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -16,9 +22,6 @@
   import type { LayoutProps } from "./$types";
 
   let { children, data }: LayoutProps = $props();
-
-  /** Delay between two reads of the lists while the page is visible: they have no stream yet. */
-  const REFRESH_INTERVAL_MS = 10_000;
 
   /** The sidebar stays beside the page from this width, and opens from a button below it. */
   const isWide = new MediaQuery("min-width: 768px");
@@ -66,12 +69,7 @@
     leave,
   });
 
-  /** Reads the lists again unless nobody sees the page. */
-  function refreshIfVisible(): void {
-    if (document.visibilityState === "visible") {
-      void reader.refresh();
-    }
-  }
+  const poller = new VisiblePoller(document, () => reader.refresh());
 
   /** Says that the sidebar is closed when a wider window takes its dialog away, without a close event. */
   function followMenu(): () => void {
@@ -80,12 +78,7 @@
     };
   }
 
-  onMount(() => {
-    const timer = setInterval(refreshIfVisible, REFRESH_INTERVAL_MS);
-    return () => {
-      clearInterval(timer);
-    };
-  });
+  onMount(() => poller.start());
 
   afterNavigate(() => {
     menu?.close();
@@ -93,7 +86,11 @@
   });
 </script>
 
-<svelte:window onfocus={refreshIfVisible} />
+<svelte:window
+  onfocus={() => {
+    poller.refresh();
+  }}
+/>
 
 {#snippet account()}
   <a
@@ -148,7 +145,11 @@
   <div class="flex min-h-0 flex-1">
     {#if isWide.current}
       <aside class="flex w-[280px] shrink-0 flex-col border-r border-line">
-        <Sidebar agents={lists.agents} conversations={lists.conversations} />
+        <Sidebar
+          agents={lists.agents}
+          conversations={lists.conversations}
+          notice={staleNotice(lists)}
+        />
       </aside>
     {:else}
       <!-- A modal dialog: the browser closes it with Escape, and gives the focus back to its button. -->
@@ -167,7 +168,11 @@
         class="m-0 h-dvh max-h-none w-[min(320px,85vw)] max-w-none border-0 border-r border-line bg-canvas p-0 text-ink backdrop:bg-black/50"
       >
         <div class="flex h-full flex-col">
-          <Sidebar agents={lists.agents} conversations={lists.conversations} />
+          <Sidebar
+            agents={lists.agents}
+            conversations={lists.conversations}
+            notice={staleNotice(lists)}
+          />
           <div class="flex flex-col gap-3 border-t border-line p-4">
             {@render account()}
             <button

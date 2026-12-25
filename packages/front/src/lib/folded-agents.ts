@@ -1,3 +1,5 @@
+import type { AgentGroup } from "./conversations.ts";
+
 /** Key of the names of the folded agents in the browser's storage. */
 const FOLDED_AGENTS_STORAGE_KEY = "shepod.folded-agents";
 
@@ -36,6 +38,21 @@ export function toggleFoldedAgent(folded: string[], name: string): string[] {
     names = folded.filter((one) => one !== name);
   } else {
     names = [...folded, name];
+  }
+  return names;
+}
+
+/** Whether every history is hidden: the agents without a conversation have none, and do not count. */
+export function isEveryHistoryFolded(groups: AgentGroup[], folded: string[]): boolean {
+  const withHistory = groups.filter((group) => group.conversations.length > 0);
+  return withHistory.every((group) => folded.includes(group.name));
+}
+
+/** The folded agents once every history is hidden, or shown again if they all were hidden. */
+export function toggleEveryHistory(groups: AgentGroup[], folded: string[]): string[] {
+  let names: string[] = [];
+  if (!isEveryHistoryFolded(groups, folded)) {
+    names = groups.map((group) => group.name);
   }
   return names;
 }

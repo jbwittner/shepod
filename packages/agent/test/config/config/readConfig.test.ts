@@ -12,6 +12,7 @@ describe("readConfig", () => {
       provider: undefined,
       model: undefined,
       codexHome: undefined,
+      claudeConfigDir: undefined,
     });
   });
 
@@ -24,6 +25,7 @@ describe("readConfig", () => {
       SHEPOD_PROVIDER: "claude-code",
       SHEPOD_MODEL: "claude-opus-5-6",
       CODEX_HOME: "/data/codex",
+      CLAUDE_CONFIG_DIR: "/data/claude",
     };
     expect(readConfig(env)).toEqual({
       agent: "demo",
@@ -33,6 +35,7 @@ describe("readConfig", () => {
       provider: "claude-code",
       model: "claude-opus-5-6",
       codexHome: "/data/codex",
+      claudeConfigDir: "/data/claude",
     });
   });
 
@@ -56,6 +59,7 @@ describe("readConfig", () => {
       coreUrl: "ws://localhost:8081",
       httpPort: 8082,
       codexHome: undefined,
+      claudeConfigDir: undefined,
     });
   });
 
@@ -67,6 +71,11 @@ describe("readConfig", () => {
   it("rejects a port that is not a number between 1 and 65535", () => {
     const env = { SHEPOD_AGENT_NAME: "demo", SHEPOD_HTTP_PORT: "70000" };
     expect(() => readConfig(env)).toThrow("invalid SHEPOD_HTTP_PORT: 70000");
+  });
+
+  it("does not throw on a wrong address of the core, which the agent reports as missing", () => {
+    const env = { SHEPOD_AGENT_NAME: "demo", SHEPOD_CORE_URL: "core:8081" };
+    expect(readConfig(env).coreUrl).toBeUndefined();
   });
 
   it("does not throw on a wrong time of a question, which the agent reports as missing", () => {

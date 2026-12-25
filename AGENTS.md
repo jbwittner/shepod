@@ -71,6 +71,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `agents/` (core): the agents' registry, their WebSocket server and the turns given to them; `core-connection/` (agent): the WebSocket to the core and the `hello`;
   - `configuration/` (core): the Git repository of the profiles and skills, its validation, and the version in use; its TypeORM store is in `database/`;
   - `conversations/` (core): the rules of the conversations, the store's interface and the event stream; the TypeORM store is in `database/`;
+  - `lifecycle/` (agent): the end of the process, on a signal or after an error that nobody caught;
   - `profile/` (agent): the profile and the skills installed on the agent's disk;
   - `turns/` (agent): the `AgentDriver` interface, the `TurnRunner` and the `QuestionDesk`, common to every provider; `drivers/` (agent): one driver per provider, `claude*.ts` and `codex*.ts`;
   - logs and HTTP status codes come from the `common` module.
@@ -102,7 +103,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 - **Codex driver** (`packages/agent/src/drivers/codex*.ts`; [design](docs/specs/2026-12-22-agent-provider-design.md#codexs-process)):
   - `CodexSession` alone owns the Codex process, its login and its renewal, and **alone says whether a turn may start**: never add another check elsewhere;
   - it starts Codex only once it holds `DiskLock` (`~/.shepod/agent.lock`), whose path never goes through a link: two Codex on one disk would lose the login;
-  - never stop Codex during a renewal, which would lose the login. This is why the shutdown (`endTurns`, then `CodexSession.close`) may take up to 75 seconds;
+  - never stop Codex during a renewal, which would lose the login. Codex also renews at its start, before it answers `initialize`: a start is given up only when the login is far from its end. This is why the shutdown (`CodexSession.prepareClose`, `endTurns`, then `CodexSession.close`) may take up to 94 seconds, and why whatever stops the agent waits 110 (`compose.yaml`, `docs/installation.md`);
   - `codex-settings.ts` imposes the settings, and every working folder is `untrusted`: no variable of the agent nor repository may change where the requests or the tokens go;
   - Codex reads `~/.codex/config.toml` at its start, and again at each start or resumption of a thread. Shepod therefore writes it again before each of them (`CodexPass.restoreSettings`), with no `await` before the request. A command of the agent can still change it in between, and add an MCP server: never promise that it cannot. The addresses of the requests and the provider (`openai_base_url`, `chatgpt_base_url`, `model_provider`) are arguments, which win over this file; no other setting was tried;
   - no token, claim or login file goes to a log, an event or an error. No test or script starts Codex with the real `HOME`, nor holds a made-up token as such. A script starts the real Codex only through `createLocalStartCodex`, which refuses any address outside this machine;

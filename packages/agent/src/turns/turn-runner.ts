@@ -34,6 +34,9 @@ const NO_FINAL_EVENT_MESSAGE = "The agent ended the turn without finishing its a
 /** What the user reads when a driver gives something that is not an event of the contract. */
 const MALFORMED_EVENT_MESSAGE = "The agent gave an event that cannot be read.";
 
+/** What the user reads when a driver throws, which none should: the error's own words may hold a token. */
+const DRIVER_ERROR_MESSAGE = "The agent failed on an unexpected error: its logs name it.";
+
 /** What the user reads when neither the turn nor the agent names a model: none is chosen in silence. */
 const NO_MODEL_MESSAGE = "No model was chosen, and the agent has no default one.";
 
@@ -57,7 +60,10 @@ export type TurnRunnerOptions = {
 /** A turn the core gave, until its driver has ended or was given up. */
 type Turn = {
   start: TurnStart;
-  /** The rules of the configuration the turn names, kept while it waits; undefined when it names none. */
+  /**
+   * The settings and SOUL.md of the configuration the turn names, kept while it waits; undefined when
+   * it names none. Not its skills nor its sub-agents: the turn gets the newest ones installed.
+   */
   rules: DriverRules | undefined;
   /** Aborted to ask the driver to stop. */
   controller: AbortController;
@@ -95,7 +101,8 @@ export class TurnRunner {
     if (this.#turns.has(turnId)) {
       log("warn", "a turn given twice is ignored", { turnId });
     } else {
-      // Now: a newer configuration may come while the turn waits, and lift a restriction.
+      // Now: a newer configuration may come while the turn waits, and lift a restriction. Its files
+      // are used all the same: the disk holds those of one configuration only.
       let rules: DriverRules | undefined;
       if (configurationId !== undefined) {
         rules = this.#options.profiles.rules;
@@ -182,6 +189,7 @@ export class TurnRunner {
     const { home, profiles, questionTimeout } = this.#options;
     const { signal } = turn.controller;
     let failure = NO_FINAL_EVENT_MESSAGE;
+    let isDriverCalled = false;
     try {
       const missing = this.#options.missing();
       if (missing.length > 0) {
@@ -204,6 +212,7 @@ export class TurnRunner {
           driverTurn.ask = (questions, askSignal, deliver) =>
             turn.desk.ask(questions, askSignal, deliver);
         }
+        isDriverCalled = true;
         for await (const event of this.#options.driver.runTurn(driverTurn, signal)) {
           if (turn.isGivenUp) {
             // Leaving the loop closes the driver's iterator.
@@ -214,8 +223,9 @@ export class TurnRunner {
       }
     } catch (error: unknown) {
       const { name, message } = describeError(error);
-      failure = message;
-      // The message goes to the user only: it may quote the conversation.
+      // Before the driver, the words are those of the runner or of the profile, for the user to read.
+      failure = isDriverCalled ? DRIVER_ERROR_MESSAGE : message;
+      // Without its message, which may quote the conversation.
       if (signal.aborted) {
         log("info", "a driver ended with an error once asked to stop", { turnId, error: name });
       } else {

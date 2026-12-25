@@ -11,8 +11,8 @@ x-agent: &agent
   # Docker's init is process 1 instead of Node, which would not reap the commands the agent leaves behind.
   init: true
   # Used in full only while Codex renews its login: cut in the middle, that login would be lost. An
-  # agent gives up by itself after 75 s; it most often stops within a few seconds.
-  stop_grace_period: 90s
+  # agent gives up by itself after 94 s; it most often stops within a few seconds.
+  stop_grace_period: 110s
   # The agent keeps sudo (see the spec), so no no-new-privileges here.
   healthcheck:
     test:

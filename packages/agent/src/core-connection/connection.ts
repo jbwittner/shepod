@@ -10,6 +10,7 @@ import {
   type ConnectionState,
   ConnectionStatus,
   CoreMessageSchema,
+  HEARTBEAT_INTERVAL_MS,
   type Hello,
   HttpStatus,
   log,
@@ -23,18 +24,35 @@ import {
 } from "@jbwittner/shepod-common";
 import WebSocket from "ws";
 
+import { AgentEnv } from "../config/config.ts";
 import { AgentSecretEnv } from "../config/secrets.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
+import { closeReason } from "./close-reason.ts";
 import { cutMissing } from "./hello.ts";
 
-/** First delay before reconnecting, doubled after each failed attempt. */
+/** First delay before reconnecting, doubled after each attempt that gave no lasting connection. */
 const MIN_RETRY_DELAY_MS = 1_000;
 
 /** Longest delay between two connection attempts. */
 const MAX_RETRY_DELAY_MS = 30_000;
 
+/** How long a welcomed connection must last for the next delay to be the first one again. */
+const LASTING_CONNECTION_MS = 30_000;
+
 /** Factor applied to the delay after each failed attempt. */
 const RETRY_DELAY_FACTOR = 2;
+
+/**
+ * Longest silence of the core before it counts as gone: two of its pings may come late or be lost.
+ * Every version of the core that this agent can talk to sends them.
+ */
+const CORE_SILENCE_TIMEOUT_MS = 2.5 * HEARTBEAT_INTERVAL_MS;
+
+/** Longest wait for the core to open the WebSocket, once the connection is tried. */
+const HANDSHAKE_TIMEOUT_MS = 10_000;
+
+/** What /status says when the core stopped its pings, such as after a power loss of its host. */
+const CORE_SILENT_ERROR = "the core no longer answers";
 
 /** Why the agent closes the connection when a turn names a configuration it did not receive. */
 const NO_CONFIGURATION_REASON = "the core did not send the configuration of a turn";
@@ -44,7 +62,8 @@ export type TurnMessage = TurnStart | TurnStop | QuestionAnswer;
 
 /** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
-  url: string;
+  /** Undefined when the variable is wrong: no attempt is made, since only a restart corrects it. */
+  url: string | undefined;
   /** Called for each connection, since what the agent lacks may change between two of them. */
   hello: () => Hello;
   /** Called before each attempt; undefined when the agent has no token, which retries later. */
@@ -55,6 +74,8 @@ export type CoreConnectionOptions = {
   onLost: () => void;
   /** Installs the configurations received, and tells the core which contents it need not send. */
   profiles: ProfileStore;
+  /** For the unit tests: a shorter wait for the opening of the WebSocket. */
+  handshakeTimeoutMs?: number;
 };
 
 /** The agent's WebSocket to the core, reopened with a growing delay whenever it closes. */
@@ -67,6 +88,8 @@ export class CoreConnection {
   #ws: WebSocket | undefined;
   /** The socket the core welcomed, until it closes: turns pass through no other. */
   #welcomedWs: WebSocket | undefined;
+  /** When the core last welcomed the agent, as performance.now(): the clock may be set meanwhile. */
+  #welcomedAt = 0;
   /** What the core was last told that the agent lacks, by this connection's hello or by an update. */
   #toldMissing: string[] = [];
   /** The models to tell the core, the empty list when they went unknown; undefined when there are none to tell. */
@@ -163,19 +186,36 @@ export class CoreConnection {
 
   /** Opens one connection attempt with the current token, or schedules a retry without one. */
   #connect(): void {
+    const { url } = this.#options;
     const token = this.#options.readToken();
-    if (token === undefined) {
+    if (url === undefined) {
+      this.#setState(ConnectionStatus.disconnected, `${AgentEnv.coreUrl} is wrong`);
+    } else if (token === undefined) {
       this.#setState(ConnectionStatus.disconnected, `${AgentSecretEnv.coreToken} is missing`);
       this.#scheduleRetry();
     } else {
       this.#setState(ConnectionStatus.connecting, this.#state.lastError);
       const headers = { [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}` };
-      const ws = new WebSocket(this.#options.url, { headers });
+      const handshakeTimeout = this.#options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
+      const ws = new WebSocket(url, { headers, handshakeTimeout });
       this.#ws = ws;
       // The first error seen explains the close better than the close code does.
       let errorBeforeClose: string | undefined;
+      let silenceTimer: NodeJS.Timeout | undefined;
+
+      /** Cuts the connection if no ping comes in time: a core that lost its network closes nothing. */
+      function limitSilence(): void {
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => {
+          errorBeforeClose = CORE_SILENT_ERROR;
+          ws.terminate();
+        }, CORE_SILENCE_TIMEOUT_MS);
+      }
+
+      ws.on("ping", limitSilence);
 
       ws.on("open", () => {
+        limitSilence();
         const { hello, profiles } = this.#options;
         const message: Hello = { ...hello(), knownContents: profiles.digests };
         ws.send(JSON.stringify(message));
@@ -208,12 +248,20 @@ export class CoreConnection {
       });
 
       ws.on("close", (code, reason) => {
+        clearTimeout(silenceTimer);
         const isCurrentConnection = this.#ws === ws;
         if (isCurrentConnection) {
           const lastError = this.#explainClose(errorBeforeClose, code, reason.toString());
           this.#setState(ConnectionStatus.disconnected, lastError);
           if (lastError !== undefined) {
             log("warn", "disconnected from the core", { code, error: lastError });
+          }
+          const hasLasted =
+            this.#welcomedWs === ws &&
+            performance.now() - this.#welcomedAt >= LASTING_CONNECTION_MS;
+          if (hasLasted) {
+            // Not at the welcome: a core that closes right after it would be tried every second.
+            this.#retryDelay = MIN_RETRY_DELAY_MS;
           }
           this.#tellLost(ws);
           this.#scheduleRetry();
@@ -237,7 +285,7 @@ export class CoreConnection {
       }
     } else if (!isWelcomed) {
       this.#welcomedWs = ws;
-      this.#retryDelay = MIN_RETRY_DELAY_MS;
+      this.#welcomedAt = performance.now();
       this.#setState(ConnectionStatus.connected, undefined);
       log("info", "connected to the core", { url: this.#options.url });
       // The models again, since the core may have restarted; what is missing is in the hello.
@@ -252,7 +300,7 @@ export class CoreConnection {
       try {
         profiles.install(message);
       } catch (error: unknown) {
-        ws.close(MISSING_CONFIGURATION_CLOSE_CODE, String(error));
+        ws.close(MISSING_CONFIGURATION_CLOSE_CODE, closeReason(String(error)));
       }
     } else {
       let configurationId: string | undefined;
@@ -277,7 +325,7 @@ export class CoreConnection {
     }
   }
 
-  /** Explains why the connection closed, for /status; undefined when the close is normal. */
+  /** Explains why the connection closed, for /status; undefined when it is normal, or after stop(). */
   #explainClose(
     errorBeforeClose: string | undefined,
     code: number,
@@ -285,19 +333,18 @@ export class CoreConnection {
   ): string | undefined {
     let explanation: string | undefined;
 
-    if (errorBeforeClose !== undefined) {
+    if (this.#isStopped) {
+      // First: ws gives an error for a connection that is closed while it opens.
+      explanation = undefined;
+    } else if (errorBeforeClose !== undefined) {
       explanation = errorBeforeClose;
     } else if (code === StandardCloseCode.normal) {
       explanation = undefined;
+    } else if (code === StandardCloseCode.goingAway && reason === "") {
+      explanation = "core closed the connection";
     } else if (code === StandardCloseCode.goingAway) {
-      // Code 1001 is sent by the side that shuts down: by this agent on stop(), or by the core.
-      if (this.#isStopped) {
-        explanation = undefined;
-      } else if (reason === "") {
-        explanation = "core closed the connection";
-      } else {
-        explanation = reason;
-      }
+      // The core shuts down, and says so.
+      explanation = reason;
     } else {
       explanation = describeRejection(code, reason);
     }

@@ -48,7 +48,8 @@ The commands name the service `agent-codex`: replace it with yours.
 | "The ChatGPT login changed: Codex waits for the turns …"    | let the turns in progress end, answer their questions or stop them: Codex then restarts with the login of the disk                        |
 | "Codex is still starting. Try again in a moment."           | send the message again. If it lasts, read the logs of the agent                                                                           |
 | "Codex could not check the ChatGPT account. …"              | check the network of the agent, and its proxy if it has one, then send the message again. No new login is needed for this                 |
-| "Codex lost the network."                                   | the same: Codex tried again for 2 minutes, then the turn failed                                                                           |
+| "Codex could not read its models, …"                        | the same: an agent with a [profile](profiles.md) checks the effort of this profile against them                                           |
+| "Codex lost the network."                                   | check the network too: Codex tried again for 2 minutes, then the turn failed                                                              |
 | "A command of this turn may still run in the agent."        | look at what it does, with `docker compose top agent-codex`. `docker compose restart agent-codex` ends it, with the turns in progress     |
 | "The former turn of this conversation has not ended yet. …" | try again in a moment. If it lasts, `docker compose restart agent-codex`, which ends the turns in progress                                |
 

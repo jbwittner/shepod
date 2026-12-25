@@ -16,6 +16,7 @@ export {
   type Welcome,
   WelcomeSchema,
 } from "./agent-protocol/core-messages.ts";
+export { HEARTBEAT_INTERVAL_MS } from "./agent-protocol/heartbeat.ts";
 export {
   AGENT_NAME_MAX_LENGTH,
   AGENT_NAME_PATTERN,

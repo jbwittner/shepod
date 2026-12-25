@@ -51,7 +51,7 @@ A restart of the core loses the turns in progress. To avoid it, put the entries 
 | `SHEPOD_MODEL`              | no     | not ready without it   | the default [model](#provider-and-model), by its full name, such as `claude-opus-5-6` or `gpt-6.3-astra`                |
 | `SHEPOD_CLAUDE_OAUTH_TOKEN` | yes    | for `claude-code` only | your Claude token, from `claude setup-token`: `claude-code` is not ready without it, and `codex` with it                |
 | `SHEPOD_OPENAI_API_KEY`     | yes    | must not be set        | the credential of no provider here: with it, the agent is [not ready](#provider-and-model)                              |
-| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081`  | the core's WebSocket                                                                                                    |
+| `SHEPOD_CORE_URL`           | no     | `ws://localhost:8081`  | the core's WebSocket: with a wrong address, the agent is not ready                                                      |
 | `SHEPOD_HTTP_PORT`          | no     | `8082`                 | its status API                                                                                                          |
 | `SHEPOD_QUESTION_TIMEOUT`   | no     | `300`                  | how long a [question](#questions-of-the-agent) waits for you                                                            |
 | `CODEX_HOME`                | no     | none                   | read by Codex. A `codex` agent refuses it; a `claude-code` one looks there for a login [to remove](#provider-and-model) |
@@ -67,7 +67,7 @@ Both variables are **required**: no default chooses an account or a model for yo
   - a Codex login on its disk, `~/.codex/auth.json`, or `$CODEX_HOME/auth.json` when `CODEX_HOME` is set. Run [from sources](development.md#the-agents-home) with `pnpm dev`, the agent has a home of its own, so your own login stays apart.
 - **A `codex` agent** needs a [ChatGPT login](installation.md#a-codex-agent), made in the agent itself. Remove:
   - the `SHEPOD_CLAUDE_OAUTH_TOKEN` variable;
-  - a Claude Code login on its disk, `~/.claude/.credentials.json`;
+  - a Claude Code login on its disk, `~/.claude/.credentials.json`, or `$CLAUDE_CONFIG_DIR/.credentials.json` when `CLAUDE_CONFIG_DIR` is set;
   - the `CODEX_HOME` variable: `codex login` would follow it, and the agent only reads `~/.codex`. An empty one counts as unset.
 
 ### Questions of the agent
@@ -97,7 +97,7 @@ environment:
 - Those that would change the account or send the token elsewhere are removed: `ANTHROPIC_*` (except the model's), `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_*`… Full list in [`claude-environment.ts`](../packages/agent/src/drivers/claude-environment.ts).
 - `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`, another provider's credentials, are removed too.
 - `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is always `1`.
-- `CLAUDE_CONFIG_DIR`, if set, is where Claude keeps its sessions.
+- `CLAUDE_CONFIG_DIR`, if set, is where Claude keeps its sessions. A `codex` agent looks there for a login [to remove](#provider-and-model).
 - Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`: the token could go to anyone.
 
 ### Variables passed on to Codex

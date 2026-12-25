@@ -1,13 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, statSync } from "node:fs";
-import { join, sep } from "node:path";
 
 import {
   type AgentEvent,
   AgentEventKind,
   type AgentModel,
   AgentProvider,
-  cutText,
   DIGEST_ALGORITHM,
   isModelOfAnother,
   log,
@@ -25,6 +22,7 @@ import { RunningTurn } from "./codex-running-turn.ts";
 import { CLOSING_MESSAGE, type CodexPass, type CodexSession } from "./codex-session.ts";
 import { type CodexThread, CodexThreads } from "./codex-threads.ts";
 import { EventQueue } from "./event-queue.ts";
+import { readInstructions } from "./instructions.ts";
 import { whenAborted } from "./when-aborted.ts";
 
 /** How long a turn waits for the former one of its conversation, which the runner may have given up. */
@@ -34,14 +32,18 @@ const FORMER_TURN_TIMEOUT_MS = 60_000;
 const FORMER_TURN_MESSAGE =
   "The former turn of this conversation has not ended yet. Try again in a moment. If it lasts, restart the agent.";
 
+/** How long a turn waits for the list of models, by which the effort of its profile is checked. */
+const MODELS_TIMEOUT_MS = 30_000;
+
+/** What the user reads when the effort of the profile cannot be checked. */
+const MODELS_UNKNOWN_MESSAGE =
+  "Codex could not read its models, which say whether the effort of the profile applies. Try again in a moment.";
+
 /** How Codex refuses to resume a thread that it no longer has. Its code is that of any wrong request. */
 const LOST_THREAD_WORDS = "no rollout found for thread id";
 
 /** The instructions that a repository gives to Codex, which does not read them in an untrusted folder. */
 const INSTRUCTIONS_FILE = "AGENTS.md";
-
-/** Longest part of these instructions that is sent. */
-const INSTRUCTIONS_MAX_LENGTH = 40_000;
 
 /** The answer to the start of a thread, or to its resumption. */
 const ThreadAnswerSchema = z.object({ thread: z.object({ id: z.string().min(1) }) });
@@ -163,6 +165,11 @@ export class CodexDriver implements AgentDriver {
         throw new Error(FORMER_TURN_MESSAGE);
       }
       pass = await session.enter(stop);
+      if (turn.profile !== undefined) {
+        const reading = Promise.race([session.readModels(), whenAborted(stop)]);
+        await waitAtMost(reading, MODELS_TIMEOUT_MS);
+        stop.throwIfAborted();
+      }
       refuseWrongEffort(turn, session.models());
       running = new RunningTurn(turn, session, pass, events, stop, queue);
       const threadId = await this.#openThread(turn, pass, running);
@@ -252,7 +259,7 @@ export class CodexDriver implements AgentDriver {
     { threadId, instructionsDigest }: CodexThread,
     running: RunningTurn,
   ): Promise<void> {
-    const text = readInstructions(folder);
+    const text = readInstructions(folder, INSTRUCTIONS_FILE);
     const digest = createHash(DIGEST_ALGORITHM).update(text).digest("hex");
     if (text !== "" && digest !== instructionsDigest) {
       const items = [{ type: "message", role: "user", content: [{ type: "input_text", text }] }];
@@ -262,8 +269,14 @@ export class CodexDriver implements AgentDriver {
   }
 }
 
-/** Throws when the account's models say that this one does not take the effort of the profile. */
+/**
+ * Throws when the account's models say that this one does not take the effort of the profile, or are
+ * not known. A model that they do not list is left to Codex.
+ */
 function refuseWrongEffort({ model, profile }: DriverTurn, models: AgentModel[] | undefined): void {
+  if (profile !== undefined && models === undefined) {
+    throw new Error(MODELS_UNKNOWN_MESSAGE);
+  }
   const listed = models?.find(({ name }) => name === model);
   if (profile !== undefined && listed !== undefined) {
     const { effort } = profile.settings;
@@ -272,20 +285,4 @@ function refuseWrongEffort({ model, profile }: DriverTurn, models: AgentModel[] 
       throw new Error(`The model ${model} does not take the effort ${effort}.`);
     }
   }
-}
-
-/** The start of the folder's AGENTS.md; empty when there is none, or when it is a link out of the folder. */
-function readInstructions(folder: string): string {
-  let instructions = "";
-  try {
-    const file = realpathSync(join(folder, INSTRUCTIONS_FILE));
-    // A cloned repository could otherwise have any file sent to the model, even the login.
-    const isInFolder = file.startsWith(`${realpathSync(folder)}${sep}`);
-    if (isInFolder && statSync(file).isFile()) {
-      instructions = readFileSync(file, "utf8");
-    }
-  } catch {
-    // Most often there is none.
-  }
-  return cutText(instructions, INSTRUCTIONS_MAX_LENGTH);
 }
