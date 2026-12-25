@@ -64,6 +64,8 @@ export interface TurnGateway {
   start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean;
   /** Asks the agent to stop this turn; does nothing when the agent does not run it. */
   stop(agent: string, turnId: string): void;
+  /** Asks the agent to stop a turn that the core has ended itself, and forgets it: nothing more is told of it. */
+  abandon(agent: string, turnId: string): void;
   /** Gives the agent the user's reply to its question; false when it cannot be sent. */
   answer(agent: string, message: QuestionAnswer): boolean;
 }
@@ -172,7 +174,7 @@ type RunningTurn = {
   waitingWrites: number;
 };
 
-/** What the core knows of a conversation it wrote to since it started. */
+/** What the core knows of a conversation while it writes to it, or while a turn of it runs. */
 type ConversationWork = {
   id: string;
   agent: string;
@@ -243,13 +245,14 @@ export class ConversationsService {
     if (conversation === undefined) {
       throw new UnknownConversationError();
     }
-    let work = this.#works.get(id);
-    if (work === undefined) {
-      const lastNumber = await this.#store.lastEventNumber(id);
-      // Another message may have come meanwhile: its work goes on, and this number is outdated.
-      work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
+    let lastNumber = 0;
+    if (!this.#works.has(id)) {
+      lastNumber = await this.#store.lastEventNumber(id);
     }
+    // Before the work is added: only its last piece removes it, and a refused message has none.
     this.#checkAgent(conversation.agent, model);
+    // Another message may have come meanwhile: its work goes on, and this number is outdated.
+    const work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
     await this.#storeMessage(work, async () => ({
       event: await this.#store.addTurn(id, randomUUID(), text, model),
     }));
@@ -390,12 +393,23 @@ export class ConversationsService {
   /** Runs this piece of work after those of the same conversation, and gives its result. */
   #enqueue<Result>(work: ConversationWork, piece: () => Promise<Result>): Promise<Result> {
     const result = work.lastPiece.then(piece);
+    const forgetIfLast = (): void => {
+      if (work.lastPiece === ended) {
+        this.#forgetIfIdle(work);
+      }
+    };
     // Whoever asked for the piece handles its failure; the next piece starts either way.
-    work.lastPiece = result.then(
-      () => {},
-      () => {},
-    );
+    const ended = result.then(forgetIfLast, forgetIfLast);
+    work.lastPiece = ended;
     return result;
+  }
+
+  /** Forgets a conversation without a turn that runs nor a failure to record: the store knows the rest. */
+  #forgetIfIdle(work: ConversationWork): void {
+    const isIdle = work.running === undefined && work.unrecordedFailure === undefined;
+    if (isIdle) {
+      this.#works.delete(work.id);
+    }
   }
 
   /**
@@ -599,7 +613,7 @@ export class ConversationsService {
         this.#endTurn(turn);
         const kind = AgentEventKind.failed;
         void this.#append(work, turn, { kind, message: TOO_MANY_EVENTS_MESSAGE });
-        this.#gateway.stop(work.agent, turn.turnId);
+        this.#gateway.abandon(work.agent, turn.turnId);
       } else {
         const written = this.#append(work, turn, event);
         this.#followQuestion(turn, event, written);
@@ -706,7 +720,7 @@ export class ConversationsService {
     this.#askForNextTurn(work);
     if (running !== undefined) {
       this.#endTurn(running);
-      this.#gateway.stop(work.agent, running.turnId);
+      this.#gateway.abandon(work.agent, running.turnId);
     }
   }
 

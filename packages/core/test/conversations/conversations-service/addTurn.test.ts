@@ -351,4 +351,55 @@ describe("ConversationsService.addTurn", () => {
     expect(tested.gateway.stops).toEqual([]);
     expect(kindsOf(tested, id)).toHaveLength(2 + 2 * MAX_WAITING_EVENTS);
   });
+
+  it("forgets a conversation once its turns are over, and never before", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const lastEventNumber = vi.spyOn(tested.store, "lastEventNumber");
+    await tested.service.addTurn(id, "Two");
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    await tested.service.addTurn(id, "Three");
+    expect(lastEventNumber).not.toHaveBeenCalled();
+    tested.gateway.turnAt(1).listener.onEvent({ kind: "completed" });
+    await settle();
+    tested.gateway.turnAt(2).listener.onEvent({ kind: "completed" });
+    await settle();
+    await tested.service.addTurn(id, "Four");
+    await settle();
+    expect(lastEventNumber).toHaveBeenCalledTimes(1);
+    expect(tested.gateway.turnAt(3).turn.text).toBe("Four");
+    const numbers = tested.store.storedEvents(id).map((event) => event.number);
+    expect(numbers).toEqual(numbers.map((_, index) => index + 1));
+  });
+
+  it("remembers nothing of a conversation whose message the agent refuses", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    const lastEventNumber = vi.spyOn(tested.store, "lastEventNumber");
+    tested.gateway.refused = { code: "agent_offline", message: "demo is offline" };
+    await expect(tested.service.addTurn(id, "Two")).rejects.toThrow(TurnRefusedError);
+    await expect(tested.service.addTurn(id, "Two")).rejects.toThrow(TurnRefusedError);
+    expect(lastEventNumber).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a failure that is not recorded yet, however long the database is away", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    tested.store.failure = "before";
+    tested.gateway.turnAt(0).listener.onLost();
+    await vi.advanceTimersByTimeAsync(60_000);
+    tested.store.failure = "none";
+    const lastEventNumber = vi.spyOn(tested.store, "lastEventNumber");
+    await tested.service.addTurn(id, "Two");
+    await settle();
+    expect(lastEventNumber).not.toHaveBeenCalled();
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+      { kind: "user_message" },
+      { kind: "turn_started" },
+    ]);
+  });
 });

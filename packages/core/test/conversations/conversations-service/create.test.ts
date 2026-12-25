@@ -408,6 +408,36 @@ describe("ConversationsService.create", () => {
     expect(tested.store.storedEvents(id).at(-1)).toMatchObject({ kind: "turn_failed" });
   });
 
+  it("forgets a conversation whose creation failed", async () => {
+    const create = tested.store.create.bind(tested.store);
+    let id = "";
+    // Stored all the same, so that a message can ask what the core still knows of it.
+    vi.spyOn(tested.store, "create").mockImplementationOnce(async (input) => {
+      id = input.id;
+      await create(input);
+      throw new StoreUnavailableError("unknown", false);
+    });
+    await expect(tested.service.create("demo", "Hello")).rejects.toThrow(StoreUnavailableError);
+    await settle();
+    const lastEventNumber = vi.spyOn(tested.store, "lastEventNumber");
+    await tested.service.addTurn(id, "Two");
+    expect(lastEventNumber).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the gateway to abandon the turns that the core ends itself, and those only", async () => {
+    await tested.service.create("demo", "Hello");
+    await tested.service.create("demo", "Hello");
+    await settle();
+    const [lost, completed] = [tested.gateway.turnAt(0), tested.gateway.turnAt(1)];
+    completed.listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.abandoned).toEqual([]);
+    vi.spyOn(tested.store, "append").mockRejectedValueOnce(new StoreUnavailableError("x", true));
+    lost.listener.onEvent({ kind: "context_lost" });
+    await settle();
+    expect(tested.gateway.abandoned).toEqual([lost.turn.turnId]);
+  });
+
   it("never runs a message it reported as not stored", async () => {
     tested.store.failure = "after_commit";
     await expect(tested.service.create("demo", "Hello")).rejects.toThrow(StoreUnavailableError);

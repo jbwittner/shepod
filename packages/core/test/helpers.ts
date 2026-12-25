@@ -797,7 +797,10 @@ export class FakeTurnGateway implements TurnGateway {
   /** Called by start() before it answers, for what happens meanwhile. */
   onStart: (given: GivenTurn) => void = () => {};
   readonly given: GivenTurn[] = [];
+  /** The stops asked, those of the abandoned turns included. */
   readonly stops: { agent: string; turnId: string }[] = [];
+  /** The turns that the service ended itself, by id. */
+  readonly abandoned: string[] = [];
   /** What answer() answers. */
   isTakingAnswers = true;
   /** Called by answer() before it answers, for what happens meanwhile. */
@@ -834,6 +837,12 @@ export class FakeTurnGateway implements TurnGateway {
   /** Records the stop. */
   stop(agent: string, turnId: string): void {
     this.stops.push({ agent, turnId });
+  }
+
+  /** Records the stop, and that the turn is abandoned. */
+  abandon(agent: string, turnId: string): void {
+    this.stop(agent, turnId);
+    this.abandoned.push(turnId);
   }
 
   /** Records the user's answer. */
