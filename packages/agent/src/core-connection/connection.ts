@@ -325,7 +325,7 @@ export class CoreConnection {
     }
   }
 
-  /** Explains why the connection closed, for /status; undefined when the close is normal. */
+  /** Explains why the connection closed, for /status; undefined when it is normal, or after stop(). */
   #explainClose(
     errorBeforeClose: string | undefined,
     code: number,
@@ -333,19 +333,18 @@ export class CoreConnection {
   ): string | undefined {
     let explanation: string | undefined;
 
-    if (errorBeforeClose !== undefined) {
+    if (this.#isStopped) {
+      // First: ws gives an error for a connection that is closed while it opens.
+      explanation = undefined;
+    } else if (errorBeforeClose !== undefined) {
       explanation = errorBeforeClose;
     } else if (code === StandardCloseCode.normal) {
       explanation = undefined;
+    } else if (code === StandardCloseCode.goingAway && reason === "") {
+      explanation = "core closed the connection";
     } else if (code === StandardCloseCode.goingAway) {
-      // Code 1001 is sent by the side that shuts down: by this agent on stop(), or by the core.
-      if (this.#isStopped) {
-        explanation = undefined;
-      } else if (reason === "") {
-        explanation = "core closed the connection";
-      } else {
-        explanation = reason;
-      }
+      // The core shuts down, and says so.
+      explanation = reason;
     } else {
       explanation = describeRejection(code, reason);
     }
