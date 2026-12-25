@@ -41,11 +41,16 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
     return port;
   }
 
-  /** Opens the agents' port before the HTTP server listens. */
+  /** Opens the agents' port before the HTTP server listens; rejects when it cannot, as on a port in use. */
   async onApplicationBootstrap(): Promise<void> {
-    await new Promise<void>((resolve) => {
+    const { server } = this.#agents;
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
       // Without an address, Node listens on every one.
-      this.#agents.server.listen(this.#configuredPort, this.#address, resolve);
+      server.listen(this.#configuredPort, this.#address, () => {
+        server.off("error", reject);
+        resolve();
+      });
     });
     log("info", "agent port open", { address: this.#address, port: this.port });
   }

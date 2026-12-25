@@ -1,8 +1,12 @@
+import { type AddressInfo, createServer } from "node:net";
+
 import { TurnStartSchema } from "@jbwittner/shepod-common";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AgentSocketService } from "../../../src/agents/agent-socket.service.ts";
+import type { AgentTurns } from "../../../src/agents/agent-turns.ts";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
+import { readConfig } from "../../../src/config/config.ts";
 import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
 import {
   agentTokens,
@@ -47,4 +51,27 @@ describe("AgentSocketService.onApplicationBootstrap", () => {
     });
     agent.close();
   });
+
+  it.each([
+    ["EADDRINUSE", "127.0.0.1"],
+    // TEST-NET-1: no machine has this address.
+    ["EADDRNOTAVAIL", "192.0.2.1"],
+  ])(
+    "rejects with %s when it cannot listen, instead of waiting for ever",
+    async (code, address) => {
+      const busy = createServer();
+      await new Promise<void>((resolve) => {
+        busy.listen(0, "127.0.0.1", resolve);
+      });
+      onTestFinished(() => {
+        busy.close();
+      });
+      const { port } = busy.address() as AddressInfo;
+      const config = readConfig({ SHEPOD_AGENT_PORT: String(port), SHEPOD_AGENT_ADDRESS: address });
+      const registry = new AgentRegistry(new Map());
+      const turns = { receive: () => {}, lose: () => {} } as unknown as AgentTurns;
+      const service = new AgentSocketService(registry, config, turns);
+      await expect(service.onApplicationBootstrap()).rejects.toMatchObject({ code });
+    },
+  );
 });
