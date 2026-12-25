@@ -27,6 +27,7 @@ import WebSocket from "ws";
 import { AgentEnv } from "../config/config.ts";
 import { AgentSecretEnv } from "../config/secrets.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
+import { closeReason } from "./close-reason.ts";
 import { cutMissing } from "./hello.ts";
 
 /** First delay before reconnecting, doubled after each attempt that gave no lasting connection. */
@@ -299,7 +300,7 @@ export class CoreConnection {
       try {
         profiles.install(message);
       } catch (error: unknown) {
-        ws.close(MISSING_CONFIGURATION_CLOSE_CODE, String(error));
+        ws.close(MISSING_CONFIGURATION_CLOSE_CODE, closeReason(String(error)));
       }
     } else {
       let configurationId: string | undefined;

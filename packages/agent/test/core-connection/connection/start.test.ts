@@ -332,6 +332,25 @@ describe("CoreConnection.start", () => {
     });
   });
 
+  it("closes the connection even when the reason is longer than a WebSocket accepts", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    const profiles = new ProfileStore(temporaryHome(), subagentFiles, "claude-code");
+    vi.spyOn(profiles, "install").mockImplementation(() => {
+      throw new Error("é".repeat(200));
+    });
+    const welcomed = connectionTo(core.url, { profiles });
+    connection = welcomed;
+    welcomed.start();
+    await vi.waitFor(() => {
+      expect(welcomed.state.state).toBe("connected");
+    });
+    core.send(JSON.stringify(configurationMessage({ java: "Java" })));
+    await vi.waitFor(() => {
+      expect(welcomed.state.lastError).toContain("(code 4422: Error: éé");
+    });
+  });
+
   it("doubles the delay after each attempt in vain, up to 30 seconds", async () => {
     vi.useFakeTimers();
     const attempts: number[] = [];
