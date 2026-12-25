@@ -1,5 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
-
 import {
   AgentProvider,
   type AgentProviderValue,
@@ -15,6 +13,7 @@ import {
   type TurnStop,
 } from "@jbwittner/shepod-common";
 
+import { isSameToken } from "../config/same-token.ts";
 import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 
 /** Injection token of the registry, which the module receives already built. */
@@ -54,7 +53,7 @@ export type AcceptResult = { ok: true } | { ok: false; reason: string };
  * again, an agent can be added, or its token changed, without a restart of the core.
  */
 export class AgentRegistry {
-  #tokens: ReadonlyMap<string, Buffer>;
+  #tokens: ReadonlyMap<string, string>;
   readonly #rereadTokens: (() => ReadonlyMap<string, string>) | undefined;
   readonly #online = new Map<string, Online>();
   readonly #offlineSince = new Map<string, Date>();
@@ -66,7 +65,7 @@ export class AgentRegistry {
     tokens: ReadonlyMap<string, string>,
     rereadTokens?: () => ReadonlyMap<string, string>,
   ) {
-    this.#tokens = toBytes(tokens);
+    this.#tokens = tokens;
     this.#rereadTokens = rereadTokens;
   }
 
@@ -84,9 +83,8 @@ export class AgentRegistry {
     const hasToken = token !== undefined && token !== "";
     if (hasToken) {
       this.#refreshTokens();
-      const given = Buffer.from(token);
       for (const [agent, expected] of this.#tokens) {
-        if (isSameToken(expected, given)) {
+        if (isSameToken(token, expected)) {
           owner = agent;
         }
       }
@@ -98,7 +96,7 @@ export class AgentRegistry {
   #refreshTokens(): void {
     if (this.#rereadTokens !== undefined) {
       try {
-        this.#tokens = toBytes(this.#rereadTokens());
+        this.#tokens = this.#rereadTokens();
       } catch (error: unknown) {
         log("error", "agents' tokens not read again, the last ones stay", { error: String(error) });
       }
@@ -224,22 +222,4 @@ export class AgentRegistry {
 /** Whether this connection speaks a contract recent enough for turns and configurations. */
 export function speaksTurnsContract(connection: AgentConnection): boolean {
   return connection.protocolVersion >= TURNS_PROTOCOL_VERSION;
-}
-
-/** The tokens as bytes, by agent, ready to be compared. */
-function toBytes(tokens: ReadonlyMap<string, string>): Map<string, Buffer> {
-  const bytes = new Map<string, Buffer>();
-  for (const [agent, token] of tokens) {
-    bytes.set(agent, Buffer.from(token));
-  }
-  return bytes;
-}
-
-/** Compares two tokens in constant time; tokens of different lengths are never the same. */
-function isSameToken(expected: Buffer, given: Buffer): boolean {
-  let isSame = false;
-  if (expected.length === given.length) {
-    isSame = timingSafeEqual(expected, given);
-  }
-  return isSame;
 }

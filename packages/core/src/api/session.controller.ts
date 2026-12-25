@@ -1,5 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
 import {
   CorePath,
   HttpStatus,
@@ -22,9 +20,10 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 
+import { isSameToken } from "../config/same-token.ts";
 import { actorOf, type ActorRequest, OWNER_ACTOR } from "./actor.ts";
 import { Public } from "./public.decorator.ts";
-import { DIGEST_ALGORITHM, SessionCookies } from "./session-cookies.ts";
+import { SessionCookies } from "./session-cookies.ts";
 import { SignInLimit } from "./sign-in-limit.ts";
 
 /** Injection token of the front token, read from SHEPOD_FRONT_TOKEN at startup. */
@@ -103,12 +102,4 @@ export class SessionController {
   signOut(@Res({ passthrough: true }) response: HeaderSetter): void {
     response.setHeader(SET_COOKIE_HEADER, this.#cookies.clear());
   }
-}
-
-/** True when the given token is the front token, compared in constant time whatever their lengths. */
-function isSameToken(given: string, expected: string): boolean {
-  // Hashing first gives both sides the same length, so the comparison reveals nothing about it.
-  const givenHash = createHash(DIGEST_ALGORITHM).update(given).digest();
-  const expectedHash = createHash(DIGEST_ALGORITHM).update(expected).digest();
-  return timingSafeEqual(givenHash, expectedHash);
 }

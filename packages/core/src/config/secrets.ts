@@ -16,6 +16,12 @@ export const CoreSecretEnv = {
 /** Shortest front token the core accepts: shorter ones are too easy to guess. */
 export const FRONT_TOKEN_MIN_LENGTH = 16;
 
+/**
+ * Shortest core token of an agent. Below the front token's, so that the installations whose tokens were
+ * written by hand still start; init-secrets.sh makes much longer ones.
+ */
+export const CORE_TOKEN_MIN_LENGTH = 12;
+
 /** URL schemes of a Postgres connection, as URL.protocol gives them. */
 const POSTGRES_SCHEMES = ["postgres:", "postgresql:"];
 
@@ -116,8 +122,8 @@ function readTokensFile(file: string): string {
 }
 
 /**
- * The `<agent>=<token>` entries of this text, by agent. Throws on a malformed entry, an invalid name or a
- * name given twice, naming the variable it comes from and the entry's position only.
+ * The `<agent>=<token>` entries of this text, by agent. Throws on a malformed entry, an invalid name, a short
+ * token, or a name or token given twice, naming the variable it comes from and the entry's position only.
  */
 function parseCoreTokens(name: string, text: string): Map<string, string> {
   const tokens = new Map<string, string>();
@@ -139,6 +145,15 @@ function parseCoreTokens(name: string, text: string): Map<string, string> {
     }
     if (tokens.has(agent)) {
       throw new Error(`${name}: entry ${position} declares the agent ${agent} again`);
+    }
+    if (token.length < CORE_TOKEN_MIN_LENGTH) {
+      throw new Error(
+        `${name}: the token of entry ${position} is under ${CORE_TOKEN_MIN_LENGTH} characters`,
+      );
+    }
+    // The core knows an agent by its token alone: one of the two could never connect.
+    if ([...tokens.values()].includes(token)) {
+      throw new Error(`${name}: entry ${position} has the token of another agent`);
     }
     tokens.set(agent, token);
   });

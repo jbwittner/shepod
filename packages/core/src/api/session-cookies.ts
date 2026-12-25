@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /** Hash of the session signature and of the token comparison. */
-export const DIGEST_ALGORITHM = "sha256";
+const DIGEST_ALGORITHM = "sha256";
 
 /** Name of the cookie that keeps the front end signed in. */
 export const SESSION_COOKIE_NAME = "shepod_session";

@@ -13,7 +13,7 @@ Everything is an environment variable, read **once at startup**: after a change,
 | --------------------------------- | ------ | ------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `SHEPOD_DATABASE_URL`             | yes    | required                  | Postgres: `postgres://user:password@host:5432/name`                                                    |
 | `SHEPOD_FRONT_TOKEN`              | yes    | required                  | password of the sign-in page, 16 to 1024 characters                                                    |
-| `SHEPOD_CORE_TOKENS`              | yes    | no agent                  | the agents: `demo=<token>,researcher=<token>`                                                          |
+| `SHEPOD_CORE_TOKENS`              | yes    | no agent                  | the agents: `demo=<token>,researcher=<token>`, at least 12 characters each, all different              |
 | `SHEPOD_CORE_TOKENS_FILE`         | no     | none                      | path of a [file](#add-an-agent-without-a-restart) of the same entries, instead of `SHEPOD_CORE_TOKENS` |
 | `SHEPOD_CONFIG_REPOSITORY_URL`    | no     | none                      | `https://` address of the [profiles' repository](profiles.md)                                          |
 | `SHEPOD_CONFIG_REPOSITORY_BRANCH` | no     | `main`                    | its branch                                                                                             |
