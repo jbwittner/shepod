@@ -967,7 +967,7 @@ export type CodexProgramOptions = {
   /** Its child has a group of its own, as a command that Codex leaves behind. */
   childLeavesGroup?: boolean;
   /** What it does in place of answering "initialize". */
-  initialize?: "refuses" | "ends";
+  initialize?: "refuses" | "ends" | "hangs";
 };
 
 /** Writes a Node program that speaks like `codex app-server`, and gives its path; it lasts one test. */
@@ -976,6 +976,7 @@ export function writeCodexProgram(options: CodexProgramOptions = {}): string {
   // Its child keeps the output open, and would outlive it alone.
   const source = `
     import { spawn } from "node:child_process";
+    import { writeFileSync } from "node:fs";
     import { createInterface } from "node:readline";
     const options = ${JSON.stringify(options)};
     const keepAlive = "setInterval(() => {}, 1000)";
@@ -1001,6 +1002,8 @@ export function writeCodexProgram(options: CodexProgramOptions = {}): string {
         answer({ id, error: { code: -32600, message: "not today" } });
       } else if (method === "initialize" && options.initialize === "ends") {
         process.exit(1);
+      } else if (method === "initialize" && options.initialize === "hangs") {
+        writeFileSync("process-id", String(process.pid));
       } else {
         received.push({ method, params });
         if (method === "initialize") { answer({ id, result: {} }); }
@@ -1301,8 +1304,8 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
     }
   }
 
-  /** Starts a process in memory, and initializes it as the real one. */
-  async function startCodex(home: string): Promise<CodexProcess> {
+  /** Starts a process in memory, and initializes it as the real one; the signal closes it meanwhile. */
+  async function startCodex(home: string, signal?: AbortSignal): Promise<CodexProcess> {
     const input = new PassThrough();
     const output = new PassThrough();
     const ending = Promise.withResolvers<undefined>();
@@ -1348,6 +1351,7 @@ export function fakeAppServer(answers: Record<string, FakeAnswer> = {}): FakeApp
       await ending.promise;
     }
 
+    signal?.addEventListener("abort", () => void close());
     try {
       await client.request(INITIALIZE_METHOD, {});
     } catch (error: unknown) {
@@ -1827,7 +1831,12 @@ export function benchShutdown(overrides: Partial<ShutdownOptions> = {}): Shutdow
     },
     runner: { stopAll: () => note("turns") },
     driver: { close: () => note("driver") },
-    session: { close: () => note("codex") },
+    session: {
+      prepareClose: () => {
+        steps.push("start");
+      },
+      close: () => note("codex"),
+    },
     closeApi: () => note("api"),
     exit: (code) => {
       exitCodes.push(code);
@@ -1838,4 +1847,4 @@ export function benchShutdown(overrides: Partial<ShutdownOptions> = {}): Shutdow
 }
 
 /** The steps of a whole shutdown, in order. */
-export const SHUTDOWN_STEPS = ["checks", "connection", "turns", "driver", "codex", "api"];
+export const SHUTDOWN_STEPS = ["checks", "connection", "start", "turns", "driver", "codex", "api"];

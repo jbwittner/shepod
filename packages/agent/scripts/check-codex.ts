@@ -114,6 +114,12 @@ const ENDLESS_COMMAND = "endless.sh";
 /** How long the model waits for a command that it leaves in the background. */
 const BACKGROUND_WAIT_MS = 250;
 
+/**
+ * How long the login server takes to renew a login, when the agent is stopped meanwhile: more than the
+ * 10 s after which a closed Codex is killed, and less than the 20 s after which it asks again.
+ */
+const HELD_RENEWAL_MS = 13_000;
+
 /** One thing to check, in a home of its own; gives what is wrong, nothing when all is well. */
 type Case = { name: string; findProblems: (home: string) => Promise<string[]> };
 
@@ -737,6 +743,38 @@ async function checkExpiredLogin(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
+/** An agent stopped while Codex renews an expired login at its start: the new login is on the disk. */
+async function checkStopDuringExpiredStart(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home, {
+    lifetimeS: -MINUTE_S,
+    beforeRenewal: () => pause(HELD_RENEWAL_MS),
+  });
+  await waitFor("the renewal", () => bench.api.renewals.length > 0);
+  const problems: string[] = [];
+  if (bench.starts > 0) {
+    // The session relies on it: it waits for the start, which then says that the renewal ended.
+    problems.push("codex was initialized before the end of the renewal");
+  }
+  problems.push(...(await findFinalProblems(bench)));
+  if (readLoginNumber(home, bench.api) !== 2) {
+    problems.push("the renewed login is not on the disk");
+  }
+  return problems;
+}
+
+/** An agent stopped while Codex starts with a login that lives long: the start is given up. */
+async function checkStopDuringStart(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home);
+  const problems = await findFinalProblems(bench);
+  if (bench.starts > 0) {
+    problems.push("the start was not given up");
+  }
+  if (readLoginNumber(home, bench.api) !== 1 || bench.api.renewals.length > 0) {
+    problems.push("the login changed");
+  }
+  return problems;
+}
+
 /**
  * A login that expired while the agent was off, and a login server that is down: nobody is asked to log
  * in again, and the first message after its return is answered.
@@ -942,6 +980,8 @@ const CASES: Case[] = [
   { name: "renewal in progress at the next request", findProblems: checkRenewalDuringRequest },
   { name: "first login, logout and new login while codex runs", findProblems: checkLogins },
   { name: "login already expired at the start", findProblems: checkExpiredLogin },
+  { name: "agent stopped during a start that renews", findProblems: checkStopDuringExpiredStart },
+  { name: "agent stopped during a start", findProblems: checkStopDuringStart },
   { name: "login server down at the start, login expired", findProblems: checkLoginServerDown },
   {
     name: "other account during a turn, before a renewal",

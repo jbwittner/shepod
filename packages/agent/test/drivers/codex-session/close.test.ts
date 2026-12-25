@@ -108,9 +108,10 @@ describe("CodexSession.close", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("waits for a start in progress, then closes what it started", async () => {
+  it("waits for a start that may renew the login, then closes what it started", async () => {
     const initialized = Promise.withResolvers<unknown>();
     const { home, codex, session } = benchSession({
+      lifeMs: 9 * MINUTE_MS,
       answers: { initialize: () => initialized.promise },
     });
     session.start();
@@ -125,6 +126,21 @@ describe("CodexSession.close", () => {
     expect(codex.starts.map((start) => start.isRunning())).toEqual([false]);
     expect(isLockFree(home)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives up a start in progress when the login is not to be renewed", async () => {
+    const { home, codex, session, lines } = benchSession({
+      answers: { initialize: () => new Promise(() => {}) },
+    });
+    session.start();
+    await settle();
+    const closed = outcomeOf(session.close());
+    await settle();
+    expect(closed).toHaveProperty("value");
+    expect(codex.starts.map((start) => start.isRunning())).toEqual([false]);
+    expect(isLockFree(home)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(lines().join()).not.toContain("tried again");
   });
 
   it("does not start again when the start in progress fails", async () => {

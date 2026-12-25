@@ -30,7 +30,7 @@ describe("Shutdown.crash", () => {
   it("goes on with a shutdown in progress, which then exits with 1", async () => {
     const closing = Promise.withResolvers<undefined>();
     const { shutdown, steps, exitCodes } = benchShutdown({
-      session: { close: () => closing.promise },
+      session: { prepareClose: () => {}, close: () => closing.promise },
     });
     void shutdown.stop("SIGTERM");
     await vi.advanceTimersByTimeAsync(0);
@@ -38,7 +38,7 @@ describe("Shutdown.crash", () => {
     expect(exitCodes).toEqual([]);
     closing.resolve(undefined);
     await crashed;
-    expect(steps).toEqual(SHUTDOWN_STEPS.filter((step) => step !== "codex"));
+    expect(steps).toEqual(["checks", "connection", "turns", "driver", "api"]);
     expect(exitCodes).toEqual([1]);
   });
 

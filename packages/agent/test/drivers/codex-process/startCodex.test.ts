@@ -123,6 +123,27 @@ describe("StartCodex", () => {
     await expect(startCodex(temporaryHome())).rejects.toThrow("codex ended during initialize");
   });
 
+  it("gives the start up at once when it is aborted, and leaves no process", async () => {
+    const lines = spyOnLogs();
+    const home = temporaryHome();
+    const startCodex = createStartCodex({
+      environment: process.env,
+      machineFolder: NO_MACHINE_FOLDER,
+      program: writeCodexProgram({ initialize: "hangs" }),
+    });
+    const abort = new AbortController();
+    const started = startCodex(home, abort.signal);
+    const failure = expect(started).rejects.toThrow("codex ended during initialize");
+    const idFile = join(home, "process-id");
+    await vi.waitFor(() => {
+      expect(existsSync(idFile) && readFileSync(idFile, "utf8")).toMatch(/^\d+$/);
+    });
+    abort.abort();
+    await failure;
+    expect(isRunning(Number(readFileSync(idFile, "utf8")))).toBe(false);
+    expect(lines()).toEqual([]);
+  });
+
   it("rejects when the process cannot be created", async () => {
     const lines = spyOnLogs();
     vi.spyOn(process, "execPath", "get").mockReturnValue(join(temporaryHome(), "missing"));

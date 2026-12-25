@@ -16,7 +16,10 @@ const TURNS_END_TIMEOUT_MS = 11_000;
 /** Longest wait for a graceful shutdown: 11 s for the turns, 4 s left. */
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
-/** The same with Codex: 11 s for the turns, 51 s for a renewal of its login, 12 s for its end, 1 s left. */
+/**
+ * The same with Codex: 11 s for the turns, 51 s for a renewal of its login, 12 s for its end, 1 s left.
+ * Too short in one case, of 93 s: a start of 30 s, during the turns, that did not renew a login to renew.
+ */
 const CODEX_SHUTDOWN_TIMEOUT_MS = 75_000;
 
 /** Exit code once the shutdown completed. */
@@ -33,7 +36,7 @@ export type ShutdownOptions = {
   runner: Pick<TurnRunner, "stopAll">;
   driver: Pick<AgentDriver, "close">;
   /** Undefined for an agent without Codex. */
-  session: Pick<CodexSession, "close"> | undefined;
+  session: Pick<CodexSession, "prepareClose" | "close"> | undefined;
   /** Closes the HTTP API. */
   closeApi: () => Promise<void>;
   /** Ends the process with this code. */
@@ -98,6 +101,10 @@ export class Shutdown {
     // First, so that no turn starts any more; Nest's shutdown hook then finds it already closed.
     await this.#attempt("connection", () => {
       connection.stop();
+    });
+    // At once: Codex could otherwise start while the turns end, and take its 30 s after them.
+    await this.#attempt("start of codex", () => {
+      session?.prepareClose();
     });
     await endTurns(runner, driver, TURNS_END_TIMEOUT_MS);
     // Even if a turn was given up: this waits for a renewal of the login, then ends Codex.

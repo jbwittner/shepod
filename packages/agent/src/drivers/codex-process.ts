@@ -46,9 +46,10 @@ export type CodexProcess = {
 
 /**
  * Starts Codex with this home folder. Rejects when it is not started, with a CodexMachineSettingsError
- * because of the machine's settings, or does not initialize; no process is left then.
+ * because of the machine's settings, or does not initialize; no process is left then. The signal gives
+ * the start up: never abort it while Codex may renew its login, which it does before it initializes.
  */
-export type StartCodex = (home: string) => Promise<CodexProcess>;
+export type StartCodex = (home: string, signal?: AbortSignal) => Promise<CodexProcess>;
 
 /** What a start of Codex needs. The agent gives the environment only. */
 export type StartCodexOptions = {
@@ -69,7 +70,7 @@ export type StartCodexOptions = {
  * files of `~/.codex` that change the settings, and refuses those of the machine; not what comes later.
  */
 export function createStartCodex(options: StartCodexOptions): StartCodex {
-  return async (home) => {
+  return async (home, signal) => {
     refuseMachineSettings(options.machineFolder ?? MACHINE_FOLDER);
     writeCodexConfig(home);
     const program = options.program ?? createRequire(import.meta.url).resolve(CODEX_PROGRAM);
@@ -160,11 +161,22 @@ export function createStartCodex(options: StartCodexOptions): StartCodex {
       return closing;
     }
 
+    /** Closes a Codex that is no longer wanted: its request then fails. */
+    function onAbort(): void {
+      void close();
+    }
+
+    signal?.addEventListener("abort", onAbort);
+    if (signal?.aborted === true) {
+      onAbort();
+    }
     try {
       await client.request("initialize", INITIALIZE_PARAMS);
     } catch (error: unknown) {
       await close();
       throw error;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
     }
     client.notify("initialized");
     return { client, ended: ending.promise, close };
