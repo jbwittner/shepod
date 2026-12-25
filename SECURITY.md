@@ -21,6 +21,9 @@ One person maintains this project in their free time, so no response time is gua
 
 An agent runs every command it wants in its container, and can read all the secrets of that container: the container is the only boundary. The [installation guide](docs/installation.md#what-an-agent-can-do) explains what that means and lists the known limits.
 
+> [!CAUTION]
+> **Shepod limits a leak, it does not prevent one.** The theft of an agent's own secrets by what runs in its container is a known limit, not a vulnerability. This includes a `.claude/settings.json`, in the conversation's folder, that sends the agent's Claude token elsewhere.
+
 These, for example, are vulnerabilities:
 
 - an agent obtains the secret of another agent, or one of the core's own secrets;

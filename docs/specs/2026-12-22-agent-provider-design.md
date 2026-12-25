@@ -113,8 +113,11 @@ trustedRepositories:
   - github.com/jbwittner/shepod
 ```
 
+> [!CAUTION]
+> **This list limits a leak, it does not prevent one.** A trusted repository can steal everything in the agent's container, its credential included. One that is not trusted still can, through the code that the agent runs or the instructions that it follows. The user guides must keep saying so when this list is delivered (owner's wish).
+
 - **Not listed, or no list:** the repository's settings are ignored, and its instructions (`AGENTS.md`, `CLAUDE.md`) are still followed. The agent works on its code as usual.
-- **Listed:** its settings are loaded too, except for a `read-only` profile.
+- **Listed:** everything it brings is loaded too (settings, skills, sub-agents, commands, hooks), except for a `read-only` profile. The owner confirmed on 2026-12-25 that a repository must be trusted for that.
 - **Full addresses only** _(my call)_, without `jbwittner/*`: a fork of someone else's project would be trusted without being chosen.
 - **The address is the one that Shepod cloned** _(my call)_, never the one written in the folder, which the agent can change.
 - **In the profile, not in a variable of the pod** _(my call)_: it says what the agent may do, like `permissions`, and changes without a restart. An agent must therefore never be able to write to the configuration repository, as [the documentation](../profiles.md) already asks.
