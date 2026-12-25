@@ -24,6 +24,7 @@ import {
   UNREAD_PAGE,
 } from "../src/lib/open-conversation.ts";
 import type { Fetcher } from "../src/lib/session.ts";
+import { VisiblePoller } from "../src/lib/visible-poller.ts";
 import type { Workspace } from "../src/lib/workspace.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../src/lib/workspace-reader.ts";
 
@@ -449,4 +450,14 @@ export class FakeNewPage {
 export function groupOf(name: string, count: number): AgentGroup {
   const conversations = Array.from({ length: count }, () => conversationOf({ agent: name }));
   return { name, agent: agentOf({ name }), conversations };
+}
+
+/** A page that is read again while it is visible, which the test decides. */
+export class FakePolledPage {
+  visibilityState: DocumentVisibilityState = "visible";
+  readCount = 0;
+  readonly poller = new VisiblePoller(this, () => {
+    this.readCount += 1;
+    return Promise.resolve();
+  });
 }

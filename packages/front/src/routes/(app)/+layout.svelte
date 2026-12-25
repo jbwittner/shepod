@@ -7,6 +7,7 @@
   import Sidebar from "#lib/components/Sidebar.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
+  import { VisiblePoller } from "#lib/visible-poller.ts";
   import { setWorkspace } from "#lib/workspace.ts";
   import {
     staleNotice,
@@ -21,9 +22,6 @@
   import type { LayoutProps } from "./$types";
 
   let { children, data }: LayoutProps = $props();
-
-  /** Delay between two reads of the lists while the page is visible: they have no stream yet. */
-  const REFRESH_INTERVAL_MS = 10_000;
 
   /** The sidebar stays beside the page from this width, and opens from a button below it. */
   const isWide = new MediaQuery("min-width: 768px");
@@ -71,12 +69,7 @@
     leave,
   });
 
-  /** Reads the lists again unless nobody sees the page. */
-  function refreshIfVisible(): void {
-    if (document.visibilityState === "visible") {
-      void reader.refresh();
-    }
-  }
+  const poller = new VisiblePoller(document, () => reader.refresh());
 
   /** Says that the sidebar is closed when a wider window takes its dialog away, without a close event. */
   function followMenu(): () => void {
@@ -85,12 +78,7 @@
     };
   }
 
-  onMount(() => {
-    const timer = setInterval(refreshIfVisible, REFRESH_INTERVAL_MS);
-    return () => {
-      clearInterval(timer);
-    };
-  });
+  onMount(() => poller.start());
 
   afterNavigate(() => {
     menu?.close();
@@ -98,7 +86,11 @@
   });
 </script>
 
-<svelte:window onfocus={refreshIfVisible} />
+<svelte:window
+  onfocus={() => {
+    poller.refresh();
+  }}
+/>
 
 {#snippet account()}
   <a
