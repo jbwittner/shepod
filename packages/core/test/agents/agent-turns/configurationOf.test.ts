@@ -24,11 +24,12 @@ const WRONG_MODEL = {
 /** A repository of each setting that Codex cannot apply yet, alone in the profile "p". */
 const CODEX_REFUSALS: [string, Record<string, TestFile>][] = [
   ["permissions: read-only", { "p/profile.yaml": `${PROFILE_TEXT}permissions: read-only\n` }],
-  ["maxTurns", { "p/profile.yaml": `${PROFILE_TEXT}maxTurns: 3\n` }],
-  ["SOUL.md", { "p/profile.yaml": PROFILE_TEXT, "p/SOUL.md": "You are kind." }],
   [
-    "the skills",
-    { "p/profile.yaml": PROFILE_TEXT, "p/skills/java/SKILL.md": skillDocument("java") },
+    "disable-model-invocation of the skill java",
+    {
+      "p/profile.yaml": PROFILE_TEXT,
+      "p/skills/java/SKILL.md": skillDocument("java", "Java\ndisable-model-invocation: true"),
+    },
   ],
   ["the sub-agents", profileWithSubagent("effort: low")],
 ];
@@ -101,6 +102,18 @@ describe("AgentTurns.configurationOf", () => {
       kind: "refused",
       message: "Codex agents cannot apply the sub-agents yet.",
     });
+  });
+
+  it("accepts for a Codex agent a SOUL.md, skills and a limit of steps", async () => {
+    const service = await configurationOfFiles({
+      "p/profile.yaml": `${PROFILE_TEXT}maxTurns: 3\n`,
+      "p/SOUL.md": "You are kind.",
+      "p/skills/java/SKILL.md": skillDocument("java"),
+    });
+
+    expect(
+      turnsUnderTest({ provider: "codex" }, service).turns.configurationOf("demo"),
+    ).toMatchObject({ kind: "ready" });
   });
 
   it.each(CODEX_REFUSALS)(

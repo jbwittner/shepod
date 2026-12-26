@@ -12,6 +12,7 @@ agents:
     profile: profiles/researcher
     skills: [skills/writing/decision-note] # a single skill
 
-  # A Codex agent. It takes no SOUL.md, skill or sub-agent yet.
+  # A Codex agent. It takes no sub-agent and no read-only profile yet.
   codex:
     profile: profiles/codex-developer
+    skills: [skills/engineering]

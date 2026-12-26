@@ -10,6 +10,8 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 
 /** What a turn asks Codex for: its thread, then the turn itself. */
 export const CodexMethod = {
+  setSkillRoots: "skills/extraRoots/set",
+  listSkills: "skills/list",
   startThread: "thread/start",
   resumeThread: "thread/resume",
   injectItems: "thread/inject_items",

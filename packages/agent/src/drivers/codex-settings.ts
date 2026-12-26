@@ -12,15 +12,20 @@ import { join } from "node:path";
 import { log } from "@jbwittner/shepod-common";
 
 import { CODEX_FOLDER, CODEX_FOLDER_MODE } from "../config/credentials.ts";
+import type { DriverRules } from "../turns/agent-driver.ts";
 
-/** Permissions of the configuration, which holds nothing secret but concerns the agent only. */
-const CONFIG_FILE_MODE = 0o600;
+/** Permissions of the files that Shepod writes: they hold nothing secret but concern the agent only. */
+const OWN_FILE_MODE = 0o600;
 
 /** Codex's configuration, which belongs to Shepod. */
 const CONFIG_FILE = "config.toml";
 
-/** Where the new configuration is written, before it takes the place of the former one. */
-const NEW_CONFIG_FILE = "config.toml.shepod-new";
+/** The instructions that Codex follows in every conversation, and the file that hides them. */
+const INSTRUCTIONS_FILE = "AGENTS.md";
+const OVERRIDE_FILE = "AGENTS.override.md";
+
+/** Added to the name of a file while it is written, before it takes the place of the former one. */
+const NEW_SUFFIX = ".shepod-new";
 
 /**
  * Variables that Codex reads when it starts, and prefers to those of its process: a proxy, for example.
@@ -36,6 +41,9 @@ const SECOND_FORMER_FILE = 2;
 
 /** First line of the configuration that Shepod writes, by which it knows its own file: never changed. */
 const CONFIG_HEADER = "# Written by Shepod at each start.";
+
+/** The same for the instructions: Codex gives this line to the model with the rest. */
+const INSTRUCTIONS_HEADER = "<!-- Written by Shepod: the SOUL.md of the profile. -->";
 
 /** The settings of the login, by name, as TOML values: `codex login` reads them in the file only. */
 const LOGIN_SETTINGS: Record<string, string> = {
@@ -161,21 +169,50 @@ export function writeCodexConfig(home: string): void {
  * too. One that Shepod did not write is renamed, never lost. Throws when the disk refuses it.
  */
 export function restoreCodexConfig(home: string): void {
-  const folder = join(home, CODEX_FOLDER);
-  const file = join(folder, CONFIG_FILE);
   const settings = Object.entries(LOGIN_SETTINGS).map(([name, value]) => `${name} = ${value}\n`);
-  const content = `${CONFIG_HEADER}\n${settings.join("")}`;
-  const present = readOwnConfig(file);
+  restoreFile(join(home, CODEX_FOLDER), CONFIG_FILE, CONFIG_HEADER, settings.join(""));
+}
+
+/**
+ * Has Codex follow the SOUL.md of the profile, and no other instructions: those that Shepod did not
+ * write are renamed, never lost. Without a profile, they stay. Throws when the disk refuses it.
+ */
+export function restoreCodexInstructions(
+  home: string,
+  profile: Pick<DriverRules, "soul"> | undefined,
+): void {
+  const folder = join(home, CODEX_FOLDER);
+  const file = join(folder, INSTRUCTIONS_FILE);
+  if (profile !== undefined && isPresent(join(folder, OVERRIDE_FILE))) {
+    setAside(folder, OVERRIDE_FILE);
+  }
+  if (profile?.soul !== undefined) {
+    restoreFile(folder, INSTRUCTIONS_FILE, INSTRUCTIONS_HEADER, profile.soul);
+  } else if (readOwnFile(file, INSTRUCTIONS_HEADER) !== undefined) {
+    rmSync(file);
+  } else if (profile !== undefined && isPresent(file)) {
+    setAside(folder, INSTRUCTIONS_FILE);
+  }
+}
+
+/**
+ * Gives this file its content again after its header, unless nothing changed. One without this header
+ * is not Shepod's: it is renamed.
+ */
+function restoreFile(folder: string, name: string, header: string, body: string): void {
+  const file = join(folder, name);
+  const content = `${header}\n${body}`;
+  const present = readOwnFile(file, header);
   if (present !== content) {
     mkdirSync(folder, { recursive: true, mode: CODEX_FOLDER_MODE });
     if (present === undefined && isPresent(file)) {
-      setAside(folder, CONFIG_FILE);
+      setAside(folder, name);
     }
-    const newFile = join(folder, NEW_CONFIG_FILE);
+    const newFile = join(folder, `${name}${NEW_SUFFIX}`);
     // Written apart, then renamed: Codex never reads half of it. "wx" refuses whatever a command puts
     // there meanwhile: a link would have another file written.
     rmSync(newFile, { recursive: true, force: true });
-    writeFileSync(newFile, content, { mode: CONFIG_FILE_MODE, flag: "wx" });
+    writeFileSync(newFile, content, { mode: OWN_FILE_MODE, flag: "wx" });
     renameSync(newFile, file);
   }
 }
@@ -195,13 +232,13 @@ function isPresent(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
-/** What Shepod's own file holds; undefined for any other: a link, a folder, one that cannot be read. */
-function readOwnConfig(path: string): string | undefined {
+/** What a file with this header holds; undefined for any other: a link, a folder, one that cannot be read. */
+function readOwnFile(path: string, header: string): string | undefined {
   let ownContent: string | undefined;
   try {
     if (lstatSync(path).isFile()) {
       const content = readFileSync(path, "utf8");
-      if (content.startsWith(`${CONFIG_HEADER}\n`)) {
+      if (content.startsWith(`${header}\n`)) {
         ownContent = content;
       }
     }

@@ -17,6 +17,7 @@ import { CodexMethod, CodexRequestError, REQUEST_TIMEOUT_MS, waitForEnd } from "
 import type { CodexPass, CodexSession } from "./codex-session.ts";
 import { CodexTurnQuestions } from "./codex-turn-questions.ts";
 import type { EventQueue, QueueEntry } from "./event-queue.ts";
+import { STEPS_LIMIT_MESSAGE } from "./steps-limit-message.ts";
 import { whenAborted } from "./when-aborted.ts";
 
 /** How long Codex may take to end an interrupted turn, then to remove its commands: within the runner's 10 s. */
@@ -74,6 +75,8 @@ export class RunningTurn {
   #networkTimer: NodeJS.Timeout | undefined;
   #isNetworkLost = false;
   readonly #networkLoss = Promise.withResolvers<undefined>();
+  /** Resolves once the turn needs more steps than its profile allows. */
+  readonly #stepLimit = Promise.withResolvers<undefined>();
   #over: Promise<void> = Promise.resolve();
 
   /** A turn of which Codex knows nothing yet. */
@@ -149,6 +152,7 @@ export class RunningTurn {
           this.#turnEnd.promise,
           this.#pass.ended,
           this.#networkLoss.promise,
+          this.#stepLimit.promise,
           whenAborted(this.#stop),
         ]);
         // At the same time as the rest, which must not wait for the verdict of Codex on a reply.
@@ -341,6 +345,8 @@ export class RunningTurn {
       final = this.#failUnlessStopped(CODEX_ENDED_MESSAGE);
     } else if (isInterrupted && this.#isNetworkLost) {
       final = this.#failUnlessStopped(NETWORK_LOST_MESSAGE);
+    } else if (isInterrupted && this.#events.isStepLimitReached) {
+      final = this.#failUnlessStopped(STEPS_LIMIT_MESSAGE);
     } else if (codexFinal?.kind === AgentEventKind.failed) {
       final = this.#failUnlessStopped(codexFinal.message);
     } else {
@@ -396,6 +402,9 @@ export class RunningTurn {
       }
     } else {
       this.#queue.push(entries);
+    }
+    if (this.#events.isStepLimitReached) {
+      this.#stepLimit.resolve(undefined);
     }
     if (!this.#events.isRetrying) {
       clearTimeout(this.#networkTimer);

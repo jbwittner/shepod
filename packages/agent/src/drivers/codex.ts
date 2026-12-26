@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
 
 import {
   type AgentEvent,
@@ -8,6 +10,7 @@ import {
   DIGEST_ALGORITHM,
   isModelOfAnother,
   log,
+  ProfileFolder,
   unsupportedSetting,
   unsupportedSettingMessage,
 } from "@jbwittner/shepod-common";
@@ -20,6 +23,7 @@ import { CodexEvents } from "./codex-events.ts";
 import { CodexMethod, CodexRequestError } from "./codex-rpc.ts";
 import { RunningTurn } from "./codex-running-turn.ts";
 import { CLOSING_MESSAGE, type CodexPass, type CodexSession } from "./codex-session.ts";
+import { listSkillFiles, missingSkills, SkillsAnswerSchema } from "./codex-skills.ts";
 import { type CodexThread, CodexThreads } from "./codex-threads.ts";
 import { EventQueue } from "./event-queue.ts";
 import { readInstructions } from "./instructions.ts";
@@ -38,6 +42,9 @@ const MODELS_TIMEOUT_MS = 30_000;
 /** What the user reads when the effort of the profile cannot be checked. */
 const MODELS_UNKNOWN_MESSAGE =
   "Codex could not read its models, which say whether the effort of the profile applies. Try again in a moment.";
+
+/** Start of what the user reads when Codex left out a skill; their names follow. */
+const NOT_LOADED_MESSAGE = "Codex did not load a part of the profile";
 
 /** How Codex refuses to resume a thread that it no longer has. Its code is that of any wrong request. */
 const LOST_THREAD_WORDS = "no rollout found for thread id";
@@ -150,7 +157,7 @@ export class CodexDriver implements AgentDriver {
     queue: EventQueue,
   ): Promise<RunningTurn | undefined> {
     const session = this.#session;
-    const events = new CodexEvents(() => session.tokens());
+    const events = new CodexEvents(() => session.tokens(), turn.profile?.settings.maxTurns);
     let pass: CodexPass | undefined;
     let running: RunningTurn | undefined;
     let lastEvents: AgentEvent[];
@@ -172,6 +179,7 @@ export class CodexDriver implements AgentDriver {
       }
       refuseWrongEffort(turn, session.models());
       running = new RunningTurn(turn, session, pass, events, stop, queue);
+      await loadSkills(turn, running);
       const threadId = await this.#openThread(turn, pass, running);
       lastEvents = await running.converse(threadId);
     } catch (error: unknown) {
@@ -198,7 +206,7 @@ export class CodexDriver implements AgentDriver {
     }
     if (profile !== undefined) {
       const { settings, soul } = profile;
-      // The skills and the sub-agents are not in the turn: the profile's owner refuses them.
+      // Neither the skills nor the sub-agents are in the turn: the profile's owner refuses them.
       const configuration = { settings, soul, subagents: [], files: [] };
       const setting = unsupportedSetting(AgentProvider.codex, configuration);
       if (setting !== undefined) {
@@ -212,7 +220,7 @@ export class CodexDriver implements AgentDriver {
    * that it does not have yet. Gives its id; throws when Codex refuses, which keeps the known thread.
    */
   async #openThread(turn: DriverTurn, pass: CodexPass, running: RunningTurn): Promise<string> {
-    const { conversationId, folder, model, hasHistory } = turn;
+    const { conversationId, folder, model, hasHistory, profile } = turn;
     const settings = {
       cwd: folder,
       model,
@@ -226,7 +234,7 @@ export class CodexDriver implements AgentDriver {
     if (thread !== undefined) {
       const params = { threadId: thread.threadId, excludeTurns: true, ...settings };
       // Outside the try: this failure says nothing of the thread.
-      pass.restoreSettings();
+      pass.restoreSettings(profile);
       try {
         await running.ask(CodexMethod.resumeThread, params, ThreadAnswerSchema);
       } catch (error: unknown) {
@@ -243,7 +251,7 @@ export class CodexDriver implements AgentDriver {
         running.give([{ kind: AgentEventKind.contextLost }]);
       }
       // Again after a resumption in vain: a command of another turn may have changed them since.
-      pass.restoreSettings();
+      pass.restoreSettings(profile);
       const answer = await running.ask(CodexMethod.startThread, settings, ThreadAnswerSchema);
       thread = { threadId: answer.thread.id };
       // Now, so that the thread is found again even if this turn is stopped.
@@ -265,6 +273,35 @@ export class CodexDriver implements AgentDriver {
       const items = [{ type: "message", role: "user", content: [{ type: "input_text", text }] }];
       await running.ask(CodexMethod.injectItems, { threadId, items }, z.unknown());
       this.#threads.write(conversationId, { threadId, instructionsDigest: digest });
+    }
+  }
+}
+
+/**
+ * Has Codex offer the skills of the profile, and no other ones of Shepod: it keeps those of the turn
+ * before, and forgets them when it restarts. Throws, with their names, when it did not load some.
+ */
+async function loadSkills({ folder, profile }: DriverTurn, running: RunningTurn): Promise<void> {
+  let skillsFolder = "";
+  let installed = new Map<string, string>();
+  if (profile !== undefined) {
+    skillsFolder = join(profile.folder, ProfileFolder.skills);
+    // Before the requests: a new version may be installed meanwhile.
+    installed = listSkillFiles(skillsFolder);
+  }
+  const extraRoots: string[] = [];
+  if (installed.size > 0) {
+    // The paths that Codex lists are then those of the files, even if the home is behind a link.
+    extraRoots.push(realpathSync(skillsFolder));
+  }
+  await running.ask(CodexMethod.setSkillRoots, { extraRoots }, z.unknown());
+  if (installed.size > 0) {
+    const params = { cwds: [folder], forceReload: true };
+    const answer = await running.ask(CodexMethod.listSkills, params, SkillsAnswerSchema);
+    const missing = missingSkills(installed, skillsFolder, answer);
+    if (missing.length > 0) {
+      const names = missing.map((name) => `skill ${name}`).join(", ");
+      throw new Error(`${NOT_LOADED_MESSAGE}: ${names}.`);
     }
   }
 }
