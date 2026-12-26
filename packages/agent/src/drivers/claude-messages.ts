@@ -12,8 +12,11 @@ import { oneLine } from "./one-line.ts";
 /** Starts the failure of a turn that Claude Code could not even begin. */
 export const START_FAILURE_PREFIX = "Claude Code could not start: ";
 
-/** What the user reads when the API refuses the token, whose own words name no variable. */
-const REFUSED_TOKEN_MESSAGE = `Claude refused the token of ${AgentSecretEnv.claudeToken}: create one with \`claude setup-token\`, then restart the agent.`;
+/**
+ * What the user reads when the API refuses the token, whose own words name no variable. A container
+ * that restarts keeps its former variables: only a new one reads the new token.
+ */
+const REFUSED_TOKEN_MESSAGE = `Claude refused the token of ${AgentSecretEnv.claudeToken}: create one with \`claude setup-token\`, give it to the agent, then start it again. With Docker Compose, use \`docker compose up -d\`: a restart keeps the old token.`;
 
 /** What the user reads when the turn took as many steps as its profile allows. */
 const TURNS_LIMIT_MESSAGE =

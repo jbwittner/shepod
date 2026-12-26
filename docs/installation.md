@@ -288,6 +288,41 @@ USER 1000:1000
 
 **What the image guarantees:** user `node` (1000), its disk in `/home/node`, port 8082, entry point `shepod-agent`, `git`, `sudo` and the `codex` command installed, secrets in environment variables. Codex takes about 430 MB of it, on arm64.
 
+## Install an agent with npm
+
+For an agent in an image of your own, or on a VM. It needs Node 24 or later, and `git`.
+
+> [!NOTE]
+> The core of this `compose.yaml` only takes agents of its own Docker networks: it does not publish their port, 8081. An agent on another machine cannot reach it yet.
+
+The package is on the GitHub registry, which asks for a token even for a public package:
+
+1. On GitHub, create a [personal access token (classic)](https://github.com/settings/tokens) with the scope `read:packages` only.
+2. In the `~/.npmrc` of the user who installs, write these two lines as they are, `${…}` included:
+
+   ```ini
+   @jbwittner:registry=https://npm.pkg.github.com
+   //npm.pkg.github.com/:_authToken=${SHEPOD_NPM_TOKEN}
+   ```
+
+3. Install the version of the same commit as the core, such as `0.1.0-main-c33cae7`:
+
+   ```bash
+   read -rs SHEPOD_NPM_TOKEN && export SHEPOD_NPM_TOKEN    # paste the token, then Enter
+   npm install --global @jbwittner/shepod-agent@<version>
+   unset SHEPOD_NPM_TOKEN
+   ```
+
+4. Give it [its variables](configuration.md), then run `shepod-agent`.
+
+The token only serves the installation: do not leave it where the agent runs, since its commands could read it. In a `Dockerfile`, pass it as a [build secret](https://docs.docker.com/build/building/secrets/), never as an `ARG`.
+
+| You see                 | Do this                                                             |
+| ----------------------- | ------------------------------------------------------------------- |
+| `E404` from `npmjs.org` | the first line of `~/.npmrc` is missing, or belongs to another user |
+| `E401`                  | the token is missing, wrong or expired                              |
+| `E403`                  | the token lacks the scope `read:packages`                           |
+
 ## Build the images locally
 
 To try a change, or a commit that is not published. From a clone:
@@ -319,7 +354,7 @@ docker compose up -d --build
 
 If your agents have no `SHEPOD_PROVIDER` yet, follow [this section](#update-to-the-provider-of-an-agent) instead of these steps. If your `compose.yaml` has no `SHEPOD_HTTP_ADDRESS` yet, [stop everything first](#update-to-the-fixed-addresses-of-the-core).
 
-1. Choose a newer tag, and replace `SHEPOD_VERSION` in `.env`.
+1. [Back up the database](#back-up-and-restore). Then choose a newer tag, and replace `SHEPOD_VERSION` in `.env`.
 2. Download `compose.yaml` and `init-secrets.sh` again, from the new tag. Put back the agents you added to `compose.yaml`: their token in `SHEPOD_CORE_TOKENS`, their service and their volume.
 3. For an agent with its own image, [build this image again](#an-agent-with-its-own-image-or-installed-with-npm).
 4. Update the core, then the agents:
@@ -333,12 +368,6 @@ If your agents have no `SHEPOD_PROVIDER` yet, follow [this section](#update-to-t
 5. Update the agents [installed with npm](#an-agent-with-its-own-image-or-installed-with-npm).
 
 With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git pull`, and add `--build` to both `up` commands.
-
-**Back up the database:** it holds your conversations.
-
-```bash
-docker compose exec postgres pg_dump --username=shepod shepod > shepod.sql
-```
 
 ### Update to the fixed addresses of the core
 
@@ -408,9 +437,40 @@ With a [local build](#build-the-images-locally), run `docker compose build` firs
 
 **Installed with npm,** once the core is updated:
 
-1. Install the new version, the one of the same commit as the core: `npm install --global @jbwittner/shepod-agent@<version>`.
+1. [Install the new version](#install-an-agent-with-npm), the one of the same commit as the core.
 2. Give it the new variables, such as `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, where its other variables are.
 3. Restart it.
+
+## Back up and restore
+
+**Back up the database** before each update: it holds your conversations.
+
+```bash
+docker compose exec -T postgres pg_dump --username=shepod shepod > shepod.sql
+```
+
+This file does not hold the agents' disks, where their files and their memory of the conversations are. Without its disk, an agent starts over, and the web screen says so. Keep a copy of `.env` too, in a safe place: it holds your secrets.
+
+**Restore it** into an empty database, with the core stopped:
+
+> [!WARNING]
+> Never load the file into a database that the core has already opened: the titles come back **without the messages**, and `psql` still ends without an error.
+
+These commands **replace the conversations that are there now**. Use the version of Shepod that made the backup, or a newer one.
+
+```bash
+docker compose up -d --wait postgres
+docker compose stop core
+docker compose exec -T postgres dropdb --username=shepod --force shepod
+docker compose exec -T postgres createdb --username=shepod shepod
+docker compose exec -T postgres psql --username=shepod --quiet --single-transaction --set=ON_ERROR_STOP=1 shepod < shepod.sql
+```
+
+If the last command shows an error, nothing was restored: take another backup, and start again from `dropdb`. Otherwise:
+
+```bash
+docker compose up -d
+```
 
 ## Known limits
 
@@ -429,4 +489,4 @@ Every commit on `main` publishes:
 | `ghcr.io/jbwittner/shepod-core`, `ghcr.io/jbwittner/shepod-agent` | `main-<UTC date>-<sha>` |
 | npm: `@jbwittner/shepod-agent`, `@jbwittner/shepod-common`        | `<version>-main-<sha>`  |
 
-The npm packages are on the GitHub registry: `shepod-agent` runs an agent in another image or on a VM.
+The npm packages are on the GitHub registry: see [Install an agent with npm](#install-an-agent-with-npm).
