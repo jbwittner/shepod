@@ -1,6 +1,6 @@
 # Turns that survive a lost connection
 
-December 26, 2026 · design · the approach was chosen by the owner (decision DEC-1 of the [review](../reviews/2026-12-25-project-review.md)); this document waits for their approval.
+December 26, 2026 · design · the approach was chosen by the owner (decision DEC-1 of the [review](../reviews/2026-12-25-project-review.md)), who approved this design on the same day. What the implementation made more precise is in [its last section](#made-more-precise-by-the-implementation).
 
 ## Intent
 
@@ -73,7 +73,7 @@ Updating or restarting the core, or a short network cut, must no longer cost the
 - **To an agent of version 5,** `welcome` is sent without `turns`, which its strict schema would refuse. Its turns are lost.
 - **If `welcome` names a turn that the agent does not have,** the agent closes the connection and connects again, with a new `hello`.
 
-Both lists hold at most 1,000 turns. An agent that has more closes the oldest ones as failed.
+Both lists hold at most 1,000 turns. An agent that has more names the newest ones; a `welcome` settles only the turns that the `hello` named.
 
 ### The agent
 
@@ -113,7 +113,7 @@ What was received and not stored yet goes on being written.
 **When a waiting message starts.** Today, the core marks it as running, then fails it if the agent cannot take it. It now stays in the queue until all of this is true:
 
 - the agent is connected, with a contract that takes turns;
-- the configuration repository, if there is one, was read since the start of the core;
+- the configuration repository, if there is one, was read since the start of the core, or a version of it is stored;
 - when a model was chosen for this message, the models of the agent are known: Codex gives its list after the `welcome`.
 
 Once these are known, a wrong configuration or a model that is not offered fails the turn, as today. If the connection closes just before the `turn_start` is sent, the core keeps it and sends it at the next `welcome`. After 15 minutes without all of this, the messages that wait fail, with the reason.
@@ -164,3 +164,11 @@ The contract changes: the core and the agents are updated together, and the turn
 
 - The names of the messages' fields, and the split between `AgentTurns` and `ConversationsService`.
 - The order of the pull request's commits; the whole is one pull request, since half of it would lose events.
+
+## Made more precise by the implementation
+
+- **More messages for a lost turn:** "The agent stopped, turn lost." when the agent shuts down; "The agent no longer runs this turn, turn lost." when it comes back without it; "The agent could not take this turn, turn lost." when it cannot be sent.
+- **A shutdown of the agent** is known by the code 1001 with its reason, "agent shutting down": a proxy that restarts sends the same code alone, and its turns are kept.
+- **An empty piece of text** is dropped by the agent before it is numbered, since the core stores none.
+- **A stop** is sent first, then stored. It fails for the user only when neither could be done.
+- **A rare limit:** when Postgres may or may not have committed a new message, the user is told that it failed. If it was committed and the core restarts before it records the failure, this message runs.

@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
+import {
+  ALREADY_STORED,
+  type AppendResult,
+  StoreUnavailableError,
+} from "../../../src/conversations/conversation-store.ts";
 import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
 import { EventStream } from "../../../src/conversations/event-stream.ts";
 import {
@@ -31,6 +35,15 @@ afterAll(async () => {
   await running.stop();
 });
 
+/** The number of a stored event; 0 when nothing was stored. */
+function numberOf(result: AppendResult): number {
+  let number = 0;
+  if (result !== undefined && result !== ALREADY_STORED) {
+    number = result.number;
+  }
+  return number;
+}
+
 describe("TypeormConversationStore.append", () => {
   it("numbers 20 concurrent events 1, 2, 3… without gaps", async () => {
     const input = newConversation();
@@ -39,11 +52,29 @@ describe("TypeormConversationStore.append", () => {
     const appended = Array.from({ length: 20 }, (_, i) =>
       running.store.append(input.id, input.turnId, { kind: "text_delta", text: `${i}` }),
     );
-    const returned = (await Promise.all(appended)).map((event) => event?.number ?? 0);
+    const returned = (await Promise.all(appended)).map(numberOf);
     const everyNumber = Array.from({ length: 22 }, (_, i) => i + 1);
     expect(returned.sort((a, b) => a - b)).toEqual(everyNumber.slice(2));
     const stored = await running.store.eventsAfter(input.id, 0, 100);
     expect(stored.map((event) => event.number)).toEqual(everyNumber);
+  });
+
+  it("stores each number of the agent once, a repeated one being neither stored nor refused", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    await running.store.startNextTurn(input.id);
+    const event = { kind: "text_delta", text: "Hi" } as const;
+    expect(await running.store.append(input.id, input.turnId, event, 4)).toMatchObject({
+      number: 3,
+    });
+    expect(await running.store.append(input.id, input.turnId, event, 4)).toBe(ALREADY_STORED);
+    expect(await running.store.append(input.id, input.turnId, event, 2)).toBe(ALREADY_STORED);
+    // One that the core adds itself has no number.
+    expect(await running.store.append(input.id, input.turnId, event)).toMatchObject({ number: 4 });
+    expect(await running.store.append(input.id, input.turnId, event, 5)).toMatchObject({
+      number: 5,
+    });
+    expect(await running.store.lastEventNumber(input.id)).toBe(5);
   });
 
   it("ends the turn with a final event, then takes nothing more for it", async () => {
@@ -184,7 +215,7 @@ describe("TypeormConversationStore.append", () => {
       const appended = Array.from({ length: 30 }, () =>
         store.append(input.id, input.turnId, event),
       );
-      expect((await Promise.all(appended)).map((stored) => stored?.kind)).not.toContain(undefined);
+      expect((await Promise.all(appended)).map(numberOf)).not.toContain(0);
       await dataSource.destroy();
       proxy.close();
     },

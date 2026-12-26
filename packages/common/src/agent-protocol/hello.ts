@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MessageType } from "./message-type.ts";
 import { KnownContentsSchema, ModelNameSchema } from "./profile.ts";
 import { AgentProviderSchema } from "./provider.ts";
+import { HeldTurnsSchema } from "./turns.ts";
 
 /** Longest agent name: a DNS label, since it also names a Kubernetes namespace and a service. */
 export const AGENT_NAME_MAX_LENGTH = 63;
@@ -49,6 +50,8 @@ export const HelloSchema = z.strictObject({
   provider: AgentProviderSchema.optional(),
   /** Its default model; absent before version 5, or when its setting is missing or wrong. */
   model: ModelNameSchema.optional(),
+  /** The turns it still holds, which the core goes on with or gives up; absent before version 6. */
+  turns: HeldTurnsSchema.optional(),
 });
 
 export type Hello = z.infer<typeof HelloSchema>;

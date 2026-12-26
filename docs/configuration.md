@@ -34,7 +34,7 @@ An agent runs any command, so it should not reach the web screen's API. On a cor
 
 ### Add an agent without a restart
 
-A restart of the core loses the turns in progress. To avoid it, put the entries of `SHEPOD_CORE_TOKENS` in a file, and give its path in `SHEPOD_CORE_TOKENS_FILE`. Set one or the other, not both.
+A restart of the core keeps the turns in progress, but nobody can use the web screen meanwhile. To avoid it, put the entries of `SHEPOD_CORE_TOKENS` in a file, and give its path in `SHEPOD_CORE_TOKENS_FILE`. Set one or the other, not both.
 
 - **Read again each time an agent connects.** A refused agent tries again by itself, at most 30 seconds later: add it to the file, and it comes online.
 - **An agent already connected is never cut.** A removed agent, or a replaced token, is refused at the next connection: stop the agent too.

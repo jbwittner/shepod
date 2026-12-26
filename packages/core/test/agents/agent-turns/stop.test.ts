@@ -11,7 +11,7 @@ describe("AgentTurns.stop", () => {
     const { turns, connection } = turnsUnderTest();
     const turn = turnStartOf();
     turns.start("demo", turn, spyListener());
-    turns.stop("demo", turn.turnId);
+    expect(turns.stop("demo", turn.turnId)).toBe(true);
     expect(connection.send).toHaveBeenLastCalledWith({ type: "turn_stop", turnId: turn.turnId });
   });
 
@@ -23,9 +23,10 @@ describe("AgentTurns.stop", () => {
     turns.receive(connection, {
       type: "turn_event",
       turnId: turn.turnId,
+      sequence: 1,
       event: { kind: "completed" },
     });
-    turns.stop("demo", turn.turnId);
+    expect(turns.stop("demo", turn.turnId)).toBe(false);
     expect(connection.send).toHaveBeenCalledExactlyOnceWith(turn);
   });
 
@@ -35,12 +36,12 @@ describe("AgentTurns.stop", () => {
     turns.start("demo", turn, spyListener());
     const next = fakeConnection("i1");
     registry.accept("demo", next);
-    turns.stop("demo", turn.turnId);
+    expect(turns.stop("demo", turn.turnId)).toBe(false);
     expect(connection.send).toHaveBeenCalledExactlyOnceWith(turn);
     expect(next.send).not.toHaveBeenCalled();
   });
 
-  it("never throws when the stop cannot be sent", () => {
+  it("answers false, without an error, when the stop cannot be sent", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     let isOpen = true;
     const { turns } = turnsUnderTest({
@@ -53,8 +54,6 @@ describe("AgentTurns.stop", () => {
     const turn = turnStartOf();
     turns.start("demo", turn, spyListener());
     isOpen = false;
-    expect(() => {
-      turns.stop("demo", turn.turnId);
-    }).not.toThrow();
+    expect(turns.stop("demo", turn.turnId)).toBe(false);
   });
 });

@@ -49,11 +49,16 @@ import { RepositoryError } from "../src/configuration/git-repository.ts";
 import type { RepositoryConfiguration } from "../src/configuration/repository-configuration.ts";
 import type { RepositoryTree, TreeFile } from "../src/configuration/repository-tree.ts";
 import {
+  ALREADY_STORED,
+  type AppendResult,
   ConversationStore,
   type CreatedConversation,
   type NewConversation,
+  type QueuedTurn,
   type StartedTurn,
   StoreUnavailableError,
+  type UnfinishedConversation,
+  type UnfinishedTurn,
 } from "../src/conversations/conversation-store.ts";
 import type { ConfiguredTurn } from "../src/conversations/conversations.service.ts";
 import {
@@ -133,7 +138,7 @@ export async function startStore(): Promise<RunningStore> {
   const dataSource = new DataSource(databaseOptions(url));
   await dataSource.initialize();
   const store = new TypeormConversationStore(dataSource);
-  await store.open("The core restarted, turn lost.");
+  await store.open();
   const stop = async (): Promise<void> => {
     if (dataSource.isInitialized) {
       await dataSource.destroy();
@@ -231,7 +236,7 @@ export async function openStore(
   const dataSource = new DataSource(databaseOptions(url));
   await dataSource.initialize();
   const store = new TypeormConversationStore(dataSource);
-  await store.open("The core restarted, turn lost.");
+  await store.open();
   return { store, dataSource };
 }
 
@@ -402,7 +407,9 @@ export function turnsUnderTest(
   const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
   const connection = fakeConnection("i1", overrides);
   registry.accept("demo", connection);
-  return { registry, turns: new AgentTurns(registry, configuration), connection };
+  const turns = new AgentTurns(registry, configuration);
+  turns.open();
+  return { registry, turns, connection };
 }
 
 /** A running agents' server for the agent "demo" (token "token-demo"), on a free local port. */
@@ -413,12 +420,16 @@ export type RunningAgentServer = {
   agents: AgentServer;
 };
 
-/** Starts the agents' server on a free port; the caller closes it with agents.close(). */
+/** Starts the agents' server on a free port, its turns known unless asked; the caller closes it with agents.close(). */
 export async function startAgentServer(
   configuration = defaultConfiguration(),
   registry = new AgentRegistry(agentTokens({ demo: "token-demo" })),
+  areTurnsOpen = true,
 ): Promise<RunningAgentServer> {
   const turns = new AgentTurns(registry, configuration);
+  if (areTurnsOpen) {
+    turns.open();
+  }
   const agents = createAgentServer(registry, turns);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, LOOPBACK, resolve);
@@ -578,6 +589,8 @@ type MemoryTurn = {
   text: string;
   model: string | undefined;
   state: "queued" | "running" | "completed" | "ended";
+  lastSequence: number;
+  isStopRequested: boolean;
 };
 
 /** A conversation as InMemoryConversationStore keeps it. */
@@ -592,6 +605,51 @@ export class InMemoryConversationStore extends ConversationStore {
   readonly #conversations = new Map<string, MemoryConversation>();
   /** Makes every call fail: before it does anything, or for a write after it was committed. */
   failure: "none" | "before" | "after_commit" = "none";
+  /** False for a store that opens later, with open(): the others are open from the start. */
+  isOpen = true;
+  readonly #listeners: ((unfinished: UnfinishedConversation[]) => void)[] = [];
+
+  /** Calls this listener at once when the store is open, and at each open(). */
+  override onOpen(listener: (unfinished: UnfinishedConversation[]) => void): void {
+    this.#listeners.push(listener);
+    if (this.isOpen) {
+      listener(this.#unfinished());
+    }
+  }
+
+  /** Opens the store, as after a restart of the core: the listeners get what is unfinished. */
+  open(): void {
+    this.isOpen = true;
+    for (const listener of this.#listeners) {
+      listener(this.#unfinished());
+    }
+  }
+
+  /** The conversations with a turn that runs or a message that waits. */
+  #unfinished(): UnfinishedConversation[] {
+    const unfinished: UnfinishedConversation[] = [];
+    for (const [id, { conversation, turns, events }] of this.#conversations) {
+      const running = turns.find((turn) => turn.state === "running");
+      const isWaiting = turns.some((turn) => turn.state === "queued");
+      const entry: UnfinishedConversation = {
+        id,
+        agent: conversation.agent,
+        lastNumber: events.length,
+      };
+      if (running !== undefined) {
+        const { lastSequence, isStopRequested } = running;
+        entry.running = { turnId: running.id, lastSequence, isStopRequested };
+        const last = events.findLast((event) => event.kind.startsWith("question_"));
+        if (last?.kind === "question_asked" && last.turnId === running.id) {
+          entry.running.question = { questionId: last.questionId, questions: last.questions };
+        }
+      }
+      if (running !== undefined || isWaiting) {
+        unfinished.push(entry);
+      }
+    }
+    return unfinished;
+  }
 
   /** Creates a conversation with its first message, as a turn that waits. */
   override create(input: NewConversation): Promise<CreatedConversation> {
@@ -600,7 +658,7 @@ export class InMemoryConversationStore extends ConversationStore {
       const { id, agent, title, turnId, text, model } = input;
       const stored: MemoryConversation = {
         conversation: { id, agent, title, state: "idle", createdAt: now, updatedAt: now },
-        turns: [{ id: turnId, text, model, state: "queued" }],
+        turns: [queuedInMemory(turnId, text, model)],
         events: [],
       };
       this.#conversations.set(id, stored);
@@ -641,7 +699,7 @@ export class InMemoryConversationStore extends ConversationStore {
       if (stored === undefined) {
         throw new StoreUnavailableError("unknown", false);
       }
-      stored.turns.push({ id: turnId, text, model, state: "queued" });
+      stored.turns.push(queuedInMemory(turnId, text, model));
       return storeInMemory(stored, turnId, { kind: "user_message", text });
     });
   }
@@ -666,40 +724,71 @@ export class InMemoryConversationStore extends ConversationStore {
     });
   }
 
-  /** Stores an event of a running turn; a final one also ends it. */
+  /** The message that would start next; undefined when a turn runs or none waits. */
+  override nextQueuedTurn(id: string): Promise<QueuedTurn | undefined> {
+    return this.#read(() => {
+      let queued: QueuedTurn | undefined;
+      const turns = this.#conversations.get(id)?.turns ?? [];
+      const next = turns.find((turn) => turn.state === "queued" || turn.state === "running");
+      if (next?.state === "queued") {
+        queued = { turnId: next.id };
+        if (next.model !== undefined) {
+          queued.model = next.model;
+        }
+      }
+      return queued;
+    });
+  }
+
+  /** Stores an event of a running turn, once for each number; a final one also ends it. */
   override append(
     id: string,
     turnId: string,
     event: AgentEvent,
-  ): Promise<ConversationEvent | undefined> {
+    sequence?: number,
+  ): Promise<AppendResult> {
     return this.#write(() => {
-      let appended: ConversationEvent | undefined;
+      let appended: AppendResult;
       const stored = this.#conversations.get(id);
       const turn = stored?.turns.find((each) => each.id === turnId && each.state === "running");
       if (stored !== undefined && turn !== undefined) {
-        if (event.kind === "completed") {
-          turn.state = "completed";
-        } else if (isFinalEvent(event)) {
-          turn.state = "ended";
+        if (sequence !== undefined && sequence <= turn.lastSequence) {
+          appended = ALREADY_STORED;
+        } else {
+          turn.lastSequence = sequence ?? turn.lastSequence;
+          if (event.kind === "completed") {
+            turn.state = "completed";
+          } else if (isFinalEvent(event)) {
+            turn.state = "ended";
+          }
+          appended = storeInMemory(stored, turnId, eventContentOf(event));
         }
-        appended = storeInMemory(stored, turnId, eventContentOf(event));
       }
       return appended;
     });
   }
 
-  /** Fails the queued and running turns of one conversation, or of all of them. */
-  override failUnfinished(message: string, id?: string): Promise<ConversationEvent[]> {
+  /** Keeps that a running turn must stop. */
+  override requestStop(id: string, turnId: string): Promise<void> {
+    return this.#write(() => {
+      const turns = this.#conversations.get(id)?.turns ?? [];
+      const turn = turns.find((each) => each.id === turnId && each.state === "running");
+      if (turn !== undefined) {
+        turn.isStopRequested = true;
+      }
+    });
+  }
+
+  /** Fails the queued and running turns of this conversation. */
+  override failUnfinished(message: string, id: string): Promise<ConversationEvent[]> {
     return this.#write(() => {
       const events: ConversationEvent[] = [];
-      for (const [conversationId, stored] of this.#conversations) {
-        const isConcerned = id === undefined || id === conversationId;
-        for (const turn of stored.turns) {
-          const isUnfinished = turn.state === "queued" || turn.state === "running";
-          if (isConcerned && isUnfinished) {
-            turn.state = "ended";
-            events.push(storeInMemory(stored, turn.id, { kind: "turn_failed", message }));
-          }
+      const stored = this.#conversations.get(id);
+      for (const turn of stored?.turns ?? []) {
+        const isUnfinished = turn.state === "queued" || turn.state === "running";
+        if (stored !== undefined && isUnfinished) {
+          turn.state = "ended";
+          events.push(storeInMemory(stored, turn.id, { kind: "turn_failed", message }));
         }
       }
       return events;
@@ -749,6 +838,11 @@ export class InMemoryConversationStore extends ConversationStore {
   }
 }
 
+/** A message that waits, in memory. */
+function queuedInMemory(id: string, text: string, model: string | undefined): MemoryTurn {
+  return { id, text, model, state: "queued", lastSequence: 0, isStopRequested: false };
+}
+
 /** Adds an event with the next number to a conversation in memory. */
 function storeInMemory(
   stored: MemoryConversation,
@@ -781,8 +875,31 @@ function viewOf(stored: MemoryConversation): Conversation {
   return view;
 }
 
+/** A turn's listener as a test calls it: the events take the next number unless it gives one. */
+export type ReportingListener = {
+  onEvent(event: AgentEvent, sequence?: number): void;
+  onLost(message?: string): void;
+};
+
 /** A turn the fake gateway received, with the listener that reports about it. */
-export type GivenTurn = { agent: string; turn: ConfiguredTurn; listener: TurnListener };
+export type GivenTurn = { agent: string; turn: ConfiguredTurn; listener: ReportingListener };
+
+/** A turn of a former core that the fake gateway follows. */
+export type FollowedTurn = { agent: string; turn: UnfinishedTurn; listener: ReportingListener };
+
+/** Numbers the events that a test reports from this one, as an agent does. */
+function reporting(listener: TurnListener, lastSequence: number): ReportingListener {
+  let last = lastSequence;
+  return {
+    onEvent: (event, sequence = last + 1): void => {
+      last = sequence;
+      listener.onEvent(event, sequence);
+    },
+    onLost: (message = "The agent stopped, turn lost."): void => {
+      listener.onLost(message);
+    },
+  };
+}
 
 /** An agent's side played by the test: it records the turns and the stops it receives. */
 export class FakeTurnGateway implements TurnGateway {
@@ -792,9 +909,18 @@ export class FakeTurnGateway implements TurnGateway {
   readonly notOffered = new Set<string>();
   /** What it says of every agent's configuration. */
   configuration: ResolvedConfiguration = { kind: "default" };
-  /** What start() answers. */
-  isTakingTurns = true;
-  /** Called by start() before it answers, for what happens meanwhile. */
+  /** Why every message must wait; undefined when they can start. */
+  waiting: string | undefined;
+  /** True once every turn of the former core was given to follow(). */
+  isOpen = false;
+  /** The turns of the former core. */
+  readonly followed: FollowedTurn[] = [];
+  /** What was said to be stored, in order. */
+  readonly acknowledged: { turnId: string; sequence: number }[] = [];
+  /** What stop() answers. */
+  isTakingStops = true;
+  readonly #listeners: ((agent: string) => void)[] = [];
+  /** Called by start() before it returns, for what happens meanwhile. */
   onStart: (given: GivenTurn) => void = () => {};
   readonly given: GivenTurn[] = [];
   /** The stops asked, those of the abandoned turns included. */
@@ -826,17 +952,49 @@ export class FakeTurnGateway implements TurnGateway {
     return this.configuration;
   }
 
+  /** The reason the test chose. */
+  waitReason(_agent: string, _model?: string): string | undefined {
+    return this.waiting;
+  }
+
+  /** Keeps the listener for change(). */
+  onChange(listener: (agent: string) => void): void {
+    this.#listeners.push(listener);
+  }
+
+  /** Says that this agent changed, such as when it connects. */
+  change(agent: string): void {
+    for (const listener of this.#listeners) {
+      listener(agent);
+    }
+  }
+
+  /** Records that the turns of the former core are known. */
+  open(): void {
+    this.isOpen = true;
+  }
+
   /** Records the turn. */
-  start(agent: string, turn: ConfiguredTurn, listener: TurnListener): boolean {
-    const given = { agent, turn, listener };
+  start(agent: string, turn: ConfiguredTurn, listener: TurnListener): void {
+    const given = { agent, turn, listener: reporting(listener, 0) };
     this.given.push(given);
     this.onStart(given);
-    return this.isTakingTurns;
+  }
+
+  /** Records the turn of a former core. */
+  follow(agent: string, turn: UnfinishedTurn, listener: TurnListener): void {
+    this.followed.push({ agent, turn, listener: reporting(listener, turn.lastSequence) });
+  }
+
+  /** Records what is stored. */
+  acknowledge(turnId: string, sequence: number): void {
+    this.acknowledged.push({ turnId, sequence });
   }
 
   /** Records the stop. */
-  stop(agent: string, turnId: string): void {
+  stop(agent: string, turnId: string): boolean {
     this.stops.push({ agent, turnId });
+    return this.isTakingStops;
   }
 
   /** Records the stop, and that the turn is abandoned. */
@@ -870,9 +1028,8 @@ export type ServiceUnderTest = {
   events: EventStream;
 };
 
-/** Builds a service with nothing stored and an agent that takes every turn. */
-export function serviceUnderTest(): ServiceUnderTest {
-  const store = new InMemoryConversationStore();
+/** Builds a service on this store, empty unless given, and an agent that takes every turn. */
+export function serviceUnderTest(store = new InMemoryConversationStore()): ServiceUnderTest {
   const gateway = new FakeTurnGateway();
   const events = new EventStream();
   const service = new ConversationsService(store, gateway, events);

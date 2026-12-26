@@ -25,6 +25,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** How long a message waits for its agent. */
+const WAIT_TIMEOUT_MS = 15 * 60_000;
+
 describe("ConversationsService.create", () => {
   it("stores the first message, then gives the turn to the agent", async () => {
     const conversation = await tested.service.create("demo", "Hello\nyou");
@@ -210,7 +213,7 @@ describe("ConversationsService.create", () => {
     listener.onLost();
     listener.onLost();
     await settle();
-    const message = "The agent disconnected, turn lost.";
+    const message = "The agent stopped, turn lost.";
     expect(tested.store.storedEvents(id).slice(3)).toMatchObject([
       { kind: "text", text: "Half" },
       { kind: "turn_failed", message },
@@ -220,18 +223,73 @@ describe("ConversationsService.create", () => {
     expect(tested.gateway.stops).toEqual([]);
   });
 
-  it("fails the turn when the agent does not take it", async () => {
-    tested.gateway.isTakingTurns = false;
+  it("acknowledges each event once it is stored, a joined text by its last piece", async () => {
     const { id } = await tested.service.create("demo", "Hello");
     await settle();
-    expect(tested.store.storedEvents(id).slice(1)).toMatchObject([
-      { kind: "turn_started" },
-      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+    const { listener, turn } = tested.gateway.turnAt(0);
+    const { turnId } = turn;
+    listener.onEvent({ kind: "text_delta", text: "Hel" });
+    listener.onEvent({ kind: "text_delta", text: "lo" });
+    await settle();
+    expect(tested.gateway.acknowledged).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(tested.gateway.acknowledged).toEqual([{ turnId, sequence: 2 }]);
+    tested.store.failure = "before";
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.acknowledged).toHaveLength(1);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(tested.gateway.acknowledged.at(-1)).toEqual({ turnId, sequence: 3 });
+    expect(tested.store.storedEvents(id).at(-1)).toMatchObject({ kind: "turn_completed" });
+  });
+
+  it("acknowledges an event that was stored already, without storing nor showing it twice", async () => {
+    const { id } = await tested.service.create("demo", "Hello");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    listener.onEvent({ kind: "context_lost" }, 4);
+    listener.onEvent({ kind: "context_lost" }, 4);
+    await settle();
+    expect(tested.store.storedEvents(id)).toHaveLength(3);
+    expect(tested.gateway.acknowledged.map(({ sequence }) => sequence)).toEqual([4, 4]);
+    expect(tested.gateway.abandoned).toEqual([]);
+  });
+
+  it("keeps a message waiting while the agent cannot start it, then starts it", async () => {
+    tested.gateway.waiting = "not yet";
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two");
+    await vi.advanceTimersByTimeAsync(WAIT_TIMEOUT_MS - 1);
+    expect(tested.gateway.given).toEqual([]);
+    expect(await tested.service.find(id)).toMatchObject({ state: "idle" });
+    tested.gateway.change("another");
+    tested.gateway.waiting = undefined;
+    tested.gateway.change("demo");
+    await settle();
+    expect(tested.gateway.given.map(({ turn }) => turn.text)).toEqual(["One"]);
+    await vi.advanceTimersByTimeAsync(WAIT_TIMEOUT_MS);
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.gateway.turnAt(1).turn.text).toBe("Two");
+  });
+
+  it("fails the messages that wait for 15 minutes, with the last reason", async () => {
+    tested.gateway.waiting = "first reason";
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two");
+    await settle();
+    tested.gateway.waiting = "last reason";
+    tested.gateway.change("demo");
+    await vi.advanceTimersByTimeAsync(WAIT_TIMEOUT_MS);
+    expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
+      { kind: "turn_failed", message: "last reason" },
+      { kind: "turn_failed", message: "last reason" },
     ]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("fails the turn once when the connection is lost while it is given", async () => {
-    tested.gateway.isTakingTurns = false;
     tested.gateway.onStart = (given) => {
       given.listener.onEvent({ kind: "context_lost" });
       given.listener.onLost();
@@ -311,7 +369,7 @@ describe("ConversationsService.create", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
       { kind: "context_lost" },
-      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+      { kind: "turn_failed", message: "The agent stopped, turn lost." },
     ]);
   });
 
@@ -374,7 +432,7 @@ describe("ConversationsService.create", () => {
     tested.store.failure = "none";
     await vi.advanceTimersByTimeAsync(5_000);
     expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
-      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+      { kind: "turn_failed", message: "The agent stopped, turn lost." },
     ]);
   });
 

@@ -3,13 +3,15 @@ import { z } from "zod";
 import { MessageType } from "./message-type.ts";
 import { ConfigurationMessageSchema } from "./profile.ts";
 import { QuestionAnswerSchema } from "./questions.ts";
-import { TurnStartSchema, TurnStopSchema } from "./turns.ts";
+import { ResumedTurnsSchema, TurnAckSchema, TurnStartSchema, TurnStopSchema } from "./turns.ts";
 
 /** The core's answer to an accepted hello. */
 export const WelcomeSchema = z.strictObject({
   type: z.literal(MessageType.welcome),
   /** Contract version of the core. */
   protocolVersion: z.number().int().positive(),
+  /** The turns of the hello that go on; the agent stops the others. Never sent to version 5. */
+  turns: ResumedTurnsSchema.optional(),
 });
 
 export type Welcome = z.infer<typeof WelcomeSchema>;
@@ -20,6 +22,7 @@ export const CoreMessageSchema = z.discriminatedUnion("type", [
   ConfigurationMessageSchema,
   TurnStartSchema,
   TurnStopSchema,
+  TurnAckSchema,
   QuestionAnswerSchema,
 ]);
 
@@ -32,6 +35,12 @@ export const StandardCloseCode = {
   /** The side that closes is shutting down. */
   goingAway: 1001,
 } as const;
+
+/**
+ * The close reason of an agent that shuts down, which ends its turns. With the code alone, a proxy that
+ * restarts could be taken for it.
+ */
+export const AGENT_SHUTDOWN_REASON = "agent shutting down";
 
 /** Close code of an agent that lacks a configuration or a content: its next hello says what it holds. */
 export const MISSING_CONFIGURATION_CLOSE_CODE = 4422;

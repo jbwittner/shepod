@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 
 import {
+  AGENT_SHUTDOWN_REASON,
   AgentMessageSchema,
   AUTHORIZATION_HEADER,
   CloseCode,
@@ -16,6 +17,7 @@ import {
   type QuestionAnswer,
   readBearerToken,
   StandardCloseCode,
+  type TurnAck,
   type TurnConfiguration,
   type TurnStart,
   type TurnStop,
@@ -27,7 +29,7 @@ import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 import { errorCode } from "../database/error-code.ts";
 import type { AgentTurns } from "./agent-turns.ts";
 import { ConfigurationSender } from "./configuration-sender.ts";
-import type { AgentConnection, AgentRegistry } from "./registry.ts";
+import { type AgentConnection, type AgentRegistry, speaksTurnsContract } from "./registry.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */
 const HELLO_TIMEOUT_MS = 5_000;
@@ -124,7 +126,7 @@ export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): A
   return { server, close };
 }
 
-/** Waits for the agent's hello and answers it, then follows the connection until it closes. */
+/** Waits for the agent's hello and answers it once the turns are known, then follows the connection until it closes. */
 function handleAgentConnection(
   ws: WebSocket,
   agent: string,
@@ -133,6 +135,8 @@ function handleAgentConnection(
 ): void {
   let connection: AgentConnection | undefined;
   let invalidMessages = 0;
+  /** Set with the first message; forgets a hello that still waits for its answer. */
+  let cancelAnswer: (() => void) | undefined;
   // ws closes the socket after an error, such as a frame over the limit; unheard, it would crash.
   ws.on("error", (error) => {
     log("warn", "agent connection failed", { agent, code: errorCode(error) });
@@ -145,13 +149,15 @@ function handleAgentConnection(
     // ws gives a Buffer: its binaryType stays "nodebuffer", never ArrayBuffer nor fragments.
     // eslint-disable-next-line @typescript-eslint/no-base-to-string
     const text = data.toString();
-    if (connection === undefined) {
-      // A frame read once the socket is closing must not replace the live connection.
-      if (ws.readyState === WebSocket.OPEN) {
-        clearTimeout(helloTimer);
-        connection = answerHello(ws, agent, registry, turns, text);
-      }
-    } else {
+    if (cancelAnswer === undefined) {
+      clearTimeout(helloTimer);
+      cancelAnswer = turns.whenOpen(() => {
+        // The hello of a socket that is closing must not replace the live connection.
+        if (ws.readyState === WebSocket.OPEN) {
+          connection = answerHello(ws, agent, registry, turns, text);
+        }
+      });
+    } else if (connection !== undefined) {
       const message = AgentMessageSchema.safeParse(parseJson(text));
       if (!message.success) {
         invalidMessages += 1;
@@ -162,18 +168,22 @@ function handleAgentConnection(
         }
       } else if (message.data.type === MessageType.agentUpdate) {
         registry.update(agent, connection, message.data);
+        turns.notifyChange(agent);
       } else {
         turns.receive(connection, message.data);
       }
     }
   });
 
-  ws.on("close", (code) => {
+  ws.on("close", (code, reason) => {
     clearTimeout(helloTimer);
+    cancelAnswer?.();
     if (connection !== undefined) {
       registry.release(agent, connection);
-      // Here and not in release(), which ignores a connection that was replaced.
-      turns.lose(connection);
+      // Both: a proxy that restarts may close with the same code, and the agent then goes on.
+      const hasStopped =
+        code === StandardCloseCode.goingAway && reason.toString() === AGENT_SHUTDOWN_REASON;
+      turns.disconnect(agent, connection, hasStopped);
       log("info", "agent disconnected", { agent, code, invalidMessages });
     }
   });
@@ -210,7 +220,7 @@ function answerHello(
 
     /** Sends this message; throws when the socket is not open, since ws would drop it in silence. */
     function sendMessage(
-      message: ConfigurationMessage | TurnStart | TurnStop | QuestionAnswer,
+      message: ConfigurationMessage | TurnStart | TurnStop | TurnAck | QuestionAnswer,
     ): void {
       assertOpen(ws);
       ws.send(JSON.stringify(message));
@@ -239,7 +249,7 @@ function answerHello(
       configure: (configuration: TurnConfiguration): void => {
         sendConfiguration(configuration);
       },
-      send: (message: ConfiguredTurn | TurnStop | QuestionAnswer): void => {
+      send: (message: ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer): void => {
         if (message.type === MessageType.turnStart) {
           const { configuration, ...turn } = message;
           const start: TurnStart = turn;
@@ -255,17 +265,17 @@ function answerHello(
         ws.close(code, reason);
       },
     };
-    const previous = registry.find(agent);
     const decision = registry.accept(agent, candidate);
     if (decision.ok) {
       const welcome: Welcome = { type: MessageType.welcome, protocolVersion: PROTOCOL_VERSION };
-      ws.send(JSON.stringify(welcome));
-      // At once: the replaced socket may take long to close, or never answer.
-      if (previous !== undefined) {
-        turns.lose(previous);
+      const named = hello.data.turns ?? [];
+      if (speaksTurnsContract(candidate)) {
+        welcome.turns = turns.resumable(agent, named);
       }
+      ws.send(JSON.stringify(welcome));
       // Before any turn, so that the first one does not wait for it.
       turns.configure(agent);
+      turns.attach(agent, candidate, named);
       log("info", "agent connected", {
         agent,
         instanceId: candidate.instanceId,

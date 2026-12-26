@@ -9,6 +9,8 @@ December 18, 2026 · design · validated in the conversation. Rewritten after th
 > Amended on December 21, 2026 by the [first conversation design](2026-12-21-first-conversation-design.md): the Codex prototype no longer comes before the Claude driver, an agent needs its Claude token to be ready, and svelte-streamdown highlights the code.
 >
 > Amended on December 23, 2026 by the [provider design](2026-12-22-agent-provider-design.md), which prevails here on everything about Codex: the login is made in the agent and `SHEPOD_CODEX_AUTH_JSON` no longer exists, so no Secret holds or imports the session; the disk of a Codex agent holds this session and is no longer disposable; Shepod's tools need no server on `127.0.0.1`.
+>
+> Amended on December 26, 2026 by the [design of the turns' resumption](2026-12-26-turns-resume-design.md), which settles the sequence numbers, the acknowledgements and the resending.
 
 ## Intent
 

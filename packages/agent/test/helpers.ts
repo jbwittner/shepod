@@ -35,7 +35,7 @@ import {
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { onTestFinished, vi } from "vitest";
+import { type Mock, onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
@@ -65,6 +65,7 @@ import { Shutdown, type ShutdownOptions } from "../src/lifecycle/shutdown.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
 import { QuestionDesk, type QuestionResult } from "../src/turns/question-desk.ts";
+import { TurnOutbox, type TurnReport } from "../src/turns/turn-outbox.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
 
 /**
@@ -221,6 +222,7 @@ export const DEMO_HELLO: Hello = {
   agentVersion: "0.0.0",
   instanceId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   knownContents: [],
+  turns: [],
 };
 
 /** A connection of the agent "demo" to this address, with the given options replaced. */
@@ -233,6 +235,8 @@ export function connectionTo(
     hello: () => DEMO_HELLO,
     readToken: () => "t",
     onMessage: () => {},
+    turns: () => [],
+    onWelcome: () => true,
     onLost: () => {},
     profiles: new ProfileStore(temporaryHome(), subagentFiles, "claude-code"),
     ...overrides,
@@ -336,7 +340,7 @@ export type TestRunner = {
   driver: FakeDriver;
   home: string;
   profiles: ProfileStore;
-  sent: TurnEvent[];
+  sent: TurnReport[];
   /** The events sent for this turn, in order. */
   eventsOf(turn: TurnStart): AgentEvent[];
 };
@@ -519,12 +523,15 @@ export const CODEX_SECRETS: AgentSecrets = { ...SECRETS, claudeToken: undefined 
 /** The default model of the test runners; not the one of SETTINGS, to tell them apart. */
 export const DEFAULT_MODEL = "claude-sonnet-5-6";
 
+/** What a runner reports: an event of the contract that the outbox has not numbered yet. */
+const TurnReportSchema = TurnEventSchema.omit({ sequence: true });
+
 /** Creates a runner that misses nothing, with the given options replaced; its home lasts one test. */
 export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRunner {
   const driver = new FakeDriver();
   const home = temporaryHome();
   const profiles = new ProfileStore(home, subagentFiles, "claude-code");
-  const sent: TurnEvent[] = [];
+  const sent: TurnReport[] = [];
   const runner = new TurnRunner({
     driver,
     home,
@@ -534,7 +541,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     model: DEFAULT_MODEL,
     send: (event) => {
       // Every event must be one the core accepts, whatever the test is about.
-      sent.push(TurnEventSchema.parse(event));
+      sent.push(TurnReportSchema.parse(event));
     },
     ...overrides,
   });
@@ -545,6 +552,44 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
   }
 
   return { runner, driver, home, profiles, sent, eventsOf };
+}
+
+/** An outbox of the tests, with everything it sent and asked. */
+export type TestOutbox = {
+  outbox: TurnOutbox;
+  /** Every event sent, the repeated ones included. */
+  sent: TurnEvent[];
+  /** The turns it asked to stop. */
+  stopped: string[];
+  onGiveUp: Mock<() => void>;
+};
+
+/** Creates an outbox that holds no turn, and that the core has not welcomed yet. */
+export function createOutbox(): TestOutbox {
+  const sent: TurnEvent[] = [];
+  const stopped: string[] = [];
+  const onGiveUp = vi.fn<() => void>();
+  const outbox = new TurnOutbox({
+    send: (event) => {
+      sent.push(TurnEventSchema.parse(event));
+      return true;
+    },
+    stopTurn: (turnId) => {
+      stopped.push(turnId);
+    },
+    onGiveUp,
+  });
+  return { outbox, sent, stopped, onGiveUp };
+}
+
+/** What a runner reports when this turn gives a piece of text. */
+export function sayText(turn: TurnStart, text: string): TurnReport {
+  return { type: MessageType.turnEvent, turnId: turn.turnId, event: { kind: "text_delta", text } };
+}
+
+/** The numbers of the events of this turn, among those sent. */
+export function numbersOf(sent: TurnEvent[], turn: TurnStart): number[] {
+  return sent.filter(({ turnId }) => turnId === turn.turnId).map(({ sequence }) => sequence);
 }
 
 /** A question with two choices, that a driver may ask. */

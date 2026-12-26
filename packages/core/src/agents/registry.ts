@@ -8,6 +8,7 @@ import {
   log,
   type QuestionAnswer,
   StandardCloseCode,
+  type TurnAck,
   type TurnConfiguration,
   TURNS_PROTOCOL_VERSION,
   type TurnStop,
@@ -33,7 +34,7 @@ export type AgentConnection = {
   /** The models of the agent's last agent_update to name some, kept from a former connection of its provider. */
   models: string[];
   /** Sends a turn's message to the agent, after its configuration if this changed; throws when the socket is not open. */
-  send(message: ConfiguredTurn | TurnStop | QuestionAnswer): void;
+  send(message: ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer): void;
   /** Sends this configuration to the agent, unless it has it already; throws when the socket is not open. */
   configure(configuration: TurnConfiguration): void;
   close(code: number, reason: string): void;

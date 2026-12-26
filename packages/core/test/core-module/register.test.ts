@@ -54,7 +54,7 @@ describe("CoreModule.register", () => {
   });
 
   it(
-    "keeps the conversations in Postgres, and fails at startup the turns a previous core left",
+    "keeps in Postgres the conversations, and the messages that a previous core left waiting",
     async () => {
       postgres = await startPostgres();
       const options = {
@@ -68,9 +68,8 @@ describe("CoreModule.register", () => {
       await core.close();
       core = await startCore(options);
       const store = await openedStore(core);
-      expect(await store.eventsAfter(input.id, 1, 10)).toMatchObject([
-        { number: 2, kind: "turn_failed", message: "The core restarted, turn lost." },
-      ]);
+      expect(await store.nextQueuedTurn(input.id)).toEqual({ turnId: input.turnId });
+      expect(await store.lastEventNumber(input.id)).toBe(1);
     },
     POSTGRES_TEST_TIMEOUT_MS,
   );

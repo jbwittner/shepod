@@ -76,4 +76,29 @@ describe("ConversationsService.close", () => {
     expect(tested.gateway.given).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("stops no turn when the write that was tried again is given up", async () => {
+    await tested.service.create("demo", "One");
+    await settle();
+    tested.store.failure = "before";
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "context_lost" });
+    await settle();
+    tested.service.close();
+    await settle();
+    expect(tested.gateway.stops).toEqual([]);
+    expect(tested.gateway.abandoned).toEqual([]);
+  });
+
+  it("starts nothing for the next core: a message that waits stays queued", async () => {
+    tested.gateway.waiting = "not yet";
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    tested.service.close();
+    expect(vi.getTimerCount()).toBe(0);
+    tested.gateway.waiting = undefined;
+    tested.gateway.change("demo");
+    await settle();
+    expect(tested.gateway.given).toEqual([]);
+    expect(tested.store.storedEvents(id)).toHaveLength(1);
+  });
 });

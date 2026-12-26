@@ -49,6 +49,9 @@ const UPGRADE_WITHOUT_TOKEN =
 /** The largest message the core reads from an agent. */
 const ONE_MEBIBYTE = 1024 * 1024;
 
+/** A turn that the core does not follow. */
+const UNKNOWN_TURN_ID = "11111111-1111-4111-8111-111111111111";
+
 /** How long the core waits for the hello. */
 const HELLO_TIMEOUT_MS = 5_000;
 
@@ -79,6 +82,7 @@ describe("createAgentServer", () => {
     expect(WelcomeSchema.parse(result.welcome)).toEqual({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
+      turns: [],
     });
     expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
   });
@@ -194,12 +198,12 @@ describe("createAgentServer", () => {
     const turn = turnStartOf();
     const listener = spyListener();
     const received = nextMessage(agent);
-    expect(running.turns.start("demo", turn, listener)).toBe(true);
+    running.turns.start("demo", turn, listener);
     expect(await received).toEqual(turn);
     const event = { kind: "text_delta", text: "Hello" };
-    agent.send(JSON.stringify({ type: "turn_event", turnId: turn.turnId, event }));
+    agent.send(JSON.stringify({ type: "turn_event", turnId: turn.turnId, sequence: 1, event }));
     await roundTrip(agent);
-    expect(listener.onEvent).toHaveBeenCalledExactlyOnceWith(event);
+    expect(listener.onEvent).toHaveBeenCalledExactlyOnceWith(event, 1);
   });
 
   it("keeps what the hello says the agent misses, and nothing when it says nothing", async () => {
@@ -271,47 +275,115 @@ describe("createAgentServer", () => {
     });
   });
 
-  it("says each turn of a closed socket is lost, once", async () => {
+  it("keeps the turns of a closed socket, and goes on with them at the next hello", async () => {
     running = await startAgentServer();
     const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
-    const first = spyListener();
-    const second = spyListener();
-    running.turns.start("demo", turnStartOf(), first);
-    running.turns.start("demo", turnStartOf(), second);
-    agent.close();
+    const turn = turnStartOf();
+    const { turnId } = turn;
+    const listener = spyListener();
+    running.turns.start("demo", turn, listener);
+    agent.terminate();
     await vi.waitFor(() => {
-      expect(second.onLost).toHaveBeenCalled();
+      expect(running?.registry.find("demo")).toBeUndefined();
     });
-    expect(first.onLost).toHaveBeenCalledTimes(1);
-    expect(second.onLost).toHaveBeenCalledTimes(1);
+    const hello = helloOf({ turns: [turnId, UNKNOWN_TURN_ID] });
+    const { welcome } = await exchange(running.url, "token-demo", hello);
+    expect(welcome).toMatchObject({ turns: [{ turnId, sequence: 0 }] });
+    expect(listener.onLost).not.toHaveBeenCalled();
+    running.turns.onModuleDestroy();
   });
 
-  it("loses the turns of a replaced connection at once, though its socket stays open", async () => {
+  it.each([
+    ["loses at once the turns of an agent that shuts down", "agent shutting down", 1],
+    ["keeps them when the same code comes from a proxy that restarts", "", 0],
+  ])("%s", async (_, reason, losses) => {
     running = await startAgentServer();
-    const lose = vi.spyOn(running.turns, "lose");
+    const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
+    const disconnect = vi.spyOn(running.turns, "disconnect");
+    const listener = spyListener();
+    running.turns.start("demo", turnStartOf(), listener);
+    agent.close(1001, reason);
+    await vi.waitFor(() => {
+      expect(disconnect).toHaveBeenCalledTimes(1);
+    });
+    expect(listener.onLost).toHaveBeenCalledTimes(losses);
+    running.turns.onModuleDestroy();
+  });
+
+  it("moves the turns to the connection that replaces another, whose socket stays open", async () => {
+    running = await startAgentServer();
+    const disconnect = vi.spyOn(running.turns, "disconnect");
     const old = await connectAgent(running.url, "token-demo", helloOf(), true);
     const turn = turnStartOf();
+    const { turnId } = turn;
     const listener = spyListener();
     running.turns.start("demo", turn, listener);
     // A paused socket never reads the closing handshake, so the core waits for its answer.
     old.pause();
-    const next = await connectAgent(running.url, "token-demo", helloOf(), true);
-    expect(listener.onLost).toHaveBeenCalledTimes(1);
-
+    const hello = helloOf({ turns: [turnId] });
+    const next = await connectAgent(running.url, "token-demo", hello, true);
     const event = { kind: "completed" };
-    old.send(JSON.stringify({ type: "turn_event", turnId: turn.turnId, event }));
+    old.send(JSON.stringify({ type: "turn_event", turnId, sequence: 1, event }));
     const closed = new Promise((resolve) => {
       old.once("close", resolve);
     });
     old.resume();
     await closed;
-    // The second call is the old socket's close: it finds nothing left to lose.
     await vi.waitFor(() => {
-      expect(lose).toHaveBeenCalledTimes(2);
+      expect(disconnect).toHaveBeenCalledTimes(1);
     });
     expect(listener.onEvent).not.toHaveBeenCalled();
-    expect(listener.onLost).toHaveBeenCalledTimes(1);
+    next.send(JSON.stringify({ type: "turn_event", turnId, sequence: 1, event }));
+    await roundTrip(next);
+    expect(listener.onEvent).toHaveBeenCalledExactlyOnceWith(event, 1);
+    expect(listener.onLost).not.toHaveBeenCalled();
     next.close();
+  });
+
+  it("answers the hello only once the turns of the former core are known", async () => {
+    running = await startAgentServer(undefined, undefined, false);
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    const messages = collectMessages(agent);
+    await new Promise((resolve) => {
+      agent.once("open", resolve);
+    });
+    agent.send(JSON.stringify(helloOf({ turns: [UNKNOWN_TURN_ID] })));
+    agent.send(JSON.stringify({ type: "agent_update", missing: [] }));
+    await roundTrip(agent);
+    expect(messages).toEqual([]);
+    expect(running.registry.find("demo")).toBeUndefined();
+    running.turns.open();
+    await roundTrip(agent);
+    expect(messages).toEqual([{ type: "welcome", protocolVersion: PROTOCOL_VERSION, turns: [] }]);
+    expect(running.registry.find("demo")).toBeDefined();
+  });
+
+  it("forgets a hello whose socket closed before the turns were known", async () => {
+    running = await startAgentServer(undefined, undefined, false);
+    const cancel = vi.fn<() => void>();
+    vi.spyOn(running.turns, "whenOpen").mockReturnValue(cancel);
+    const agent = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    await new Promise((resolve) => {
+      agent.once("open", resolve);
+    });
+    agent.send(JSON.stringify(helloOf()));
+    await roundTrip(agent);
+    agent.terminate();
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+    expect(running.registry.find("demo")).toBeUndefined();
+  });
+
+  it("tells that the agent changed when it connects, and when it sends an update", async () => {
+    running = await startAgentServer();
+    const changed: string[] = [];
+    running.turns.onChange((agent) => changed.push(agent));
+    const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
+    expect(changed).toEqual(["demo"]);
+    agent.send(JSON.stringify({ type: "agent_update", missing: [] }));
+    await roundTrip(agent);
+    expect(changed).toEqual(["demo", "demo"]);
   });
 
   it("leaves the turns of a connected agent when a second instance is refused", async () => {
@@ -324,14 +396,25 @@ describe("createAgentServer", () => {
     expect(listener.onLost).not.toHaveBeenCalled();
   });
 
-  it("does not take a turn once the socket is closing", async () => {
+  it("keeps for the next connection a turn given while the socket is closing", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     running = await startAgentServer();
     const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
     agent.pause();
     running.registry.find("demo")?.close(1000, "test");
+    const turn = turnStartOf();
     const listener = spyListener();
-    expect(running.turns.start("demo", turnStartOf(), listener)).toBe(false);
+    running.turns.start("demo", turn, listener);
+    const next = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+    const messages = collectMessages(next);
+    next.once("open", () => {
+      next.send(JSON.stringify(helloOf()));
+    });
+    await vi.waitFor(() => {
+      expect(messages).toHaveLength(2);
+    });
+    expect(messages[1]).toEqual(turn);
+    expect(listener.onLost).not.toHaveBeenCalled();
     agent.terminate();
   });
 
@@ -416,7 +499,7 @@ describe("createAgentServer", () => {
     expect(result.welcome).toMatchObject({ type: "welcome" });
   });
 
-  it("survives a frame over the limit: logs its code, closes, and loses the turns", async () => {
+  it("survives a frame over the limit: logs its code, closes, and keeps the turns", async () => {
     const output = vi.spyOn(console, "log").mockImplementation(() => {});
     running = await startAgentServer();
     const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
@@ -428,8 +511,10 @@ describe("createAgentServer", () => {
     agent.send("x".repeat(ONE_MEBIBYTE + 1));
     expect(await closed).toBe(1009);
     await vi.waitFor(() => {
-      expect(listener.onLost).toHaveBeenCalledTimes(1);
+      expect(running?.registry.find("demo")).toBeUndefined();
     });
+    expect(listener.onLost).not.toHaveBeenCalled();
+    running.turns.onModuleDestroy();
     const lines = output.mock.calls.map(([line]) => String(line));
     expect(lines.join()).toContain('"code":"WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"');
   });
@@ -546,8 +631,9 @@ describe("createAgentServer", () => {
     source.commit = NEXT_COMMIT;
     source.files["base/SOUL.md"] = "Changed";
     expect(await service.check()).toBe("new_version");
-    expect(running.turns.start("demo", turnStartOf(), spyListener())).toBe(false);
+    running.turns.start("demo", turnStartOf(), spyListener());
     await roundTrip(agent);
+    running.turns.onModuleDestroy();
 
     expect(messages).toEqual([{ type: "welcome", protocolVersion: PROTOCOL_VERSION }]);
     expect(running.registry.list()).toMatchObject([{ state: "online", needsUpdate: true }]);
@@ -602,10 +688,12 @@ describe("createAgentServer", () => {
 
     /** Waits for the turn at this position, from 0, and gives its text and its identifier. */
     async function turnAt(index: number): Promise<{ text: string; turnId: string }> {
-      await vi.waitFor(() => {
-        expect(messages).toHaveLength(index + 1);
+      const given = await vi.waitFor(() => {
+        const turns = messages.filter((message) => TurnStartSchema.safeParse(message).success);
+        expect(turns).toHaveLength(index + 1);
+        return turns[index];
       });
-      return TurnStartSchema.parse(messages[index]);
+      return TurnStartSchema.parse(given);
     }
 
     const { id } = await conversations.create("demo", "One");
@@ -614,11 +702,15 @@ describe("createAgentServer", () => {
     const first = await turnAt(0);
     agent.send(JSON.stringify({ type: "agent_update", missing: ["HOME"] }));
     const completed = { kind: "completed" };
-    agent.send(JSON.stringify({ type: "turn_event", turnId: first.turnId, event: completed }));
+    agent.send(
+      JSON.stringify({ type: "turn_event", turnId: first.turnId, sequence: 1, event: completed }),
+    );
     const second = await turnAt(1);
     const message = "The agent is not ready, to correct: HOME.";
     const failed = { kind: "failed", message };
-    agent.send(JSON.stringify({ type: "turn_event", turnId: second.turnId, event: failed }));
+    agent.send(
+      JSON.stringify({ type: "turn_event", turnId: second.turnId, sequence: 1, event: failed }),
+    );
     const third = await turnAt(2);
     conversations.close();
 

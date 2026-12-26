@@ -23,6 +23,8 @@ afterAll(async () => {
 
 describe("AddModels.down", () => {
   it("drops the columns, which up can create again", async () => {
+    // The later migration first: TypeORM undoes them one by one.
+    await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
     for (const table of ["conversations", "turns"]) {
       await expect(dataSource.query(`SELECT model FROM ${table}`)).rejects.toMatchObject({

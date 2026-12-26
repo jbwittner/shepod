@@ -8,6 +8,7 @@ export {
 } from "./agent-protocol/agent-messages.ts";
 export { AUTHORIZATION_HEADER, BEARER_PREFIX, readBearerToken } from "./agent-protocol/auth.ts";
 export {
+  AGENT_SHUTDOWN_REASON,
   CloseCode,
   type CoreMessage,
   CoreMessageSchema,
@@ -116,11 +117,16 @@ export {
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
   isFinalEvent,
+  RESUMED_TURNS_MAX,
+  type ResumedTurn,
   TOOL_NAME_MAX_LENGTH,
   TOOL_SUMMARY_MAX_LENGTH,
   TOOL_USE_ID_MAX_LENGTH,
+  type TurnAck,
+  TurnAckSchema,
   type TurnEvent,
   TurnEventSchema,
+  TURNS_RESUME_TIMEOUT_MS,
   type TurnStart,
   TurnStartSchema,
   type TurnStop,

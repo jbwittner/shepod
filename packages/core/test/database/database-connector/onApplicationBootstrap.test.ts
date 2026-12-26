@@ -2,6 +2,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { DataSource } from "typeorm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { UnfinishedConversation } from "../../../src/conversations/conversation-store.ts";
 import { DatabaseConnector } from "../../../src/database/database-connector.ts";
 import { databaseOptions } from "../../../src/database/database-options.ts";
 import { TypeormConversationStore } from "../../../src/database/typeorm-conversation-store.ts";
@@ -81,14 +82,14 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
   );
 
   it(
-    "fails the turns of the previous run before the store accepts calls, and retries that recovery",
+    "tells the turns of the previous run before the store accepts calls, and retries that recovery",
     async () => {
       postgres = await startPostgres();
       const output = vi.spyOn(console, "log").mockImplementation(() => {});
       const previousSource = new DataSource(databaseOptions(postgres.getConnectionUri()));
       await previousSource.initialize();
       const previousStore = new TypeormConversationStore(previousSource);
-      await previousStore.open("unused");
+      await previousStore.open();
       const input = newConversation();
       await previousStore.create(input);
       await previousStore.startNextTurn(input.id);
@@ -97,6 +98,8 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
 
       const dataSource = new DataSource(databaseOptions(postgres.getConnectionUri()));
       const store = new TypeormConversationStore(dataSource);
+      const onOpen = vi.fn<(unfinished: UnfinishedConversation[]) => void>();
+      store.onOpen(onOpen);
       const connections = vi.spyOn(dataSource, "initialize");
       connector = new DatabaseConnector(dataSource, store, TEST_RETRY_DELAY_MS);
       connector.onApplicationBootstrap();
@@ -109,10 +112,11 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
       await previousSource.query("ALTER TABLE turns_away RENAME TO turns");
       await previousSource.destroy();
       await eventually(() => output.mock.calls.join().includes('"msg":"database connected"'));
-      expect(await store.find(input.id)).toMatchObject({ state: "idle" });
-      expect(await store.eventsAfter(input.id, 2, 10)).toMatchObject([
-        { number: 3, kind: "turn_failed", message: "The core restarted, turn lost." },
-      ]);
+      const turn = { turnId: input.turnId, lastSequence: 0, isStopRequested: false };
+      const unfinished = [{ id: input.id, agent: input.agent, lastNumber: 2, running: turn }];
+      expect(onOpen.mock.calls).toEqual([[unfinished]]);
+      expect(await store.find(input.id)).toMatchObject({ state: "running" });
+      expect(await store.eventsAfter(input.id, 2, 10)).toEqual([]);
     },
     POSTGRES_TEST_TIMEOUT_MS,
   );
@@ -126,9 +130,9 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
       const dataSource = new DataSource(databaseOptions(proxy.url));
       const store = new TypeormConversationStore(dataSource);
       const open = store.open.bind(store);
-      const opening = vi.spyOn(store, "open").mockImplementationOnce((message) => {
+      const opening = vi.spyOn(store, "open").mockImplementationOnce(() => {
         proxy.silence();
-        return open(message);
+        return open();
       });
       const migrating = vi.spyOn(dataSource, "runMigrations").mockImplementationOnce(() => {
         proxy.silence();

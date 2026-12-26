@@ -25,8 +25,9 @@ describe("AgentTurns.abandon", () => {
     });
     expect(isAnswered).toBe(false);
     const event = { kind: "text_delta", text: "late" } as const;
-    turns.receive(connection, { type: "turn_event", turnId, event });
-    turns.lose(connection);
+    turns.receive(connection, { type: "turn_event", turnId, sequence: 1, event });
+    expect(connection.send).toHaveBeenLastCalledWith({ type: "turn_ack", turnId, sequence: 1 });
+    turns.disconnect("demo", connection, true);
     expect(listener.onEvent).not.toHaveBeenCalled();
     expect(listener.onLost).not.toHaveBeenCalled();
   });
@@ -46,7 +47,32 @@ describe("AgentTurns.abandon", () => {
     turns.start("demo", turn, listener);
     isOpen = false;
     turns.abandon("demo", turn.turnId);
-    turns.lose(connection);
+    turns.disconnect("demo", connection, true);
     expect(listener.onLost).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges what it received: the agent may wait for it to send the end of the turn", () => {
+    const { turns, connection } = turnsUnderTest();
+    const turn = turnStartOf();
+    const { turnId } = turn;
+    turns.start("demo", turn, spyListener());
+    const event = { kind: "context_lost" } as const;
+    turns.receive(connection, { type: "turn_event", turnId, sequence: 1, event });
+    turns.receive(connection, { type: "turn_event", turnId, sequence: 2, event });
+    turns.abandon("demo", turnId);
+    expect(vi.mocked(connection.send).mock.calls.slice(1)).toEqual([
+      [{ type: "turn_stop", turnId }],
+      [{ type: "turn_ack", turnId, sequence: 2 }],
+    ]);
+  });
+
+  it("has the agent stop, once it is back, a turn abandoned while it was away", () => {
+    const { turns, connection } = turnsUnderTest();
+    const turn = turnStartOf();
+    turns.start("demo", turn, spyListener());
+    turns.disconnect("demo", connection, false);
+    turns.abandon("demo", turn.turnId);
+    expect(turns.resumable("demo", [turn.turnId])).toEqual([]);
+    turns.onModuleDestroy();
   });
 });

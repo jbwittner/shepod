@@ -1,4 +1,9 @@
-import type { AgentEvent, Conversation, ConversationEvent } from "@jbwittner/shepod-common";
+import type {
+  AgentEvent,
+  Conversation,
+  ConversationEvent,
+  Question,
+} from "@jbwittner/shepod-common";
 
 /** A conversation to create, with its first message, which waits as a turn. */
 export type NewConversation = {
@@ -25,6 +30,38 @@ export type StartedTurn = {
   event: ConversationEvent;
 };
 
+/** The message that waits first in a conversation, with the model chosen for it, if any. */
+export type QueuedTurn = { turnId: string; model?: string };
+
+/** What append() answers for an event of the agent that was stored already, by its number. */
+export const ALREADY_STORED = "already_stored";
+
+/** The stored event; undefined when its turn is not running. */
+export type AppendResult = ConversationEvent | typeof ALREADY_STORED | undefined;
+
+/** A question that waits for the user's reply. */
+export type StoredQuestion = { questionId: string; questions: Question[] };
+
+/** A turn that was running when the store opened: its agent may still be at work. */
+export type UnfinishedTurn = {
+  turnId: string;
+  /** The number of its last event stored, 0 for none. */
+  lastSequence: number;
+  isStopRequested: boolean;
+  /** Its open question; absent when it asks nothing. */
+  question?: StoredQuestion;
+};
+
+/** A conversation with a turn that runs, messages that wait, or both. */
+export type UnfinishedConversation = {
+  id: string;
+  agent: string;
+  /** The number of its last event. */
+  lastNumber: number;
+  /** Absent when it has only messages that wait. */
+  running?: UnfinishedTurn;
+};
+
 /** The store cannot be used now. It carries a code only: a message could quote a URL or a text. */
 export class StoreUnavailableError extends Error {
   readonly code: string;
@@ -45,6 +82,12 @@ export class StoreUnavailableError extends Error {
  * StoreUnavailableError while the store cannot be used; a write may still have been committed.
  */
 export abstract class ConversationStore {
+  /**
+   * Calls this listener each time the store opens, with what the last run left unfinished, before
+   * anybody can write. To register before the opening.
+   */
+  abstract onOpen(listener: (unfinished: UnfinishedConversation[]) => void): void;
+
   /** Creates a conversation with its first message, as a turn that waits. */
   abstract create(input: NewConversation): Promise<CreatedConversation>;
 
@@ -68,15 +111,25 @@ export abstract class ConversationStore {
    */
   abstract startNextTurn(conversationId: string, commit?: string): Promise<StartedTurn | undefined>;
 
-  /** Stores an event; a final one also ends its turn. Undefined when the turn is not running. */
+  /** The message that would start next; undefined when a turn runs or none waits. */
+  abstract nextQueuedTurn(conversationId: string): Promise<QueuedTurn | undefined>;
+
+  /**
+   * Stores an event, once for each number its agent gave, absent for one of the core; a final one also
+   * ends its turn.
+   */
   abstract append(
     conversationId: string,
     turnId: string,
     event: AgentEvent,
-  ): Promise<ConversationEvent | undefined>;
+    sequence?: number,
+  ): Promise<AppendResult>;
 
-  /** Fails the queued and running turns of one conversation, or of all of them. */
-  abstract failUnfinished(message: string, conversationId?: string): Promise<ConversationEvent[]>;
+  /** Keeps that the user asked to stop this turn; does nothing when it is not running. */
+  abstract requestStop(conversationId: string, turnId: string): Promise<void>;
+
+  /** Fails the queued and running turns of this conversation. */
+  abstract failUnfinished(message: string, conversationId: string): Promise<ConversationEvent[]>;
 
   /** The events that follow this number, in order, at most this many. */
   abstract eventsAfter(
