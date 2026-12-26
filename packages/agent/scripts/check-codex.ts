@@ -31,6 +31,7 @@ import {
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
+import { STEPS_LIMIT_MESSAGE } from "../src/drivers/steps-limit-message.ts";
 import {
   CodexBench,
   LOGIN_LIFETIME_S,
@@ -108,6 +109,9 @@ const HIDDEN_TOKEN = "<token>";
 /** The tool by which the model asks, and what Codex reads when nobody answers. */
 const QUESTION_TOOL = "request_user_input_async";
 const UNANSWERED = "Nobody answered. Decide by yourself, and say what you chose.";
+
+/** What Codex tells the model once its instructions are gone. */
+const NO_MORE_SOUL = "no longer apply";
 
 /** The instructions of a cloned repository. */
 const INSTRUCTIONS = "INSTRUCTIONS-OF-THE-REPOSITORY";
@@ -991,8 +995,161 @@ async function runVictim(home: string, addresses: string): Promise<string[]> {
   return ["the turn ended"];
 }
 
+/** A SOUL.md in an existing conversation: written, changed, then removed; other files are set aside. */
+async function checkSoul(home: string): Promise<string[]> {
+  const problems: string[] = [];
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  for (const name of ["AGENTS.md", "AGENTS.override.md"]) {
+    writeFileSync(join(home, ".codex", name), "HAND-WRITTEN");
+  }
+  const bench = await CodexBench.start(home);
+  let turn: ObservedTurn | undefined;
+  for (const soul of ["SOUL-ONE", "SOUL-TWO", undefined]) {
+    bench.install({ soul });
+    turn = bench.send("go", turn);
+    problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+    const isGiven = inputOf(bench.api.requests.at(-1)).includes(soul ?? NO_MORE_SOUL);
+    if (!isGiven) {
+      problems.push(`the model did not read ${soul ?? "that the SOUL.md is gone"}`);
+    }
+  }
+  const input = inputOf(bench.api.requests.at(-1));
+  if (countWords(input, "SOUL-ONE") !== 1 || input.includes("HAND-WRITTEN")) {
+    problems.push("the model read other instructions, or the same ones twice");
+  }
+  const next = bench.send("go");
+  problems.push(...(await findEndProblems(next, AgentEventKind.completed)));
+  if (inputOf(bench.api.requests.at(-1)).includes("SOUL-")) {
+    problems.push("a new conversation read a SOUL.md that is gone");
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** A profile that changes for a message while the turn of another conversation runs: both end well. */
+async function checkChangeDuringTurn(home: string): Promise<string[]> {
+  const isReleased = Promise.withResolvers<undefined>();
+  const bench = await CodexBench.start(home, {
+    replies: [{ text: ["I ", "wait"], hold: isReleased.promise }],
+  });
+  bench.install({ soul: "SOUL-ONE", skills: { one: "DESCRIPTION-ONE" } });
+  const long = bench.send("long");
+  await waitFor("the first request", () => bench.api.requests.length > 0);
+  bench.install({ soul: "SOUL-TWO", skills: { two: "DESCRIPTION-TWO" } });
+  const problems = await findEndProblems(bench.send("short"), AgentEventKind.completed);
+  const input = inputOf(bench.api.requests.at(-1));
+  const isNew = input.includes("SOUL-TWO") && input.includes("DESCRIPTION-TWO");
+  if (!isNew || input.includes("-ONE")) {
+    problems.push("the other conversation did not read the new profile alone");
+  }
+  isReleased.resolve(undefined);
+  problems.push(...(await findEndProblems(long, AgentEventKind.completed)));
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** The skills of a profile, which the model must be offered, and a wrong one of the repository. */
+async function checkSkills(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home);
+  bench.install({ skills: { java: "DESCRIPTION-JAVA", git: "DESCRIPTION-GIT" } });
+  const first = bench.send("go");
+  const problems = await findEndProblems(first, AgentEventKind.completed);
+  const wrongSkill = join(bench.folderOf(first.conversationId), ".agents", "skills", "wrong");
+  mkdirSync(wrongSkill, { recursive: true });
+  writeFileSync(join(wrongSkill, "SKILL.md"), "no header");
+  await bench.restart();
+  const second = bench.send("go on", first);
+  problems.push(...(await findEndProblems(second, AgentEventKind.completed)));
+  problems.push(...(await findEndProblems(bench.send("another"), AgentEventKind.completed)));
+  for (const [index, request] of bench.api.requests.entries()) {
+    const input = inputOf(request);
+    if (!input.includes("DESCRIPTION-JAVA") || !input.includes("DESCRIPTION-GIT")) {
+      problems.push(`the model was not offered the skills in request ${index + 1}`);
+    }
+  }
+  bench.install({});
+  problems.push(...(await findEndProblems(bench.send("last"), AgentEventKind.completed)));
+  if (inputOf(bench.api.requests.at(-1)).includes("DESCRIPTION-")) {
+    problems.push("the model was offered skills that are gone");
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** A skill of the profile without the header that Codex needs: the turn fails, and names it. */
+async function checkWrongSkill(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home);
+  bench.install({ skills: { java: "DESCRIPTION-JAVA", wrong: undefined } });
+  const turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.failed);
+  if (!JSON.stringify(await turn.ended).includes("part of the profile: skill wrong.")) {
+    problems.push(`the user read ${JSON.stringify(await turn.ended)}`);
+  }
+  if (bench.api.requests.length > 0) {
+    problems.push("the model was called");
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** A turn that answers in the last step that its profile allows: its answer must be kept. */
+async function checkLastStep(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home, { replies: [runCommand("true")] });
+  bench.install({ maxTurns: 2 });
+  const turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.completed);
+  if (readText(turn.events) !== "Done.") {
+    problems.push(`the user read "${readText(turn.events)}"`);
+  }
+  // The steps of a former turn must not count, also after a restart, when Codex says them again.
+  await bench.restart();
+  const next = bench.send("go on", turn);
+  problems.push(...(await findEndProblems(next, AgentEventKind.completed)));
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** A turn that would go on for ever, with a command left in the background; then another message. */
+async function checkStepLimit(home: string): Promise<string[]> {
+  const maxTurns = 3;
+  let isEndless = true;
+  const command = writeEndlessCommand(home);
+  const bench = await CodexBench.start(home, {
+    reply: (_, index) => {
+      let reply: ModelReply = { text: ["Done", "."] };
+      if (index === 0) {
+        reply = runCommand(command, BACKGROUND_WAIT_MS);
+      } else if (isEndless) {
+        reply = runCommand("true");
+      }
+      return reply;
+    },
+  });
+  bench.install({ maxTurns });
+  const turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.failed);
+  const final = await turn.ended;
+  if (final.kind !== AgentEventKind.failed || final.message !== STEPS_LIMIT_MESSAGE) {
+    problems.push(`the user read ${JSON.stringify(final)}`);
+  }
+  await pause(LATE_DELAY_MS);
+  // Codex may have sent the next request before it was interrupted, never more.
+  const count = bench.api.requests.length;
+  if (count < maxTurns || count > maxTurns + 1) {
+    problems.push(`the model was called ${count} times`);
+  }
+  if (await doesEndlessStay(home)) {
+    problems.push("the command still runs after the turn");
+  }
+  isEndless = false;
+  const next = bench.send("go on", turn);
+  problems.push(...(await findEndProblems(next, AgentEventKind.completed)));
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
 /** Everything to check. */
 const CASES: Case[] = [
+  { name: "SOUL.md, changed then removed", findProblems: checkSoul },
+  { name: "SOUL.md and skill changed during another turn", findProblems: checkChangeDuringTurn },
+  { name: "skills, also after a restart", findProblems: checkSkills },
+  { name: "skill that codex does not load", findProblems: checkWrongSkill },
+  { name: "answer in the last step allowed", findProblems: checkLastStep },
+  { name: "turn past its limit of steps", findProblems: checkStepLimit },
   { name: "command, then the same conversation after a restart", findProblems: checkResume },
   { name: "conversation whose thread is lost", findProblems: checkLostThread },
   { name: "stop during a command", findProblems: checkStopDuringCommand },

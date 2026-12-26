@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+
+import { CodexEvents } from "../../../src/drivers/codex-events.ts";
+import { CODEX_TURN, codexParams, codexUsage, followedEvents } from "../../helpers.ts";
+
+const USAGE = "thread/tokenUsage/updated";
+const MESSAGE = { item: { type: "agentMessage", id: "one", text: "Done" } };
+
+describe("CodexEvents.isStepLimitReached", () => {
+  it("is true once the turn took its last step with a tool", () => {
+    const events = followedEvents([], 2);
+    events.receive(USAGE, codexUsage(10));
+    expect(events.isStepLimitReached).toBe(false);
+    events.receive(USAGE, codexUsage(20));
+    expect(events.isStepLimitReached).toBe(true);
+  });
+
+  it("is false after an answer in the last step, until another step starts", () => {
+    const events = followedEvents([], 1);
+    events.receive("item/started", codexParams(MESSAGE));
+    events.receive("item/completed", codexParams(MESSAGE));
+    events.receive(USAGE, codexUsage(10));
+    expect(events.isStepLimitReached).toBe(false);
+    events.receive("item/started", codexParams({ item: { type: "commandExecution", id: "two" } }));
+    expect(events.isStepLimitReached).toBe(true);
+  });
+
+  it("counts what came before the turn was known, but not the steps of another turn", () => {
+    const events = new CodexEvents(() => [], 1);
+    events.receive(USAGE, { ...codexUsage(5), turnId: "former" });
+    events.begin(CODEX_TURN);
+    expect(events.isStepLimitReached).toBe(false);
+
+    const lateEvents = new CodexEvents(() => [], 1);
+    lateEvents.receive(USAGE, codexUsage(5));
+    lateEvents.begin(CODEX_TURN);
+    expect(lateEvents.isStepLimitReached).toBe(true);
+  });
+
+  it("stays false without a limit", () => {
+    const events = followedEvents();
+    for (const total of [1, 2, 3]) {
+      events.receive(USAGE, codexUsage(total));
+    }
+    expect(events.isStepLimitReached).toBe(false);
+  });
+});

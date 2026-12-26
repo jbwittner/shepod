@@ -18,14 +18,9 @@ const CODEX_REFUSALS: [string, ConfigurationMessage][] = [
     },
   ],
   [
-    "maxTurns",
-    {
-      ...configurationMessage({}),
-      settings: { ...configurationMessage({}).settings, maxTurns: 3 },
-    },
+    "disable-model-invocation of the skill java",
+    configurationMessage({ java: "---\ndisable-model-invocation: true\n---\n" }),
   ],
-  ["SOUL.md", { ...configurationMessage({}), soul: "Be kind." }],
-  ["the skills", configurationMessage({ java: "Java" })],
   ["the sub-agents", { ...configurationMessage({}), subagents: [subagentOf()] }],
 ];
 
@@ -96,10 +91,11 @@ describe("ProfileStore.prepare", () => {
     },
   );
 
-  it("accepts for a Codex agent a description, an effort and every right", () => {
+  it("accepts for a Codex agent a SOUL.md, skills, a limit of steps and every right", () => {
     const home = temporaryHome();
     const store = new ProfileStore(home, subagentFiles, "codex");
-    store.install(configurationMessage({}));
+    const message = configurationMessage({ java: "Java" });
+    store.install({ ...message, settings: { ...message.settings, maxTurns: 3 }, soul: "Be kind." });
 
     expect(store.prepare()).toBe(join(home, ".shepod/profile"));
   });

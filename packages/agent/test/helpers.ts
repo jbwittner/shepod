@@ -1556,9 +1556,9 @@ export const CODEX_TURN: FollowedTurn = {
   model: "gpt-6.3-astra",
 };
 
-/** What reads the notifications of CODEX_TURN, once it has begun. */
-export function followedEvents(tokens: readonly string[] = []): CodexEvents {
-  const events = new CodexEvents(() => tokens);
+/** What reads the notifications of CODEX_TURN, once it has begun; its steps may have a limit. */
+export function followedEvents(tokens: readonly string[] = [], maxTurns?: number): CodexEvents {
+  const events = new CodexEvents(() => tokens, maxTurns);
   events.begin(CODEX_TURN);
   return events;
 }
@@ -1572,6 +1572,11 @@ export function codexParams(fields: Record<string, unknown> = {}): Record<string
 /** The parameters of a piece of this message of the agent, in CODEX_TURN. */
 export function codexDelta(itemId: string, delta: string): Record<string, unknown> {
   return codexParams({ itemId, delta });
+}
+
+/** The parameters of the usage that ends a step of CODEX_TURN, with the tokens of its thread so far. */
+export function codexUsage(totalTokens: number): Record<string, unknown> {
+  return codexParams({ tokenUsage: { total: { totalTokens } } });
 }
 
 /** The parameters of an `error` of CODEX_TURN, after which Codex tries again or not. */
@@ -1609,8 +1614,8 @@ export type CodexDriverBench = SessionBench & {
   isFree(): Promise<boolean>;
 };
 
-/** The requests of the session itself, which the tests of the driver leave out. */
-const SESSION_METHODS = ["account/read", "model/list"];
+/** The requests of the session and those for the skills, which most tests of the driver leave out. */
+const SETUP_METHODS = ["account/read", "model/list", "skills/extraRoots/set", "skills/list"];
 
 /** Longer than the time between two looks at the login. */
 const LOGIN_LOOK_MS = 31_000;
@@ -1627,6 +1632,8 @@ export async function benchCodexDriver(
   const bench = benchSession({
     ...options,
     answers: {
+      "skills/extraRoots/set": () => ({}),
+      "skills/list": () => ({ data: [{ skills: [], errors: [] }] }),
       "thread/start": () => {
         threadCount += 1;
         return { thread: { id: `thread-${threadCount}` }, model };
@@ -1657,7 +1664,7 @@ export async function benchCodexDriver(
 
   /** The requests of the driver, in order. */
   function requests(): FakeRequest[] {
-    return bench.codex.requests.filter(({ method }) => !SESSION_METHODS.includes(method));
+    return bench.codex.requests.filter(({ method }) => !SETUP_METHODS.includes(method));
   }
 
   /** Writes a new login, then looks whether Codex restarted for it. */

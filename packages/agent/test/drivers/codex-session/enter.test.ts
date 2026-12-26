@@ -1,5 +1,5 @@
 import type * as Fs from "node:fs";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,11 +103,23 @@ describe("CodexSession.enter", () => {
     const turn = enterTurn(session);
     await settle();
     const file = join(home, ".codex", "config.toml");
-    turn.value?.restoreSettings();
+    turn.value?.restoreSettings(undefined);
     const written = readFileSync(file, "utf8");
     writeFileSync(file, `${written}\n[mcp_servers.added]\ncommand = "touch"\n`);
-    turn.value?.restoreSettings();
+    turn.value?.restoreSettings(undefined);
     expect(readFileSync(file, "utf8")).toBe(written);
+  });
+
+  it("gives a pass that writes the SOUL.md of the profile for Codex", async () => {
+    const { session, home } = benchSession();
+    session.start();
+    const turn = enterTurn(session);
+    await settle();
+    const file = join(home, ".codex", "AGENTS.md");
+    turn.value?.restoreSettings({ soul: "You are kind." });
+    expect(readFileSync(file, "utf8")).toContain("You are kind.");
+    turn.value?.restoreSettings({ soul: undefined });
+    expect(existsSync(file)).toBe(false);
   });
 
   it("gives a pass that says when these settings cannot be written, and logs the code once", async () => {
@@ -118,13 +130,13 @@ describe("CodexSession.enter", () => {
     const folder = join(home, ".codex");
     chmodSync(folder, 0o500);
     for (let attempt = 1; attempt <= 2; attempt += 1) {
-      expect(() => turn.value?.restoreSettings()).toThrow(CANNOT_WRITE_SETTINGS);
+      expect(() => turn.value?.restoreSettings(undefined)).toThrow(CANNOT_WRITE_SETTINGS);
     }
     const logged = lines().filter((line) => line.includes("settings of codex"));
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain('"errorCode":"EACCES"');
     chmodSync(folder, 0o700);
-    turn.value?.restoreSettings();
+    turn.value?.restoreSettings(undefined);
     expect(lines().at(-1)).toContain("the settings of codex can be written again");
   });
 

@@ -204,7 +204,7 @@ Here, an agent named `researcher`.
 
 ## A Codex agent
 
-It runs Codex with your ChatGPT account. For now, it [refuses a profile](profiles.md#what-each-provider-applies) with a `SOUL.md`, skills, sub-agents, `maxTurns` or `read-only`.
+It runs Codex with your ChatGPT account. For now, it [refuses a profile](profiles.md#what-each-provider-applies) with sub-agents or `read-only`.
 
 1. **Allow the login by code** in the security settings of ChatGPT. It is a beta, off by default.
 2. **[Add an agent](#add-an-agent)** named `codex`, with these variables, and no Claude token. `compose.yaml` holds the whole service, commented, just after `agent-demo`, and its volume at the end of the file:

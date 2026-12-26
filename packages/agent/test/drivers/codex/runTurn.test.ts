@@ -1,5 +1,12 @@
 import type * as Fs from "node:fs";
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -22,6 +29,7 @@ import {
   codexError,
   codexParams,
   codexQuestion,
+  codexUsage,
   collectTurn,
   createRunner,
   type FakeAnswer,
@@ -510,16 +518,153 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.methods()).toEqual([]);
     });
 
-    it.each([
-      ["permissions: read-only", profileWith({ permissions: "read-only" })],
-      ["maxTurns", profileWith({ maxTurns: 3 })],
-      ["SOUL.md", profileWith({}, "You are kind.")],
-    ])("refuses %s before any request", async (setting, profile) => {
+    it.each([["permissions: read-only", profileWith({ permissions: "read-only" })]])(
+      "refuses %s before any request",
+      async (setting, profile) => {
+        const bench = await benchCodexDriver();
+        expect(await runToEnd(bench, { profile })).toEqual([
+          failed(`Codex agents cannot apply ${setting} yet.`),
+        ]);
+        expect(bench.methods()).toEqual([]);
+      },
+    );
+  });
+
+  describe("on the SOUL.md and the skills of the profile", () => {
+    const SET_ROOTS = "skills/extraRoots/set";
+    const LIST = "skills/list";
+
+    /** A profile whose folder holds these skills, and the path of their SKILL.md. */
+    function profileWithSkills(names: string[]): { profile: DriverProfile; paths: string[] } {
+      const folder = realpathSync(temporaryHome());
+      const paths = names.map((name) => {
+        mkdirSync(join(folder, "skills", name), { recursive: true });
+        const path = join(folder, "skills", name, "SKILL.md");
+        writeFileSync(path, "Do it.");
+        return path;
+      });
+      return { profile: { ...profileWith(), folder }, paths };
+    }
+
+    /** The answer that lists these skills as loaded. */
+    function loaded(paths: string[]): FakeAnswer {
+      return () => ({ data: [{ skills: paths.map((path) => ({ path, enabled: true })) }] });
+    }
+
+    /** The requests about the skills and the threads, in order. */
+    function setupOf(bench: CodexDriverBench): string[] {
+      const methods = bench.codex.requests.map(({ method }) => method);
+      return methods.filter((method) => [SET_ROOTS, LIST, START, RESUME].includes(method));
+    }
+
+    it("has Codex find the SOUL.md at each start and resumption of a thread", async () => {
       const bench = await benchCodexDriver();
+      const file = join(bench.home, ".codex", "AGENTS.md");
+      const seen: string[] = [];
+      bench.codex.answer(START, () => {
+        seen.push(readFileSync(file, "utf8"));
+        return { thread: { id: "thread-1" }, model: CODEX_TURN.model };
+      });
+      bench.codex.answer(RESUME, () => {
+        seen.push(readFileSync(file, "utf8"));
+        return { thread: { id: "thread-1" }, model: CODEX_TURN.model };
+      });
+      await runToEnd(bench, { profile: profileWith({}, "You are kind.") });
+      await runToEnd(bench, { profile: profileWith({}, "You are brief.") });
+      expect(seen).toHaveLength(2);
+      expect(seen[0]).toContain("You are kind.");
+      expect(seen[1]).toContain("You are brief.");
+    });
+
+    it("gives the skills of the profile to Codex before the thread, for each turn", async () => {
+      const { profile, paths } = profileWithSkills(["git", "java"]);
+      const bench = await benchCodexDriver({ answers: { [LIST]: loaded(paths) } });
+      const { folder } = codexDriverTurn();
+      expect(await runToEnd(bench, { profile, folder })).toEqual([MODEL_USED, COMPLETED]);
+      await runToEnd(bench, { profile, folder });
+      expect(setupOf(bench)).toEqual([SET_ROOTS, LIST, START, SET_ROOTS, LIST, RESUME]);
+      const requests = bench.codex.requests.filter(({ method }) => method.startsWith("skills/"));
+      expect(requests.slice(0, 2).map(({ params }) => params)).toEqual([
+        { extraRoots: [join(profile.folder, "skills")] },
+        { cwds: [folder], forceReload: true },
+      ]);
+    });
+
+    it("fails, and names them, when Codex did not load some skills", async () => {
+      const { profile, paths } = profileWithSkills(["git", "java", "sql"]);
+      const bench = await benchCodexDriver({ answers: { [LIST]: loaded(paths.slice(0, 1)) } });
       expect(await runToEnd(bench, { profile })).toEqual([
-        failed(`Codex agents cannot apply ${setting} yet.`),
+        failed("Codex did not load a part of the profile: skill java, skill sql."),
       ]);
       expect(bench.methods()).toEqual([]);
+      expect(await bench.isFree()).toBe(true);
+    });
+
+    it("removes the skills of a former profile, and lists none, when the profile has none", async () => {
+      const bench = await benchCodexDriver();
+      await runToEnd(bench, { profile: profileWith() });
+      await runToEnd(bench);
+      expect(setupOf(bench)).toEqual([SET_ROOTS, START, SET_ROOTS, RESUME]);
+      const roots = bench.codex.requests.filter(({ method }) => method === SET_ROOTS);
+      expect(roots.map(({ params }) => params)).toEqual([{ extraRoots: [] }, { extraRoots: [] }]);
+    });
+  });
+
+  describe("on the limit of steps of the profile", () => {
+    const USAGE = "thread/tokenUsage/updated";
+    const LIMIT = failed(
+      "The agent reached the limit of steps of its profile (maxTurns). Send a message to go on.",
+    );
+    const profile = profileWith({ maxTurns: 2 });
+
+    it("interrupts the turn at the limit, removes its commands, and says it", async () => {
+      const bench = await benchCodexDriver();
+      const turn = await startTurn(bench, { profile });
+      bench.codex.notify(USAGE, codexUsage(10));
+      await settle();
+      expect(bench.paramsOf(INTERRUPT)).toEqual([]);
+      bench.codex.notify(USAGE, codexUsage(20));
+      await settle();
+      expect(turn.events).toEqual([MODEL_USED, LIMIT]);
+      expect(bench.methods().slice(-2)).toEqual([INTERRUPT, CLEAN]);
+    });
+
+    it("keeps an answer that took every step", async () => {
+      const bench = await benchCodexDriver();
+      const turn = await startTurn(bench, { profile });
+      bench.codex.notify(USAGE, codexUsage(10));
+      const item = { type: "agentMessage", id: "one", text: "Done" };
+      bench.codex.notify(ITEM_END, codexParams({ item }));
+      bench.codex.notify(USAGE, codexUsage(20));
+      await settle();
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(turn.events.at(-1)).toEqual(COMPLETED);
+      expect(bench.paramsOf(INTERRUPT)).toEqual([]);
+    });
+
+    it("keeps an end that came before the interruption", async () => {
+      const bench = await benchCodexDriver();
+      const turn = await startTurn(bench, { profile });
+      bench.codex.notify(USAGE, codexUsage(10));
+      bench.codex.notify(USAGE, codexUsage(20));
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(turn.events).toEqual([MODEL_USED, COMPLETED]);
+    });
+
+    it("says stopped when the user stops the turn meanwhile", async () => {
+      const bench = await benchCodexDriver();
+      const clean = Promise.withResolvers<unknown>();
+      bench.codex.answer(CLEAN, () => clean.promise);
+      const turn = await startTurn(bench, { profile });
+      bench.codex.notify(USAGE, codexUsage(10));
+      bench.codex.notify(USAGE, codexUsage(20));
+      await settle();
+      turn.controller.abort();
+      clean.resolve({});
+      await settle();
+      expect(turn.events).toEqual([MODEL_USED, STOPPED]);
     });
   });
 

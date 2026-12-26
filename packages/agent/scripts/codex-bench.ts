@@ -1,5 +1,5 @@
 /** An agent of the check with the real Codex: the real runner, driver and session, in a temporary home. */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -8,8 +8,12 @@ import {
   type AgentEvent,
   AgentEventKind,
   AgentProvider,
+  type AgentSettings,
+  type ConfigurationMessage,
+  DIGEST_ALGORITHM,
   isFinalEvent,
   MessageType,
+  Permissions,
   type QuestionReply,
 } from "@jbwittner/shepod-common";
 
@@ -57,6 +61,14 @@ export type ObservedTurn = {
   events: AgentEvent[];
   /** Resolves to the final event. */
   ended: Promise<AgentEvent>;
+};
+
+/** What a check puts in the profile of the agent. */
+export type BenchProfile = {
+  soul?: string | undefined;
+  /** The description of each skill, by name; undefined writes a skill without the header it needs. */
+  skills?: Record<string, string | undefined>;
+  maxTurns?: number;
 };
 
 export type BenchOptions = {
@@ -114,6 +126,11 @@ export function readText(events: AgentEvent[]): string {
   return text;
 }
 
+/** The digest by which the core names a content or a configuration. */
+function digestOf(text: string): string {
+  return createHash(DIGEST_ALGORITHM).update(text).digest("hex");
+}
+
 /** An agent with its fake ChatGPT, which can be stopped and started again on the same home. */
 export class CodexBench {
   readonly home: string;
@@ -128,6 +145,9 @@ export class CodexBench {
   readonly #options: BenchOptions;
   /** What resolves the end of each turn. */
   readonly #endings = new Map<string, PromiseWithResolvers<AgentEvent>>();
+  /** The last configuration that the core sent, if any: it sends it again after a restart. */
+  #configuration: ConfigurationMessage | undefined;
+  #profiles: ProfileStore;
   #session: CodexSession;
   #driver: CodexDriver;
   #runner: TurnRunner;
@@ -137,6 +157,7 @@ export class CodexBench {
     this.home = home;
     this.api = api;
     this.#options = options;
+    this.#profiles = this.#createProfiles();
     this.#session = this.#createSession();
     this.#driver = new CodexDriver({ session: this.#session, home });
     this.#runner = this.#createRunner();
@@ -186,6 +207,27 @@ export class CodexBench {
     return this.#session.missing();
   }
 
+  /** Gives this profile to the agent, as the core does; the next messages follow it. */
+  install({ soul, skills = {}, maxTurns }: BenchProfile): void {
+    const settings: AgentSettings = { effort: "medium", permissions: Permissions.all };
+    if (maxTurns !== undefined) {
+      settings.maxTurns = maxTurns;
+    }
+    const files = Object.entries(skills).map(([name, description]) => {
+      let text = "Do it.";
+      if (description !== undefined) {
+        text = `---\nname: ${name}\ndescription: ${description}\n---\n${text}`;
+      }
+      const content = Buffer.from(text).toString("base64");
+      const path = `skills/${name}/SKILL.md`;
+      return { path, isExecutable: false, content, digest: digestOf(content) };
+    });
+    const id = digestOf(JSON.stringify([settings, soul, files]));
+    const type = MessageType.configuration;
+    this.#configuration = { type, id, settings, soul, subagents: [], files };
+    this.#profiles.install(this.#configuration);
+  }
+
   /** Gives a message to the agent; the conversation is a new one, unless this turn is given. */
   send(
     text: string,
@@ -207,6 +249,7 @@ export class CodexBench {
       turnId: turn.turnId,
       text,
       hasHistory: former !== undefined,
+      configurationId: this.#configuration?.id,
     });
     return turn;
   }
@@ -243,11 +286,21 @@ export class CodexBench {
   /** Ends the agent and starts another one on the same home; gives the processes left by the first. */
   async restart(): Promise<RunningProcess[]> {
     const left = await this.shutDown();
+    this.#profiles = this.#createProfiles();
     this.#session = this.#createSession();
     this.#driver = new CodexDriver({ session: this.#session, home: this.home });
     this.#runner = this.#createRunner();
     this.#session.start();
     return left;
+  }
+
+  /** The profile on the disk of this home, with the last configuration if there is one. */
+  #createProfiles(): ProfileStore {
+    const profiles = new ProfileStore(this.home, subagentFiles, AgentProvider.codex);
+    if (this.#configuration !== undefined) {
+      profiles.install(this.#configuration);
+    }
+    return profiles;
   }
 
   /** A session whose Codex talks to the fake ChatGPT. */
@@ -303,7 +356,7 @@ export class CodexBench {
     return new TurnRunner({
       driver: this.#driver,
       home: this.home,
-      profiles: new ProfileStore(this.home, subagentFiles, AgentProvider.codex),
+      profiles: this.#profiles,
       missing: () => this.missing(),
       questionTimeout: this.#options.questionTimeout ?? DEFAULT_QUESTION_TIMEOUT_SECONDS,
       model: MODEL,

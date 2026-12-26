@@ -96,7 +96,12 @@ describe("readConfiguration", () => {
         skills: ["decision-note"],
         subagents: [],
       },
-      { name: "codex", permissions: "all", skills: [], subagents: [] },
+      {
+        name: "codex",
+        permissions: "all",
+        skills: ["bug-fixing", "commit-messages"],
+        subagents: [],
+      },
     ]);
   });
 
@@ -108,6 +113,7 @@ describe("readConfiguration", () => {
     }
 
     expect(unsupportedSetting("codex", codex.result.content)).toBeUndefined();
+    expect(codex.result.content.soul).toContain("software developer");
     expect(codex.result.content.settings).toEqual({
       description: "Writes code with Codex",
       effort: "medium",

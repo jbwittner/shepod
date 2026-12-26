@@ -19,7 +19,7 @@ Who my agents are, and what they know how to do. [Shepod](https://github.com/jbw
 │   │   ├── agents/             # its sub-agents
 │   │   └── skills/             # skills of this profile only
 │   ├── researcher/
-│   └── codex-developer/        # a Codex agent: profile.yaml only, for now
+│   └── codex-developer/        # a Codex agent: no sub-agent, for now
 └── skills/                     # skills that profiles share
     ├── engineering/
     └── writing/

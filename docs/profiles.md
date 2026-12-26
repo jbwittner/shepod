@@ -102,12 +102,17 @@ permissions: read-only
 | `description`            | yes           | yes     |
 | `permissions: all`       | yes           | yes     |
 | `permissions: read-only` | yes           | not yet |
-| `maxTurns`               | yes           | not yet |
-| `SOUL.md`                | yes           | not yet |
-| skills                   | yes           | not yet |
+| `maxTurns`               | yes           | yes     |
+| `SOUL.md`                | yes           | yes     |
+| skills                   | yes           | yes     |
 | sub-agents               | yes           | not yet |
 
-A `codex` agent whose profile or skills use one of the last five **takes no message**: its card names the setting, as in `Codex agents cannot apply SOUL.md yet.` Give it a profile of its own, such as [`codex-developer`](../examples/agents-config/profiles/codex-developer/profile.yaml).
+A `codex` agent whose profile or skills use `read-only` or a sub-agent **takes no message**: its card names the setting, as in `Codex agents cannot apply the sub-agents yet.` Give it a profile of its own, such as [`codex-developer`](../examples/agents-config/profiles/codex-developer/profile.yaml).
+
+With `codex`, also:
+
+- **A skill with `disable-model-invocation`** is refused in the same way: Codex would use it by itself all the same.
+- **`~/.codex/AGENTS.md` belongs to Shepod,** which writes the `SOUL.md` there. A file of yours is renamed to `AGENTS.md.before-shepod`, never lost.
 
 ### The model
 
@@ -147,7 +152,7 @@ description: Use when writing a Git commit message.
 Follow Conventional Commits: `<type>: <what changes for the user>`.
 ```
 
-Claude chooses a skill from its `description`: **say when to use it**, not what it contains.
+The model chooses a skill from its `description`: **say when to use it**, not what it contains.
 
 ## In your editor
 
@@ -185,13 +190,13 @@ An agent whose configuration is wrong **stops**, rather than running with other 
 | a profile or a skill is wrong, or has an unknown setting | only its agents stop; their card says why |
 | the Git host does not answer, or refuses the token       | the last version read stays in use        |
 | the repository was never read                            | no agent takes a message until it is      |
-| Claude Code did not load a skill or a sub-agent          | the message fails, and names it           |
+| the provider did not load a skill or a sub-agent         | the message fails, and names it           |
 
 ## Good to know
 
 - **Do not edit `~/.shepod/profile/`** in an agent: its files are put back before each message.
-- **A message in progress** keeps its settings and `SOUL.md`; the files of its skills are updated under it.
-- **`user-invocable: false`** skills are not checked: Claude Code does not announce them.
+- **A message in progress** keeps its settings; the files of its skills are updated under it. With Claude, it also keeps its `SOUL.md`; with Codex, a new one applies from its next step.
+- **`user-invocable: false`** skills are not checked with Claude: Claude Code does not announce them.
 - **Limits:** 1 MiB and 200 files per agent; 64 KiB for `shepod.yaml`, a `profile.yaml` or a header; 200 MB for the whole last commit with Docker Compose.
 - **No symbolic link or submodule** in a folder in use.
 - **A host with its own certificate authority:** in the `core` service, mount the certificate and set `GIT_SSL_CAINFO` to its path.

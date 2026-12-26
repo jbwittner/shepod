@@ -8,6 +8,7 @@ import {
   isWholeIn,
   readQuestions,
 } from "./codex-questions.ts";
+import { CodexStepLimit } from "./codex-step-limit.ts";
 import { oneLine } from "./one-line.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
@@ -19,6 +20,7 @@ export const CodexNotification = {
   itemStarted: "item/started",
   itemCompleted: "item/completed",
   modelRerouted: "model/rerouted",
+  usageUpdated: "thread/tokenUsage/updated",
   error: "error",
 } as const;
 
@@ -70,6 +72,11 @@ const EndSchema = z.object({
 const DeltaSchema = z.object({ itemId: z.string(), delta: z.string() });
 
 const ReroutedSchema = z.object({ toModel: z.string() });
+
+/** The tokens of the whole thread, which Codex says at the end of each step. */
+const UsageSchema = z.object({
+  tokenUsage: z.object({ total: z.object({ totalTokens: z.number() }) }),
+});
 
 /** The questions of a message; those that cannot be read must not hide its text. */
 const QuestionsSchema = z
@@ -126,10 +133,18 @@ export class CodexEvents {
   #lastError: CodexError | undefined;
   #isRetrying = false;
   #isLoginRefused = false;
+  /** Undefined when the profile sets no limit. */
+  readonly #stepLimit: CodexStepLimit | undefined;
 
-  /** The events of a turn that is not known yet; the function gives the tokens to hide. */
-  constructor(tokens: () => readonly string[]) {
+  /**
+   * The events of a turn that is not known yet, which may take this many steps, or any number; the
+   * function gives the tokens to hide.
+   */
+  constructor(tokens: () => readonly string[], maxTurns?: number) {
     this.#redactor = new TokenRedactor(tokens, { isAnyJwtHidden: true });
+    if (maxTurns !== undefined) {
+      this.#stepLimit = new CodexStepLimit(maxTurns);
+    }
   }
 
   /** True while the last event of the turn is an error after which Codex tries again by itself. */
@@ -140,6 +155,11 @@ export class CodexEvents {
   /** True once the turn failed because ChatGPT refused the login. */
   get isLoginRefused(): boolean {
     return this.#isLoginRefused;
+  }
+
+  /** True once the turn needs more steps than its profile allows: it is then to be interrupted. */
+  get isStepLimitReached(): boolean {
+    return this.#stepLimit?.isReached === true;
   }
 
   /** Follows this turn: gives its model, then the events that came before the turn was known. */
@@ -203,12 +223,19 @@ export class CodexEvents {
     } else if (method === CodexNotification.itemStarted) {
       const item = ItemParamsSchema.safeParse(params).data?.item;
       if (item !== undefined) {
+        this.#stepLimit?.startItem(item.type);
         events = this.#startItem(item);
       }
     } else if (method === CodexNotification.itemCompleted) {
       const item = ItemParamsSchema.safeParse(params).data?.item;
       if (item !== undefined) {
+        this.#stepLimit?.completeItem(item.type);
         events = this.#completeItem(item);
+      }
+    } else if (method === CodexNotification.usageUpdated) {
+      const usage = UsageSchema.safeParse(params).data?.tokenUsage;
+      if (usage !== undefined) {
+        this.#stepLimit?.endStep(usage.total.totalTokens);
       }
     } else if (method === CodexNotification.modelRerouted) {
       const rerouted = ReroutedSchema.safeParse(params).data;

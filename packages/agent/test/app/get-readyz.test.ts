@@ -9,6 +9,7 @@ import {
   FIRST,
   type RunningAgent,
   startAgent,
+  subagentOf,
   temporaryHome,
 } from "../helpers.ts";
 
@@ -40,7 +41,7 @@ describe("GET /readyz", () => {
     // Nothing on the agent is to correct: the profile comes from the core.
     const missing = (): string[] => [];
     const profiles = new ProfileStore(temporaryHome(), subagentFiles, "codex");
-    const configuration = { ...configurationMessage({}), soul: "Be kind." };
+    const configuration = { ...configurationMessage({}), subagents: [subagentOf()] };
     profiles.install(configuration);
     const { runner, driver, eventsOf } = createRunner({ profiles, missing });
     agent = await startAgent({ missing });
@@ -49,7 +50,7 @@ describe("GET /readyz", () => {
 
     await expect
       .poll(() => eventsOf(FIRST))
-      .toEqual([{ kind: "failed", message: "Codex agents cannot apply SOUL.md yet." }]);
+      .toEqual([{ kind: "failed", message: "Codex agents cannot apply the sub-agents yet." }]);
     expect(driver.runs).toEqual([]);
     const response = await fetch(`${agent.url}/readyz`);
     expect(response.status).toBe(200);

@@ -1,13 +1,18 @@
 import { type AgentModel, log } from "@jbwittner/shepod-common";
 
 import type { DiskLock } from "../config/disk-lock.ts";
+import type { DriverRules } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { CodexAccount, type CodexAccountValue, listModels, readAccount } from "./codex-account.ts";
 import type { CodexLogin } from "./codex-login.ts";
 import { CodexLoginTracker, isSameLogin, isSameWorkspace } from "./codex-login-tracker.ts";
 import type { CodexProcess, StartCodex } from "./codex-process.ts";
 import { type CodexClient, CodexRequestError, waitForEnd } from "./codex-rpc.ts";
-import { CodexMachineSettingsError, restoreCodexConfig } from "./codex-settings.ts";
+import {
+  CodexMachineSettingsError,
+  restoreCodexConfig,
+  restoreCodexInstructions,
+} from "./codex-settings.ts";
 import { StartFailures } from "./start-failures.ts";
 import { StateLog } from "./state-log.ts";
 
@@ -91,16 +96,19 @@ type PhaseValue = (typeof Phase)[keyof typeof Phase];
 /** Whether a turn may start now; a refusal says why. */
 type Gate = { kind: "open" | "held" | "unconfirmed" } | { kind: "refused"; message: string };
 
+/** What a pass reads of a profile. */
+type SoulOwner = Pick<DriverRules, "soul">;
+
 /** What a turn holds from its start to its end. */
 export type CodexPass = {
   client: CodexClient;
   /** Resolves when this Codex ends: it answers nothing any more. */
   ended: Promise<void>;
   /**
-   * Writes Codex's settings again if they changed; to call right before each start or resumption of a
-   * thread, which reads them. Throws what the user must read when the disk refuses it.
+   * Writes Codex's settings and the SOUL.md of this profile again if they changed; to call right before
+   * each start or resumption of a thread. Throws what the user must read when the disk refuses it.
    */
-  restoreSettings(): void;
+  restoreSettings(profile: SoulOwner | undefined): void;
   /**
    * Gives the place of the turn back; to call whatever its end, and harmless twice. Codex may still
    * run a turn that was given up: it can then be restarted, which ends that turn.
@@ -425,8 +433,8 @@ export class CodexSession {
     return {
       client: codex.process.client,
       ended: codex.process.ended,
-      restoreSettings: () => {
-        this.#restoreSettings();
+      restoreSettings: (profile) => {
+        this.#restoreSettings(profile);
       },
       leave: () => {
         if (codex.turns.delete(turn)) {
@@ -436,10 +444,11 @@ export class CodexSession {
     };
   }
 
-  /** Writes Codex's settings again; throws SETTINGS_MESSAGE, and logs why, when the disk refuses it. */
-  #restoreSettings(): void {
+  /** Does what restoreSettings() of a pass says; logs why when the disk refuses it. */
+  #restoreSettings(profile: SoulOwner | undefined): void {
     try {
       restoreCodexConfig(this.#home);
+      restoreCodexInstructions(this.#home, profile);
       this.#states.recover("settings", "the settings of codex can be written again");
     } catch (error: unknown) {
       const errorCode = (error as NodeJS.ErrnoException).code ?? describeError(error).name;

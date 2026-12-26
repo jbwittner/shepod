@@ -205,7 +205,12 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
   - **What it costs:** Codex no longer reads the folder's `AGENTS.md`. The driver sends it itself, bounded in size, as a `user` item (`thread/inject_items`, _(trial)_), and again when it changes. The folder's skills are still loaded, and `~/.codex/AGENTS.md`, thus `SOUL.md`, is still sent.
   - **Claude Code follows the same rule with the worktrees:** today, the driver loads the settings of the working folder (`settingSources: ["project"]`). For a repository that is not trusted, it will load none and give the `CLAUDE.md` itself, as it already does for a `read-only` profile.
   - **Its limit:** it does not protect the session from the code that the agent runs, nor from the instructions that it follows. Hooks of a trusted folder, plugins, `.rules` files and nested `AGENTS.md` files were not tried.
-- **What belongs to the whole process** (skills, sub-agents, `SOUL.md`) changes when no turn runs, and Codex restarts then _(my call)_. New turns wait for it.
+- **`SOUL.md` and the skills need no restart of Codex** _(changed on December 26, 2026, trial with the real Codex and a fake ChatGPT)_. Both belong to the whole process, and a change reaches the next message, also in an existing conversation:
+  - **`SOUL.md`** is written in `~/.codex/AGENTS.md` with the settings, before each start or resumption of a thread. The first line is Shepod's mark, by which it knows its own file. With a profile, any other `AGENTS.md` is renamed, never lost, and so is `AGENTS.override.md`, which would hide it. Without a repository, a hand-written file stays.
+  - **The skills** stay in `~/.shepod/profile/skills`, given by `skills/extraRoots/set` before each turn. `skills/list` then says which ones Codex loaded, compared by path: a missing one fails the turn, and is named.
+  - **What it costs:** a changed `SOUL.md` also reaches the turns in progress, at their next step. The former text stays in the history: Codex adds the new one after it, or says that it no longer applies.
+  - **`disable-model-invocation`** is refused: Codex offers such a skill to the model all the same.
+- **`maxTurns` is counted by the driver** _(December 26, 2026)_: one `thread/tokenUsage/updated` ends each step, after its tools. Those of a summary of the history, and those that repeat the same total, are not steps. The turn is interrupted once the last step allowed used a tool, or once another step starts: an answer that takes exactly that many steps is kept.
 - **Stopping a turn** takes two calls: the interruption, then the removal of the command left. If Codex refuses the second one, the turn fails and says that a command may still run _(my call)_.
 - **A question of the model** (owner's decision of 2026-12-23): Codex keeps its own behavior while it waits, `sleep` tool included. The user answers it in the conversation, for a time that `SHEPOD_QUESTION_TIMEOUT` sets on the agent ([questions design](2026-12-23-questions-design.md)).
 
@@ -235,8 +240,8 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 2. **The provider of an agent** ([plan](../plans/2026-12-23-agent-provider.md)), done: `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, the checks of the credentials, the contract, version 2 of the repository's format with its JSON Schemas, the front end. The JSON Schemas may come last _(my call)_. `codex` is not accepted before step 3 delivers its driver.
 3. **The Codex driver,** with the login in the agent, in three parts _(my call)_. Until its part is delivered, a setting is refused, like one that Codex cannot apply:
    - **done:** the smallest usable agent ([plan](../plans/2026-12-24-codex-agent.md)): lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the questions with their card, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable. With a configuration repository, a profile that holds more is refused;
-   - `SOUL.md` and the skills;
-   - the sub-agents, `maxTurns` and the change of `SOUL.md`. The sub-agents were never run on a real account: they stay out of the first delivery, like the deletion of a session.
+   - **done:** `SOUL.md` and its changes, the skills, `maxTurns`;
+   - the sub-agents. The sub-agents were never run on a real account: they stay out of the first delivery, like the deletion of a session.
 4. **`openai`,** in a later design.
 
 ## Later: continue with another agent
