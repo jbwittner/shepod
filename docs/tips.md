@@ -63,6 +63,8 @@ The commands name the service `agent-codex`: replace it with yours.
 
 Postgres reads its password only when its volume is created. If the old one is lost, `docker compose down -v` starts again, and **deletes everything**.
 
+A restored conversation has a title but no message? The backup was loaded into a database that the core had already opened: [restore it again](installation.md#back-up-and-restore).
+
 ## In the browser
 
 | You see                               | Do this                                                                             |

@@ -84,7 +84,7 @@ describe("translate", () => {
       {
         kind: "failed",
         message:
-          "Claude refused the token of SHEPOD_CLAUDE_OAUTH_TOKEN: create one with `claude setup-token`, then restart the agent.",
+          "Claude refused the token of SHEPOD_CLAUDE_OAUTH_TOKEN: create one with `claude setup-token`, give it to the agent, then start it again. With Docker Compose, use `docker compose up -d`: a restart keeps the old token.",
       },
     ]);
   });
