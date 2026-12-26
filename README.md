@@ -110,12 +110,13 @@ The "Configuration" page shows what each agent receives:
 
 Shepod is young, and has no released version yet. One installation serves one person.
 
-| Works today                                                                   | Planned                                     |
-| ----------------------------------------------------------------------------- | ------------------------------------------- |
-| Conversations with Claude or Codex, streamed, in parallel                     | GitHub access: branches and pull requests   |
-| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account | Roles, skills and sub-agents for Codex      |
-| Roles, skills, sub-agents and limits from Git, for Claude                     | Projects, whose tasks go to the right agent |
-| Docker Compose; your own image based on the agent                             | Kubernetes manifests                        |
+| Works today                                                                            | Planned                                      |
+| -------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Conversations with Claude or Codex, streamed, in parallel                              | Changes of an agent, shown in the web screen |
+| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account          | Roles, skills and sub-agents for Codex       |
+| Roles, skills, sub-agents and limits from Git, for Claude                              | Projects, whose tasks go to the right agent  |
+| [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh` | GitHub App                                   |
+| Docker Compose; your own image based on the agent                                      | Kubernetes manifests                         |
 
 ## Documentation
 

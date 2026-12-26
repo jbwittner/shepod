@@ -119,6 +119,7 @@ The agent's other variables reach Codex and its commands too, such as a proxy or
 | `SHEPOD_PROVIDER`         | `claude-code`       | the demo agent's [provider](#provider-and-model); with `codex`, set `SHEPOD_MODEL` too                                                                                                                |
 | `SHEPOD_MODEL`            | `claude-opus-5-6`   | the demo agent's [default model](#provider-and-model)                                                                                                                                                 |
 | `SHEPOD_QUESTION_TIMEOUT` | `300`               | the demo agent's [waiting time](#questions-of-the-agent) of a question                                                                                                                                |
+| `GITHUB_TOKEN_DEMO`       | empty               | the demo agent's [GitHub token](installation.md#give-it-github), which it receives as `GH_TOKEN`                                                                                                      |
 
 ## How secrets are protected
 
@@ -126,6 +127,7 @@ The agent's other variables reach Codex and its commands too, such as a proxy or
 - **Still readable by the same user on Linux:** a command of the agent can read the variables that its process started with, in `/proc/<pid>/environ`, so its `SHEPOD_CORE_TOKEN` and, for `claude-code`, the Claude token.
 - **Not protected from the conversation's folder:** for a Claude agent with every permission, a `.claude/settings.json` at its root can [send the Claude token elsewhere](installation.md#what-an-agent-can-do), despite the variables removed above.
 - **Never quoted** in a log or an error, which name the variable only. The agent also removes the Claude token from what it sends.
+- **Given to the commands on purpose:** `GH_TOKEN`, which `git` and `gh` need. The agent does not remove it from what it sends.
 - **In a file**, the agents' tokens stay readable by the core's user: mount it read-only.
 - **The ChatGPT login of a Codex agent** is a file of its disk, `~/.codex/auth.json`, which its commands can read. It goes to no log, and the agent removes its tokens from what it sends.
 - **Still visible** to whoever can run `docker inspect`: protect access to Docker.

@@ -50,16 +50,26 @@ CMD ["node", "dist/main.js"]
 
 # ---------- Agent base image ----------
 # Contract, stable across minor versions: user node (uid 1000), HOME=/home/node as the agent's disk,
-# secrets in environment variables, port 8082, entry point shepod-agent, git and sudo installed, and
+# secrets in environment variables, port 8082, entry point shepod-agent, git, gh and sudo installed, and
 # the codex command, only to log in: the Codex of the agent itself, so that both have one version.
 # To extend it: FROM this image, USER root, install your tools, then USER 1000:1000 (numeric, so that
 # Kubernetes' runAsNonRoot can check it).
 FROM ${NODE_IMAGE} AS agent
+# GitHub's own packages: Debian's gh is years behind. The checksum is the one its installation guide gives.
+ADD --checksum=sha256:6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b --chmod=644 \
+  https://cli.github.com/packages/githubcli-archive-keyring.gpg /etc/apt/keyrings/githubcli.gpg
+# The certificates first: this repository is read over HTTPS.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git sudo \
+ && echo "deb [signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" \
+    > /etc/apt/sources.list.d/githubcli.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* \
  && echo "node ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/node \
  && chmod 0440 /etc/sudoers.d/node
+# git asks gh for the token of GH_TOKEN, for github.com only: nothing is written on the agent's disk.
+RUN git config --system credential.https://github.com.helper '!/usr/bin/gh auth git-credential'
 COPY --from=build /out/agent /opt/shepod-agent
 COPY LICENSE /opt/shepod-agent/
 RUN chmod +x /opt/shepod-agent/dist/main.js \

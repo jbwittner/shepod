@@ -133,6 +133,9 @@ services:
       SHEPOD_CLAUDE_OAUTH_TOKEN: ${SHEPOD_CLAUDE_OAUTH_TOKEN:-}
       # How long a question of the agent waits for you: 30 to 86400 seconds, 0 (it never asks) or never.
       SHEPOD_QUESTION_TIMEOUT: ${SHEPOD_QUESTION_TIMEOUT:-300}
+      # Optional: a fine-grained GitHub token, for git and gh (docs/installation.md, "Give it GitHub").
+      # Every command of this agent can read it: only the repositories it works on, one per agent.
+      GH_TOKEN: ${GITHUB_TOKEN_DEMO:-}
     volumes:
       # The agent's disk: deleting the volume loses worktrees and sessions. It is not disposable for a
       # Codex agent, whose ChatGPT login it holds: one volume per agent, never copied nor restored.
@@ -150,6 +153,7 @@ services:
   #     SHEPOD_CORE_TOKEN: ${SHEPOD_CORE_TOKEN_CODEX:?run ./init-secrets.sh codex first}
   #     SHEPOD_PROVIDER: codex
   #     SHEPOD_MODEL: gpt-6.3-astra
+  #     GH_TOKEN: ${GITHUB_TOKEN_CODEX:-}
   #   volumes:
   #     - agent-codex-home:/home/node
 
