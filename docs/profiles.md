@@ -112,6 +112,7 @@ A `codex` agent whose profile or skills use `read-only` or a sub-agent **takes n
 With `codex`, also:
 
 - **A skill with `disable-model-invocation`** is refused in the same way: Codex would use it by itself all the same.
+- **A question that waits for you** uses up about one step of `maxTurns` per minute: the model looks again for your answer.
 - **`~/.codex/AGENTS.md` belongs to Shepod,** which writes the `SOUL.md` there. A file of yours is renamed to `AGENTS.md.before-shepod`, never lost.
 
 ### The model

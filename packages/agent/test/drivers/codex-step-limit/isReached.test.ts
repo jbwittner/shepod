@@ -8,9 +8,12 @@ type Said = `+${string}` | `-${string}` | number;
 const ANSWER: Said[] = ["+agentMessage", "-agentMessage"];
 const COMMAND: Said[] = ["+commandExecution", "-commandExecution"];
 
-/** Whether the limit is reached after each of these, for a turn of at most two steps. */
-function reachedAfter(said: Said[]): boolean[] {
-  const limit = new CodexStepLimit(2);
+const REQUEST: Said[] = ["+userMessage", "-userMessage"];
+const SEARCH: Said[] = ["+webSearch", "-webSearch"];
+
+/** Whether the limit is reached after each of these, for a turn of at most two steps, or this many. */
+function reachedAfter(said: Said[], maxSteps = 2): boolean[] {
+  const limit = new CodexStepLimit(maxSteps);
   return said.map((one) => {
     if (typeof one === "number") {
       limit.endStep(one);
@@ -26,6 +29,20 @@ function reachedAfter(said: Said[]): boolean[] {
 describe("CodexStepLimit.isReached", () => {
   it("lets a turn answer in its last step", () => {
     expect(reachedAfter([...COMMAND, 10, ...ANSWER, 20])).not.toContain(true);
+  });
+
+  it("lets a turn answer in its only step, after the message of the user", () => {
+    expect(reachedAfter([...REQUEST, ...ANSWER, 10], 1)).not.toContain(true);
+  });
+
+  it("lets a turn answer in its last step after a reply or a search of the same step", () => {
+    expect(reachedAfter([...COMMAND, 10, ...REQUEST, ...ANSWER, 20])).not.toContain(true);
+    expect(reachedAfter([...COMMAND, 10, ...SEARCH, ...ANSWER, 20])).not.toContain(true);
+  });
+
+  it("lets a command of an earlier step end during the last answer", () => {
+    const said: Said[] = ["+commandExecution", 10, ...ANSWER, "-commandExecution", 20];
+    expect(reachedAfter(said)).not.toContain(true);
   });
 
   it("is true at the end of the last step when it used a tool, even after some text", () => {

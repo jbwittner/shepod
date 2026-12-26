@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -290,7 +291,8 @@ async function loadSkills({ folder, profile }: DriverTurn, running: RunningTurn)
   }
   const extraRoots: string[] = [];
   if (installed.size > 0) {
-    extraRoots.push(skillsFolder);
+    // The paths that Codex lists are then those of the files, even if the home is behind a link.
+    extraRoots.push(realpathSync(skillsFolder));
   }
   await running.ask(CodexMethod.setSkillRoots, { extraRoots }, z.unknown());
   if (installed.size > 0) {

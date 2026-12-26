@@ -590,6 +590,16 @@ describe("CodexDriver.runTurn", () => {
       ]);
     });
 
+    it("names the real folder of the skills, by which Codex lists them, for a home behind a link", async () => {
+      const { profile, paths } = profileWithSkills(["git"]);
+      const link = join(temporaryHome(), "link");
+      symlinkSync(profile.folder, link);
+      const bench = await benchCodexDriver({ answers: { [LIST]: loaded(paths) } });
+      await runToEnd(bench, { profile: { ...profile, folder: link } });
+      const roots = bench.codex.requests.find(({ method }) => method === SET_ROOTS);
+      expect(roots?.params).toEqual({ extraRoots: [join(profile.folder, "skills")] });
+    });
+
     it("fails, and names them, when Codex did not load some skills", async () => {
       const { profile, paths } = profileWithSkills(["git", "java", "sql"]);
       const bench = await benchCodexDriver({ answers: { [LIST]: loaded(paths.slice(0, 1)) } });

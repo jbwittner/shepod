@@ -1049,7 +1049,7 @@ async function checkChangeDuringTurn(home: string): Promise<string[]> {
 /** The skills of a profile, which the model must be offered, and a wrong one of the repository. */
 async function checkSkills(home: string): Promise<string[]> {
   const bench = await CodexBench.start(home);
-  bench.install({ skills: { java: "DESCRIPTION-JAVA", git: "DESCRIPTION-GIT" } });
+  bench.install({ skills: { java: "DESCRIPTION-JAVA: Java", git: "DESCRIPTION-GIT" } });
   const first = bench.send("go");
   const problems = await findEndProblems(first, AgentEventKind.completed);
   const wrongSkill = join(bench.folderOf(first.conversationId), ".agents", "skills", "wrong");
@@ -1088,9 +1088,15 @@ async function checkWrongSkill(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
-/** A turn that answers in the last step that its profile allows: its answer must be kept. */
+/** Turns that answer in the last step that their profile allows: their answers must be kept. */
 async function checkLastStep(home: string): Promise<string[]> {
-  const bench = await CodexBench.start(home, { replies: [runCommand("true")] });
+  const requests: string[] = [];
+  const bench = await CodexBench.start(home, {
+    replies: [runCommand("true")],
+    onRequest: (method) => {
+      requests.push(method);
+    },
+  });
   bench.install({ maxTurns: 2 });
   const turn = bench.send("go");
   const problems = await findEndProblems(turn, AgentEventKind.completed);
@@ -1099,8 +1105,13 @@ async function checkLastStep(home: string): Promise<string[]> {
   }
   // The steps of a former turn must not count, also after a restart, when Codex says them again.
   await bench.restart();
+  bench.install({ maxTurns: 1 });
   const next = bench.send("go on", turn);
   problems.push(...(await findEndProblems(next, AgentEventKind.completed)));
+  // The end of the turn alone proves nothing: it may come just before a wrong interruption.
+  if (requests.includes("turn/interrupt")) {
+    problems.push("a turn that answered was interrupted");
+  }
   return [...problems, ...(await findFinalProblems(bench))];
 }
 

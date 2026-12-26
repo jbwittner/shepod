@@ -1,4 +1,4 @@
-/** The items of Codex that tell what a step does; every other one but the reasoning is a tool. */
+/** The items of Codex that tell whether a step ends with an answer. */
 const StepItem = {
   message: "agentMessage",
   reasoning: "reasoning",
@@ -13,9 +13,8 @@ export class CodexStepLimit {
   #lastTotal: number | undefined;
   /** True while Codex summarizes the history: these answers of the model are not steps. */
   #isCompacting = false;
-  /** What the step in progress did so far. */
+  /** True while an answer is the last thing that the step in progress did. */
   #hasAnswered = false;
-  #hasUsedTool = false;
   #isReached = false;
 
   /** A turn that may take this many steps. */
@@ -36,8 +35,8 @@ export class CodexStepLimit {
     if (type === StepItem.compaction) {
       this.#isCompacting = true;
     } else {
-      if (type !== StepItem.message && type !== StepItem.reasoning) {
-        this.#hasUsedTool = true;
+      if (type !== StepItem.reasoning) {
+        this.#hasAnswered = false;
       }
       if (this.#steps >= this.#maxSteps) {
         this.#isReached = true;
@@ -60,13 +59,11 @@ export class CodexStepLimit {
     this.#lastTotal = total;
     if (isStep) {
       this.#steps += 1;
-      const mayEndTurn = this.#hasAnswered && !this.#hasUsedTool;
-      const isLastAnswer = this.#steps === this.#maxSteps && mayEndTurn;
+      const isLastAnswer = this.#steps === this.#maxSteps && this.#hasAnswered;
       if (this.#steps >= this.#maxSteps && !isLastAnswer) {
         this.#isReached = true;
       }
       this.#hasAnswered = false;
-      this.#hasUsedTool = false;
     }
   }
 }
