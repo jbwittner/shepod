@@ -1,4 +1,11 @@
-import { CloseCode, HEARTBEAT_INTERVAL_MS, type TurnStop } from "@jbwittner/shepod-common";
+import {
+  CloseCode,
+  HEARTBEAT_INTERVAL_MS,
+  PROTOCOL_VERSION,
+  type TurnAck,
+  type TurnEvent,
+  type TurnStop,
+} from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -200,6 +207,68 @@ describe("CoreConnection.start", () => {
     });
     connection.stop();
     expect(statesWhenLost).toHaveLength(1);
+  });
+
+  it("names the turns it holds in each hello, and gives the core's list back", async () => {
+    core = await startFakeCore({ kind: "silent" });
+    const { turnId } = turnStart();
+    const onWelcome = vi.fn<CoreConnectionOptions["onWelcome"]>(() => true);
+    connection = connectionTo(core.url, { turns: () => [turnId], onWelcome });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(core?.received).toEqual([{ ...DEMO_HELLO, turns: [turnId] }]);
+    });
+    const turns = [{ turnId, sequence: 4 }];
+    core.send(JSON.stringify({ type: "welcome", protocolVersion: PROTOCOL_VERSION, turns }));
+    await vi.waitFor(() => {
+      expect(onWelcome.mock.calls).toEqual([[turns]]);
+    });
+  });
+
+  it("sends the events that are given back during the welcome", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const event: TurnEvent = {
+      type: "turn_event",
+      turnId: turnStart().turnId,
+      sequence: 3,
+      event: { kind: "completed" },
+    };
+    const tested = connectionTo(core.url, { onWelcome: () => tested.send(event) });
+    connection = tested;
+    tested.start();
+    await vi.waitFor(() => {
+      expect(core?.received).toEqual([DEMO_HELLO, event]);
+    });
+  });
+
+  it("connects again when the core goes on with a turn that the agent does not hold", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    core = await startFakeCore({ kind: "welcome" });
+    const answers = [false, true];
+    connection = connectionTo(core.url, { onWelcome: () => answers.shift() ?? true });
+    connection.start();
+    await vi.waitFor(
+      () => {
+        expect(core?.received).toHaveLength(2);
+        expect(connection?.state.state).toBe("connected");
+      },
+      { timeout: 3_000 },
+    );
+  });
+
+  it("passes the acknowledgements on", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const onMessage = vi.fn<CoreConnectionOptions["onMessage"]>();
+    connection = connectionTo(core.url, { onMessage });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    const ack: TurnAck = { type: "turn_ack", turnId: turnStart().turnId, sequence: 2 };
+    core.send(JSON.stringify(ack));
+    await vi.waitFor(() => {
+      expect(onMessage.mock.calls).toEqual([[ack]]);
+    });
   });
 
   it("does not tell that a connection never welcomed is lost", async () => {

@@ -6,7 +6,7 @@ import type { ConversationEvent } from "@jbwittner/shepod-common";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ConversationStore } from "../../src/conversations/conversation-store.ts";
+import { ALREADY_STORED, ConversationStore } from "../../src/conversations/conversation-store.ts";
 import { EventStream } from "../../src/conversations/event-stream.ts";
 import {
   type BrowserStream,
@@ -90,7 +90,7 @@ async function prepare(running: RunningCore, store: ConversationStore): Promise<
       const appended: ConversationEvent[] = [];
       for (let index = 0; index < count; index += 1) {
         const event = await store.append(id, turnId, { kind: "text_delta", text });
-        if (event !== undefined) {
+        if (event !== undefined && event !== ALREADY_STORED) {
           appended.push(event);
         }
       }

@@ -33,6 +33,7 @@ describe("AgentTurns.answer", () => {
     turns.receive(connection, {
       type: "turn_event",
       turnId: turn.turnId,
+      sequence: 1,
       event: { kind: "completed" },
     });
     expect(turns.answer("demo", answerOf(turn.turnId))).toBe(false);

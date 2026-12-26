@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AgentEvent, TurnEvent } from "@jbwittner/shepod-common";
+import type { AgentEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
+import type { TurnReport } from "../../../src/turns/turn-outbox.ts";
 import {
   askQuestion,
   configurationMessage,
@@ -258,7 +259,7 @@ describe("TurnRunner.start", () => {
   );
 
   it("goes on with the next turn even when an event cannot be sent", async () => {
-    const send = vi.fn<(event: TurnEvent) => void>().mockImplementation(() => {
+    const send = vi.fn<(event: TurnReport) => void>().mockImplementation(() => {
       throw new Error("not sent");
     });
     const { runner, driver } = createRunner({ send });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
 import { UnknownConversationError } from "../../../src/conversations/conversations.service.ts";
 import { type ServiceUnderTest, serviceUnderTest, settle } from "../../helpers.ts";
 
@@ -52,6 +53,26 @@ describe("ConversationsService.stop", () => {
     await settle();
     expect(tested.gateway.given).toHaveLength(2);
     expect(tested.gateway.stops).toEqual([]);
+  });
+
+  it("keeps the stop, for an agent that is away and for the next start of the core", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    tested.gateway.isTakingStops = false;
+    await tested.service.stop(id, tested.gateway.turnAt(0).turn.turnId);
+    expect(serviceUnderTest(tested.store).gateway.followed[0]?.turn).toMatchObject({
+      isStopRequested: true,
+    });
+  });
+
+  it("fails when the stop can be neither sent nor kept", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    tested.gateway.isTakingStops = false;
+    tested.store.failure = "before";
+    await expect(tested.service.stop(id, tested.gateway.turnAt(0).turn.turnId)).rejects.toThrow(
+      StoreUnavailableError,
+    );
   });
 
   it("refuses an unknown conversation", async () => {
@@ -130,6 +151,9 @@ describe("ConversationsService.stop", () => {
     await settle();
     expect(tested.gateway.given).toHaveLength(1);
     expect(tested.gateway.stops).toEqual([{ agent: "demo", turnId }]);
+    expect(serviceUnderTest(tested.store).gateway.followed[0]?.turn).toMatchObject({
+      isStopRequested: true,
+    });
     tested.gateway.turnAt(0).listener.onEvent({ kind: "stopped" });
     await settle();
     expect(tested.gateway.stops).toHaveLength(1);

@@ -9,6 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentTurns } from "../../src/agents/agent-turns.ts";
+import type { AgentConnection } from "../../src/agents/registry.ts";
 import {
   type ConversationCore,
   postJson,
@@ -46,9 +47,11 @@ async function startAsking(): Promise<AskingCore> {
   });
   const turnId = started.store.storedEvents(id)[0]?.turnId ?? "";
   const turns = started.core.app.get(AgentTurns);
+  let sequence = 0;
   /** Gives this event to the core as if it came from the agent's connection. */
   function report(event: AgentEvent): void {
-    turns.receive(started.connection, { type: "turn_event", turnId, event });
+    sequence += 1;
+    turns.receive(started.connection, { type: "turn_event", turnId, sequence, event });
   }
   const questionId = randomUUID();
   report({ kind: "question_asked", questionId, questions: [questionOf()] });
@@ -62,9 +65,17 @@ async function startAsking(): Promise<AskingCore> {
 
 /** Has the agent close its question with this outcome as soon as it receives an answer. */
 function closeOnAnswer({ connection, body, report }: AskingCore, outcome: Outcome): void {
-  vi.mocked(connection.send).mockImplementation(() => {
-    report({ kind: "question_closed", questionId: body.questionId, outcome });
+  vi.mocked(connection.send).mockImplementation((message) => {
+    if (message.type === "question_answer") {
+      report({ kind: "question_closed", questionId: body.questionId, outcome });
+    }
   });
+}
+
+/** The replies that this connection received, among all the messages of the core. */
+function answersTo(connection: AgentConnection): unknown[] {
+  const messages = vi.mocked(connection.send).mock.calls.map(([message]) => message);
+  return messages.filter((message) => message.type === "question_answer");
 }
 
 describe("POST /api/conversations/<id>/answer", () => {
@@ -79,7 +90,7 @@ describe("POST /api/conversations/<id>/answer", () => {
       questionId: body.questionId.toUpperCase(),
     };
     expect((await postJson(upperCaseUrl, headers, upperCaseBody)).status).toBe(202);
-    expect(connection.send).toHaveBeenLastCalledWith({ type: "question_answer", ...body });
+    expect(answersTo(connection)).toEqual([{ type: "question_answer", ...body }]);
   });
 
   it("answers 409 when the agent closed the question before the reply", async () => {
@@ -101,7 +112,7 @@ describe("POST /api/conversations/<id>/answer", () => {
     expect((await postJson(url, headers, unfit)).status).toBe(400);
     const invalidUrl = `${started.core.url}/api/conversations/not-a-uuid/answer`;
     expect((await postJson(invalidUrl, headers, body)).status).toBe(400);
-    expect(connection.send).toHaveBeenCalledOnce();
+    expect(answersTo(connection)).toEqual([]);
   });
 
   it("answers 404 for an unknown conversation", async () => {
@@ -115,6 +126,6 @@ describe("POST /api/conversations/<id>/answer", () => {
     expect((await postJson(url, { origin: started.core.url }, body)).status).toBe(401);
     const foreign = { ...headers, origin: "https://evil.example" };
     expect((await postJson(url, foreign, body)).status).toBe(403);
-    expect(connection.send).toHaveBeenCalledOnce();
+    expect(answersTo(connection)).toEqual([]);
   });
 });

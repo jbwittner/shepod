@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import {
+  AGENT_SHUTDOWN_REASON,
   type AgentModel,
   type AgentUpdate,
   AUTHORIZATION_HEADER,
@@ -17,7 +18,9 @@ import {
   MessageType,
   MISSING_CONFIGURATION_CLOSE_CODE,
   type QuestionAnswer,
+  type ResumedTurn,
   StandardCloseCode,
+  type TurnAck,
   type TurnEvent,
   type TurnStart,
   type TurnStop,
@@ -57,8 +60,14 @@ const CORE_SILENT_ERROR = "the core no longer answers";
 /** Why the agent closes the connection when a turn names a configuration it did not receive. */
 const NO_CONFIGURATION_REASON = "the core did not send the configuration of a turn";
 
-/** What the core asks about a turn: to start it, to stop it, or to take the reply to its question. */
-export type TurnMessage = TurnStart | TurnStop | QuestionAnswer;
+/** Why the agent connects again when the core goes on with a turn that it does not hold. */
+const UNKNOWN_TURN_REASON = "the core goes on with a turn that the agent does not hold";
+
+/** Why the agent closes a connection whose hello names turns that it has just given up. */
+const TURNS_GIVEN_UP_REASON = "the agent has given up the turns of its hello";
+
+/** What the core says about a turn: to start it, to stop it, the reply to its question, or what is settled. */
+export type TurnMessage = TurnStart | TurnStop | QuestionAnswer | TurnAck;
 
 /** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
@@ -70,7 +79,11 @@ export type CoreConnectionOptions = {
   readToken: () => string | undefined;
   /** Receives what the core asks about the turns, once it has welcomed the agent. */
   onMessage: (message: TurnMessage) => void;
-  /** Called once when a welcomed connection closes, by either side: the core has failed its turns. */
+  /** The turns that the agent still holds, named in the hello of each connection. */
+  turns: () => string[];
+  /** Goes on with the turns of a welcome; false when only a new hello can settle them. */
+  onWelcome: (turns: ResumedTurn[]) => boolean;
+  /** Called once when a welcomed connection closes, by either side. */
   onLost: () => void;
   /** Installs the configurations received, and tells the core which contents it need not send. */
   profiles: ProfileStore;
@@ -123,15 +136,24 @@ export class CoreConnection {
     this.#isStopped = true;
     clearTimeout(this.#timer);
     if (this.#ws !== undefined) {
-      this.#ws.close(StandardCloseCode.goingAway, "agent shutting down");
+      this.#ws.close(StandardCloseCode.goingAway, AGENT_SHUTDOWN_REASON);
       // Told now: a core that no longer answers would delay the close event by 30 seconds.
       this.#tellLost(this.#ws);
     }
   }
 
-  /** Sends what happened during a turn; dropped when the connection is not open, since the turn is then lost. */
-  send(message: TurnEvent): void {
-    this.#sendWelcomed(message);
+  /** Closes a connection that the core has not welcomed yet, but whose hello is sent; it then opens again. */
+  abortOpening(): void {
+    const ws = this.#ws;
+    const isWaiting = ws?.readyState === WebSocket.OPEN && this.#welcomedWs !== ws;
+    if (isWaiting) {
+      ws.close(StandardCloseCode.normal, TURNS_GIVEN_UP_REASON);
+    }
+  }
+
+  /** Sends what happened during a turn; false when no welcomed connection is open. */
+  send(message: TurnEvent): boolean {
+    return this.#sendWelcomed(message);
   }
 
   /**
@@ -216,8 +238,12 @@ export class CoreConnection {
 
       ws.on("open", () => {
         limitSilence();
-        const { hello, profiles } = this.#options;
-        const message: Hello = { ...hello(), knownContents: profiles.digests };
+        const { hello, profiles, turns } = this.#options;
+        const message: Hello = {
+          ...hello(),
+          knownContents: profiles.digests,
+          turns: turns(),
+        };
         ws.send(JSON.stringify(message));
         this.#toldMissing = message.missing ?? [];
         this.#toldModels = undefined;
@@ -290,6 +316,9 @@ export class CoreConnection {
       log("info", "connected to the core", { url: this.#options.url });
       // The models again, since the core may have restarted; what is missing is in the hello.
       this.#tell(this.#toldMissing);
+      if (!this.#options.onWelcome(message.data.turns ?? [])) {
+        ws.close(StandardCloseCode.normal, UNKNOWN_TURN_REASON);
+      }
     }
   }
 

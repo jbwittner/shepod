@@ -89,4 +89,15 @@ describe("HelloSchema", () => {
     expect(accepts(Array<string>(201).fill(digest))).toBe(false);
     expect(accepts(["a"])).toBe(false);
   });
+
+  it("accepts the turns the agent still holds, 1,000 at most", () => {
+    const turnId = "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11";
+    const accepts = (turns: string[]): boolean =>
+      HelloSchema.safeParse({ ...hello, turns }).success;
+
+    expect(accepts([])).toBe(true);
+    expect(accepts(Array<string>(1_000).fill(turnId))).toBe(true);
+    expect(accepts(Array<string>(1_001).fill(turnId))).toBe(false);
+    expect(accepts(["1"])).toBe(false);
+  });
 });

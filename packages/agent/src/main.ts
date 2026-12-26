@@ -38,6 +38,7 @@ import { Shutdown } from "./lifecycle/shutdown.ts";
 import { clearRemovedFolders } from "./profile/profile-folder.ts";
 import { ProfileStore } from "./profile/profile-store.ts";
 import type { AgentDriver } from "./turns/agent-driver.ts";
+import { TurnOutbox } from "./turns/turn-outbox.ts";
 import { TurnRunner } from "./turns/turn-runner.ts";
 
 /** The agent's package.json, one folder above both src/ and dist/: it holds the version. */
@@ -104,7 +105,7 @@ if (config.provider === AgentProvider.codex) {
   };
 }
 
-const runner = new TurnRunner({
+const runner: TurnRunner = new TurnRunner({
   driver,
   home: homedir(),
   profiles,
@@ -112,12 +113,24 @@ const runner = new TurnRunner({
   // Never used when undefined: the runner refuses the turns while the variable is wrong.
   questionTimeout: config.questionTimeout ?? DEFAULT_QUESTION_TIMEOUT_SECONDS,
   model: config.model,
-  send: (event) => {
-    connection.send(event);
+  send: (report) => {
+    outbox.add(report);
   },
 });
 
-const connection = new CoreConnection({
+const outbox: TurnOutbox = new TurnOutbox({
+  send: (event) => connection.send(event),
+  stopTurn: (turnId) => {
+    runner.stop(turnId);
+  },
+  onGiveUp: () => {
+    void runner.stopAll();
+    // Its hello may name the turns just given up, which the core would go on with.
+    connection.abortOpening();
+  },
+});
+
+const connection: CoreConnection = new CoreConnection({
   url: config.coreUrl,
   hello: () =>
     helloMessage(
@@ -131,15 +144,21 @@ const connection = new CoreConnection({
   readToken: currentCoreToken,
   onMessage: (message) => {
     if (message.type === MessageType.turnStart) {
-      runner.start(message);
+      if (outbox.open(message.turnId)) {
+        runner.start(message);
+      }
+    } else if (message.type === MessageType.turnAck) {
+      outbox.acknowledge(message);
     } else if (message.type === MessageType.questionAnswer) {
       runner.answer(message);
     } else {
       runner.stop(message.turnId);
     }
   },
+  turns: () => outbox.turnsToName(),
+  onWelcome: (turns) => outbox.resume(turns),
   onLost: () => {
-    void runner.stopAll();
+    outbox.lose();
   },
   profiles,
 });

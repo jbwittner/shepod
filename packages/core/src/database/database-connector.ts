@@ -18,13 +18,10 @@ export const DATABASE_RETRY_DELAY = Symbol("DatabaseRetryDelay");
 /** Delay between two connection attempts in production. */
 export const DATABASE_RETRY_DELAY_MS = 5000;
 
-/** Why the turns that a previous run left unfinished failed. */
-const CORE_RESTARTED_MESSAGE = "The core restarted, turn lost.";
-
 /**
  * Connects TypeORM to Postgres in the background, retrying until it succeeds, so that the core
  * starts and answers /livez while Postgres is down. TypeORM's own startup connection would exit.
- * Once connected, it opens the store, which first fails the turns of the previous run.
+ * Once connected, it opens the store, which first reads the turns that the previous run left.
  */
 @Injectable()
 export class DatabaseConnector implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -71,7 +68,7 @@ export class DatabaseConnector implements OnApplicationBootstrap, BeforeApplicat
     while (!isReady && !this.#stop.signal.aborted) {
       try {
         await this.#dataSource.initialize();
-        await this.#store.open(CORE_RESTARTED_MESSAGE);
+        await this.#store.open();
         isReady = true;
         log("info", "database connected");
       } catch (error: unknown) {

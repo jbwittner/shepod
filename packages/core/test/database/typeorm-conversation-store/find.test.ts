@@ -42,7 +42,7 @@ describe("TypeormConversationStore.find", () => {
     const dataSource = new DataSource(databaseOptions(running.url));
     await dataSource.initialize();
     const reopened = new TypeormConversationStore(dataSource);
-    await reopened.open("unused");
+    await reopened.open();
     const found = await reopened.find(input.id);
     const events = await reopened.eventsAfter(input.id, 0, 1);
     await dataSource.destroy();

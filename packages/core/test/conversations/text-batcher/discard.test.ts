@@ -14,7 +14,7 @@ describe("TextBatcher.discard", () => {
   it("forgets the waiting text and its timer", () => {
     const texts: string[] = [];
     const batcher = new TextBatcher((text) => texts.push(text));
-    batcher.add("Hello");
+    batcher.add("Hello", 1);
     batcher.discard();
     expect(vi.getTimerCount()).toBe(0);
     batcher.flush();

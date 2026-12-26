@@ -32,6 +32,20 @@ The agent's status gives the last reason the core refused it. From sources, with
 curl -H "Authorization: Bearer $SHEPOD_CORE_TOKEN" http://localhost:8082/status
 ```
 
+## A message failed with "turn lost"
+
+Its commands may already have changed something: look before you send it again. The messages that waited behind it fail with the same words, and never ran.
+
+| You see                                                                                                                                                  | What happened                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| "The agent stopped, turn lost."                                                                                                                          | the agent was stopped or updated                                                                      |
+| "The agent restarted, turn lost."                                                                                                                        | the agent crashed, or its machine restarted                                                           |
+| "The agent did not come back within 15 minutes, turn lost."                                                                                              | the agent is off, or cannot reach the core: read its logs                                             |
+| "The agent no longer runs this turn, turn lost."                                                                                                         | the agent gave it up after 15 minutes apart, or [needs an update](installation.md#stop-update-remove) |
+| "The agent could not take this turn, turn lost.", or "The core could not give this turn to its agent, turn lost."                                        | read the logs of both                                                                                 |
+| "The connection to the core was lost for too long, turn stopped."                                                                                        | the agent had too much to keep during the cut (16 MiB)                                                |
+| "The agent … is offline.", "… needs an update to run turns.", "The configuration repository has not been read yet." or "… has not given its models yet." | the message waited 15 minutes for this, and never started: correct it, then send the message again    |
+
 ## A Codex agent does not answer
 
 The commands name the service `agent-codex`: replace it with yours.

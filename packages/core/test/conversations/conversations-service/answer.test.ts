@@ -5,11 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   InvalidAnswerError,
-  type TurnListener,
   TurnRefusedError,
   UnknownConversationError,
 } from "../../../src/conversations/conversations.service.ts";
-import { questionOf, type ServiceUnderTest, serviceUnderTest, settle } from "../../helpers.ts";
+import {
+  questionOf,
+  type ReportingListener,
+  type ServiceUnderTest,
+  serviceUnderTest,
+  settle,
+} from "../../helpers.ts";
 
 /** Most events of one turn that wait to be written. */
 const MAX_WAITING_EVENTS = 1000;
@@ -24,7 +29,7 @@ const WRITE_RETRY_PERIOD_MS = 30_000;
 const RED: QuestionReply = { kind: "choices", choices: [[0]] };
 
 /** A turn whose question is open, and the answer that fits it. */
-type AskedTurn = { id: string; listener: TurnListener; request: AnswerRequest };
+type AskedTurn = { id: string; listener: ReportingListener; request: AnswerRequest };
 
 /** An answer on its way, and how it ended: undefined while nobody knows. */
 type SentAnswer = { result: "accepted" | Error | undefined };
@@ -220,7 +225,7 @@ describe("ConversationsService.answer", () => {
     tested.service.close();
     await settle();
     expectRefused(sent);
-    expectRefused(await send(id, request));
+    expect((await send(id, request)).result).toMatchObject({ reason: { code: "agent_offline" } });
     expect(tested.gateway.answers).toHaveLength(1);
   });
 
@@ -303,10 +308,21 @@ describe("ConversationsService.answer", () => {
     expect(tested.gateway.answers).toHaveLength(1);
   });
 
-  it("refuses a reply that cannot be sent, and lets the user answer again", async () => {
+  it("refuses at once a reply on its way when the agent leaves, and keeps the question open", async () => {
+    const { id, listener, request } = await startAsking();
+    const sent = tested.service.answer(id, request);
+    listener.onDetached();
+    await expect(sent).rejects.toMatchObject({ reason: { code: "agent_offline" } });
+    expect(await tested.service.find(id)).toMatchObject({ state: "waiting" });
+  });
+
+  it("refuses a reply while the agent is away, and lets the user answer again", async () => {
     const { id, listener, request } = await startAsking();
     tested.gateway.isTakingAnswers = false;
-    expectRefused(await send(id, request));
+    expect((await send(id, request)).result).toMatchObject({
+      reason: { code: "agent_offline", message: "The agent is offline." },
+    });
+    expect(await tested.service.find(id)).toMatchObject({ state: "waiting" });
     tested.gateway.isTakingAnswers = true;
     const again = await send(id, request);
     const { questionId } = request;

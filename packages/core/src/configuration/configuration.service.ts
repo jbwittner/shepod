@@ -34,7 +34,7 @@ const STORE_RETRY_DELAY_MS = 2_000;
 const CHECK_TIMEOUT_MS = 60_000;
 
 /** Why no agent can be used before the first version. */
-const NOT_READ_MESSAGE = "The configuration repository has not been read yet.";
+export const NOT_READ_MESSAGE = "The configuration repository has not been read yet.";
 
 /** Why an agent of the core that the repository ignores cannot be used. */
 const NOT_LISTED_MESSAGE = `\`${ROOT_FILE_NAME}\` does not list this agent.`;
@@ -90,6 +90,11 @@ export class ConfigurationService {
   constructor(repository: FollowedRepository | undefined, store: ConfigurationStore) {
     this.#repository = repository;
     this.#store = store;
+  }
+
+  /** Whether resolve() can say what the agents use: a version is known, even a wrong one, or none is needed. */
+  get isRead(): boolean {
+    return this.#repository === undefined || this.#current !== undefined;
   }
 
   /** Calls this listener, which must not throw, each time another version comes into use. */

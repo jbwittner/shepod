@@ -4,6 +4,7 @@ import { ConfigurationEntity, ConversationEntity, EventEntity, TurnEntity } from
 import { CreateConversations } from "./migrations/1-create-conversations.ts";
 import { CreateConfiguration } from "./migrations/2-create-configuration.ts";
 import { AddModels } from "./migrations/3-add-models.ts";
+import { AddTurnResumption } from "./migrations/4-add-turn-resumption.ts";
 import { DATABASE_CHECK_TIMEOUT_MS } from "./terminus-database-health.ts";
 
 /**
@@ -46,7 +47,7 @@ export function databaseOptions(url: string): DataSourceOptions {
     synchronize: false,
     // Classes and not file patterns: the same list works from src/ and from dist/.
     entities: [ConversationEntity, TurnEntity, EventEntity, ConfigurationEntity],
-    migrations: [CreateConversations, CreateConfiguration, AddModels],
+    migrations: [CreateConversations, CreateConfiguration, AddModels, AddTurnResumption],
     migrationsRun: true,
     logger: new SilentLogger(),
     // A connection attempt that hangs fails in time, so that retries and shutdown go on.

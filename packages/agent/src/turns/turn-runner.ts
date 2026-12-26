@@ -8,7 +8,6 @@ import {
   log,
   MessageType,
   type QuestionAnswer,
-  type TurnEvent,
   type TurnStart,
 } from "@jbwittner/shepod-common";
 
@@ -18,6 +17,7 @@ import type { AgentDriver, DriverRules, DriverTurn } from "./agent-driver.ts";
 import { describeError } from "./describe-error.ts";
 import { fitEvent } from "./fit-event.ts";
 import { QuestionDesk } from "./question-desk.ts";
+import type { TurnReport } from "./turn-outbox.ts";
 
 /** Folder of the agent's home that holds one folder per conversation. */
 const SESSIONS_FOLDER = "sessions";
@@ -53,8 +53,8 @@ export type TurnRunnerOptions = {
   questionTimeout: QuestionTimeout;
   /** The model of the turns that name none; without it, they fail. */
   model: string | undefined;
-  /** Sends an event to the core; it must not throw, even when the connection is closed. */
-  send: (event: TurnEvent) => void;
+  /** Takes what a turn reports, for the core; it must not throw. */
+  send: (report: TurnReport) => void;
 };
 
 /** A turn the core gave, until its driver has ended or was given up. */
@@ -71,7 +71,7 @@ type Turn = {
   desk: QuestionDesk;
   /** False while the turn waits for the previous one of its conversation. */
   isDriverStarted: boolean;
-  /** True once its final event is sent, or its connection lost: nothing more is sent. */
+  /** True once its final event is sent, or stopAll() called: nothing more is sent. */
   hasEnded: boolean;
   timer: NodeJS.Timeout | undefined;
   /** True once the driver took too long to end: the conversation goes on without it. */
@@ -82,7 +82,7 @@ type Turn = {
 
 /**
  * Runs the turns through a driver, one at a time in each conversation: they share a folder and a
- * session. Each turn gives exactly one final event, the last, unless its connection is lost.
+ * session. Each turn gives exactly one final event, the last, unless stopAll() ends it.
  */
 export class TurnRunner {
   readonly #options: TurnRunnerOptions;
@@ -153,7 +153,7 @@ export class TurnRunner {
   }
 
   /**
-   * Stops every turn and sends nothing more about them, when the connection is lost or the agent
+   * Stops every turn and sends nothing more about them, when the core is away for too long or the agent
    * shuts down. Resolves once every driver has ended or was given up; never rejects.
    */
   async stopAll(): Promise<void> {

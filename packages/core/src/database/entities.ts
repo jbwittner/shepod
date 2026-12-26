@@ -69,6 +69,22 @@ export class TurnEntity {
   /** The model chosen for this message; null for the agent's default. */
   @Column("text", { nullable: true })
   model!: string | null;
+
+  /** The number its agent gave to the last of its events that is stored; 0 before the first one. */
+  @Column("integer", { name: "last_sequence", default: 0 })
+  lastSequence!: number;
+
+  /** True once the user asked to stop it, even if its agent does not know yet. */
+  @Column("boolean", { name: "stop_requested", default: false })
+  isStopRequested!: boolean;
+
+  /** The process of the agent that it was last given to; null before its start. */
+  @Column("uuid", { name: "instance_id", nullable: true })
+  instanceId!: string | null;
+
+  /** When it was last given to its agent; null before its start. */
+  @Column("timestamptz", { name: "started_at", nullable: true })
+  startedAt!: Date | null;
 }
 
 /** One numbered event of a conversation, never changed once written. */

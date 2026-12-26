@@ -64,6 +64,12 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - the core finds the agent from the token: it compares the token in constant time against every token it knows;
   - the core rejects the agent with the close codes of `CloseCode`: wrong agent name, contract version other than the current or the previous one (`isSupportedProtocolVersion`), or a second live instance of the same agent (`instanceId`);
   - the agent's `/status` is authenticated with the same token, and reports the last rejection reason.
+- **Turns survive a lost connection and a restart of the core** ([design](docs/specs/2026-12-26-turns-resume-design.md)):
+  - `TurnOutbox` (agent) numbers the events and keeps them until their `turn_ack`; `AgentTurns` (core) follows the turns, connected or not. The `hello` and the `welcome` name the turns that go on;
+  - **never acknowledge an event before it is stored,** and never store one without its number in the same transaction: the agent forgets what is acknowledged;
+  - `TextBatcher` joins whole pieces only, and gives the number of the last one: a piece cut in two would be lost or doubled by a resend;
+  - the core answers a `hello` only once it has read the unfinished turns, and its shutdown fails, starts and stops no turn;
+  - a turn is never run again by itself: only one that its agent certainly never received (same `instanceId`, less than 15 minutes, never named) goes back in the queue. `test/app/resume-turns.test.ts` (core) proves the whole with a real Postgres and a real WebSocket.
 - **Folders in `core` and `agent`:** `main.ts`, `index.ts` and the root module (`core.module.ts`, `agent.module.ts`) stay at the root of `src/`; the rest goes in a folder by role:
   - `api/`: HTTP controllers, guards and filters, and what only they use (`shutdown-state.ts`);
   - `config/`: environment variables, secrets and what is read from them;
@@ -78,7 +84,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 - **Configuration and secrets:**
   - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**, with two exceptions: the agents' tokens, below, and the ChatGPT login, which Codex keeps on the agent's disk;
   - the secrets are read once at startup, then removed from the process's environment (`delete process.env[…]` in `main.ts`), so that no child process inherits them. On Linux, a command run by the same user can still read them in `/proc/<pid>/environ`: never promise that an agent cannot read its own `SHEPOD_CORE_TOKEN` or Claude token. They stay out of `CoreConfig` and `AgentConfig`, in each module's `config/secrets.ts`, and no error message quotes their value;
-  - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries) or from the file that `SHEPOD_CORE_TOKENS_FILE` names, never both. The file is read again at each connection of an agent (`AgentRegistry.authenticate`), so that adding an agent does not restart the core, which would lose the turns in progress; when it cannot be read, the last tokens stay. Any other change of a secret needs a restart.
+  - the core knows its agents from `SHEPOD_CORE_TOKENS` (`<agent>=<token>` entries) or from the file that `SHEPOD_CORE_TOKENS_FILE` names, never both. The file is read again at each connection of an agent (`AgentRegistry.authenticate`), so that adding an agent does not restart the core; when it cannot be read, the last tokens stay. Any other change of a secret needs a restart.
 - **Provider of an agent** ([docs/configuration.md](docs/configuration.md#provider-and-model)):
   - the provider and the default model come from the agent's variables only, `SHEPOD_PROVIDER` and `SHEPOD_MODEL`, both required: never from a profile, and never from a default in the code. The providers accepted are `claude-code` and `codex`;
   - `listMissingRequirements()` (agent) checks them, the provider's credential, and that no other provider's credential is there (`config/credentials.ts`), since the agent's commands could read it. It only tests that a login file exists, and never reads it;

@@ -76,11 +76,11 @@ describe("AgentSocketService.beforeApplicationShutdown", () => {
     const closed = new Promise((resolve) => {
       agent.once("close", resolve);
     });
-    const lose = vi.spyOn(core.app.get(AgentTurns), "lose");
+    const disconnect = vi.spyOn(core.app.get(AgentTurns), "disconnect");
     await core.close();
     await closed;
     await vi.waitFor(() => {
-      expect(lose).toHaveBeenCalled();
+      expect(disconnect).toHaveBeenCalled();
     });
     // Lets the work that a lost turn would queue reach the store.
     await new Promise((resolve) => {

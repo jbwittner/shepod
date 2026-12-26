@@ -40,6 +40,8 @@ And a severity: **major** (a user loses work, or a security boundary does not ho
 
 ### DEC-1 — Should a turn survive a disconnection or a restart?
 
+**Decided on December 26, 2026: implement it.** See the [design](../specs/2026-12-26-turns-resume-design.md). What follows describes the code before it. ROB-12 can now be corrected.
+
 The V1 design lists "a core redeployment that loses turns in progress" as an anti-goal (`docs/specs/2026-12-18-v1-scope-design.md:105`), and plans sequence numbers, acknowledgements and resending (milestone 2b). None of them exists: a WebSocket that closes fails the running turn and every queued one (`packages/core/src/agents/agent-socket.ts:173-181`, `packages/core/src/conversations/conversations.service.ts:566-580`), and a start of the core fails every unfinished turn (`packages/core/src/database/database-connector.ts:74`). `docs/architecture.md` describes this honestly.
 
 Choose one:

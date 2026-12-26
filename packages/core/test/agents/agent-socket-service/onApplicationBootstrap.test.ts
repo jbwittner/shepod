@@ -45,7 +45,7 @@ describe("AgentSocketService.onApplicationBootstrap", () => {
     const { id } = await core.app.get(ConversationsService).create("demo", "Hi");
     const { turnId } = TurnStartSchema.parse(await received);
     const event = { kind: "completed" };
-    agent.send(JSON.stringify({ type: "turn_event", turnId, event }));
+    agent.send(JSON.stringify({ type: "turn_event", turnId, sequence: 1, event }));
     await vi.waitFor(() => {
       expect(conversationStore.storedEvents(id).at(-1)).toMatchObject({ kind: "turn_completed" });
     });
