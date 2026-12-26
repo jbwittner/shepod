@@ -112,6 +112,49 @@ One agent is one trust zone: a conversation can leave files, such as a `CLAUDE.m
 
 To limit an agent to reading, give it a [`read-only` profile](profiles.md#the-profile).
 
+## Give it GitHub
+
+With a token, an agent clones your private repositories, pushes branches and opens pull requests with `git` and `gh`, as you do.
+
+1. On GitHub, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this agent:
+   - **Repository access:** only the repositories it works on;
+   - **Permissions:** "Contents" and "Pull requests", both in read and write. Add "Workflows" only if it must change `.github/workflows/`;
+   - **Expiration:** as short as suits you.
+2. Add it to `.env`, under the name that `compose.yaml` reads for this agent:
+
+   ```bash
+   GITHUB_TOKEN_DEMO=<the token>
+   ```
+
+   For another agent, add the line `GH_TOKEN: ${GITHUB_TOKEN_RESEARCHER:-}` to its service.
+
+3. Apply, then say who signs its commits. This is kept on the agent's disk:
+
+   ```bash
+   docker compose up -d
+   docker compose exec agent-demo git config --global user.name "demo (agent)"
+   docker compose exec agent-demo git config --global user.email "<your address>"
+   ```
+
+   GitHub gives you a [`noreply` address](https://github.com/settings/emails), which keeps yours private.
+
+4. Check it, with one of your private repositories:
+
+   ```bash
+   docker compose exec agent-demo gh repo view <owner>/<repository>
+   docker compose exec agent-demo git ls-remote https://github.com/<owner>/<repository>
+   ```
+
+Then ask for the work in a conversation: "Clone `https://github.com/<owner>/<repository>`, fix …, push a branch and open a pull request." You read the changes on GitHub: the web screen does not show them yet.
+
+> [!CAUTION]
+> **Every command of the agent can read this token**, and so can the code of a repository it runs. Shepod does not hide it if the agent writes it in an answer. Protect your main branch on GitHub, so that nothing reaches it without a pull request that you approve.
+
+- **Addresses in `https://` only:** the image has no SSH client.
+- **Do not run `gh auth login`,** nor put the token in the address of a repository: it would be written on the agent's disk.
+- **Each conversation has its own folder,** so it clones the repository again. To go on with a pull request, go on with its conversation.
+- **Clone into a subfolder,** as `git clone` does by default, for the reason given in [What an agent can do](#what-an-agent-can-do).
+
 ## Add an agent
 
 Here, an agent named `researcher`.
@@ -286,7 +329,7 @@ USER 1000:1000
 
 `<tag>` is a [published tag](#published-images-and-packages), or `dev` for a [local build](#build-the-images-locally). Then set `image:` in the agent's service.
 
-**What the image guarantees:** user `node` (1000), its disk in `/home/node`, port 8082, entry point `shepod-agent`, `git`, `sudo` and the `codex` command installed, secrets in environment variables. Codex takes about 430 MB of it, on arm64.
+**What the image guarantees:** user `node` (1000), its disk in `/home/node`, port 8082, entry point `shepod-agent`, `git`, `gh`, `sudo` and the `codex` command installed, secrets in environment variables. Codex takes about 430 MB of it, on arm64.
 
 ## Build the images locally
 

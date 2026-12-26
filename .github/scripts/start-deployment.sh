@@ -54,4 +54,15 @@ docker compose exec --no-TTY agent-demo node --input-type=module --eval '
   console.log(`agent: ${state}`);
   process.exitCode = state === "connected" ? 0 : 1;
 '
+
+# With a made-up token: gh is installed, and git gets the token from it for github.com only.
+docker compose exec --no-TTY --env GH_TOKEN=made-up-token agent-demo sh -euc '
+  gh --version
+  export GIT_TERMINAL_PROMPT=0
+  printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep --quiet "^password=made-up-token$"
+  if printf "protocol=https\nhost=example.com\n\n" | git credential fill 2>/dev/null; then
+    echo "git gives the token to another host" >&2
+    exit 1
+  fi
+'
 echo "The deployment starts."

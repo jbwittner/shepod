@@ -569,16 +569,19 @@ async function checkEnvironment(home: string): Promise<string[]> {
   const removed = ["CODEX_", "OPENAI_", "ANTHROPIC_", "SHEPOD_", "CLAUDE_CODE_"].map(
     (prefix) => `${prefix}PROBE`,
   );
-  const kept = "ORDINARY_PROBE";
+  // Codex can hide the names that hold TOKEN or KEY: gh and git need this one.
+  const kept = ["ORDINARY_PROBE", "GH_TOKEN"];
   const environment: Record<string, string> = {};
-  for (const name of [...removed, kept]) {
+  for (const name of [...removed, ...kept]) {
     environment[name] = "here";
   }
   const bench = await CodexBench.start(home, { environment, replies: [runCommand("env")] });
   const problems = await findEndProblems(bench.send("go"), AgentEventKind.completed);
   const input = inputOf(bench.api.requests[1]);
-  if (!input.includes(`${kept}=here`)) {
-    problems.push("proves nothing: the command does not see the ordinary variable");
+  for (const name of kept) {
+    if (!input.includes(`${name}=here`)) {
+      problems.push(`the command does not see ${name}`);
+    }
   }
   for (const name of removed) {
     if (input.includes(name)) {
