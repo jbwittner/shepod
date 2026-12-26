@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
 import {
   ConversationsService,
-  type TurnListener,
   TurnRefusedError,
   UnknownConversationError,
 } from "../../../src/conversations/conversations.service.ts";
 import {
   COMMIT,
   followed,
+  type ReportingListener,
   type ServiceUnderTest,
   serviceUnderTest,
   SETTINGS,
@@ -29,7 +29,7 @@ const WRITE_RETRY_PERIOD_MS = 30_000;
 const TOO_MANY_EVENTS_MESSAGE = "The agent sent too many events, turn lost.";
 
 /** Reports this many tools at once, so that none is written before the last one is reported. */
-function sendTools(listener: TurnListener, count: number): void {
+function sendTools(listener: ReportingListener, count: number): void {
   for (let index = 0; index < count; index += 1) {
     listener.onEvent({ kind: "tool_started", toolUseId: "tool", name: "Read", summary: "" });
   }
@@ -397,7 +397,7 @@ describe("ConversationsService.addTurn", () => {
     await settle();
     expect(lastEventNumber).not.toHaveBeenCalled();
     expect(tested.store.storedEvents(id).slice(2)).toMatchObject([
-      { kind: "turn_failed", message: "The agent disconnected, turn lost." },
+      { kind: "turn_failed", message: "The agent stopped, turn lost." },
       { kind: "user_message" },
       { kind: "turn_started" },
     ]);

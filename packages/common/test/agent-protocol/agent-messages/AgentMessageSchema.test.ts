@@ -33,6 +33,7 @@ describe("AgentMessageSchema", () => {
   it("accepts a turn event", () => {
     const turnEvent: TurnEvent = {
       type: "turn_event",
+      sequence: 1,
       turnId: "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11",
       event: { kind: "completed" },
     };

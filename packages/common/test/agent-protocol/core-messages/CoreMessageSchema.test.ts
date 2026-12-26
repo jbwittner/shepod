@@ -14,6 +14,7 @@ const messages: CoreMessage[] = [
     hasHistory: true,
   },
   { type: "turn_stop", turnId },
+  { type: "turn_ack", turnId, sequence: 1 },
   {
     type: "question_answer",
     turnId,
@@ -28,7 +29,7 @@ describe("CoreMessageSchema", () => {
   });
 
   it("rejects a message that only an agent sends", () => {
-    const fromAgent = { type: "turn_event", turnId, event: { kind: "completed" } };
+    const fromAgent = { type: "turn_event", turnId, sequence: 1, event: { kind: "completed" } };
 
     expect(CoreMessageSchema.safeParse(fromAgent).success).toBe(false);
   });

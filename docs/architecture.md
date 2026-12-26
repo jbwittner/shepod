@@ -57,7 +57,32 @@ sequenceDiagram
 
 - **One turn at a time** per conversation; the next messages wait in the core.
 - **A browser that reconnects** asks for what follows its last event.
-- **A lost connection or a restart** ends the turns in progress, and those that wait, as failed.
+- **A lost connection or a restart of the core** ends nothing, see below.
+
+### When the connection is lost
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant C as Core
+    participant P as Postgres
+    A->>C: event 7
+    C->>P: store it, with its number
+    C->>A: turn_ack 7
+    Note over A,C: cut, or restart of the core
+    Note over A: goes on, and keeps events 8 and 9
+    A->>C: hello, with its turns
+    C->>A: welcome: stored up to 7
+    A->>C: events 8 and 9
+```
+
+- **`TurnOutbox`** (`agent/src/turns/`) numbers the events of each turn, and keeps them until the core has stored them.
+- **`AgentTurns`** (`core/src/agents/`) follows the turns of each agent, connected or not.
+- **The number is stored with the event,** in one transaction: an event sent twice is stored once.
+- **After 15 minutes apart,** both sides give up: the core fails the turn and those that wait, the agent stops its work.
+- **A restart of the agent** still loses its turns, since Claude Code or Codex ends with it.
+
+The rules are in the [design](specs/2026-12-26-turns-resume-design.md).
 
 ## The provider of an agent
 

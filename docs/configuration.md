@@ -34,7 +34,7 @@ An agent runs any command, so it should not reach the web screen's API. On a cor
 
 ### Add an agent without a restart
 
-A restart of the core loses the turns in progress. To avoid it, put the entries of `SHEPOD_CORE_TOKENS` in a file, and give its path in `SHEPOD_CORE_TOKENS_FILE`. Set one or the other, not both.
+A restart of the core keeps the turns in progress, but nobody can use the web screen meanwhile. To avoid it, put the entries of `SHEPOD_CORE_TOKENS` in a file, and give its path in `SHEPOD_CORE_TOKENS_FILE`. Set one or the other, not both.
 
 - **Read again each time an agent connects.** A refused agent tries again by itself, at most 30 seconds later: add it to the file, and it comes online.
 - **An agent already connected is never cut.** A removed agent, or a replaced token, is refused at the next connection: stop the agent too.
@@ -82,7 +82,7 @@ During a turn, an agent may ask you a question. `SHEPOD_QUESTION_TIMEOUT` says h
 
 With any other value, the agent starts but is not ready: `/readyz` answers 503 and says what to correct.
 
-**A long wait can be lost,** above all with `never`: the turn stays open as long as the question. If the agent or the core restarts, or if the connection between them is lost, the turn fails, its question closes, and the messages that wait behind it fail too. The agent does not take it up again when it reconnects: send a new message.
+**A long wait can be lost,** above all with `never`: the turn stays open as long as the question. If the agent restarts, or stays more than 15 minutes without the core, the turn fails, its question closes, and the messages that wait behind it fail too: send a new message. A restart of the core or a shorter cut keeps the question open.
 
 ### Variables passed on to Claude
 

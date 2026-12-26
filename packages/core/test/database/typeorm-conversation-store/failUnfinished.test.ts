@@ -43,22 +43,13 @@ describe("TypeormConversationStore.failUnfinished", () => {
     expect(await running.store.startNextTurn(other.id)).toBeDefined();
   });
 
-  it("fails those of every conversation, and leaves the ended turns alone", async () => {
-    await running.store.failUnfinished("Cleaned.");
-    const completed = newConversation();
-    const first = newConversation();
-    const second = newConversation();
-    await running.store.create(completed);
-    await running.store.startNextTurn(completed.id);
-    await running.store.append(completed.id, completed.turnId, { kind: "completed" });
-    await running.store.create(first);
-    await running.store.create(second);
-    await running.store.startNextTurn(second.id);
-    const events = await running.store.failUnfinished("Lost.");
-    const failedTurns = events.map((event) => event.turnId).sort();
-    expect(failedTurns).toEqual([first.turnId, second.turnId].sort());
-    expect(await running.store.lastEventNumber(completed.id)).toBe(3);
-    expect(await running.store.failUnfinished("Lost.")).toEqual([]);
+  it("leaves the ended turns alone", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    await running.store.startNextTurn(input.id);
+    await running.store.append(input.id, input.turnId, { kind: "completed" });
+    expect(await running.store.failUnfinished("Lost.", input.id)).toEqual([]);
+    expect(await running.store.lastEventNumber(input.id)).toBe(3);
   });
 
   it("does nothing for an unknown conversation", async () => {
@@ -66,7 +57,9 @@ describe("TypeormConversationStore.failUnfinished", () => {
   });
 
   it("rejects with StoreUnavailableError before the connection", async () => {
-    await expect(unconnectedStore().failUnfinished("Lost.")).rejects.toThrow(StoreUnavailableError);
+    await expect(unconnectedStore().failUnfinished("Lost.", randomUUID())).rejects.toThrow(
+      StoreUnavailableError,
+    );
   });
 
   it("waits for a creation whose COMMIT was still on its way, and fails its turn", async () => {
@@ -81,21 +74,6 @@ describe("TypeormConversationStore.failUnfinished", () => {
     }, 500);
     expect(await failing).toMatchObject([{ number: 2, turnId: input.turnId, message: "Lost." }]);
     expect(await store.startNextTurn(input.id)).toBeUndefined();
-    await dataSource.destroy();
-    proxy.close();
-  });
-
-  it("waits for it too when it fails the turns of every conversation", async () => {
-    const proxy = await startDatabaseProxy(running.url);
-    const { store, dataSource } = await openStore(proxy.url);
-    const input = newConversation();
-    proxy.holdNextCommit();
-    await expect(store.create(input)).rejects.toMatchObject({ mayBeStored: true });
-    const failing = store.failUnfinished("Lost.");
-    setTimeout(() => {
-      proxy.deliverCommit();
-    }, 500);
-    expect(await failing).toMatchObject([{ number: 2, turnId: input.turnId }]);
     await dataSource.destroy();
     proxy.close();
   });

@@ -19,6 +19,7 @@ function textEvent(text: string): TurnEvent {
   return {
     type: "turn_event",
     turnId: turnStart().turnId,
+    sequence: 1,
     event: { kind: "text_delta", text },
   };
 }
@@ -38,22 +39,22 @@ describe("CoreConnection.send", () => {
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("connected");
     });
-    connection.send(textEvent("one"));
+    expect(connection.send(textEvent("one"))).toBe(true);
     connection.send(textEvent("two"));
     await vi.waitFor(() => {
       expect(core?.received).toEqual([DEMO_HELLO, textEvent("one"), textEvent("two")]);
     });
   });
 
-  it("drops an event before the welcome", async () => {
+  it("sends nothing before the welcome, and says so", async () => {
     core = await startFakeCore({ kind: "silent" });
     connection = connectionTo(core.url);
-    connection.send(textEvent("never connected"));
+    expect(connection.send(textEvent("never connected"))).toBe(false);
     connection.start();
     await vi.waitFor(() => {
       expect(core?.received).toHaveLength(1);
     });
-    connection.send(textEvent("not welcomed"));
+    expect(connection.send(textEvent("not welcomed"))).toBe(false);
     core.send(WELCOME_TEXT);
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("connected");
@@ -64,7 +65,7 @@ describe("CoreConnection.send", () => {
     });
   });
 
-  it("drops an event once the connection closes, without an error", async () => {
+  it("sends nothing once the connection closes, without an error", async () => {
     core = await startFakeCore({ kind: "welcome" });
     connection = connectionTo(core.url);
     connection.start();
@@ -72,7 +73,7 @@ describe("CoreConnection.send", () => {
       expect(connection?.state.state).toBe("connected");
     });
     connection.stop();
-    connection.send(textEvent("closing"));
+    expect(connection.send(textEvent("closing"))).toBe(false);
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("disconnected");
     });

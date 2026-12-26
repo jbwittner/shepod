@@ -20,6 +20,12 @@ export const TOOL_SUMMARY_MAX_LENGTH = 200;
 /** Longest explanation of a failed turn. */
 export const FAILURE_MESSAGE_MAX_LENGTH = 2_000;
 
+/** Most turns that a hello or a welcome names. */
+export const RESUMED_TURNS_MAX = 1_000;
+
+/** How long the core and the agent keep their turns while the other one is away. */
+export const TURNS_RESUME_TIMEOUT_MS = 15 * 60_000;
+
 /** A piece of the agent's answer: spaces and line breaks alone are part of it. */
 export const EventTextSchema = z.string().max(EVENT_TEXT_MAX_LENGTH);
 
@@ -112,10 +118,31 @@ export const TurnStopSchema = z.strictObject({
 export const TurnEventSchema = z.strictObject({
   type: z.literal(MessageType.turnEvent),
   turnId: z.uuid(),
+  /** 1 for the first event of the turn, then one more for each. */
+  sequence: z.number().int().positive(),
   event: AgentEventSchema,
 });
+
+/** The core has settled the events of a turn up to this number: the agent no longer keeps them. */
+export const TurnAckSchema = z.strictObject({
+  type: z.literal(MessageType.turnAck),
+  turnId: z.uuid(),
+  sequence: TurnEventSchema.shape.sequence,
+});
+
+/** The turns an agent still holds: those it runs, and those whose events are not all settled. */
+export const HeldTurnsSchema = z.array(z.uuid()).max(RESUMED_TURNS_MAX);
+
+/** The turns that go on after a connection, each with its last event settled, 0 for none. */
+export const ResumedTurnsSchema = z
+  .array(z.strictObject({ turnId: z.uuid(), sequence: z.number().int().nonnegative() }))
+  .max(RESUMED_TURNS_MAX);
 
 export type TurnStart = z.infer<typeof TurnStartSchema>;
 
 export type TurnStop = z.infer<typeof TurnStopSchema>;
 export type TurnEvent = z.infer<typeof TurnEventSchema>;
+export type TurnAck = z.infer<typeof TurnAckSchema>;
+
+/** A turn that goes on after a connection, with its last event settled. */
+export type ResumedTurn = z.infer<typeof ResumedTurnsSchema>[number];
