@@ -57,7 +57,7 @@ In the sidebar, a conversation that waits for your answer is amber, and stays vi
 
 The "Configuration" page shows what your agents receive from [your Git repository](profiles.md). It is read-only: change the repository, and the change applies from the next message. "Fetch" reads the repository at once.
 
-**Repository** lists the agents of `shepod.yaml` and the skills, with the agents that use them.
+**Repository** lists the agents of `shepod.yaml`, with their profile, and the skills, with the agents that use them. An entry is "in use" when this Shepod has an agent of that name, and "unused" otherwise: several Shepods can share one repository.
 
 ![Repository tab: the version in use, three agents with their profile and skills, then the skills](images/interface/configuration.png)
 
@@ -65,11 +65,15 @@ Open an agent to see its settings, its `SOUL.md` and its skills.
 
 ![The researcher agent opened: effort, limits, permissions, SOUL.md and skills](images/interface/configuration-agent.png)
 
-**Connected agents** compares the agents that the core knows with the repository, and marks what to check.
+**Connected agents** lists the agents of this Shepod only, online or not, and marks those that the repository keeps from working.
 
 ![Connected agents tab: the state of four agents, one of which shepod.yaml does not list](images/interface/configuration-connected-agents.png)
 
 The rest, such as tokens and ports, is set with [environment variables](configuration.md).
+
+## After an update
+
+A page that was open during an update of Shepod says so within seconds, with a "Reload" button. It never reloads by itself, since the message you are writing would be lost.
 
 ## Themes
 

@@ -132,6 +132,16 @@
             {@const row = openedRow(RowKind.agent, agent.name)}
             {@const profile = row?.kind === RowKind.agent ? row.profile : undefined}
             {#snippet summary()}
+              <span class="w-full">
+                {#if agent.isKnown}
+                  in use
+                {:else}
+                  <span class="rounded-md border border-dashed border-line-strong px-2 py-0.5">
+                    unused
+                  </span>
+                  no agent of this name here
+                {/if}
+              </span>
               {#each skillsOf(agent.name) as skill (skill.folder)}
                 <span
                   class="rounded-md border border-line px-2 py-0.5 font-mono text-xs wrap-anywhere"

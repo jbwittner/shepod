@@ -16,8 +16,7 @@
 </svelte:head>
 
 <p class="m-0 text-muted">
-  The agents that Shepod knows, online or not{#if hasRepository}, and what the repository says of
-    them{/if}.
+  The agents of this Shepod, online or not{#if hasRepository}, and what the repository says of them{/if}.
 </p>
 {#if connected.problem !== undefined}
   <p class="m-0 rounded-xl border border-warning px-[18px] py-3 leading-relaxed wrap-anywhere">
@@ -45,11 +44,7 @@
           <tr class="border-b border-line last:border-b-0">
             <th scope="row" class="px-4 py-3 font-semibold wrap-anywhere">{line.name}</th>
             <td class="px-4 py-3">
-              {#if line.agent === undefined}
-                <span class="text-xs text-muted">unknown to Shepod</span>
-              {:else}
-                <AgentState agent={line.agent} />
-              {/if}
+              <AgentState agent={line.agent} />
             </td>
             {#if hasRepository}
               <td
