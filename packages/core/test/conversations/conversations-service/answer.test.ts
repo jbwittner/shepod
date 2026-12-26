@@ -225,7 +225,7 @@ describe("ConversationsService.answer", () => {
     tested.service.close();
     await settle();
     expectRefused(sent);
-    expectRefused(await send(id, request));
+    expect((await send(id, request)).result).toMatchObject({ reason: { code: "agent_offline" } });
     expect(tested.gateway.answers).toHaveLength(1);
   });
 
@@ -306,6 +306,14 @@ describe("ConversationsService.answer", () => {
     const choices = [[0], [1]];
     await send(id, { ...request, reply: { kind: "choices", choices } });
     expect(tested.gateway.answers).toHaveLength(1);
+  });
+
+  it("refuses at once a reply on its way when the agent leaves, and keeps the question open", async () => {
+    const { id, listener, request } = await startAsking();
+    const sent = tested.service.answer(id, request);
+    listener.onDetached();
+    await expect(sent).rejects.toMatchObject({ reason: { code: "agent_offline" } });
+    expect(await tested.service.find(id)).toMatchObject({ state: "waiting" });
   });
 
   it("refuses a reply while the agent is away, and lets the user answer again", async () => {

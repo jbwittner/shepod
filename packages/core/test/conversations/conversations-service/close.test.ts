@@ -101,4 +101,37 @@ describe("ConversationsService.close", () => {
     expect(tested.gateway.given).toEqual([]);
     expect(tested.store.storedEvents(id)).toHaveLength(1);
   });
+
+  it("stores nothing after an event that was given up, even once the database is back", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const { listener } = tested.gateway.turnAt(0);
+    tested.store.failure = "before";
+    listener.onEvent({ kind: "context_lost" });
+    listener.onEvent({ kind: "completed" });
+    await settle();
+    tested.store.failure = "none";
+    tested.service.close();
+    await settle();
+    // Storing the second one would settle the first: the agent would never send it again.
+    expect(tested.store.storedEvents(id).map(({ kind }) => kind)).toEqual([
+      "user_message",
+      "turn_started",
+    ]);
+    expect(tested.gateway.acknowledged).toEqual([]);
+  });
+
+  it("keeps a stop asked afterwards for the next core, and refuses an answer as offline", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const { turnId } = tested.gateway.turnAt(0).turn;
+    tested.service.close();
+    await tested.service.stop(id, turnId);
+    expect(serviceUnderTest(tested.store).gateway.followed[0]?.turn.isStopRequested).toBe(true);
+    const reply = { kind: "message" as const, text: "Hi" };
+    const answer = { turnId, questionId: "11111111-1111-4111-8111-111111111111", reply };
+    await expect(tested.service.answer(id, answer)).rejects.toMatchObject({
+      reason: { code: "agent_offline" },
+    });
+  });
 });

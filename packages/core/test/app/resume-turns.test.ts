@@ -49,6 +49,8 @@ let agent: KeepingAgent;
  */
 class KeepingAgent {
   instanceId = INSTANCE_ID;
+  /** True while what the core sends is lost on the way. */
+  isDeaf = false;
   /** Every message of the core, all connections together. */
   readonly messages: CoreMessage[] = [];
   readonly #kept = new Map<string, { last: number; events: TurnEvent[] }>();
@@ -71,7 +73,9 @@ class KeepingAgent {
         // eslint-disable-next-line @typescript-eslint/no-base-to-string
         const message = CoreMessageSchema.parse(JSON.parse(data.toString()));
         this.messages.push(message);
-        this.#handle(message);
+        if (!this.isDeaf) {
+          this.#handle(message);
+        }
         if (message.type === "welcome") {
           resolve();
         }
@@ -307,6 +311,28 @@ describe("a turn whose core restarts or whose connection is cut", () => {
     await everythingAcknowledged();
     const events = await eventsOnce(next, id, "turn_completed");
     expect(events.filter(({ kind }) => kind === "turn_completed")).toHaveLength(1);
+  });
+
+  it("gives again, after a restart, a turn that never reached the agent", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    agent = new KeepingAgent();
+    const running = await startNextCore();
+    await agent.connect(running);
+    agent.isDeaf = true;
+    const { id } = await conversationsOf(running).create("demo", "One");
+    await vi.waitFor(() => {
+      expect(agent.starts()).toHaveLength(1);
+    }, ARRIVAL_LIMIT);
+    const next = await startNextCore();
+    agent.isDeaf = false;
+    await agent.connect(next);
+    await vi.waitFor(() => {
+      expect(agent.starts()).toHaveLength(2);
+    }, ARRIVAL_LIMIT);
+    const turnId = agent.starts()[1]?.turnId ?? "";
+    agent.say(turnId, "Hello");
+    agent.report(turnId, { kind: "completed" });
+    expect(answerOf(await eventsOnce(next, id, "turn_completed"))).toBe("Hello");
   });
 
   it("starts the messages that waited, in their order", async () => {

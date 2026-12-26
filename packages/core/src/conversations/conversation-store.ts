@@ -48,6 +48,10 @@ export type UnfinishedTurn = {
   /** The number of its last event stored, 0 for none. */
   lastSequence: number;
   isStopRequested: boolean;
+  /** The process of the agent that it was given to; absent when that was not known. */
+  instanceId?: string;
+  /** When it was given; absent for a turn of a version that did not store it. */
+  startedAt?: Date;
   /** Its open question; absent when it asks nothing. */
   question?: StoredQuestion;
 };
@@ -106,10 +110,17 @@ export abstract class ConversationStore {
   ): Promise<ConversationEvent>;
 
   /**
-   * Marks the oldest queued turn running, with the commit of its configuration if it has one;
-   * undefined when one runs already or none waits.
+   * Marks the oldest queued turn running, with the commit of its configuration and the process of the
+   * agent that gets it, if known; undefined when one runs already or none waits.
    */
-  abstract startNextTurn(conversationId: string, commit?: string): Promise<StartedTurn | undefined>;
+  abstract startNextTurn(
+    conversationId: string,
+    commit?: string,
+    instanceId?: string,
+  ): Promise<StartedTurn | undefined>;
+
+  /** Puts back in the queue a running turn that its agent never received; does nothing once it said something. */
+  abstract requeue(conversationId: string, turnId: string): Promise<void>;
 
   /** The message that would start next; undefined when a turn runs or none waits. */
   abstract nextQueuedTurn(conversationId: string): Promise<QueuedTurn | undefined>;

@@ -69,7 +69,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - **never acknowledge an event before it is stored,** and never store one without its number in the same transaction: the agent forgets what is acknowledged;
   - `TextBatcher` joins whole pieces only, and gives the number of the last one: a piece cut in two would be lost or doubled by a resend;
   - the core answers a `hello` only once it has read the unfinished turns, and its shutdown fails, starts and stops no turn;
-  - a turn is never run again by itself. `test/app/resume-turns.test.ts` (core) proves the whole with a real Postgres and a real WebSocket.
+  - a turn is never run again by itself: only one that its agent certainly never received (same `instanceId`, less than 15 minutes, never named) goes back in the queue. `test/app/resume-turns.test.ts` (core) proves the whole with a real Postgres and a real WebSocket.
 - **Folders in `core` and `agent`:** `main.ts`, `index.ts` and the root module (`core.module.ts`, `agent.module.ts`) stay at the root of `src/`; the rest goes in a folder by role:
   - `api/`: HTTP controllers, guards and filters, and what only they use (`shutdown-state.ts`);
   - `config/`: environment variables, secrets and what is read from them;

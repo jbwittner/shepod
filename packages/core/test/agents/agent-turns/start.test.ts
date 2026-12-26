@@ -37,7 +37,7 @@ describe("AgentTurns.start", () => {
     expect(connection.send).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a turn whose agent has just left, and gives it at its next connection", () => {
+  it("keeps a turn whose agent has just left, and says at its next connection that it had none", () => {
     vi.useFakeTimers();
     const { registry, turns, connection } = turnsUnderTest();
     registry.release("demo", connection);
@@ -49,7 +49,7 @@ describe("AgentTurns.start", () => {
     const next = fakeConnection("i2");
     registry.accept("demo", next);
     turns.attach("demo", next, []);
-    expect(next.send).toHaveBeenCalledExactlyOnceWith(turn);
+    expect(listener.onNotReceived).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
     expect(listener.onLost).not.toHaveBeenCalled();
   });

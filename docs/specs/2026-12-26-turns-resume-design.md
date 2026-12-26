@@ -21,7 +21,6 @@ Updating or restarting the core, or a short network cut, must no longer cost the
 - **No new message for an agent that is offline:** it is refused, as today.
 - **Two cores on one database** (ROB-11) and a `turn_start` that the agent cannot read (ROB-12) keep their own corrections.
 - **Postgres down for more than 30 seconds,** or a write that it may or may not have committed, still fails the turn, as today.
-- **A core killed in the few milliseconds** between marking a turn as running and sending it loses this turn: nothing says whether the agent received it.
 
 ## Anti-goals
 
@@ -61,14 +60,14 @@ Updating or restarting the core, or a short network cut, must no longer cost the
 
 **At each connection,** the two lists settle everything:
 
-| In `hello` | Followed by the core | What happens                                                                                     |
-| ---------- | -------------------- | ------------------------------------------------------------------------------------------------ |
-| yes        | yes                  | named in `welcome`: it goes on, and the agent sends again what follows `sequence`                |
-| yes        | no                   | left out of `welcome`: the agent stops it and forgets it                                         |
-| no         | yes, same instance   | the agent never received it, since it would still name it: the core sends its `turn_start` again |
-| no         | yes, other instance  | lost: "The agent restarted, turn lost."                                                          |
+| In `hello` | Followed by the core | What happens                                                                                                 |
+| ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| yes        | yes                  | named in `welcome`: it goes on, and the agent sends again what follows `sequence`                            |
+| yes        | no                   | left out of `welcome`: the agent stops it and forgets it                                                     |
+| no         | yes, same instance   | the agent never received it, since it would still name it: the turn goes back in the queue, and starts again |
+| no         | yes, other instance  | lost: "The agent restarted, turn lost."                                                                      |
 
-- **"Same instance"** compares `instanceId` with the one the turn was sent to, which the core keeps in memory. After a restart of the core, it is unknown, and the turn is lost.
+- **"Same instance"** compares `instanceId` with the one the turn was given to, which the core stores with the turn (`turns.instance_id`), so that it survives a restart of the core.
 - **The core follows a turn until its final event is stored,** and not only received.
 - **To an agent of version 5,** `welcome` is sent without `turns`, which its strict schema would refuse. Its turns are lost.
 - **If `welcome` names a turn that the agent does not have,** the agent closes the connection and connects again, with a new `hello`.
@@ -116,7 +115,7 @@ What was received and not stored yet goes on being written.
 - the configuration repository, if there is one, was read since the start of the core, or a version of it is stored;
 - when a model was chosen for this message, the models of the agent are known: Codex gives its list after the `welcome`.
 
-Once these are known, a wrong configuration or a model that is not offered fails the turn, as today. If the connection closes just before the `turn_start` is sent, the core keeps it and sends it at the next `welcome`. After 15 minutes without all of this, the messages that wait fail, with the reason.
+Once these are known, a wrong configuration or a model that is not offered fails the turn, as today. If the connection closes just before the `turn_start` is sent, the turn goes back in the queue at the next `welcome`. After 15 minutes without all of this, the messages that wait fail, with the reason.
 
 **A start of the core.** `ConversationStore.open()` no longer fails anything. It still takes the lock on `turns` that it takes today, which waits for the last writes of a core that was killed. The service then reads the unfinished turns, and rebuilds for each conversation:
 
@@ -141,7 +140,7 @@ Then the 15 minutes start for each agent. A conversation that has only messages 
 
 ## The update to this version
 
-The contract changes: the core and the agents are updated together, and the turns in progress at that moment are lost one last time. The migration only adds two columns, so an older core still runs on this database; it then fails the unfinished turns at its start, as it does today.
+The contract changes: the core and the agents are updated together, and the turns in progress at that moment are lost one last time. The migration only adds columns, so an older core still runs on this database; it then fails the unfinished turns at its start, as it does today.
 
 ## How it is proven
 
@@ -172,3 +171,7 @@ The contract changes: the core and the agents are updated together, and the turn
 - **An empty piece of text** is dropped by the agent before it is numbered, since the core stores none.
 - **A stop** is sent first, then stored. It fails for the user only when neither could be done.
 - **A rare limit:** when Postgres may or may not have committed a new message, the user is told that it failed. If it was committed and the core restarts before it records the failure, this message runs.
+- **A turn that the agent never received starts again as a waiting message:** with the configuration, the model check and the stop of that moment, never with those of its first start. Three times at most; then "The agent could not take this turn, turn lost.".
+- **It never starts again more than 15 minutes after it was given** (`turns.started_at`): the agent may have run it, then given it up.
+- **After an event that could not be stored,** the core stores nothing more of the turn, even while it shuts down: the number of a later event would settle the lost one.
+- **A stop asked while the core shuts down** is stored for the next one. An answer is refused as offline, and its question stays open.

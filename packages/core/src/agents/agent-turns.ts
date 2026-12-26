@@ -46,12 +46,6 @@ const NOT_RUNNING_MESSAGE = "The agent no longer runs this turn, turn lost.";
 /** Why the turns were lost of an agent that stayed away for TURNS_RESUME_TIMEOUT_MS. */
 const NOT_BACK_MESSAGE = "The agent did not come back within 15 minutes, turn lost.";
 
-/** Why a turn was lost that the agent never took. */
-const NOT_TAKEN_MESSAGE = "The agent could not take this turn, turn lost.";
-
-/** Most times that a turn is sent to an agent that says nothing of it: it may refuse it each time. */
-const SENDS_MAX = 3;
-
 /** Why the core closes the connection of an agent whose events skip a number. */
 const MISSING_EVENT_REASON = "an event of a turn is missing";
 
@@ -66,9 +60,10 @@ type GivenTurn = {
   connection: AgentConnection | undefined;
   /** The process it was last sent to; undefined when none got it, or since the start of the core. */
   instanceId: string | undefined;
-  /** What to send again if the agent never had it; undefined once the agent said something of the turn. */
-  start: ConfiguredTurn | undefined;
-  sends: number;
+  /** When it was given to its agent, in milliseconds; undefined when that is not known. */
+  startedAt: number | undefined;
+  /** True once the agent said something of it, or named it: it must never be given again. */
+  isKnown: boolean;
   /** The number of the last event received, which may not be stored yet. */
   received: number;
   /** The number of the last event stored. */
@@ -79,8 +74,8 @@ type GivenTurn = {
   isStopRequested: boolean;
 };
 
-/** A turn to give up, and what its user reads. */
-type LostTurn = { turnId: string; message: string };
+/** A turn to give up, and what its user reads; no message for a turn that its agent never received. */
+type LostTurn = { turnId: string; message: string | undefined };
 
 /** What the core tells an agent about a turn. */
 type TurnMessage = ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer;
@@ -203,6 +198,11 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
     return refusal;
   }
 
+  /** The process of this agent that is connected; undefined when it is offline. */
+  instanceOf(agent: string): string | undefined {
+    return this.#registry.find(agent)?.instanceId;
+  }
+
   /** Why a message for this agent, with this chosen model if any, must wait to start; undefined when it can. */
   waitReason(agent: string, model?: string): string | undefined {
     let reason: string | undefined;
@@ -271,13 +271,13 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
   }
 
   /**
-   * Gives the turn to the agent, now or at its next connection. An agent that is not ready takes the
-   * turn, and fails it with the reason.
+   * Gives the turn to the agent; when it cannot, its next connection says that the turn was not received.
+   * An agent that is not ready takes the turn, and fails it with the reason.
    */
   start(agent: string, turn: ConfiguredTurn, listener: TurnListener): void {
     if (!this.#isClosed) {
       const given = newTurn(agent, listener);
-      given.start = turn;
+      given.startedAt = Date.now();
       this.#turns.set(turn.turnId, given);
       const connection = this.#registry.find(agent);
       if (connection !== undefined && speaksTurnsContract(connection)) {
@@ -293,6 +293,9 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
     given.received = turn.lastSequence;
     given.stored = turn.lastSequence;
     given.isStopRequested = turn.isStopRequested;
+    given.instanceId = turn.instanceId;
+    given.startedAt = turn.startedAt?.getTime();
+    given.isKnown = turn.lastSequence > 0;
     this.#turns.set(turn.turnId, given);
     this.#watchDetached(agent);
   }
@@ -311,28 +314,27 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
 
   /**
    * Settles the turns of an agent whose new connection was welcomed, by what its hello names: they go
-   * on, are sent again when the agent never had them, or are lost.
+   * on, are lost, or are told not received, to start again with the present configuration.
    */
   attach(agent: string, connection: AgentConnection, named: string[]): void {
     this.#stopWatching(agent);
     const isNamed = new Set(named);
     const lost: LostTurn[] = [];
     for (const [turnId, given] of this.#turnsOf(agent)) {
-      const { start, instanceId } = given;
+      const { instanceId, startedAt, isKnown } = given;
       const isSameInstance = instanceId === connection.instanceId;
-      const canBeSent =
-        start !== undefined &&
-        (instanceId === undefined || isSameInstance) &&
-        speaksTurnsContract(connection);
+      const wasNeverSent = instanceId === undefined && startedAt !== undefined;
+      // Past this time, the agent may have run the turn, then given it up: it would run twice.
+      const isRecent = startedAt !== undefined && Date.now() - startedAt < TURNS_RESUME_TIMEOUT_MS;
+      const wasNotReceived =
+        isSameInstance && !isKnown && isRecent && speaksTurnsContract(connection);
       if (isNamed.has(turnId)) {
         given.connection = connection;
         given.instanceId = connection.instanceId;
-        given.start = undefined;
+        given.isKnown = true;
         this.#sendStop(turnId, given);
-      } else if (canBeSent && given.sends < SENDS_MAX) {
-        this.#give(connection, given, start);
-      } else if (canBeSent) {
-        lost.push({ turnId, message: NOT_TAKEN_MESSAGE });
+      } else if (wasNeverSent || wasNotReceived) {
+        lost.push({ turnId, message: undefined });
       } else if (instanceId !== undefined && !isSameInstance) {
         lost.push({ turnId, message: RESTARTED_MESSAGE });
       } else {
@@ -356,6 +358,8 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
           given.connection = undefined;
           if (hasStopped) {
             lost.push({ turnId, message: STOPPED_MESSAGE });
+          } else {
+            given.listener.onDetached();
           }
         }
       }
@@ -429,7 +433,7 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
       const next = given.received + 1;
       if (sequence === next) {
         given.received = sequence;
-        given.start = undefined;
+        given.isKnown = true;
         if (isFinalEvent(event)) {
           given.finalSequence = sequence;
         }
@@ -451,16 +455,12 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
     return given.connection !== undefined && given.connection === this.#registry.find(given.agent);
   }
 
-  /** Sends the turn to this connection, then its stop if it was asked; closes it when it cannot. */
+  /** Sends the turn to this connection; closes it when it cannot, so that the agent comes back. */
   #give(connection: AgentConnection, given: GivenTurn, start: ConfiguredTurn): void {
-    given.sends += 1;
     if (this.#send(connection, start)) {
       given.connection = connection;
       given.instanceId = connection.instanceId;
-      this.#sendStop(start.turnId, given);
     } else {
-      given.connection = undefined;
-      // Its next connection gets the turn again.
       connection.close(StandardCloseCode.normal, NOT_SENT_REASON);
     }
   }
@@ -492,7 +492,7 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
 
   /** Forgets these turns, then tells the listener of each, unless its final event was received. */
   #lose(lost: LostTurn[]): void {
-    const told: { listener: TurnListener; message: string }[] = [];
+    const told: { listener: TurnListener; message: string | undefined }[] = [];
     for (const { turnId, message } of lost) {
       const given = this.#turns.get(turnId);
       this.#turns.delete(turnId);
@@ -502,7 +502,11 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
     }
     // Told once all are forgotten: a listener that asks for the next turn finds none of them.
     for (const { listener, message } of told) {
-      listener.onLost(message);
+      if (message === undefined) {
+        listener.onNotReceived();
+      } else {
+        listener.onLost(message);
+      }
     }
   }
 
@@ -538,8 +542,8 @@ function newTurn(agent: string, listener: TurnListener): GivenTurn {
     listener,
     connection: undefined,
     instanceId: undefined,
-    start: undefined,
-    sends: 0,
+    startedAt: undefined,
+    isKnown: false,
     received: 0,
     stored: 0,
     finalSequence: undefined,

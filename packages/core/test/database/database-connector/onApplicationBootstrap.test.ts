@@ -114,7 +114,7 @@ describe("DatabaseConnector.onApplicationBootstrap", () => {
       await eventually(() => output.mock.calls.join().includes('"msg":"database connected"'));
       const turn = { turnId: input.turnId, lastSequence: 0, isStopRequested: false };
       const unfinished = [{ id: input.id, agent: input.agent, lastNumber: 2, running: turn }];
-      expect(onOpen.mock.calls).toEqual([[unfinished]]);
+      expect(onOpen.mock.calls).toMatchObject([[unfinished]]);
       expect(await store.find(input.id)).toMatchObject({ state: "running" });
       expect(await store.eventsAfter(input.id, 2, 10)).toEqual([]);
     },

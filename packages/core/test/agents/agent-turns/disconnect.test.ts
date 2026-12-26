@@ -16,6 +16,15 @@ afterEach(() => {
 });
 
 describe("AgentTurns.disconnect", () => {
+  it("says at once that the agent of a turn is away", () => {
+    const { turns, connection } = turnsUnderTest();
+    const listener = spyListener();
+    turns.start("demo", turnStartOf(), listener);
+    turns.disconnect("demo", connection, false);
+    expect(listener.onDetached).toHaveBeenCalledTimes(1);
+    turns.onModuleDestroy();
+  });
+
   it("keeps the turns for 15 minutes, then loses each of them once", () => {
     const { registry, turns, connection } = turnsUnderTest();
     const first = spyListener();

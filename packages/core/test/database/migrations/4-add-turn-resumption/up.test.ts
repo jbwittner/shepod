@@ -22,7 +22,7 @@ afterAll(async () => {
 });
 
 describe("AddTurnResumption.up", () => {
-  it("keeps what is stored, without a number nor a stop", async () => {
+  it("keeps what is stored, without a number, a stop nor a process", async () => {
     await dataSource.undoLastMigration();
     const id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
     await dataSource.query(
@@ -35,8 +35,10 @@ describe("AddTurnResumption.up", () => {
       [id],
     );
     await dataSource.runMigrations();
-    expect(await dataSource.query("SELECT last_sequence, stop_requested FROM turns")).toEqual([
-      { last_sequence: 0, stop_requested: false },
-    ]);
+    expect(
+      await dataSource.query(
+        "SELECT last_sequence, stop_requested, instance_id, started_at FROM turns",
+      ),
+    ).toEqual([{ last_sequence: 0, stop_requested: false, instance_id: null, started_at: null }]);
   });
 });

@@ -84,41 +84,74 @@ describe("AgentTurns.attach", () => {
     expect(next.send).toHaveBeenCalledExactlyOnceWith({ type: "turn_stop", turnId });
   });
 
-  it("sends again a turn that the same instance never received", () => {
+  it("says that the same instance never received a turn, and sends nothing itself", () => {
     const tested = turnsUnderTest();
     const turn = turnStartOf();
     const listener = spyListener();
     tested.turns.start("demo", turn, listener);
     const next = reconnect(tested, "i1", []);
-    expect(next.send).toHaveBeenCalledExactlyOnceWith(turn);
+    expect(next.send).not.toHaveBeenCalled();
+    expect(listener.onNotReceived).toHaveBeenCalledTimes(1);
     expect(listener.onLost).not.toHaveBeenCalled();
+    expect(tested.turns.resumable("demo", [turn.turnId])).toEqual([]);
   });
 
-  it("gives up a turn sent three times in vain", () => {
-    const tested = turnsUnderTest();
-    const turn = turnStartOf();
-    const listener = spyListener();
-    tested.turns.start("demo", turn, listener);
-    expect(reconnect(tested, "i1", []).send).toHaveBeenCalledTimes(1);
-    expect(reconnect(tested, "i1", []).send).toHaveBeenCalledTimes(1);
-    expect(reconnect(tested, "i1", []).send).not.toHaveBeenCalled();
-    expect(listener.onLost).toHaveBeenCalledExactlyOnceWith(
-      "The agent could not take this turn, turn lost.",
-    );
-  });
-
-  it("gives a turn that no agent received to another instance", () => {
+  it("says the same of a turn that could not be sent, whatever the instance", () => {
     const tested = turnsUnderTest({
       send: () => {
         throw new Error("socket not open");
       },
     });
+    const listener = spyListener();
+    tested.turns.start("demo", turnStartOf(), listener);
+    reconnect(tested, "i2", []);
+    expect(listener.onNotReceived).toHaveBeenCalledTimes(1);
+    expect(listener.onLost).not.toHaveBeenCalled();
+  });
+
+  it("says the same of a turn that a former core gave to this instance", () => {
+    const tested = turnsUnderTest();
+    const listener = spyListener();
+    const turn = { turnId: randomUUID(), lastSequence: 0, isStopRequested: false };
+    const given = { ...turn, instanceId: "i1", startedAt: new Date() };
+    tested.turns.follow("demo", given, listener);
+    reconnect(tested, "i1", []);
+    expect(listener.onNotReceived).toHaveBeenCalledTimes(1);
+  });
+
+  it("never gives again a turn started 15 minutes ago: the agent may have run it, then given it up", () => {
+    const tested = turnsUnderTest();
+    const old = spyListener();
+    const recent = spyListener();
+    tested.turns.start("demo", turnStartOf(), old);
+    vi.advanceTimersByTime(RESUME_TIMEOUT_MS);
+    tested.turns.start("demo", turnStartOf(), recent);
+    reconnect(tested, "i1", []);
+    expect(old.onNotReceived).not.toHaveBeenCalled();
+    expect(old.onLost).toHaveBeenCalledExactlyOnceWith(
+      "The agent no longer runs this turn, turn lost.",
+    );
+    expect(recent.onNotReceived).toHaveBeenCalledTimes(1);
+  });
+
+  it("never gives again a turn that the agent named once", () => {
+    const tested = turnsUnderTest();
     const turn = turnStartOf();
     const listener = spyListener();
     tested.turns.start("demo", turn, listener);
-    const next = reconnect(tested, "i2", []);
-    expect(next.send).toHaveBeenCalledExactlyOnceWith(turn);
-    expect(listener.onLost).not.toHaveBeenCalled();
+    reconnect(tested, "i1", [turn.turnId]);
+    reconnect(tested, "i1", []);
+    expect(listener.onNotReceived).not.toHaveBeenCalled();
+    expect(listener.onLost).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that an agent restarted while the core did too", () => {
+    const tested = turnsUnderTest();
+    const listener = spyListener();
+    const turn = { turnId: randomUUID(), lastSequence: 3, isStopRequested: false };
+    tested.turns.follow("demo", { ...turn, instanceId: "i1" }, listener);
+    reconnect(tested, "i2", []);
+    expect(listener.onLost).toHaveBeenCalledExactlyOnceWith("The agent restarted, turn lost.");
   });
 
   it("loses the turns of an agent that restarted, and never runs them again", () => {
@@ -182,7 +215,7 @@ describe("AgentTurns.attach", () => {
   it("tells that the agent changed, once its turns are settled", () => {
     const tested = turnsUnderTest();
     const events: string[] = [];
-    const listener = { onEvent: vi.fn(), onLost: (): number => events.push("lost") };
+    const listener = { ...spyListener(), onLost: (): number => events.push("lost") };
     tested.turns.start("demo", turnStartOf(), listener);
     tested.turns.onChange((agent) => events.push(agent));
     reconnect(tested, "i2", []);

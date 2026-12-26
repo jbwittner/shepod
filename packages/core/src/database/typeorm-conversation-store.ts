@@ -162,8 +162,12 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
-  /** Marks the oldest queued turn running, with this commit; undefined when one runs already or none waits. */
-  startNextTurn(conversationId: string, commit?: string): Promise<StartedTurn | undefined> {
+  /** Marks the oldest queued turn running, with this commit and this process; undefined if one runs or none waits. */
+  startNextTurn(
+    conversationId: string,
+    commit?: string,
+    instanceId?: string,
+  ): Promise<StartedTurn | undefined> {
     return this.#whenOpen(async (manager) => {
       let started: StartedTurn | undefined;
       await lockConversation(manager, conversationId);
@@ -184,6 +188,8 @@ export class TypeormConversationStore extends ConversationStore {
         });
         const content = turnStartedContent(commit);
         const event = await changeTurn(manager, next, TurnState.running, content);
+        const given = { instanceId: instanceId ?? null, startedAt: new Date() };
+        await manager.update(TurnEntity, { id: next.id }, given);
         started = { turnId: next.id, text: textOf(message.content), hasHistory, event };
         if (next.model !== null) {
           started.model = next.model;
@@ -195,7 +201,7 @@ export class TypeormConversationStore extends ConversationStore {
 
   /** The message that would start next; undefined when a turn runs or none waits. */
   nextQueuedTurn(conversationId: string): Promise<QueuedTurn | undefined> {
-    return this.#whenOpen(async (manager) => {
+    const read = async (manager: EntityManager): Promise<QueuedTurn | undefined> => {
       let queued: QueuedTurn | undefined;
       const unfinished = await manager.find(TurnEntity, {
         where: { conversationId, state: In(UNFINISHED_STATES) },
@@ -211,6 +217,16 @@ export class TypeormConversationStore extends ConversationStore {
         }
       }
       return queued;
+    };
+    return this.#whenOpen(read, true);
+  }
+
+  /** Puts back in the queue a running turn without any event of its agent. */
+  requeue(conversationId: string, turnId: string): Promise<void> {
+    return this.#whenOpen(async (manager) => {
+      await lockConversation(manager, conversationId);
+      const silent = { id: turnId, conversationId, state: TurnState.running, lastSequence: 0 };
+      await manager.update(TurnEntity, silent, { state: TurnState.queued });
     });
   }
 
@@ -275,12 +291,15 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
-  /** Runs this work in a transaction, or rejects when the store is not open. */
-  async #whenOpen<Result>(work: (manager: EntityManager) => Promise<Result>): Promise<Result> {
+  /** Runs this work in a transaction, or rejects when the store is not open; a read never says that it may be stored. */
+  async #whenOpen<Result>(
+    work: (manager: EntityManager) => Promise<Result>,
+    isRead = false,
+  ): Promise<Result> {
     if (!this.#isOpen || !this.#dataSource.isInitialized) {
       throw new StoreUnavailableError(NOT_CONNECTED_CODE, false);
     }
-    return this.#transaction(work, CALL_TIMEOUT_MS);
+    return this.#transaction(work, CALL_TIMEOUT_MS, isRead);
   }
 
   /**
@@ -290,6 +309,7 @@ export class TypeormConversationStore extends ConversationStore {
   async #transaction<Result>(
     work: (manager: EntityManager) => Promise<Result>,
     timeoutMs: number,
+    isRead = false,
   ): Promise<Result> {
     const queryRunner = this.#dataSource.createQueryRunner();
     let client: DatabaseClient;
@@ -319,7 +339,7 @@ export class TypeormConversationStore extends ConversationStore {
       if (deadline.signal.aborted) {
         code = TIMED_OUT_CODE;
       }
-      throw new StoreUnavailableError(code, isCommitSent);
+      throw new StoreUnavailableError(code, isCommitSent && !isRead);
     } finally {
       clearTimeout(timer);
       await queryRunner.release();
@@ -451,8 +471,14 @@ async function findUnfinished(manager: EntityManager): Promise<UnfinishedConvers
   for (const { id, agent, lastEventNumber, runningTurn } of entities) {
     const conversation: UnfinishedConversation = { id, agent, lastNumber: lastEventNumber };
     if (runningTurn !== undefined && runningTurn !== null) {
-      const { lastSequence, isStopRequested } = runningTurn;
+      const { lastSequence, isStopRequested, instanceId, startedAt } = runningTurn;
       conversation.running = { turnId: runningTurn.id, lastSequence, isStopRequested };
+      if (instanceId !== null) {
+        conversation.running.instanceId = instanceId;
+      }
+      if (startedAt !== null) {
+        conversation.running.startedAt = startedAt;
+      }
       const question = await findOpenQuestion(manager, runningTurn);
       if (question !== undefined) {
         conversation.running.question = question;
@@ -473,7 +499,9 @@ async function findOpenQuestion(
   const last = await manager
     .createQueryBuilder(EventEntity, "event")
     .where("event.conversationId = :conversationId", { conversationId: turn.conversationId })
+    // For the index; an earlier turn may have asked after this message was written.
     .andWhere("event.number > :number", { number: turn.messageNumber })
+    .andWhere("event.turnId = :turnId", { turnId: turn.id })
     .andWhere("(event.content::text LIKE :asked OR event.content::text LIKE :closed)", {
       asked: startOfContent(ConversationEventKind.questionAsked),
       closed: startOfContent(ConversationEventKind.questionClosed),

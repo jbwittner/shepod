@@ -56,13 +56,37 @@ describe("TypeormConversationStore.open", () => {
       { kind: "text_delta", text: "Hel" },
       { kind: "text_delta", text: "lo" },
     ]);
-    expect(await reopened(id)).toEqual({
+    expect(await reopened(id)).toMatchObject({
       id,
       agent: "demo",
       lastNumber: 4,
       running: { turnId, lastSequence: 2, isStopRequested: false },
     });
     expect(await running.store.find(id)).toMatchObject({ state: "running" });
+  });
+
+  it("tells to which process of the agent the turn was given, and when", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    const instanceId = randomUUID();
+    const before = Date.now();
+    await running.store.startNextTurn(input.id, undefined, instanceId);
+    const told = (await reopened(input.id))?.running;
+    expect(told?.instanceId).toBe(instanceId);
+    expect(told?.startedAt?.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it("tells no question that an earlier turn left open", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    await running.store.startNextTurn(input.id);
+    await running.store.addTurn(input.id, randomUUID(), "Two");
+    const asked = { questionId: randomUUID(), questions: [questionOf()] };
+    const { id, turnId } = input;
+    await running.store.append(id, turnId, { kind: "question_asked", ...asked }, 1);
+    await running.store.append(id, turnId, { kind: "failed", message: "too much" }, 2);
+    await running.store.startNextTurn(id);
+    expect((await reopened(id))?.running).not.toHaveProperty("question");
   });
 
   it("tells that a stop was asked", async () => {

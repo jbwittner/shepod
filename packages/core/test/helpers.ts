@@ -384,7 +384,7 @@ export function questionOf(overrides: Partial<Question> = {}): Question {
 
 /** A listener of a turn whose two methods are spies. */
 export function spyListener(): TurnListener {
-  return { onEvent: vi.fn(), onLost: vi.fn() };
+  return { onEvent: vi.fn(), onLost: vi.fn(), onNotReceived: vi.fn(), onDetached: vi.fn() };
 }
 
 /** The turns of the agent "demo", which is online through a fake connection, all visible to the test. */
@@ -591,6 +591,8 @@ type MemoryTurn = {
   state: "queued" | "running" | "completed" | "ended";
   lastSequence: number;
   isStopRequested: boolean;
+  instanceId?: string | undefined;
+  startedAt?: Date;
 };
 
 /** A conversation as InMemoryConversationStore keeps it. */
@@ -637,8 +639,14 @@ export class InMemoryConversationStore extends ConversationStore {
         lastNumber: events.length,
       };
       if (running !== undefined) {
-        const { lastSequence, isStopRequested } = running;
+        const { lastSequence, isStopRequested, instanceId, startedAt } = running;
         entry.running = { turnId: running.id, lastSequence, isStopRequested };
+        if (instanceId !== undefined) {
+          entry.running.instanceId = instanceId;
+        }
+        if (startedAt !== undefined) {
+          entry.running.startedAt = startedAt;
+        }
         const last = events.findLast((event) => event.kind.startsWith("question_"));
         if (last?.kind === "question_asked" && last.turnId === running.id) {
           entry.running.question = { questionId: last.questionId, questions: last.questions };
@@ -705,7 +713,11 @@ export class InMemoryConversationStore extends ConversationStore {
   }
 
   /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
-  override startNextTurn(id: string, commit?: string): Promise<StartedTurn | undefined> {
+  override startNextTurn(
+    id: string,
+    commit?: string,
+    instanceId?: string,
+  ): Promise<StartedTurn | undefined> {
     return this.#write(() => {
       let started: StartedTurn | undefined;
       const stored = this.#conversations.get(id);
@@ -713,6 +725,8 @@ export class InMemoryConversationStore extends ConversationStore {
       const next = stored?.turns.find((turn) => turn.state === "queued");
       if (stored !== undefined && next !== undefined && !isRunning) {
         next.state = "running";
+        next.instanceId = instanceId;
+        next.startedAt = new Date();
         const hasHistory = stored.turns.some((turn) => turn.state === "completed");
         const event = storeInMemory(stored, next.id, turnStartedContent(commit));
         started = { turnId: next.id, text: next.text, hasHistory, event };
@@ -765,6 +779,17 @@ export class InMemoryConversationStore extends ConversationStore {
         }
       }
       return appended;
+    });
+  }
+
+  /** Puts back in the queue a running turn without any event. */
+  override requeue(id: string, turnId: string): Promise<void> {
+    return this.#write(() => {
+      const turns = this.#conversations.get(id)?.turns ?? [];
+      const turn = turns.find((each) => each.id === turnId && each.state === "running");
+      if (turn?.lastSequence === 0) {
+        turn.state = "queued";
+      }
     });
   }
 
@@ -879,6 +904,8 @@ function viewOf(stored: MemoryConversation): Conversation {
 export type ReportingListener = {
   onEvent(event: AgentEvent, sequence?: number): void;
   onLost(message?: string): void;
+  onNotReceived(): void;
+  onDetached(): void;
 };
 
 /** A turn the fake gateway received, with the listener that reports about it. */
@@ -897,6 +924,12 @@ function reporting(listener: TurnListener, lastSequence: number): ReportingListe
     },
     onLost: (message = "The agent stopped, turn lost."): void => {
       listener.onLost(message);
+    },
+    onNotReceived: (): void => {
+      listener.onNotReceived();
+    },
+    onDetached: (): void => {
+      listener.onDetached();
     },
   };
 }
@@ -950,6 +983,11 @@ export class FakeTurnGateway implements TurnGateway {
   /** The configuration the test chose. */
   configurationOf(_agent: string): ResolvedConfiguration {
     return this.configuration;
+  }
+
+  /** The same process for every agent. */
+  instanceOf(_agent: string): string | undefined {
+    return "7c9e6679-7425-40de-944b-e07fc1f90ae7";
   }
 
   /** The reason the test chose. */

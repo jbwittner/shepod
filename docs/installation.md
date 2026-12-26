@@ -332,11 +332,11 @@ If your agents have no `SHEPOD_PROVIDER` yet, follow [this section](#update-to-t
 
 5. Update the agents [installed with npm](#an-agent-with-its-own-image-or-installed-with-npm).
 
-With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git pull`, and add `--build` to both `up` commands.
-
 The core can be updated while the agents work: they go on, and send the rest once it is back. Updating an agent ends its messages in progress.
 
 **One exception: the version that brings this.** An agent from before it cannot go on after the restart of the core, so let the messages in progress end first. Until you update it too, it is shown as "needs updating", and takes no message.
+
+With a [local build](#build-the-images-locally), replace steps 1 and 2 with `git pull`, and add `--build` to both `up` commands.
 
 **Back up the database:** it holds your conversations.
 
@@ -418,7 +418,7 @@ With a [local build](#build-the-images-locally), run `docker compose build` firs
 
 ## Known limits
 
-- **After a restart of an agent,** the message in progress fails, and those that wait too: send them again. A restart of the core loses nothing.
+- **After a restart of an agent,** the message in progress fails, and those that wait too: send them again. A restart of the core keeps them.
 - **After 15 minutes without a connection** between the core and an agent, the agent stops its work, and its messages fail.
 - **A question cannot be answered while its agent is offline.** It stays open, but its time limit goes on.
 - **`/clear` does not make Claude forget.** Start a new conversation.

@@ -396,24 +396,16 @@ describe("createAgentServer", () => {
     expect(listener.onLost).not.toHaveBeenCalled();
   });
 
-  it("keeps for the next connection a turn given while the socket is closing", async () => {
+  it("says that a turn given while the socket was closing was not received", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     running = await startAgentServer();
     const agent = await connectAgent(running.url, "token-demo", helloOf(), true);
     agent.pause();
     running.registry.find("demo")?.close(1000, "test");
-    const turn = turnStartOf();
     const listener = spyListener();
-    running.turns.start("demo", turn, listener);
-    const next = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
-    const messages = collectMessages(next);
-    next.once("open", () => {
-      next.send(JSON.stringify(helloOf()));
-    });
-    await vi.waitFor(() => {
-      expect(messages).toHaveLength(2);
-    });
-    expect(messages[1]).toEqual(turn);
+    running.turns.start("demo", turnStartOf(), listener);
+    await connectAgent(running.url, "token-demo", helloOf(), true);
+    expect(listener.onNotReceived).toHaveBeenCalledTimes(1);
     expect(listener.onLost).not.toHaveBeenCalled();
     agent.terminate();
   });

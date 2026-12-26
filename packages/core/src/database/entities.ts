@@ -77,6 +77,14 @@ export class TurnEntity {
   /** True once the user asked to stop it, even if its agent does not know yet. */
   @Column("boolean", { name: "stop_requested", default: false })
   isStopRequested!: boolean;
+
+  /** The process of the agent that it was last given to; null before its start. */
+  @Column("uuid", { name: "instance_id", nullable: true })
+  instanceId!: string | null;
+
+  /** When it was last given to its agent; null before its start. */
+  @Column("timestamptz", { name: "started_at", nullable: true })
+  startedAt!: Date | null;
 }
 
 /** One numbered event of a conversation, never changed once written. */
