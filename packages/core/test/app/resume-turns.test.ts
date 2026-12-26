@@ -15,12 +15,12 @@ import WebSocket from "ws";
 import { AgentSocketService } from "../../src/agents/agent-socket.service.ts";
 import { AGENT_REGISTRY, AgentRegistry } from "../../src/agents/registry.ts";
 import type { CoreConfig } from "../../src/config/config.ts";
-import { ConfigurationService } from "../../src/configuration/configuration.service.ts";
 import { ConversationStore } from "../../src/conversations/conversation-store.ts";
 import { ConversationsService } from "../../src/conversations/conversations.service.ts";
 import {
   agentTokens,
   BASE_PROFILE,
+  type GitHost,
   helloOf,
   questionOf,
   type RunningCore,
@@ -33,6 +33,12 @@ import {
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
 
+/**
+ * Longest run of a test. A core reads its configuration 2 s after its start, when Postgres was not open
+ * yet: a test that starts two of them takes more than the 5 s of Vitest on a slow machine.
+ */
+const TEST_TIMEOUT_MS = 30_000;
+
 /** Longest wait for something to cross the WebSocket and Postgres. */
 const ARRIVAL_LIMIT = { timeout: 10_000 };
 
@@ -42,6 +48,7 @@ const INSTANCE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 let postgres: StartedPostgreSqlContainer;
 let core: RunningCore | undefined;
 let agent: KeepingAgent;
+let host: GitHost | undefined;
 
 /**
  * An agent of the contract: it numbers its events, keeps them until they are acknowledged, names its
@@ -183,6 +190,8 @@ afterEach(async () => {
   agent.cut();
   await core?.close();
   core = undefined;
+  await host?.close();
+  host = undefined;
   vi.restoreAllMocks();
 });
 
@@ -253,206 +262,209 @@ async function everythingAcknowledged(): Promise<void> {
   }, ARRIVAL_LIMIT);
 }
 
-describe("a turn whose core restarts or whose connection is cut", () => {
-  it("keeps every word once, whatever was stored when the core stopped", async () => {
-    const { running, id, turnId } = await startTurn();
-    // Joined in one stored event, which must cover both.
-    agent.say(turnId, "on");
-    agent.say(turnId, "e ");
-    await everythingAcknowledged();
-    // Received in the 100 ms that join the pieces: never written by this core.
-    agent.say(turnId, "two ");
-    agent.say(turnId, "three ");
-    await running.close();
-    agent.say(turnId, "four ");
+describe(
+  "a turn whose core restarts or whose connection is cut",
+  { timeout: TEST_TIMEOUT_MS },
+  () => {
+    it("keeps every word once, whatever was stored when the core stopped", async () => {
+      const { running, id, turnId } = await startTurn();
+      // Joined in one stored event, which must cover both.
+      agent.say(turnId, "on");
+      agent.say(turnId, "e ");
+      await everythingAcknowledged();
+      // Received in the 100 ms that join the pieces: never written by this core.
+      agent.say(turnId, "two ");
+      agent.say(turnId, "three ");
+      await running.close();
+      agent.say(turnId, "four ");
 
-    const next = await startNextCore();
-    await agent.connect(next);
-    agent.say(turnId, "five");
-    agent.report(turnId, { kind: "completed" });
-    const events = await eventsOnce(next, id, "turn_completed");
-    expect(answerOf(events)).toBe("one two three four five");
-    expect(events.filter(({ kind }) => kind === "turn_started")).toHaveLength(1);
-    await everythingAcknowledged();
-    expect(agent.starts()).toHaveLength(1);
-  });
-
-  it("stores once what was stored but not acknowledged when the connection was cut", async () => {
-    const { running, id, turnId } = await startTurn();
-    const store = running.app.get(ConversationStore);
-    const append = store.append.bind(store);
-    vi.spyOn(store, "append").mockImplementationOnce(async (...call) => {
-      const stored = await append(...call);
-      agent.cut();
-      return stored;
-    });
-    const tool = { kind: "tool_started", toolUseId: "t1", name: "Bash", summary: "" } as const;
-    agent.report(turnId, tool);
-    await vi.waitFor(() => {
-      expect(running.app.get<AgentRegistry>(AGENT_REGISTRY).find("demo")).toBeUndefined();
-    }, ARRIVAL_LIMIT);
-    await agent.connect(running);
-    agent.report(turnId, { kind: "completed" });
-    const events = await eventsOnce(running, id, "turn_completed");
-    expect(events.map(({ kind }) => kind)).toEqual([
-      "user_message",
-      "turn_started",
-      "tool_started",
-      "turn_completed",
-    ]);
-  });
-
-  it("ends the turn once when the core stops while it stores the final event", async () => {
-    const { running, id, turnId } = await startTurn();
-    agent.report(turnId, { kind: "completed" });
-    await running.close();
-    const next = await startNextCore();
-    await agent.connect(next);
-    await everythingAcknowledged();
-    const events = await eventsOnce(next, id, "turn_completed");
-    expect(events.filter(({ kind }) => kind === "turn_completed")).toHaveLength(1);
-  });
-
-  it("gives again, after a restart, a turn that never reached the agent", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    agent = new KeepingAgent();
-    const running = await startNextCore();
-    await agent.connect(running);
-    agent.isDeaf = true;
-    const { id } = await conversationsOf(running).create("demo", "One");
-    await vi.waitFor(() => {
+      const next = await startNextCore();
+      await agent.connect(next);
+      agent.say(turnId, "five");
+      agent.report(turnId, { kind: "completed" });
+      const events = await eventsOnce(next, id, "turn_completed");
+      expect(answerOf(events)).toBe("one two three four five");
+      expect(events.filter(({ kind }) => kind === "turn_started")).toHaveLength(1);
+      await everythingAcknowledged();
       expect(agent.starts()).toHaveLength(1);
-    }, ARRIVAL_LIMIT);
-    const next = await startNextCore();
-    agent.isDeaf = false;
-    await agent.connect(next);
-    await vi.waitFor(() => {
-      expect(agent.starts()).toHaveLength(2);
-    }, ARRIVAL_LIMIT);
-    const turnId = agent.starts()[1]?.turnId ?? "";
-    agent.say(turnId, "Hello");
-    agent.report(turnId, { kind: "completed" });
-    expect(answerOf(await eventsOnce(next, id, "turn_completed"))).toBe("Hello");
-  });
+    });
 
-  it("starts the messages that waited, in their order", async () => {
-    const { running, id, turnId } = await startTurn();
-    await conversationsOf(running).addTurn(id, "Two");
-    await conversationsOf(running).addTurn(id, "Three");
-    const next = await startNextCore();
-    await agent.connect(next);
-    for (const text of ["One", "Two", "Three"]) {
-      const start = await vi.waitFor(() => {
-        const last = agent.starts().at(-1);
-        expect(last?.text).toBe(text);
-        return last;
+    it("stores once what was stored but not acknowledged when the connection was cut", async () => {
+      const { running, id, turnId } = await startTurn();
+      const store = running.app.get(ConversationStore);
+      const append = store.append.bind(store);
+      vi.spyOn(store, "append").mockImplementationOnce(async (...call) => {
+        const stored = await append(...call);
+        agent.cut();
+        return stored;
+      });
+      const tool = { kind: "tool_started", toolUseId: "t1", name: "Bash", summary: "" } as const;
+      agent.report(turnId, tool);
+      await vi.waitFor(() => {
+        expect(running.app.get<AgentRegistry>(AGENT_REGISTRY).find("demo")).toBeUndefined();
       }, ARRIVAL_LIMIT);
-      agent.report(start?.turnId ?? "", { kind: "completed" });
-    }
-    await everythingAcknowledged();
-    expect(agent.starts()[0]?.turnId).toBe(turnId);
-    const events = await eventsOnce(next, id, "turn_completed");
-    expect(events.filter(({ kind }) => kind === "turn_completed")).toHaveLength(3);
-  });
-
-  it("lets the user answer the question that was open", async () => {
-    const { id, turnId } = await startTurn();
-    const questionId = randomUUID();
-    agent.report(turnId, { kind: "question_asked", questionId, questions: [questionOf()] });
-    await everythingAcknowledged();
-    const next = await startNextCore();
-    await vi.waitFor(async () => {
-      expect(await conversationsOf(next).find(id)).toMatchObject({ state: "waiting" });
-    }, ARRIVAL_LIMIT);
-    const answer = { turnId, questionId, reply: { kind: "choices" as const, choices: [[0]] } };
-    await expect(conversationsOf(next).answer(id, answer)).rejects.toMatchObject({
-      reason: { code: "agent_offline" },
+      await agent.connect(running);
+      agent.report(turnId, { kind: "completed" });
+      const events = await eventsOnce(running, id, "turn_completed");
+      expect(events.map(({ kind }) => kind)).toEqual([
+        "user_message",
+        "turn_started",
+        "tool_started",
+        "turn_completed",
+      ]);
     });
-    await agent.connect(next);
-    const answered = conversationsOf(next).answer(id, answer);
-    await vi.waitFor(() => {
-      expect(agent.messages.at(-1)?.type).toBe("question_answer");
-    }, ARRIVAL_LIMIT);
-    agent.report(turnId, { kind: "question_closed", questionId, outcome: "answered" });
-    await expect(answered).resolves.toBeUndefined();
-  });
 
-  it("tells the agent, once it is back, the stop that was asked during a cut and a restart", async () => {
-    const { running, id, turnId } = await startTurn();
-    agent.cut();
-    await vi.waitFor(() => {
-      expect(running.app.get<AgentRegistry>(AGENT_REGISTRY).find("demo")).toBeUndefined();
-    }, ARRIVAL_LIMIT);
-    await conversationsOf(running).stop(id, turnId);
-    expect(agent.stops()).toEqual([]);
-    const next = await startNextCore();
-    await agent.connect(next);
-    await vi.waitFor(() => {
-      expect(agent.stops()).toEqual([turnId]);
-    }, ARRIVAL_LIMIT);
-    agent.report(turnId, { kind: "stopped" });
-    await eventsOnce(next, id, "turn_stopped");
-  });
-
-  it("starts a message that waited once the repository is read and the models of Codex are known", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    const host = await startGitHost();
-    host.commit({
-      ...BASE_PROFILE,
-      "shepod.yaml": "version: 2\nagents: { demo: { profile: base } }\n",
+    it("ends the turn once when the core stops while it stores the final event", async () => {
+      const { running, id, turnId } = await startTurn();
+      agent.report(turnId, { kind: "completed" });
+      await running.close();
+      const next = await startNextCore();
+      await agent.connect(next);
+      await everythingAcknowledged();
+      const events = await eventsOnce(next, id, "turn_completed");
+      expect(events.filter(({ kind }) => kind === "turn_completed")).toHaveLength(1);
     });
-    const repository = { url: host.url, branch: "main" };
-    agent = new KeepingAgent();
-    const codex = { provider: "codex", model: "gpt-default" } as const;
-    const running = await startNextCore(repository);
-    await running.app.get(ConfigurationService).check();
-    await agent.connect(running, codex);
-    agent.offer("gpt-chosen");
-    const { id } = await vi.waitFor(
-      () => conversationsOf(running).create("demo", "One", "gpt-chosen"),
-      ARRIVAL_LIMIT,
-    );
-    await conversationsOf(running).addTurn(id, "Two", "gpt-chosen");
-    await vi.waitFor(() => {
+
+    it("gives again, after a restart, a turn that never reached the agent", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      agent = new KeepingAgent();
+      const running = await startNextCore();
+      await agent.connect(running);
+      agent.isDeaf = true;
+      const { id } = await conversationsOf(running).create("demo", "One");
+      await vi.waitFor(() => {
+        expect(agent.starts()).toHaveLength(1);
+      }, ARRIVAL_LIMIT);
+      const next = await startNextCore();
+      agent.isDeaf = false;
+      await agent.connect(next);
+      await vi.waitFor(() => {
+        expect(agent.starts()).toHaveLength(2);
+      }, ARRIVAL_LIMIT);
+      const turnId = agent.starts()[1]?.turnId ?? "";
+      agent.say(turnId, "Hello");
+      agent.report(turnId, { kind: "completed" });
+      expect(answerOf(await eventsOnce(next, id, "turn_completed"))).toBe("Hello");
+    });
+
+    it("starts the messages that waited, in their order", async () => {
+      const { running, id, turnId } = await startTurn();
+      await conversationsOf(running).addTurn(id, "Two");
+      await conversationsOf(running).addTurn(id, "Three");
+      const next = await startNextCore();
+      await agent.connect(next);
+      for (const text of ["One", "Two", "Three"]) {
+        const start = await vi.waitFor(() => {
+          const last = agent.starts().at(-1);
+          expect(last?.text).toBe(text);
+          return last;
+        }, ARRIVAL_LIMIT);
+        agent.report(start?.turnId ?? "", { kind: "completed" });
+      }
+      await everythingAcknowledged();
+      expect(agent.starts()[0]?.turnId).toBe(turnId);
+      const events = await eventsOnce(next, id, "turn_completed");
+      expect(events.filter(({ kind }) => kind === "turn_completed")).toHaveLength(3);
+    });
+
+    it("lets the user answer the question that was open", async () => {
+      const { id, turnId } = await startTurn();
+      const questionId = randomUUID();
+      agent.report(turnId, { kind: "question_asked", questionId, questions: [questionOf()] });
+      await everythingAcknowledged();
+      const next = await startNextCore();
+      await vi.waitFor(async () => {
+        expect(await conversationsOf(next).find(id)).toMatchObject({ state: "waiting" });
+      }, ARRIVAL_LIMIT);
+      const answer = { turnId, questionId, reply: { kind: "choices" as const, choices: [[0]] } };
+      await expect(conversationsOf(next).answer(id, answer)).rejects.toMatchObject({
+        reason: { code: "agent_offline" },
+      });
+      await agent.connect(next);
+      const answered = conversationsOf(next).answer(id, answer);
+      await vi.waitFor(() => {
+        expect(agent.messages.at(-1)?.type).toBe("question_answer");
+      }, ARRIVAL_LIMIT);
+      agent.report(turnId, { kind: "question_closed", questionId, outcome: "answered" });
+      await expect(answered).resolves.toBeUndefined();
+    });
+
+    it("tells the agent, once it is back, the stop that was asked during a cut and a restart", async () => {
+      const { running, id, turnId } = await startTurn();
+      agent.cut();
+      await vi.waitFor(() => {
+        expect(running.app.get<AgentRegistry>(AGENT_REGISTRY).find("demo")).toBeUndefined();
+      }, ARRIVAL_LIMIT);
+      await conversationsOf(running).stop(id, turnId);
+      expect(agent.stops()).toEqual([]);
+      const next = await startNextCore();
+      await agent.connect(next);
+      await vi.waitFor(() => {
+        expect(agent.stops()).toEqual([turnId]);
+      }, ARRIVAL_LIMIT);
+      agent.report(turnId, { kind: "stopped" });
+      await eventsOnce(next, id, "turn_stopped");
+    });
+
+    it("starts a message that waited once the repository is read and the models of Codex are known", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      host = await startGitHost();
+      host.commit({
+        ...BASE_PROFILE,
+        "shepod.yaml": "version: 2\nagents: { demo: { profile: base } }\n",
+      });
+      const repository = { url: host.url, branch: "main" };
+      agent = new KeepingAgent();
+      const codex = { provider: "codex", model: "gpt-default" } as const;
+      const running = await startNextCore(repository);
+      await agent.connect(running, codex);
+      agent.offer("gpt-chosen");
+      const { id } = await vi.waitFor(
+        () => conversationsOf(running).create("demo", "One", "gpt-chosen"),
+        ARRIVAL_LIMIT,
+      );
+      await conversationsOf(running).addTurn(id, "Two", "gpt-chosen");
+      await vi.waitFor(() => {
+        expect(agent.starts()).toHaveLength(1);
+      }, ARRIVAL_LIMIT);
+      agent.cut();
+      const next = await startNextCore(repository);
+      await agent.connect(next, codex);
+      agent.report(agent.starts()[0]?.turnId ?? "", { kind: "completed" });
+      await everythingAcknowledged();
+      // The models are not known yet: the message waits, and is not refused.
+      const beforeModels = await eventsOnce(next, id, "turn_completed");
+      expect(beforeModels.at(-1)?.kind).toBe("turn_completed");
       expect(agent.starts()).toHaveLength(1);
-    }, ARRIVAL_LIMIT);
-    agent.cut();
-    const next = await startNextCore(repository);
-    await agent.connect(next, codex);
-    agent.report(agent.starts()[0]?.turnId ?? "", { kind: "completed" });
-    await everythingAcknowledged();
-    // The models are not known yet: the message waits, and is not refused.
-    const beforeModels = await eventsOnce(next, id, "turn_completed");
-    expect(beforeModels.at(-1)?.kind).toBe("turn_completed");
-    expect(agent.starts()).toHaveLength(1);
-    agent.offer("gpt-chosen");
-    await vi.waitFor(() => {
-      expect(agent.starts().at(-1)).toMatchObject({ text: "Two", model: "gpt-chosen" });
-    }, ARRIVAL_LIMIT);
-  });
-
-  it("fails the turn and the queue when the agent restarted too, and runs nothing again", async () => {
-    const { running, id } = await startTurn();
-    await conversationsOf(running).addTurn(id, "Two");
-    agent.cut();
-    agent = new KeepingAgent();
-    agent.instanceId = randomUUID();
-    await agent.connect(running);
-    const events = await eventsOnce(running, id, "turn_failed");
-    expect(events.slice(-2)).toMatchObject([
-      { kind: "turn_failed", message: "The agent restarted, turn lost." },
-      { kind: "turn_failed", message: "The agent restarted, turn lost." },
-    ]);
-    expect(agent.starts()).toEqual([]);
-  });
-
-  it("fails the turn of an agent that comes back with the former contract", async () => {
-    const { id } = await startTurn();
-    const next = await startNextCore();
-    await agent.connect(next, { protocolVersion: 5, turns: undefined });
-    const events = await eventsOnce(next, id, "turn_failed");
-    expect(events.at(-1)).toMatchObject({
-      message: "The agent no longer runs this turn, turn lost.",
+      agent.offer("gpt-chosen");
+      await vi.waitFor(() => {
+        expect(agent.starts().at(-1)).toMatchObject({ text: "Two", model: "gpt-chosen" });
+      }, ARRIVAL_LIMIT);
     });
-  });
-});
+
+    it("fails the turn and the queue when the agent restarted too, and runs nothing again", async () => {
+      const { running, id } = await startTurn();
+      await conversationsOf(running).addTurn(id, "Two");
+      agent.cut();
+      agent = new KeepingAgent();
+      agent.instanceId = randomUUID();
+      await agent.connect(running);
+      const events = await eventsOnce(running, id, "turn_failed");
+      expect(events.slice(-2)).toMatchObject([
+        { kind: "turn_failed", message: "The agent restarted, turn lost." },
+        { kind: "turn_failed", message: "The agent restarted, turn lost." },
+      ]);
+      expect(agent.starts()).toEqual([]);
+    });
+
+    it("fails the turn of an agent that comes back with the former contract", async () => {
+      const { id } = await startTurn();
+      const next = await startNextCore();
+      await agent.connect(next, { protocolVersion: 5, turns: undefined });
+      const events = await eventsOnce(next, id, "turn_failed");
+      expect(events.at(-1)).toMatchObject({
+        message: "The agent no longer runs this turn, turn lost.",
+      });
+    });
+  },
+);
