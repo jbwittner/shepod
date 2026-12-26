@@ -43,8 +43,8 @@ docker compose up -d
 
 The "Configuration" page has two tabs:
 
-- **Repository:** the version in use, the agents of `shepod.yaml`, and the skills with the agents that use them. A skill of `skills/` that no agent uses is marked "unused". "Fetch" reads the repository at once.
-- **Connected agents:** every agent that the core knows, with its state, and what is wrong between it and the repository.
+- **Repository:** the version in use, the agents of `shepod.yaml` with their profile, and the skills with the agents that use them. An agent that this Shepod does not have is marked "unused", which is normal when several Shepods share the repository. A skill of `skills/` that no agent uses is marked "unused". "Fetch" reads the repository at once.
+- **Connected agents:** the agents of this Shepod only, online or not, with their state and what the repository has against them.
 
 ## `shepod.yaml`
 

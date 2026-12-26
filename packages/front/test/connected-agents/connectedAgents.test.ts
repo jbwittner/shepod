@@ -39,23 +39,16 @@ describe("connectedAgents", () => {
     });
   });
 
-  it("warns, after the others, of an agent of the repository that the core does not know", () => {
+  it("leaves out an agent of the repository that the core does not know", () => {
     const agents = [
       { name: "old", isKnown: false, skillFolders: [] },
       { name: "demo", isKnown: true, skillFolders: [] },
     ];
 
-    expect(connectedAgents([DEMO], configurationOf({ agents }))).toMatchObject({
-      warningCount: 1,
-      lines: [
-        { name: "demo" },
-        {
-          name: "old",
-          agent: undefined,
-          note: "Listed, but the core has no agent of this name.",
-          isWarning: true,
-        },
-      ],
+    expect(connectedAgents([DEMO], configurationOf({ agents }))).toEqual({
+      problem: undefined,
+      warningCount: 0,
+      lines: [{ name: "demo", agent: DEMO, note: "listed", isWarning: false }],
     });
   });
 

@@ -2,6 +2,8 @@
 
 December 22, 2026 · short design · approved by the project owner in the conversation. Points marked _(my call)_ are the builder's proposals. It replaces the page described in "What the user sees" of the [profiles design](2026-12-22-profiles-design.md).
 
+> **Changed on December 26, 2026,** at the owner's request: "Connected agents" no longer shows the agents that only the repository lists. "Repository" says of each of its agents whether it is in use here. Two Shepods may share one repository, and an agent of the other one is not something to check.
+
 ## Intent
 
 The page mixes what the Git repository declares with the agents that Shepod knows: an agent missing from `shepod.yaml` appears among the declared ones, as an error. The owner wants to see the repository's agents and skills alone, and the connected agents in a tab of their own.
@@ -36,9 +38,10 @@ Configuration
 
 github.com/me/agents-config · main @ fddfa3d · checked 33 s ago              [Fetch]
 
-Agents (2)
-  agent-product-owner   profiles/agent-product-owner   [user-stories]
-  agent-sre             profiles/agent-sre             no skills
+Agents (3)
+  agent-product-owner   profiles/agent-product-owner   in use   [user-stories]
+  agent-sre             profiles/agent-sre             in use   no skills
+  old-agent             profiles/old-agent             unused, no agent of this name here
 
 Skills (2)
   user-stories   Writes user stories…       used by agent-product-owner
@@ -57,11 +60,10 @@ Agent                 State             Repository
 agent-product-owner   online · v0.1.0   listed
 agent-sre             offline           listed
 agent-3               online · v0.1.0   ⚠ `shepod.yaml` does not list this agent.
-old-agent             unknown to Shepod ⚠ listed, but the core has no agent of this name
 ```
 
 - **Every agent the core knows is listed,** offline ones included: an agent that should be connected and is not is what one looks for here _(my call)_.
-- **The number on the tab** counts the lines with ⚠: the agents that the repository keeps from working, and those the core does not know. An offline agent is not counted _(my call)_.
+- **The number on the tab** counts the lines with ⚠: the agents that the repository keeps from working. An offline agent is not counted _(my call)_.
 - **Without a repository,** this tab shows the states only. "Repository" keeps its current explanation of how to set one.
 
 ### When the repository gives nothing usable
@@ -78,7 +80,7 @@ old-agent             unknown to Shepod ⚠ listed, but the core has no agent of
 - **Bounds:** at most 200 skills listed and 1 MiB of unused `SKILL.md` files. Past either, the page says that the list is cut; the agents are not affected.
 - **Errors of the unused skills** are caught one skill at a time: none may reach the error of the whole version, which would stop every agent.
 - **Front API:** `GET /api/configuration` gains `skills`, without the documents; a new route gives one skill with its `SKILL.md`. A skill is known by its **folder**, given as a query parameter, since two folders may hold skills of the same name. `agents` holds only those of `shepod.yaml`.
-- **Connected agents** come from `GET /api/agents`, already read every 10 seconds, and from the declared agents that the core does not know.
+- **Connected agents** come from `GET /api/agents`, already read every 10 seconds.
 - **Stored version:** the list of skills is optional when read back, so a version stored before this change stays usable until the first check.
 - **Nothing changes** in the core ↔ agent contract, so the agents need no update.
 
