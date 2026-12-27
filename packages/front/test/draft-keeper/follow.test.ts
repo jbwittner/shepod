@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readDraft } from "../../src/lib/draft-store.ts";
+import { EMPTY_DRAFT } from "../../src/lib/message-draft.ts";
 import { CONVERSATION_ID, DRAFT_KEY, draftKeeperOf, FakeStorage, savedDraft } from "../helpers.ts";
 
 describe("DraftKeeper.follow", () => {
@@ -138,6 +139,61 @@ describe("DraftKeeper.follow", () => {
     storage.setItem(DRAFT_KEY, savedDraft("Two"));
     const { keeper, followed } = draftKeeperOf(storage);
     keeper.follow({ key: "shepod.draft.new", newValue: savedDraft("Two") });
+    expect(followed).toEqual([]);
+  });
+
+  it("keeps a text taken back whatever another tab saves, sends or erases, and leaves that one stored", () => {
+    const storage = new FakeStorage();
+    const { keeper, followed } = draftKeeperOf(storage);
+    const other = draftKeeperOf(storage).keeper;
+    keeper.saveNow({ text: "Old" });
+    storage.changes.length = 0;
+    other.write({ text: "Typed elsewhere" });
+    other.flush();
+    keeper.follow(storage.changes[0] ?? { key: null, newValue: null });
+    vi.advanceTimersByTime(300);
+    keeper.close();
+    expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Typed elsewhere");
+    storage.changes.length = 0;
+    other.settleSent("Typed elsewhere");
+    for (const change of storage.changes) {
+      keeper.follow(change);
+    }
+    expect(followed).toEqual([]);
+  });
+
+  it("follows the other tabs again once the text taken back is emptied", () => {
+    const storage = new FakeStorage();
+    const { keeper, followed } = draftKeeperOf(storage);
+    keeper.saveNow({ text: "Old" });
+    keeper.write({ text: "" });
+    keeper.flush();
+    storage.setItem(DRAFT_KEY, savedDraft("Two"));
+    keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Two") });
+    expect(followed).toEqual(["Two"]);
+  });
+
+  it.each([
+    ["sent", undefined, ["Two"]],
+    ["refused", "The agent is offline.", []],
+  ])("after the text taken back is %s, follows %j", (_case, refusal, texts) => {
+    const storage = new FakeStorage();
+    const { keeper, followed } = draftKeeperOf(storage);
+    keeper.saveNow({ text: "Old" });
+    keeper.settle({ ...EMPTY_DRAFT, text: "Old", isSending: true }, refusal, {});
+    storage.setItem(DRAFT_KEY, savedDraft("Two"));
+    keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Two") });
+    expect(followed).toEqual(texts);
+  });
+
+  it("keeps a text taken back during a send, once that message is sent", () => {
+    const storage = new FakeStorage();
+    const { keeper, followed } = draftKeeperOf(storage);
+    keeper.saveNow({ text: "Old\n\nNew" });
+    const sending = { ...EMPTY_DRAFT, text: "New", isSending: true, takenBack: "Old" };
+    keeper.settle(sending, undefined, {});
+    storage.setItem(DRAFT_KEY, savedDraft("Two"));
+    keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Two") });
     expect(followed).toEqual([]);
   });
 });

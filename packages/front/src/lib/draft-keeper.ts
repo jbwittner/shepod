@@ -36,6 +36,8 @@ export class DraftKeeper {
   /** What was written and is not saved yet, a refused save included. */
   private unsaved: DraftContent | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the input holds a text taken back, neither sent nor emptied since: it follows no other tab. */
+  private holdsTakenBack = false;
   /** Whether the input has left the screen: another one may show this draft since. */
   private isClosed = false;
 
@@ -72,14 +74,21 @@ export class DraftKeeper {
       }
       if (isSaved) {
         this.knownText = this.unsaved.text;
+        if (this.unsaved.text === "") {
+          this.holdsTakenBack = false;
+        }
         this.unsaved = undefined;
       }
       this.options.onRefusal(!isSaved);
     }
   }
 
-  /** Saves this content at once; once closed, only in place of the last text that this input saved. */
+  /**
+   * Saves at once this content, which holds a text taken back: no other tab replaces it on the screen. Once
+   * closed, only in place of the last text that this input saved.
+   */
   saveNow(content: DraftContent): void {
+    this.holdsTakenBack = true;
     // Another input may have changed the draft since, or a sign-out removed it.
     const stored = readDraft(this.options.storage, this.options.id);
     const isStillItsOwn = stored?.text === this.knownText;
@@ -119,6 +128,7 @@ export class DraftKeeper {
   settle(sending: Draft, refusal: string | undefined, choice: DraftChoice): Draft {
     const isForgotten = this.unsaved === undefined && this.knownText === "";
     if (refusal === undefined) {
+      this.holdsTakenBack = false;
       this.settleSent(sending.text);
     }
     const settled = settleDraft(sending, refusal);
@@ -128,7 +138,10 @@ export class DraftKeeper {
     return settled;
   }
 
-  /** Takes the text that another tab saved, sent or erased, unless the user has typed another one here since. */
+  /**
+   * Takes the text that another tab saved, sent or erased, unless the user has typed another one here since,
+   * or a text was taken back here, which is nowhere else.
+   */
   follow(event: Pick<StorageEvent, "key" | "newValue">): void {
     // A plain removal has no value: it made room or cleared the storage, and the text on the screen stays.
     const announced = parseDraft(event.newValue);
@@ -138,7 +151,8 @@ export class DraftKeeper {
       // An event may come late, after a newer save of this tab.
       const isStillTrue = (stored?.text ?? "") === announced.text;
       const isNewText = announced.text !== this.knownText;
-      if (!hasTypedSince && isStillTrue && isNewText) {
+      const isFollowing = !hasTypedSince && !this.holdsTakenBack;
+      if (isFollowing && isStillTrue && isNewText) {
         this.forgetUnsaved();
         this.knownText = announced.text;
         this.options.onFollow(announced.text);
@@ -157,12 +171,16 @@ export class DraftKeeper {
     this.knownText = "";
   }
 
-  /** Whether the storage holds this content already; an empty text needs no save when none was known. */
+  /** Whether the storage holds this content already; an empty text needs no save when there is none to remove. */
   private isAlreadySaved(content: DraftContent): boolean {
-    let isSaved = this.knownText === "";
+    let isSaved: boolean;
+    const stored = readDraft(this.options.storage, this.options.id);
     if (content.text !== "") {
-      const stored = readDraft(this.options.storage, this.options.id);
       isSaved = stored !== undefined && isSameContent(content, stored);
+    } else {
+      // Not followed while a text taken back was here: emptying that one must not remove the other tab's.
+      const isOtherTabs = this.holdsTakenBack && stored?.text !== this.knownText;
+      isSaved = this.knownText === "" || isOtherTabs;
     }
     return isSaved;
   }

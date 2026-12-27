@@ -17,4 +17,19 @@ describe("PendingCancels.denyStop", () => {
     cancels.denyStop(before);
     expect(cancels.receive(stoppedMessage(4, SECOND_TURN))).toBe(true);
   });
+
+  it("keeps the wish of an earlier stop, which nothing says that the core did not take", () => {
+    const cancels = new PendingCancels();
+    cancels.askStop(FIRST_TURN, 3);
+    cancels.denyStop(cancels.askStop(FIRST_TURN, 3));
+    expect(cancels.receive(stoppedMessage(4, SECOND_TURN))).toBe(true);
+  });
+
+  it("wants no text once each of the stops is denied, in any order", () => {
+    const cancels = new PendingCancels();
+    const before = cancels.askStop(FIRST_TURN, 3);
+    cancels.denyStop(cancels.askStop(FIRST_TURN, 3));
+    cancels.denyStop(before);
+    expect(cancels.receive(stoppedMessage(4, SECOND_TURN))).toBe(false);
+  });
 });

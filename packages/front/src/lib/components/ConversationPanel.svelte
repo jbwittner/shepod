@@ -31,7 +31,7 @@
     shownConversation,
     UNREAD_PAGE,
   } from "#lib/open-conversation.ts";
-  import { openInputs, type TakeBack } from "#lib/open-inputs.ts";
+  import { openInputs } from "#lib/open-inputs.ts";
   import { pendingCancels } from "#lib/pending-cancels.ts";
   import { StopStatus, stopStatusOf } from "#lib/stop-state.ts";
   import { getWorkspace } from "#lib/workspace.ts";
@@ -61,7 +61,7 @@
   let stopButton = $state<HTMLButtonElement | null>(null);
   let cardHolder = $state<HTMLElement | null>(null);
   let modelField = $state<HTMLSelectElement | null>(null);
-  let messageInput = $state<{ takeBack: TakeBack } | null>(null);
+  let messageInput = $state<{ takeBack: (text: string) => void } | null>(null);
   let messageField = $state<HTMLTextAreaElement | undefined>();
 
   /** Whether the page follows the answer, and where the last scroll left it. */
@@ -85,8 +85,8 @@
       follows = true;
       scrollToEnd();
     },
-    onTakenBack: (text) => {
-      openInputs.giveBack(storage, openedId, text);
+    onTakenBack: (text, isFromStop) => {
+      openInputs.giveBack(storage, openedId, text, isFromStop);
     },
   });
 
@@ -107,12 +107,11 @@
   onMount(() => openInputs.open(openedId, takeBack));
 
   /** Puts this text back in the input, with the keyboard unless a stop did it or the user has gone elsewhere. */
-  function takeBack(text: string): void {
+  function takeBack(text: string, isFromStop: boolean): void {
     const focused = document.activeElement;
     const isStillHere = focused === document.body || scroller?.contains(focused) === true;
-    const isStopping = stopStatus === StopStatus.stopping;
     messageInput?.takeBack(text);
-    if (isStillHere && !isStopping) {
+    if (isStillHere && !isFromStop) {
       messageField?.focus();
     }
   }
@@ -126,7 +125,7 @@
   /** Removes the draft of a conversation that does not exist, once the input has left and saved it. */
   async function forgetDraft(): Promise<void> {
     await tick();
-    clearDraft(storage, id);
+    clearDraft(storage, openedId);
   }
 
   $effect(() => {

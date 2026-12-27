@@ -365,6 +365,8 @@ export class FakeConversationPage {
   takenCount = 0;
   /** The texts given back to the input, in order. */
   readonly takenBack: string[] = [];
+  /** For each of them, whether a stop gave it. */
+  readonly areFromStop: boolean[] = [];
   /** The frames asked for and neither shown nor cancelled, by their number. */
   readonly frames = new Map<number, () => void>();
   private frameCount = 0;
@@ -396,8 +398,9 @@ export class FakeConversationPage {
       onTaken: () => {
         this.takenCount += 1;
       },
-      onTakenBack: (text) => {
+      onTakenBack: (text, isFromStop) => {
         this.takenBack.push(text);
+        this.areFromStop.push(isFromStop);
       },
     });
   }

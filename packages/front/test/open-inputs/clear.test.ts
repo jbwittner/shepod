@@ -9,7 +9,7 @@ describe("OpenInputs.clear", () => {
     storage.isRefusing = true;
     const inputs = new OpenInputs();
     const given: string[] = [];
-    inputs.giveBack(storage, CONVERSATION_ID, "Old");
+    inputs.giveBack(storage, CONVERSATION_ID, "Old", false);
     inputs.clear();
     inputs.open(CONVERSATION_ID, (text) => given.push(text));
     expect(given).toEqual([]);
@@ -21,7 +21,7 @@ describe("OpenInputs.clear", () => {
     const given: string[] = [];
     inputs.open(CONVERSATION_ID, (text) => given.push(text));
     inputs.clear();
-    inputs.giveBack(storage, CONVERSATION_ID, "New");
+    inputs.giveBack(storage, CONVERSATION_ID, "New", false);
     expect(given).toEqual(["New"]);
   });
 });

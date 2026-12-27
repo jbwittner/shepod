@@ -1,6 +1,7 @@
 import {
   type Conversation,
   type ConversationEvent,
+  ConversationEventKind,
   type QuestionReply,
   ReplyKind,
 } from "@jbwittner/shepod-common";
@@ -23,6 +24,7 @@ import {
 } from "./conversation-view.ts";
 import {
   answerQuestion,
+  CancelFailure,
   cancelMessage,
   readConversation,
   ReadStatus,
@@ -80,7 +82,7 @@ export type OpenConversationOptions = {
   /** Called when the core took a message or a reply, which appears at the end of the conversation. */
   onTaken: () => void;
   /** Called with the text of a message once its edit or a stop has cancelled it, even after the page left. */
-  onTakenBack: (text: string) => void;
+  onTakenBack: (text: string, isFromStop: boolean) => void;
 };
 
 /** The conversation of this id in the list, or else the one read apart; undefined until it is known. */
@@ -104,6 +106,8 @@ export class OpenConversation {
   private answeredId: string | undefined;
   /** The message that cancelRefusal is about. */
   private refusedId: string | undefined;
+  /** Whether nothing says if that message is cancelled: the user is told to try again. */
+  private isRefusalUnclear = false;
 
   /** A conversation that is not followed yet. */
   constructor(options: OpenConversationOptions) {
@@ -236,25 +240,30 @@ export class OpenConversation {
       if (result.ok) {
         const isTextDue = cancels.confirm(asked);
         if (isTextDue) {
-          this.giveBack(turnId);
+          this.giveBack(turnId, false);
         }
       } else {
         cancels.refuse(asked, result.failure);
+        const isUnclear = result.failure === CancelFailure.unclear;
+        const state = this.receivedTurn(turnId)?.state;
         // A lost answer, or a cancel of another tab: the message is gone, as it was asked.
-        const isGone = this.receivedTurn(turnId)?.state === TurnState.cancelled;
-        if (!isGone) {
+        const isGone = state === TurnState.cancelled;
+        // There is nothing to try again once it has started.
+        const isOutdated = isUnclear && state !== TurnState.waiting;
+        if (!isGone && !isOutdated) {
           this.refusedId = turnId;
+          this.isRefusalUnclear = isUnclear;
           this.change({ cancelRefusal: result.message });
         }
       }
     }
   }
 
-  /** Gives back the text of this message. */
-  private giveBack(turnId: string): void {
+  /** Gives back the text of this message, which a stop or its edit has cancelled. */
+  private giveBack(turnId: string, isFromStop: boolean): void {
     const turn = this.receivedTurn(turnId);
     if (turn !== undefined) {
-      this.options.onTakenBack(turn.message);
+      this.options.onTakenBack(turn.message, isFromStop);
     }
   }
 
@@ -263,11 +272,12 @@ export class OpenConversation {
     return this.folded.turns.find((turn) => turn.turnId === turnId);
   }
 
-  /** Takes the refusal of a cancel away once its turn is over. */
+  /** Takes the refusal of a cancel away once its turn is over, or as soon as it starts when it was unclear. */
   private clearOldRefusal(turnId: string): void {
     const state = this.receivedTurn(turnId)?.state;
-    const isOver = state !== TurnState.waiting && state !== TurnState.running;
-    if (isOver && turnId === this.refusedId) {
+    const isWaiting = state === TurnState.waiting;
+    const isStillTrue = isWaiting || (state === TurnState.running && !this.isRefusalUnclear);
+    if (!isStillTrue && turnId === this.refusedId) {
       this.refusedId = undefined;
       this.change({ cancelRefusal: undefined });
     }
@@ -282,7 +292,9 @@ export class OpenConversation {
       // Not at the next frame, which a hidden tab does not draw.
       const isTextDue = this.options.cancels.receive(event);
       if (isTextDue) {
-        this.giveBack(event.turnId);
+        const isFromStop =
+          event.kind === ConversationEventKind.turnCancelled && event.stopOf !== undefined;
+        this.giveBack(event.turnId, isFromStop);
       }
       this.clearOldRefusal(event.turnId);
     }

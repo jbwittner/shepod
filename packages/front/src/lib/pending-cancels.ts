@@ -22,6 +22,8 @@ export type PendingStop = {
   readonly turnId: string;
   /** The number of the last event followed: those up to it, replayed, give nothing back. */
   lastNumber: number;
+  /** How many times it was asked for, without those that the core denied: it may have taken the others. */
+  askedCount: number;
 };
 
 /** The events that end a turn, after which its stop cancels nothing more. */
@@ -87,15 +89,17 @@ export class PendingCancels {
   /** Records the stop of this turn, asked by a page that has received the events up to this number. */
   askStop(turnId: string, receivedNumber: number): PendingStop {
     // A page opened again may not have received yet what another one gave back.
-    const lastNumber = Math.max(receivedNumber, this.stops.get(turnId)?.lastNumber ?? 0);
-    const asked: PendingStop = { turnId, lastNumber };
-    this.stops.set(turnId, asked);
-    return asked;
+    const stop = this.stops.get(turnId) ?? { turnId, lastNumber: 0, askedCount: 0 };
+    stop.lastNumber = Math.max(receivedNumber, stop.lastNumber);
+    stop.askedCount += 1;
+    this.stops.set(turnId, stop);
+    return stop;
   }
 
-  /** The core did not take this stop: another one, of another tab, gives nothing back here. */
+  /** The core did not take this stop: that of another tab gives nothing back here, unless this one asked before. */
   denyStop(asked: PendingStop): void {
-    if (this.stops.get(asked.turnId) === asked) {
+    asked.askedCount -= 1;
+    if (asked.askedCount === 0 && this.stops.get(asked.turnId) === asked) {
       this.stops.delete(asked.turnId);
     }
   }

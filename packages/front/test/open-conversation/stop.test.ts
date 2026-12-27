@@ -6,6 +6,7 @@ import {
   answeringInTurn,
   CONVERSATION_ID,
   type EventContent,
+  eventOf,
   FakeConversationPage,
   FIRST_TURN,
   LONG_QUEUE,
@@ -172,4 +173,28 @@ describe("OpenConversation.stop", () => {
       expect(shown.page.cancelRefusal).toBeUndefined();
     },
   );
+
+  it("still gives the texts back when a second stop is denied after an unclear one", async () => {
+    const shown = new FakeConversationPage(
+      answeringInTurn([{ status: 503 }, { status: 401 }]).fetcher,
+    );
+    shown.followWith(QUEUE);
+    await shown.conversation.stop(FIRST_TURN);
+    await shown.conversation.stop(FIRST_TURN);
+    shown.source.send(4, stoppedMessage(4, SECOND_TURN));
+    expect(shown.takenBack).toEqual(["Then dry it"]);
+  });
+
+  it("says which texts come from the stop, and which from an edit during it", async () => {
+    const shown = new FakeConversationPage(
+      answeringInTurn([{ status: 202 }, { status: 204 }]).fetcher,
+    );
+    shown.followWith(LONG_QUEUE);
+    await shown.conversation.stop(FIRST_TURN);
+    await shown.conversation.edit(THIRD_TURN);
+    shown.source.send(5, eventOf(5, { kind: "turn_cancelled", turnId: THIRD_TURN }));
+    shown.source.send(6, stoppedMessage(6, SECOND_TURN));
+    expect(shown.takenBack).toEqual(["Then hang it", "Then dry it"]);
+    expect(shown.areFromStop).toEqual([false, true]);
+  });
 });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readDraft } from "../../src/lib/draft-store.ts";
-import { CONVERSATION_ID, draftKeeperOf, FakeStorage } from "../helpers.ts";
+import { CONVERSATION_ID, DRAFT_KEY, draftKeeperOf, FakeStorage, savedDraft } from "../helpers.ts";
 
 describe("DraftKeeper.flush", () => {
   beforeEach(() => {
@@ -43,5 +43,19 @@ describe("DraftKeeper.flush", () => {
     keeper.flush();
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("One");
     expect(refusals).toEqual([true, false]);
+  });
+
+  it("leaves the draft of another tab when a text taken back is emptied, but removes its own", () => {
+    const storage = new FakeStorage();
+    const { keeper } = draftKeeperOf(storage);
+    keeper.saveNow({ text: "Old" });
+    storage.setItem(DRAFT_KEY, savedDraft("Typed elsewhere"));
+    keeper.write({ text: "" });
+    keeper.flush();
+    expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Typed elsewhere");
+    keeper.saveNow({ text: "Older" });
+    keeper.write({ text: "" });
+    keeper.flush();
+    expect(readDraft(storage, CONVERSATION_ID)).toBeUndefined();
   });
 });

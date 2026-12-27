@@ -1,7 +1,7 @@
 import { type DraftStorage, joinTexts, putBackInStore } from "./draft-store.ts";
 
-/** Puts a text back in the input of a conversation, which keeps it. */
-export type TakeBack = (text: string) => void;
+/** Puts a text back in the input of a conversation, which keeps it; says whether a stop gave it. */
+export type TakeBack = (text: string, isFromStop: boolean) => void;
 
 /** The message inputs on screen, which take back the text of a message that is edited. */
 export class OpenInputs {
@@ -19,7 +19,7 @@ export class OpenInputs {
     const unstored = this.unstored.get(id);
     if (unstored !== undefined) {
       this.unstored.delete(id);
-      takeBack(unstored);
+      takeBack(unstored, false);
     }
     return () => {
       if (this.inputs.get(id) === takeBack) {
@@ -32,10 +32,10 @@ export class OpenInputs {
    * Gives this text to the input that shows this draft now, or puts it in the stored draft when the
    * conversation was left. An input opened again in this tab would not see a change of the storage.
    */
-  giveBack(storage: DraftStorage, id: string, text: string): void {
+  giveBack(storage: DraftStorage, id: string, text: string, isFromStop: boolean): void {
     const takeBack = this.inputs.get(id);
     if (takeBack !== undefined) {
-      takeBack(text);
+      takeBack(text, isFromStop);
     } else {
       const isStored = putBackInStore(storage, id, text, Date.now());
       if (!isStored) {

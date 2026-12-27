@@ -209,4 +209,37 @@ describe("OpenConversation.edit", () => {
     shown.source.send(4, CANCELLED);
     expect(shown.takenBack).toEqual([]);
   });
+
+  it("says that the text comes from the edit, whether the answer or the event gives it", async () => {
+    const answered = new FakeConversationPage(answering(204).fetcher);
+    answered.followWith(QUEUE);
+    await answered.conversation.edit(SECOND_TURN);
+    const lost = new FakeConversationPage(unreachable());
+    lost.followWith(QUEUE);
+    await lost.conversation.edit(SECOND_TURN);
+    lost.source.send(4, CANCELLED);
+    expect([...answered.areFromStop, ...lost.areFromStop]).toEqual([false, false]);
+  });
+
+  it("takes an unclear refusal away as soon as the message starts", async () => {
+    const shown = new FakeConversationPage(unreachable());
+    shown.followWith(QUEUE);
+    await shown.conversation.edit(SECOND_TURN);
+    shown.source.send(4, eventOf(4, { kind: "turn_completed", turnId: FIRST_TURN }));
+    expect(shown.page.cancelRefusal).toBe(NOT_CANCELLED);
+    shown.source.send(5, eventOf(5, { kind: "turn_started", turnId: SECOND_TURN }));
+    expect(shown.page.cancelRefusal).toBeUndefined();
+  });
+
+  it("does not show an unclear refusal that comes once the message has started", async () => {
+    const core = new SlowCore();
+    const shown = new FakeConversationPage(core.fetcher);
+    shown.followWith(QUEUE);
+    const editing = shown.conversation.edit(SECOND_TURN);
+    shown.source.send(4, eventOf(4, { kind: "turn_completed", turnId: FIRST_TURN }));
+    shown.source.send(5, eventOf(5, { kind: "turn_started", turnId: SECOND_TURN }));
+    await core.answer(CANCEL_PATH, {}, "oldest", 503);
+    await editing;
+    expect(shown.page.cancelRefusal).toBeUndefined();
+  });
 });
