@@ -7,6 +7,7 @@
   import Sidebar from "#lib/components/Sidebar.svelte";
   import UpdateNotice from "#lib/components/UpdateNotice.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
+  import { describeQuotas } from "#lib/quotas.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
   import { VisiblePoller } from "#lib/visible-poller.ts";
   import { setWorkspace } from "#lib/workspace.ts";
@@ -28,6 +29,8 @@
   const isWide = new MediaQuery("min-width: 768px");
 
   let lists = $state.raw<WorkspaceLists>(UNREAD_LISTS);
+  /** When the lists were last given, even without anything new: the quotas say how old they are. */
+  let now = $state(Date.now());
   /** Null while the sidebar is beside the page. */
   let menu = $state<HTMLDialogElement | null>(null);
   let isMenuOpen = $state(false);
@@ -37,6 +40,8 @@
 
   /** The closed sidebar hides the conversations that wait for an answer: its button tells of them. */
   const waitingCount = $derived(countWaiting(lists.conversations));
+
+  const gauges = $derived(describeQuotas(lists.quotas, now));
 
   /** Why the lists may be old; nothing once the page itself is, since only a reload helps then. */
   const listsNotice = $derived.by(() => {
@@ -64,6 +69,7 @@
     fetcher: fetch,
     onRead: (next) => {
       lists = next;
+      now = Date.now();
     },
     onSignedOut: leave,
   });
@@ -158,7 +164,12 @@
   <div class="flex min-h-0 flex-1">
     {#if isWide.current}
       <aside class="flex w-[280px] shrink-0 flex-col border-r border-line">
-        <Sidebar agents={lists.agents} conversations={lists.conversations} notice={listsNotice} />
+        <Sidebar
+          agents={lists.agents}
+          conversations={lists.conversations}
+          {gauges}
+          notice={listsNotice}
+        />
       </aside>
     {:else}
       <!-- A modal dialog: the browser closes it with Escape, and gives the focus back to its button. -->
@@ -177,7 +188,12 @@
         class="m-0 h-dvh max-h-none w-[min(320px,85vw)] max-w-none border-0 border-r border-line bg-canvas p-0 text-ink backdrop:bg-black/50"
       >
         <div class="flex h-full flex-col">
-          <Sidebar agents={lists.agents} conversations={lists.conversations} notice={listsNotice} />
+          <Sidebar
+            agents={lists.agents}
+            conversations={lists.conversations}
+            {gauges}
+            notice={listsNotice}
+          />
           <div class="flex flex-col gap-3 border-t border-line p-4">
             {@render account()}
             <button

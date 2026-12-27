@@ -1,4 +1,5 @@
 import {
+  type AccountQuota,
   type AgentProfile,
   type AgentSummary,
   type ApiError,
@@ -185,6 +186,16 @@ export function readerOf(answers: Record<string, FakeAnswer>): FakeWorkspace {
     },
   });
   return { reader, shown, signedOut };
+}
+
+/** The quota of a Claude account that one agent uses, 42% of its five hours, with these fields instead. */
+export function quotaOf(fields: Partial<AccountQuota> = {}): AccountQuota {
+  return {
+    provider: "claude-code",
+    agents: ["demo"],
+    windows: [{ minutes: 300, usedPercent: 42, readAt: "2026-12-27T12:00:00.000Z" }],
+    ...fields,
+  };
 }
 
 /** A commit, of which the page shows the first seven characters. */
