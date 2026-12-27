@@ -43,7 +43,7 @@ describe("claudeOptions", () => {
 
   it("applies the limits of a read-only profile", () => {
     const settings = { effort: Effort.low, permissions: Permissions.readOnly };
-    const profile = { settings, soul: undefined, folder: "/p" };
+    const profile = { settings, soul: undefined, subagents: [], folder: "/p" };
 
     expect(claudeOptions({ ...TURN, profile }, {}, TOKEN, [TOKEN])).toMatchObject({
       settingSources: [],

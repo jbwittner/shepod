@@ -1,3 +1,4 @@
+import type { AgentEvent } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,9 +11,11 @@ import {
   codexDelta,
   codexEnd,
   codexError,
+  codexNaming,
   codexParams,
   codexQuestion,
   type CodexRecordingName,
+  codexTurnOf,
   followedEvents,
   leaksOf,
   madeUpLogin,
@@ -491,5 +494,45 @@ describe("CodexEvents.receive", () => {
       expect(events.receive("item/agentMessage/delta", codexDelta("one", "Late"))).toEqual([]);
       expect(events.receive("turn/completed", codexEnd("completed"))).toEqual([]);
     });
+  });
+
+  it("shows each turn of a direct sub-agent as a tool, open while it works", () => {
+    const events = followedEvents();
+    const { threadId } = CODEX_TURN;
+    /** What the events give for the start or the end of a turn of this thread. */
+    const turn = (method: string, thread: string, status?: string): unknown[] =>
+      events.receive(`turn/${method}`, codexTurnOf(thread, `turn-${thread}`, status));
+    /** The end of the tool of the sub-agent "child". */
+    const finished = (isError: boolean): AgentEvent => ({
+      kind: "tool_finished",
+      toolUseId: "turn-child",
+      isError,
+    });
+
+    expect(events.receive("item/started", codexNaming(threadId, "child", "/root/review"))).toEqual(
+      [],
+    );
+    const started = { kind: "tool_started", toolUseId: "turn-child" };
+    const line = { ...started, name: "sub_agent", summary: "review" };
+    expect(turn("started", "child")).toEqual([line]);
+    events.receive("item/started", codexNaming("child", "inner", "/root/review/look"));
+    expect(turn("started", "inner")).toEqual([]);
+    expect(turn("started", "stranger")).toEqual([]);
+    expect(turn("completed", "inner", "completed")).toEqual([]);
+    expect(turn("completed", "child", "completed")).toEqual([finished(false)]);
+    expect(turn("started", "child")).toEqual([line]);
+    expect(turn("completed", "child", "failed")).toEqual([finished(true)]);
+  });
+
+  it("gives neither the text nor the tools of a sub-agent, nor ends with it", () => {
+    const events = followedEvents();
+    events.receive("item/started", codexNaming(CODEX_TURN.threadId, "child", "/root/review"));
+    events.receive("turn/started", codexTurnOf("child", "turn-c"));
+    const child = { threadId: "child", turnId: "turn-c" };
+    const command = { type: "commandExecution", id: "one", command: "ls" };
+    expect(
+      events.receive("item/agentMessage/delta", { ...codexDelta("a", "Hi"), ...child }),
+    ).toEqual([]);
+    expect(events.receive("item/started", { ...child, item: command })).toEqual([]);
   });
 });

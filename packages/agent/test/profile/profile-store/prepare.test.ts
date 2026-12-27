@@ -21,7 +21,10 @@ const CODEX_REFUSALS: [string, ConfigurationMessage][] = [
     "disable-model-invocation of the skill java",
     configurationMessage({ java: "---\ndisable-model-invocation: true\n---\n" }),
   ],
-  ["the sub-agents", { ...configurationMessage({}), subagents: [subagentOf()] }],
+  [
+    "tools of the sub-agent reviewer",
+    { ...configurationMessage({}), subagents: [subagentOf({ tools: "Read" })] },
+  ],
 ];
 
 describe("ProfileStore.prepare", () => {

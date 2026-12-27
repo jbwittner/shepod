@@ -107,6 +107,7 @@ describe("TurnRunner.start", () => {
         permissions: "all",
       },
       soul: "Be kind.",
+      subagents: [],
       folder: join(home, ".shepod/profile"),
     });
     expect(readFileSync(skill, "utf8")).toBe("skill");

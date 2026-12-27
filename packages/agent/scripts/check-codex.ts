@@ -28,6 +28,7 @@ import {
   AgentEventKind,
   QuestionOutcome,
   ReplyKind,
+  type Subagent,
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
@@ -46,6 +47,7 @@ import {
 import {
   createLocalStartCodex,
   type FakeChatgpt,
+  type FakeChatgptOptions,
   type FakeLogin,
   type ModelReply,
   type ModelRequest,
@@ -113,6 +115,25 @@ const HIDDEN_TOKEN = "<token>";
 /** The tool by which the model asks, and what Codex reads when nobody answers. */
 const QUESTION_TOOL = "request_user_input_async";
 const UNANSWERED = "Nobody answered. Decide by yourself, and say what you chose.";
+
+/** The group of the tools by which the model uses its sub-agents. */
+const SUBAGENT_TOOLS = "collaboration";
+
+/** The model of the sub-agent of the checks, and the words by which its requests are known. */
+const SUBAGENT_MODEL = "gpt-6-sol";
+const SUBAGENT_WORDS = "YOU-ARE-THE-REVIEWER";
+
+/** A tool that Codex offers when one of the features forced by Shepod is lost. */
+const FORBIDDEN_TOOL = "image_gen";
+
+/** What Codex tells the model once its thread has no sub-agent any more. */
+const NO_MORE_TOOLS = `no longer available. Do not call tools in them unless those tools are declared in a later update:\\n- ${SUBAGENT_TOOLS}`;
+
+/** What the request of a sub-agent says of its settings. */
+const SubagentRequestSchema = z.object({
+  model: z.string(),
+  reasoning: z.object({ effort: z.string() }),
+});
 
 /** What Codex tells the model once its instructions are gone. */
 const NO_MORE_SOUL = "no longer apply";
@@ -1189,6 +1210,250 @@ async function checkStepLimit(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
+/** The sub-agent of the checks, which says its version, and whose requests are known by its words. */
+function reviewer(version: string): Subagent {
+  return {
+    name: "code-reviewer",
+    description: `DESCRIPTION-${version}`,
+    model: SUBAGENT_MODEL,
+    effort: "low",
+    instructions: `${SUBAGENT_WORDS}-${version}`,
+  };
+}
+
+/** Tells whether a sub-agent sent this request: its agent never reads its instructions. */
+function isFromSubagent(request: ModelRequest): boolean {
+  return inputOf(request).includes(SUBAGENT_WORDS);
+}
+
+/** The answers of a model whose agent and sub-agents ask for these, in order; each then says it is done. */
+function replyApart(agent: ModelReply[], subagents: ModelReply[]): FakeChatgptOptions["reply"] {
+  const left = { agent: [...agent], subagents: [...subagents] };
+  return (request) => {
+    let replies = left.agent;
+    if (isFromSubagent(request)) {
+      replies = left.subagents;
+    }
+    return replies.shift() ?? { text: ["Done", "."] };
+  };
+}
+
+/** The answer by which the model gives this task to the sub-agent. */
+function giveTask(task = "review"): ModelReply {
+  const parameters = {
+    task_name: task,
+    message: "Review it.",
+    agent_type: "code-reviewer",
+    fork_turns: "none",
+  };
+  return { call: { name: "spawn_agent", namespace: SUBAGENT_TOOLS, arguments: parameters } };
+}
+
+/** The answer by which the model waits for its sub-agents. */
+const WAIT_FOR_SUBAGENTS: ModelReply = {
+  call: { name: "wait_agent", namespace: SUBAGENT_TOOLS, arguments: { timeout_ms: 30_000 } },
+};
+
+/** The tools that these events show for the sub-agents, with whether each failed. */
+function readSubagentTools(turn: ObservedTurn): string {
+  const shown: string[] = [];
+  const names = new Map<string, string>();
+  for (const event of turn.events) {
+    if (event.kind === AgentEventKind.toolStarted && event.name === "sub_agent") {
+      names.set(event.toolUseId, event.summary);
+    } else if (event.kind === AgentEventKind.toolFinished && names.has(event.toolUseId)) {
+      shown.push(`${names.get(event.toolUseId) ?? ""}:${event.isError ? "failed" : "done"}`);
+    }
+  }
+  return shown.join(",");
+}
+
+/**
+ * Sub-agents added to the profile of a conversation, changed, then removed: Codex follows, with the
+ * settings of each, and refuses them once they are gone.
+ */
+async function checkSubagents(home: string): Promise<string[]> {
+  const uses = Array.from({ length: 3 }, () => [giveTask(), WAIT_FOR_SUBAGENTS, { text: ["Ok"] }]);
+  const bench = await CodexBench.start(home, {
+    reply: replyApart([{ text: ["Hello"] }, ...uses.flat()], []),
+  });
+  bench.install({});
+  let turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.completed);
+  for (const version of ["ONE", "TWO"]) {
+    bench.install({ subagents: [reviewer(version)] });
+    turn = bench.send("go", turn);
+    problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+    const last = bench.api.requests.filter(isFromSubagent).at(-1);
+    const { model, reasoning } = SubagentRequestSchema.parse(last?.body);
+    if (model !== SUBAGENT_MODEL || reasoning.effort !== "low") {
+      problems.push(`the sub-agent ran with ${model} and ${reasoning.effort}`);
+    }
+    if (!inputOf(last).includes(`${SUBAGENT_WORDS}-${version}`)) {
+      problems.push(`the sub-agent did not read its instructions ${version}`);
+    }
+    if (!JSON.stringify(bench.api.requests.at(-1)?.body).includes(`DESCRIPTION-${version}`)) {
+      problems.push(`the model did not read the description ${version}`);
+    }
+    if (readSubagentTools(turn) !== "review:done") {
+      problems.push(`the user saw "${readSubagentTools(turn)}"`);
+    }
+    // After a restart, the second version comes to a thread that Codex has not loaded.
+    if (version === "ONE") {
+      problems.push(...(await bench.restart()).map(({ command }) => `left: ${command}`));
+    }
+  }
+  bench.install({});
+  const count = bench.api.requests.filter(isFromSubagent).length;
+  turn = bench.send("go", turn);
+  problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+  if (bench.api.requests.filter(isFromSubagent).length !== count) {
+    problems.push("a sub-agent that is gone still ran");
+  }
+  if (JSON.stringify(bench.api.requests.map(({ body }) => body)).includes(FORBIDDEN_TOOL)) {
+    problems.push(`the model was offered ${FORBIDDEN_TOOL}, which Shepod turns off`);
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** The last tools that this request offers: the history keeps the former ones, which it replaces. */
+function lastToolsOf(request: ModelRequest | undefined): string {
+  const offers = (request?.body.input ?? []).filter((item) =>
+    JSON.stringify(item).startsWith('{"type":"additional_tools"'),
+  );
+  return JSON.stringify(offers.at(-1) ?? "");
+}
+
+/** Sub-agents changed after a message that failed: Codex keeps such a thread apart, and must follow too. */
+async function checkSubagentsAfterFailure(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home, {
+    replies: [{ isRefused: true }, { text: ["Ok"] }, { isRefused: true }, { text: ["Ok"] }],
+  });
+  bench.install({ subagents: [reviewer("ONE")] });
+  let turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.failed);
+  bench.install({ subagents: [reviewer("TWO")] });
+  turn = bench.send("go", turn);
+  problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+  const changed = lastToolsOf(bench.api.requests.at(-1));
+  if (changed.includes("DESCRIPTION-ONE") || !changed.includes("DESCRIPTION-TWO")) {
+    problems.push("the model was not offered the new sub-agent alone");
+  }
+  turn = bench.send("go", turn);
+  problems.push(...(await findEndProblems(turn, AgentEventKind.failed)));
+  bench.install({});
+  turn = bench.send("go", turn);
+  problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+  if (!inputOf(bench.api.requests.at(-1)).includes(NO_MORE_TOOLS)) {
+    problems.push("the model was not told that the sub-agents are gone");
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** A sub-agent whose command runs when the turn is stopped, or when its agent answers without it. */
+async function checkSubagentLeft(home: string, isStopped: boolean): Promise<string[]> {
+  const isReleased = Promise.withResolvers<undefined>();
+  let agentReplies: ModelReply[] = [
+    giveTask(),
+    { text: ["I ", "go on"], hold: isReleased.promise },
+  ];
+  if (isStopped) {
+    agentReplies = [giveTask(), WAIT_FOR_SUBAGENTS];
+  }
+  const bench = await CodexBench.start(home, {
+    reply: replyApart(agentReplies, [runCommand(writeEndlessCommand(home))]),
+  });
+  bench.install({ subagents: [reviewer("ONE")] });
+  const turn = bench.send("go");
+  await waitFor("the command of the sub-agent", () => isEndlessRunning(home));
+  const problems: string[] = [];
+  if (isStopped) {
+    bench.stop(turn.turnId);
+    problems.push(...(await findEndProblems(turn, AgentEventKind.stopped)));
+  } else {
+    isReleased.resolve(undefined);
+    problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+    if (!readText(turn.events).includes("Shepod stopped it")) {
+      problems.push("the user does not read that the sub-agent was stopped");
+    }
+  }
+  if (readSubagentTools(turn) !== "review:failed") {
+    problems.push(`the user saw "${readSubagentTools(turn)}"`);
+  }
+  if (await doesEndlessStay(home)) {
+    problems.push("the command of the sub-agent still runs after the turn");
+  }
+  const count = bench.api.requests.filter(isFromSubagent).length;
+  await pause(LATE_DELAY_MS);
+  if (bench.api.requests.filter(isFromSubagent).length !== count) {
+    problems.push("the sub-agent goes on after the turn");
+  }
+  const next = bench.send("go on", turn);
+  problems.push(...(await findEndProblems(next, AgentEventKind.completed)));
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** A sub-agent of a sub-agent, whose command runs when the turn is stopped: nothing is left of either. */
+async function checkNestedSubagent(home: string): Promise<string[]> {
+  const command = writeEndlessCommand(home);
+  const agentReplies = [giveTask("outer"), WAIT_FOR_SUBAGENTS];
+  const firstReplies = [giveTask("inner"), runCommand(command)];
+  const bench = await CodexBench.start(home, {
+    reply: (request) => {
+      let reply = WAIT_FOR_SUBAGENTS;
+      if (!isFromSubagent(request)) {
+        reply = agentReplies.shift() ?? { text: ["Done", "."] };
+      } else if (!inputOf(request).includes("function_call_output")) {
+        // The first request of each: the outer one starts the inner one, which runs the command.
+        reply = firstReplies.shift() ?? { text: ["Done", "."] };
+      }
+      return reply;
+    },
+  });
+  bench.install({ subagents: [reviewer("ONE")] });
+  const turn = bench.send("go");
+  await waitFor("the command of the inner sub-agent", () => isEndlessRunning(home));
+  bench.stop(turn.turnId);
+  const problems = await findEndProblems(turn, AgentEventKind.stopped);
+  if (readSubagentTools(turn) !== "outer:failed") {
+    problems.push(`the user saw "${readSubagentTools(turn)}"`);
+  }
+  if (await doesEndlessStay(home)) {
+    problems.push("the command of the inner sub-agent still runs after the turn");
+  }
+  const count = bench.api.requests.length;
+  await pause(LATE_DELAY_MS);
+  if (bench.api.requests.length !== count) {
+    problems.push("a sub-agent goes on after the turn");
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** A sub-agent that never ends reaches the limit of steps of the profile, which its agent alone does not. */
+async function checkSubagentSteps(home: string): Promise<string[]> {
+  const maxTurns = 5;
+  const bench = await CodexBench.start(home, {
+    reply: replyApart(
+      [giveTask(), WAIT_FOR_SUBAGENTS],
+      Array.from({ length: 30 }, () => runCommand("true")),
+    ),
+  });
+  bench.install({ maxTurns, subagents: [reviewer("ONE")] });
+  const turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.failed);
+  const final = await turn.ended;
+  if (final.kind !== AgentEventKind.failed || final.message !== STEPS_LIMIT_MESSAGE) {
+    problems.push(`the user read ${JSON.stringify(final)}`);
+  }
+  await pause(LATE_DELAY_MS);
+  // Each of the two may have sent its next request before it was interrupted.
+  const count = bench.api.requests.length;
+  if (count < maxTurns || count > maxTurns + 2) {
+    problems.push(`the model was called ${count} times`);
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
 /** Everything to check. */
 const CASES: Case[] = [
   { name: "SOUL.md, changed then removed", findProblems: checkSoul },
@@ -1197,6 +1462,24 @@ const CASES: Case[] = [
   { name: "skill that codex does not load", findProblems: checkWrongSkill },
   { name: "answer in the last step allowed", findProblems: checkLastStep },
   { name: "turn past its limit of steps", findProblems: checkStepLimit },
+  { name: "sub-agents added, changed after a restart, then removed", findProblems: checkSubagents },
+  {
+    name: "sub-agents changed after a message that failed",
+    findProblems: checkSubagentsAfterFailure,
+  },
+  {
+    name: "stop during a command of a sub-agent",
+    findProblems: (home) => checkSubagentLeft(home, true),
+  },
+  {
+    name: "answer without waiting for a sub-agent",
+    findProblems: (home) => checkSubagentLeft(home, false),
+  },
+  {
+    name: "stop during a command of a sub-agent of a sub-agent",
+    findProblems: checkNestedSubagent,
+  },
+  { name: "sub-agent past the limit of steps", findProblems: checkSubagentSteps },
   { name: "command, then the same conversation after a restart", findProblems: checkResume },
   { name: "conversation whose thread is lost", findProblems: checkLostThread },
   { name: "stop during a command", findProblems: checkStopDuringCommand },

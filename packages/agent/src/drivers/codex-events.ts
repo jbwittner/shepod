@@ -1,6 +1,7 @@
 import { type AgentEvent, AgentEventKind, CommandTool } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
+import { CodexNotification, CodexStatus } from "./codex-notification.ts";
 import {
   CODEX_QUESTION,
   type CodexQuestion,
@@ -9,21 +10,15 @@ import {
   readQuestions,
 } from "./codex-questions.ts";
 import { CodexStepLimit } from "./codex-step-limit.ts";
+import {
+  CodexSubagents,
+  type RunningSubagent,
+  SUBAGENT_ITEM,
+  SubagentActivity,
+} from "./codex-subagents.ts";
 import { endDetails, type RawCommandEnd, startDetails } from "./command-details.ts";
 import { oneLine } from "./one-line.ts";
 import { TokenRedactor } from "./token-redactor.ts";
-
-/** The notifications of Codex that are read; every other one is ignored, and none is logged. */
-export const CodexNotification = {
-  turnStarted: "turn/started",
-  turnCompleted: "turn/completed",
-  textDelta: "item/agentMessage/delta",
-  itemStarted: "item/started",
-  itemCompleted: "item/completed",
-  modelRerouted: "model/rerouted",
-  usageUpdated: "thread/tokenUsage/updated",
-  error: "error",
-} as const;
 
 /** The items of Codex that are read: the agent's messages, and its tools. */
 const ItemType = {
@@ -36,10 +31,12 @@ const ItemType = {
 } as const;
 
 /** The names that the user reads for the tools to which Codex gives none. */
-const ToolName = { command: CommandTool.codex, patch: "patch", webSearch: "web_search" } as const;
-
-/** How Codex says that a turn or an item ended; any other status is a failure. */
-const CodexStatus = { completed: "completed", interrupted: "interrupted" } as const;
+const ToolName = {
+  command: CommandTool.codex,
+  patch: "patch",
+  webSearch: "web_search",
+  subagent: "sub_agent",
+} as const;
 
 /** The reason that Codex gives when ChatGPT refuses its login. */
 const UNAUTHORIZED = "unauthorized";
@@ -89,6 +86,7 @@ const QuestionsSchema = z
 const ItemSchema = z.object({
   type: z.string(),
   id: z.string(),
+  kind: z.string().nullish().catch(undefined),
   text: z.string().nullish(),
   questions: QuestionsSchema,
   command: z.string().nullish(),
@@ -136,6 +134,7 @@ export class CodexEvents {
   /** What was streamed of each message that is not complete. */
   readonly #streamed = new Map<string, string>();
   readonly #openTools = new Set<string>();
+  readonly #subagents = new CodexSubagents();
   #lastError: CodexError | undefined;
   #isRetrying = false;
   #isLoginRefused = false;
@@ -190,7 +189,11 @@ export class CodexEvents {
       const isMine = owner?.threadId === this.#turn?.threadId && turnId === this.#turn?.turnId;
       if (isMine) {
         events = this.#read(method, params);
+      } else if (turnId !== undefined) {
+        this.#countStep(method, params, turnId);
       }
+      this.#subagents.receive(method, params);
+      events.push(...this.#showSubagents(method, params));
     }
     return events;
   }
@@ -229,7 +232,11 @@ export class CodexEvents {
     } else if (method === CodexNotification.itemStarted) {
       const item = ItemParamsSchema.safeParse(params).data?.item;
       if (item !== undefined) {
-        this.#stepLimit?.startItem(item.type);
+        // This news comes at any time, and is no part of a step.
+        const isNews = item.type === SUBAGENT_ITEM && item.kind === SubagentActivity.completed;
+        if (!isNews) {
+          this.#stepLimit?.startItem(item.type);
+        }
         events = this.#startItem(item);
       }
     } else if (method === CodexNotification.itemCompleted) {
@@ -255,6 +262,48 @@ export class CodexEvents {
       this.#isRetrying = failure?.willRetry === true;
     } else if (method === CodexNotification.turnCompleted) {
       events = this.end(this.#readEnd(params));
+    }
+    return events;
+  }
+
+  /** Counts what a notification of this turn of a sub-agent says of its steps; nothing for another thread. */
+  #countStep(method: string, params: unknown, turnId: string): void {
+    const threadId = this.#turn?.threadId ?? "";
+    const running = this.#subagents.runningUnder(threadId);
+    const subagent = running.find((candidate) => candidate.turnId === turnId)?.threadId;
+    if (subagent !== undefined && method === CodexNotification.usageUpdated) {
+      const usage = UsageSchema.safeParse(params).data?.tokenUsage;
+      if (usage !== undefined) {
+        this.#stepLimit?.endStep(usage.total.totalTokens, subagent);
+      }
+    } else if (subagent !== undefined) {
+      const type = ItemParamsSchema.safeParse(params).data?.item.type;
+      if (type !== undefined && method === CodexNotification.itemStarted) {
+        this.#stepLimit?.startItem(type, subagent);
+      } else if (type !== undefined && method === CodexNotification.itemCompleted) {
+        this.#stepLimit?.completeItem(type, subagent);
+      }
+    }
+  }
+
+  /** One tool for each turn of a direct sub-agent: opened when it works, closed when this ends it. */
+  #showSubagents(method: string, params: unknown): AgentEvent[] {
+    const events: AgentEvent[] = [];
+    const ended = OwnerSchema.safeParse(params).data?.turn?.id;
+    const isEnd = method === CodexNotification.turnCompleted;
+    // After its final event, the turn gives nothing more.
+    let running: RunningSubagent[] = [];
+    if (!this.#hasEnded) {
+      running = this.#subagents.runningUnder(this.#turn?.threadId ?? "");
+    }
+    if (isEnd && ended !== undefined && this.#openTools.has(ended)) {
+      const status = EndSchema.safeParse(params).data?.turn.status;
+      events.push(this.#closeTool(ended, status !== CodexStatus.completed));
+    }
+    for (const { turnId, task, isDirect } of running) {
+      if (isDirect && !this.#openTools.has(turnId)) {
+        events.push(...this.#openTool(turnId, { name: ToolName.subagent, summary: task }, false));
+      }
     }
     return events;
   }
@@ -297,20 +346,26 @@ export class CodexEvents {
     let events: AgentEvent[] = [];
     const tool = describeTool(item);
     if (tool !== undefined && !this.#openTools.has(item.id)) {
-      this.#openTools.add(item.id);
-      // Not flush(): the message may go on after the tool, in the middle of a token.
-      events = toTextEvents(this.#redactor.release());
-      const started: AgentEvent = {
-        kind: AgentEventKind.toolStarted,
-        toolUseId: this.#redactor.redact(item.id),
-        name: this.#redactor.redact(tool.name),
-        summary: this.#redactor.redact(oneLine(tool.summary)),
-      };
-      if (item.type === ItemType.command) {
-        started.details = startDetails(tool.summary, this.#redactor);
-      }
-      events.push(started);
+      events = this.#openTool(item.id, tool, item.type === ItemType.command);
     }
+    return events;
+  }
+
+  /** Opens this tool, after the text that need not wait; a command also gives its details. */
+  #openTool(id: string, tool: { name: string; summary: string }, isCommand: boolean): AgentEvent[] {
+    this.#openTools.add(id);
+    // Not flush(): the message may go on after the tool, in the middle of a token.
+    const events = toTextEvents(this.#redactor.release());
+    const started: AgentEvent = {
+      kind: AgentEventKind.toolStarted,
+      toolUseId: this.#redactor.redact(id),
+      name: this.#redactor.redact(tool.name),
+      summary: this.#redactor.redact(oneLine(tool.summary)),
+    };
+    if (isCommand) {
+      started.details = startDetails(tool.summary, this.#redactor);
+    }
+    events.push(started);
     return events;
   }
 

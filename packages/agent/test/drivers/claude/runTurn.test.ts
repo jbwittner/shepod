@@ -168,6 +168,7 @@ describe("ClaudeDriver.runTurn", () => {
     const profile = {
       settings: { ...SETTINGS, permissions: "read-only" as const },
       soul: undefined,
+      subagents: [],
       folder: "/home/node/.shepod/profile",
     };
     const ask: DriverTurn["ask"] = () => Promise.resolve({ outcome: "timed_out" });
@@ -223,6 +224,7 @@ describe("ClaudeDriver.runTurn", () => {
     const profile = {
       settings: { ...SETTINGS, permissions: "read-only" as const },
       soul: "Be kind.",
+      subagents: [],
       folder: "/home/node/.shepod/profile",
     };
     const { claude } = run({ messages: readRecording("text") }, { turn: { ...TURN, profile } });
@@ -245,6 +247,7 @@ describe("ClaudeDriver.runTurn", () => {
     const profile = {
       settings: { ...SETTINGS, permissions: "all" as const },
       soul: undefined,
+      subagents: [],
       folder,
     };
     const messages = [
@@ -271,6 +274,7 @@ describe("ClaudeDriver.runTurn", () => {
     const profile = {
       settings: { ...SETTINGS, permissions: "all" as const },
       soul: undefined,
+      subagents: [],
       folder,
     };
     const messages = [

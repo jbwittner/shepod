@@ -8,6 +8,7 @@ import {
   type AgentModel,
   AgentProvider,
   DIGEST_ALGORITHM,
+  type EffortValue,
   isModelOfAnother,
   log,
   ProfileFolder,
@@ -20,10 +21,12 @@ import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { waitAtMost } from "../turns/wait-at-most.ts";
 import { CodexEvents } from "./codex-events.ts";
+import { CodexNotification } from "./codex-notification.ts";
 import { CodexMethod, CodexRequestError } from "./codex-rpc.ts";
 import { RunningTurn } from "./codex-running-turn.ts";
 import { CLOSING_MESSAGE, type CodexPass, type CodexSession } from "./codex-session.ts";
 import { listSkillFiles, missingSkills, SkillsAnswerSchema } from "./codex-skills.ts";
+import { codexSubagentSettings } from "./codex-subagent-files.ts";
 import { type CodexThread, CodexThreads } from "./codex-threads.ts";
 import { EventQueue } from "./event-queue.ts";
 import { readInstructions } from "./instructions.ts";
@@ -52,6 +55,20 @@ const LOST_THREAD_WORDS = "no rollout found for thread id";
 /** The instructions that a repository gives to Codex, which does not read them in an untrusted folder. */
 const INSTRUCTIONS_FILE = "AGENTS.md";
 
+/** What Codex says of a thread to leave that it does not have loaded. */
+const NOT_LOADED_STATUS = "notLoaded";
+
+/** How long Codex may take to unload a thread: it gives its programs 10 s to end. */
+const UNLOAD_TIMEOUT_MS = 12_000;
+
+/** What the user reads when Codex keeps a thread, whose new settings it would ignore. */
+const STILL_LOADED_MESSAGE =
+  "Codex still has the former sub-agents of this conversation. Try again in a moment.";
+
+/** The answer to the request to leave a thread, and the notification that Codex unloaded one. */
+const UnsubscribeAnswerSchema = z.object({ status: z.string() });
+const ClosedThreadSchema = z.object({ threadId: z.string() });
+
 /** The answer to the start of a thread, or to its resumption. */
 const ThreadAnswerSchema = z.object({ thread: z.object({ id: z.string().min(1) }) });
 
@@ -78,6 +95,8 @@ export class CodexDriver implements AgentDriver {
   readonly #lastTurns = new Map<string, Promise<void>>();
   /** The conversations of which a message waited for the former turn: logged once for each wait. */
   readonly #blocked = new Set<string>();
+  /** The sub-agents that each thread was opened with, as JSON; none for one that Codex has not loaded. */
+  readonly #offeredSubagents = new Map<string, string>();
   #isClosed = false;
 
   /** A driver that asks Codex for nothing until its first turn. */
@@ -187,7 +206,7 @@ export class CodexDriver implements AgentDriver {
       refuseWrongEffort(turn, session.models());
       running = new RunningTurn(turn, session, pass, events, stop, queue);
       await loadSkills(turn, running);
-      const threadId = await this.#openThread(turn, pass, running);
+      const threadId = await this.#openThread(turn, stop, pass, running);
       lastEvents = await running.converse(threadId);
     } catch (error: unknown) {
       let final: AgentEvent = { kind: AgentEventKind.stopped };
@@ -212,9 +231,9 @@ export class CodexDriver implements AgentDriver {
       throw new Error(`The model ${model} is not a model of Codex.`);
     }
     if (profile !== undefined) {
-      const { settings, soul } = profile;
-      // Neither the skills nor the sub-agents are in the turn: the profile's owner refuses them.
-      const configuration = { settings, soul, subagents: [], files: [] };
+      const { settings, soul, subagents } = profile;
+      // The skills are not in the turn: the profile's owner refuses them.
+      const configuration = { settings, soul, subagents: [...subagents], files: [] };
       const setting = unsupportedSetting(AgentProvider.codex, configuration);
       if (setting !== undefined) {
         throw new Error(unsupportedSettingMessage(setting));
@@ -226,8 +245,15 @@ export class CodexDriver implements AgentDriver {
    * Resumes the thread of the conversation, or starts one, and gives it the instructions of the folder
    * that it does not have yet. Gives its id; throws when Codex refuses, which keeps the known thread.
    */
-  async #openThread(turn: DriverTurn, pass: CodexPass, running: RunningTurn): Promise<string> {
+  async #openThread(
+    turn: DriverTurn,
+    stop: AbortSignal,
+    pass: CodexPass,
+    running: RunningTurn,
+  ): Promise<string> {
     const { conversationId, folder, model, hasHistory, profile } = turn;
+    const subagents = profile?.subagents ?? [];
+    const offeredSubagents = JSON.stringify(subagents);
     const settings = {
       cwd: folder,
       model,
@@ -235,11 +261,19 @@ export class CodexDriver implements AgentDriver {
       // The agent's container is the boundary: Codex's own sandbox does not work in it.
       sandbox: "danger-full-access",
       // This exact folder, each time: otherwise its settings could start a program.
-      config: { projects: { [folder]: { trust_level: "untrusted" } } },
+      config: {
+        projects: { [folder]: { trust_level: "untrusted" } },
+        ...codexSubagentSettings(profile?.folder ?? "", subagents),
+      },
     };
     let thread = this.#threads.read(conversationId);
     if (thread !== undefined) {
-      const params = { threadId: thread.threadId, excludeTurns: true, ...settings };
+      const { threadId } = thread;
+      const params = { threadId, excludeTurns: true, ...settings };
+      const formerSubagents = this.#offeredSubagents.get(threadId);
+      if (formerSubagents !== undefined && formerSubagents !== offeredSubagents) {
+        await unloadThread(threadId, stop, pass, running);
+      }
       // Outside the try: this failure says nothing of the thread.
       pass.restoreSettings(profile);
       try {
@@ -264,6 +298,7 @@ export class CodexDriver implements AgentDriver {
       // Now, so that the thread is found again even if this turn is stopped.
       this.#threads.write(conversationId, thread);
     }
+    this.#offeredSubagents.set(thread.threadId, offeredSubagents);
     await this.#giveInstructions(turn, thread, running);
     return thread.threadId;
   }
@@ -314,19 +349,77 @@ async function loadSkills({ folder, profile }: DriverTurn, running: RunningTurn)
 }
 
 /**
- * Throws when the account's models say that this one does not take the effort of the profile, or are
- * not known. A model that they do not list is left to Codex.
+ * Waits until Codex no longer has this thread loaded: until then, it would resume it with its former
+ * settings, with only a warning in its own log. Throws when Codex keeps it; a stop ends the wait.
+ */
+async function unloadThread(
+  threadId: string,
+  stop: AbortSignal,
+  pass: CodexPass,
+  running: RunningTurn,
+): Promise<void> {
+  const closed = Promise.withResolvers<undefined>();
+  // Before the request: the thread may be closed before its answer.
+  const stopListening = pass.client.onNotification((method, params) => {
+    const isClosed =
+      method === CodexNotification.threadClosed &&
+      ClosedThreadSchema.safeParse(params).data?.threadId === threadId;
+    if (isClosed) {
+      closed.resolve(undefined);
+    }
+  });
+  try {
+    const params = { threadId };
+    const answer = await running.ask(
+      CodexMethod.unsubscribeThread,
+      params,
+      UnsubscribeAnswerSchema,
+    );
+    if (answer.status !== NOT_LOADED_STATUS) {
+      const end = Promise.race([closed.promise, pass.ended, whenAborted(stop)]);
+      const isUnloaded = await waitAtMost(end, UNLOAD_TIMEOUT_MS);
+      if (!isUnloaded) {
+        throw new Error(STILL_LOADED_MESSAGE);
+      }
+    }
+  } finally {
+    stopListening();
+  }
+}
+
+/**
+ * Throws when the account's models say that this one, or that of a sub-agent, does not take its effort,
+ * or are not known. A model that they do not list is left to Codex.
  */
 function refuseWrongEffort({ model, profile }: DriverTurn, models: AgentModel[] | undefined): void {
   if (profile !== undefined && models === undefined) {
     throw new Error(MODELS_UNKNOWN_MESSAGE);
   }
-  const listed = models?.find(({ name }) => name === model);
-  if (profile !== undefined && listed !== undefined) {
-    const { effort } = profile.settings;
+  if (profile !== undefined) {
+    const { settings, subagents } = profile;
     // Codex checks nothing: it would send this effort without a word.
-    if (!listed.efforts.includes(effort)) {
-      throw new Error(`The model ${model} does not take the effort ${effort}.`);
+    if (!takesEffort(models, model, settings.effort)) {
+      throw new Error(`The model ${model} does not take the effort ${settings.effort}.`);
+    }
+    for (const subagent of subagents) {
+      // What a sub-agent does not say comes from the turn.
+      const ownModel = subagent.model ?? model;
+      const effort = subagent.effort ?? settings.effort;
+      if (!takesEffort(models, ownModel, effort)) {
+        throw new Error(
+          `The model ${ownModel} of the sub-agent ${subagent.name} does not take the effort ${effort}.`,
+        );
+      }
     }
   }
+}
+
+/** Tells whether this model takes this effort; true for one that is not listed. */
+function takesEffort(
+  models: AgentModel[] | undefined,
+  model: string,
+  effort: EffortValue,
+): boolean {
+  const listed = models?.find(({ name }) => name === model);
+  return listed === undefined || listed.efforts.includes(effort);
 }

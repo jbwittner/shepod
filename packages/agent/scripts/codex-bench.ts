@@ -15,14 +15,15 @@ import {
   MessageType,
   Permissions,
   type QuestionReply,
+  type Subagent,
 } from "@jbwittner/shepod-common";
 
 import { DEFAULT_QUESTION_TIMEOUT_SECONDS, type QuestionTimeout } from "../src/config/config.ts";
 import { DiskLock } from "../src/config/disk-lock.ts";
-import { subagentFiles } from "../src/drivers/claude-subagents.ts";
 import { CodexDriver } from "../src/drivers/codex.ts";
 import type { CodexProcess, StartCodex } from "../src/drivers/codex-process.ts";
 import { CodexSession } from "../src/drivers/codex-session.ts";
+import { codexSubagentFiles } from "../src/drivers/codex-subagent-files.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import { TurnRunner } from "../src/turns/turn-runner.ts";
 import {
@@ -72,6 +73,7 @@ export type BenchProfile = {
   /** The description of each skill, by name; undefined writes a skill without the header it needs. */
   skills?: Record<string, string | undefined>;
   maxTurns?: number;
+  subagents?: Subagent[];
 };
 
 export type BenchOptions = {
@@ -211,7 +213,7 @@ export class CodexBench {
   }
 
   /** Gives this profile to the agent, as the core does; the next messages follow it. */
-  install({ soul, skills = {}, maxTurns }: BenchProfile): void {
+  install({ soul, skills = {}, maxTurns, subagents = [] }: BenchProfile): void {
     const settings: AgentSettings = { effort: "medium", permissions: Permissions.all };
     if (maxTurns !== undefined) {
       settings.maxTurns = maxTurns;
@@ -225,9 +227,9 @@ export class CodexBench {
       const path = `skills/${name}/SKILL.md`;
       return { path, isExecutable: false, content, digest: digestOf(content) };
     });
-    const id = digestOf(JSON.stringify([settings, soul, files]));
+    const id = digestOf(JSON.stringify([settings, soul, subagents, files]));
     const type = MessageType.configuration;
-    this.#configuration = { type, id, settings, soul, subagents: [], files };
+    this.#configuration = { type, id, settings, soul, subagents, files };
     this.#profiles.install(this.#configuration);
   }
 
@@ -303,7 +305,7 @@ export class CodexBench {
 
   /** The profile on the disk of this home, with the last configuration if there is one. */
   #createProfiles(): ProfileStore {
-    const profiles = new ProfileStore(this.home, subagentFiles, AgentProvider.codex);
+    const profiles = new ProfileStore(this.home, codexSubagentFiles, AgentProvider.codex);
     if (this.#configuration !== undefined) {
       profiles.install(this.#configuration);
     }

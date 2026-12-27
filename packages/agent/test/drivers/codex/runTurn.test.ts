@@ -13,6 +13,7 @@ import {
   type AgentEvent,
   type AgentSettings,
   FAILURE_MESSAGE_MAX_LENGTH,
+  type Subagent,
 } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -42,6 +43,7 @@ import {
   SETTINGS,
   settle,
   spyOnLogs,
+  subagentOf,
   temporaryHome,
   THIRD,
   TURN_START_DELAY_MS,
@@ -95,7 +97,7 @@ function failed(message: string): AgentEvent {
 
 /** A profile with these settings beyond those of SETTINGS. */
 function profileWith(settings: Partial<AgentSettings> = {}, soul?: string): DriverProfile {
-  return { settings: { ...SETTINGS, ...settings }, soul, folder: "/unused" };
+  return { settings: { ...SETTINGS, ...settings }, soul, subagents: [], folder: "/unused" };
 }
 
 /** An answer that refuses the request with these words. */
@@ -618,6 +620,139 @@ describe("CodexDriver.runTurn", () => {
       expect(setupOf(bench)).toEqual([SET_ROOTS, START, SET_ROOTS, RESUME]);
       const roots = bench.codex.requests.filter(({ method }) => method === SET_ROOTS);
       expect(roots.map(({ params }) => params)).toEqual([{ extraRoots: [] }, { extraRoots: [] }]);
+    });
+  });
+
+  describe("on the sub-agents of the profile", () => {
+    const UNSUBSCRIBE = "thread/unsubscribe";
+    const REVIEWER = subagentOf();
+
+    /** A model of the account, with the efforts that it takes. */
+    function listedModel(model: string, efforts: string[]): Record<string, unknown> {
+      const supportedReasoningEfforts = efforts.map((effort) => ({ reasoningEffort: effort }));
+      return { model, hidden: false, supportedReasoningEfforts };
+    }
+
+    /** A profile with these sub-agents. */
+    function profileWithSubagents(...subagents: Subagent[]): DriverProfile {
+      return { ...profileWith(), subagents };
+    }
+
+    /** What the last request of this method sets besides the folder. */
+    function settingsOf(bench: CodexDriverBench, method: string): unknown {
+      const { projects, ...settings } = bench.paramsOf(method).at(-1)?.["config"] as {
+        projects: unknown;
+      };
+      expect(projects).toBeDefined();
+      return settings;
+    }
+
+    const OFFERED = {
+      "features.multi_agent_v2": {
+        enabled: true,
+        expose_spawn_agent_model_overrides: false,
+      },
+      agents: { enabled: true, reviewer: { config_file: "/unused/agents/reviewer.toml" } },
+    };
+
+    it("offers them at the start and at the resumption of a thread", async () => {
+      const bench = await benchCodexDriver();
+      const profile = profileWithSubagents(REVIEWER);
+      await runToEnd(bench, { profile });
+      expect(settingsOf(bench, START)).toEqual(OFFERED);
+      await runToEnd(bench, { profile });
+      expect(settingsOf(bench, RESUME)).toEqual(OFFERED);
+      expect(bench.methods()).not.toContain(UNSUBSCRIBE);
+    });
+
+    it("has Codex load the thread again when they changed, whatever changed in them", async () => {
+      const bench = await benchCodexDriver();
+      const versions: Subagent[][] = [
+        [],
+        [REVIEWER],
+        [{ ...REVIEWER, description: "Reviews better" }],
+        [],
+      ];
+      for (const subagents of versions) {
+        await runToEnd(bench, { profile: profileWithSubagents(...subagents) });
+      }
+      const opening = bench.methods().filter((method) => method.startsWith("thread/"));
+      const again = [UNSUBSCRIBE, RESUME, CLEAN];
+      expect(opening).toEqual([START, CLEAN, ...again, ...again, ...again]);
+      expect(bench.paramsOf(UNSUBSCRIBE)[0]).toEqual({ threadId: "thread-1" });
+      expect(settingsOf(bench, RESUME)).toEqual({});
+      // Nothing changed since: the thread stays.
+      await runToEnd(bench);
+      expect(bench.paramsOf(UNSUBSCRIBE)).toHaveLength(3);
+    });
+
+    it("waits until Codex no longer has the thread, then loads it again", async () => {
+      const bench = await benchCodexDriver();
+      await runToEnd(bench);
+      bench.codex.answer(UNSUBSCRIBE, () => ({ status: "unsubscribed" }));
+      const turn = await startTurn(bench, { profile: profileWithSubagents(REVIEWER) });
+      expect(bench.methods().at(-1)).toBe(UNSUBSCRIBE);
+      bench.codex.notify("thread/closed", { threadId: "another" });
+      await settle();
+      expect(bench.paramsOf(RESUME)).toEqual([]);
+      bench.codex.notify("thread/closed", { threadId: "thread-1" });
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+      expect(settingsOf(bench, RESUME)).toEqual(OFFERED);
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(turn.events).toEqual([MODEL_USED, COMPLETED]);
+    });
+
+    it("fails when Codex keeps the thread, and tries again at the next message", async () => {
+      const bench = await benchCodexDriver();
+      await runToEnd(bench);
+      bench.codex.answer(UNSUBSCRIBE, () => ({ status: "unsubscribed" }));
+      const profile = profileWithSubagents(REVIEWER);
+      const turn = await startTurn(bench, { profile });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(turn.events).toEqual([
+        failed(
+          "Codex still has the former sub-agents of this conversation. Try again in a moment.",
+        ),
+      ]);
+      expect(bench.paramsOf(RESUME)).toEqual([]);
+      bench.codex.answer(UNSUBSCRIBE, () => ({ status: "notLoaded" }));
+      expect(await runToEnd(bench, { profile })).toEqual([MODEL_USED, COMPLETED]);
+      expect(bench.paramsOf(UNSUBSCRIBE)).toHaveLength(2);
+    });
+
+    it("refuses a limit that Codex would lose, before any request", async () => {
+      const bench = await benchCodexDriver();
+      const profile = profileWithSubagents(subagentOf({ maxTurns: 3 }));
+      expect(await runToEnd(bench, { profile })).toEqual([
+        failed("Codex agents cannot apply maxTurns of the sub-agent reviewer yet."),
+      ]);
+      expect(bench.methods()).toEqual([]);
+    });
+
+    it("refuses an effort that the model of a sub-agent does not list, its own or not", async () => {
+      const models = {
+        data: [listedModel("gpt-6.3-astra", ["high", "max"]), listedModel("gpt-6-sol", ["low"])],
+      };
+      const bench = await benchCodexDriver({ answers: { "model/list": () => models } });
+      const wrong: [Partial<Subagent>, string, string][] = [
+        [{ model: "gpt-6-sol" }, "gpt-6-sol", "high"],
+        [{ model: "gpt-6-sol", effort: "max" }, "gpt-6-sol", "max"],
+        [{ effort: "low" }, "gpt-6.3-astra", "low"],
+      ];
+      for (const [fields, model, effort] of wrong) {
+        const profile = profileWithSubagents(subagentOf(fields));
+        expect(await runToEnd(bench, { profile })).toEqual([
+          failed(
+            `The model ${model} of the sub-agent reviewer does not take the effort ${effort}.`,
+          ),
+        ]);
+      }
+      const right = [{ model: "gpt-6-sol", effort: "low" }, { effort: "max" }, { model: "gpt-9" }];
+      for (const fields of right as Partial<Subagent>[]) {
+        const profile = profileWithSubagents(subagentOf(fields));
+        expect((await runToEnd(bench, { profile })).at(-1)).toEqual(COMPLETED);
+      }
     });
   });
 

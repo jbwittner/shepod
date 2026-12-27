@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentSettings, Question } from "@jbwittner/shepod-common";
+import type { AgentEvent, AgentSettings, Question, Subagent } from "@jbwittner/shepod-common";
 
 import type { QuestionResult, ReplyDelivery } from "./question-desk.ts";
 
@@ -7,11 +7,12 @@ export type DriverRules = {
   settings: AgentSettings;
   /** The content of SOUL.md; undefined when there is none. */
   soul: string | undefined;
+  subagents: readonly Subagent[];
 };
 
 /** What an agent's profile asks for during a turn. */
 export type DriverProfile = DriverRules & {
-  /** Holds the skills and the sub-agents, on the agent's disk. */
+  /** Holds the skills and the files of the sub-agents, on the agent's disk. */
   folder: string;
 };
 

@@ -6,6 +6,8 @@ import {
   benchRunningTurn,
   CODEX_TURN,
   codexEnd,
+  codexNaming,
+  codexTurnOf,
   outcomeOf,
   settle,
   TURN_START_DELAY_MS,
@@ -64,4 +66,23 @@ describe("RunningTurn.waitUntilOver", () => {
       expect(over).toHaveProperty("value");
     },
   );
+
+  it("waits for the end of a sub-agent that did not stop, and asks it once more", async () => {
+    const { running, codex, paramsOf } = await benchRunningTurn();
+    codex.answer("turn/interrupt", () => ({}));
+    const last = outcomeOf(running.converse(threadId));
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+    codex.notify("item/started", codexNaming(threadId, "child", "/root/child"));
+    codex.notify("turn/started", codexTurnOf("child", "turn-child"));
+    codex.notify("turn/completed", codexEnd("completed"));
+    await vi.advanceTimersByTimeAsync(6_100);
+    expect(last).toHaveProperty("value");
+    const over = outcomeOf(running.waitUntilOver());
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(over).toEqual({});
+    expect(paramsOf("turn/interrupt")).toHaveLength(2);
+    codex.notify("turn/completed", codexTurnOf("child", "turn-child", "interrupted"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(over).toHaveProperty("value");
+  });
 });

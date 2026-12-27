@@ -105,9 +105,9 @@ permissions: read-only
 | `maxTurns`               | yes           | yes     |
 | `SOUL.md`                | yes           | yes     |
 | skills                   | yes           | yes     |
-| sub-agents               | yes           | not yet |
+| sub-agents               | yes           | partly  |
 
-A `codex` agent whose profile or skills use `read-only` or a sub-agent **takes no message**: its card names the setting, as in `Codex agents cannot apply the sub-agents yet.` Give it a profile of its own, such as [`codex-developer`](../examples/agents-config/profiles/codex-developer/profile.yaml).
+A `codex` agent whose profile uses `read-only`, or a sub-agent with `tools`, `disallowedTools`, `maxTurns` or `skills`, **takes no message**: Codex cannot apply them, and a limit is never ignored. Its card names the setting, as in `Codex agents cannot apply maxTurns of the sub-agent code-reviewer yet.` Give it a profile of its own, such as [`codex-developer`](../examples/agents-config/profiles/codex-developer/profile.yaml).
 
 With `codex`, also:
 
@@ -139,6 +139,24 @@ You review a change that someone else wrote.
 ```
 
 Fields allowed: `name`, `description`, `tools`, `disallowedTools`, `model`, `effort`, `maxTurns`, `skills`. No value may hold `---`.
+
+The two providers do not run them alike:
+
+|                                             | `claude-code`            | `codex`                                             |
+| ------------------------------------------- | ------------------------ | --------------------------------------------------- |
+| Fields applied                              | all                      | `name`, `description`, `model`, `effort`            |
+| Its steps count in the profile's `maxTurns` | no: give it its own      | yes, with those of its agent                        |
+| Its agent answers without waiting for it    | never: the agent waits   | Shepod stops it, and the answer says so             |
+| Shown on the screen                         | the tool that started it | one line per task, with the name given by the agent |
+
+With `codex`, also:
+
+- **Three sub-agents at most** work at once. Codex refuses another one, and tells its agent.
+- **Codex brings sub-agents of its own,** which the agent may use as soon as its profile has one. Without a sub-agent in the profile, it can use none.
+- **A sub-agent cannot ask you a question,** and may not know the `AGENTS.md` of the folder: tell it to read this file. It does read the `SOUL.md` of its agent.
+- **The model and the effort** of a sub-agent are those of its file, or else those of the message: its agent cannot choose others.
+- **If the network is lost while the agent waits for a sub-agent,** the message may fail later than the usual two minutes.
+- **A few names are refused,** such as `enabled` or `max_depth`: Codex keeps them for its settings.
 
 ## A skill
 

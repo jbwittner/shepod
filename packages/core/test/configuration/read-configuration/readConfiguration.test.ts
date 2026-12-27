@@ -100,7 +100,7 @@ describe("readConfiguration", () => {
         name: "codex",
         permissions: "all",
         skills: ["bug-fixing", "commit-messages"],
-        subagents: [],
+        subagents: ["code-reviewer"],
       },
     ]);
   });

@@ -284,7 +284,7 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
   // The driver's own options, but for the address of the API and, on some routes, the token.
   const options = claudeOptions(
     {
-      profile: { settings, soul: "Be kind.", folder: world.profile },
+      profile: { settings, soul: "Be kind.", subagents: [], folder: world.profile },
       model: MODEL,
       folder: world.folder,
       // As in a turn that can ask, where Claude Code calls it for more than the questions.
