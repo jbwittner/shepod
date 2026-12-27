@@ -22,7 +22,7 @@ Below the agents, the sidebar shows how much of each subscription is used:
 
 - each bar is one window of a quota, such as 5 hours or a week, with its share used and when it starts again. It is amber from 80%;
 - Claude Code gives its quotas only while an agent works, Codex every few minutes. Past 15 minutes, a line says when the quota was last read: a use outside Shepod is not counted until the next reading;
-- the agents that share a subscription share its bars. With several subscriptions of one provider, the names of their agents tell them apart: Shepod does not know the name of the account;
+- the agents that share a subscription share its bars. With several subscriptions of one provider, the names of their agents tell them apart: Shepod does not know the name of the account. Claude Code tells it nothing but its token, so two agents with two tokens of the same subscription have their own bars, which say the same;
 - nothing is shown until an agent has read a quota.
 
 ![New conversation screen: four agents, developer selected, and a task written](images/interface/new-conversation.png)

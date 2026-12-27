@@ -1,6 +1,6 @@
 # Quotas of Claude Code and Codex
 
-December 27, 2026 · design · asked for and approved by the project owner ([plan](../plans/2026-12-27-quotas.md)). Points marked _(my call)_ are the builder's proposals. It covers the quotas of step 5b of the [V1 design](2026-12-18-v1-scope-design.md).
+December 27, 2026 · built the same day, not yet compared with real quotas · asked for and approved by the project owner ([plan](../plans/2026-12-27-quotas.md)). Points marked _(my call)_ are the builder's proposals. It covers the quotas of step 5b of the [V1 design](2026-12-18-v1-scope-design.md).
 
 ## Intent
 
@@ -46,7 +46,7 @@ Nothing is to be set or named (owner's wish). Each agent sends the core a **fing
 
 - **A doubt separates, and never mixes:** two Claude tokens of one subscription give the same quota twice, under the names of their agents. Each figure is right.
 - **The fingerprint tells nothing:** the token and the identifier are long random values, which cannot be found again from it. It is computed with a prefix of its own, so that it matches no other digest. It is not shown, logged or given to the front end.
-- **After a new Claude token,** the gauges of the agent are empty until its next turn.
+- **After a new Claude token,** the former gauges of the agent stay, with their age, until its next turn: only a reading tells the core the new fingerprint.
 
 ## Approaches
 
@@ -107,7 +107,7 @@ It reads the quotas with the agents and the conversations, every 10 seconds whil
 The recordings do not prove them, since their quotas were replaced by made-up values. The real Claude Code was run against a fake API instead, without a token nor quota:
 
 - **Claude Code** passes on the headers of the API as `unifiedWindows`. Its own description says: a fraction of the window, from 0 to 1, sometimes above, and a reset time in Unix seconds.
-- **Codex** gives a percentage. The unit of its reset time is not documented: `check:codex` must prove it, and a time that makes no sense is left out.
+- **Codex** gives a percentage. The unit of its reset time is not documented: `check:codex` proves with the real Codex that it is Unix seconds, and a time that makes no sense is left out.
 
 No turn on the owner's quota is needed. Once deployed, the owner compares the gauges with `/usage` and `/status`.
 
