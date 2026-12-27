@@ -27,6 +27,8 @@ import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
 import type { AgentGroup } from "../src/lib/conversations.ts";
 import { CLOSED_DIFF, DiffReader, type DiffView } from "../src/lib/diff-reader.ts";
+import { DraftKeeper } from "../src/lib/draft-keeper.ts";
+import type { DraftStorage } from "../src/lib/draft-store.ts";
 import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import {
   type ConversationPage,
@@ -579,4 +581,88 @@ export function diffReaderOf(fetcher: Fetcher): {
     },
   });
   return { reader, page };
+}
+
+/** The storage of a browser, which the test can fill or block. */
+export class FakeStorage implements DraftStorage {
+  readonly entries = new Map<string, string>();
+  /** Whether it refuses every write, as in some private windows. */
+  isRefusing = false;
+  /** Whether every method throws, as when the browser blocks the storage. */
+  isBlocked = false;
+  /** How many entries it can hold. */
+  maxEntries = Number.POSITIVE_INFINITY;
+  /** How many writes were asked of it, the refused ones included. */
+  writeCount = 0;
+
+  /** How many entries it holds. */
+  get length(): number {
+    this.throwWhenBlocked();
+    return this.entries.size;
+  }
+
+  /** The key at this position; null after the last one. */
+  key(index: number): string | null {
+    this.throwWhenBlocked();
+    return [...this.entries.keys()][index] ?? null;
+  }
+
+  /** The value under this key; null when there is none. */
+  getItem(key: string): string | null {
+    this.throwWhenBlocked();
+    return this.entries.get(key) ?? null;
+  }
+
+  /** Keeps this value, or throws when it refuses or when a new entry is one too many. */
+  setItem(key: string, value: string): void {
+    this.throwWhenBlocked();
+    this.writeCount += 1;
+    const isFull = !this.entries.has(key) && this.entries.size >= this.maxEntries;
+    if (this.isRefusing || isFull) {
+      throw new Error("quota exceeded");
+    }
+    this.entries.set(key, value);
+  }
+
+  /** Forgets the value under this key. */
+  removeItem(key: string): void {
+    this.throwWhenBlocked();
+    this.entries.delete(key);
+  }
+
+  /** Throws when the test blocked the storage. */
+  private throwWhenBlocked(): void {
+    if (this.isBlocked) {
+      throw new Error("storage disabled");
+    }
+  }
+}
+
+/** The key of the draft of CONVERSATION_ID in the storage. */
+export const DRAFT_KEY = `shepod.draft.${CONVERSATION_ID}`;
+
+/** A saved draft as the storage holds it, with this text and this date. */
+export function savedDraft(text: string, savedAt = 1): string {
+  return JSON.stringify({ text, savedAt });
+}
+
+/** The keeper of the draft of CONVERSATION_ID in this storage, and what it told the input. */
+export function draftKeeperOf(storage: FakeStorage): {
+  keeper: DraftKeeper;
+  followed: string[];
+  refusals: boolean[];
+} {
+  const followed: string[] = [];
+  const refusals: boolean[] = [];
+  const keeper = new DraftKeeper({
+    id: CONVERSATION_ID,
+    storage,
+    onFollow: (text) => {
+      followed.push(text);
+    },
+    onRefusal: (isRefused) => {
+      refusals.push(isRefused);
+    },
+  });
+  return { keeper, followed, refusals };
 }
