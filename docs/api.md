@@ -27,6 +27,7 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST`, `GET`, `DELETE /api/session`            | signs in with `token`, checks the session, signs out                                                                                                                                                   |
 | `GET /api/agents`                               | the [agents](#agents): their state, their provider and their models                                                                                                                                    |
+| `GET /api/quotas`                               | the [quotas](#quotas) of each subscription, as last read by the agents                                                                                                                                 |
 | `GET /api/conversations`                        | the 500 most recently active                                                                                                                                                                           |
 | `POST /api/conversations`                       | starts one: `agent`, `text`, optional `model` → 201                                                                                                                                                    |
 | `GET /api/conversations/<id>`                   | one conversation                                                                                                                                                                                       |
@@ -50,6 +51,21 @@ What `GET /api/agents` says of an agent's models:
 | `models`   | the models it offers for a message; empty while the core does not know its provider |
 
 The core keeps what an agent announced last, even once it is offline, until the core restarts. An agent that has not connected since then has neither `provider` nor `model`.
+
+## Quotas
+
+`GET /api/quotas` gives one entry for each account of a provider, with the agents that use it. Its name is not known: it is told apart by a fingerprint, which stays in the core.
+
+| Field                   | Value                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `provider`              | `claude-code` or `codex`                                                              |
+| `agents`                | the agents of this account, sorted                                                    |
+| `windows[].minutes`     | the length of the window: 300 for 5 hours, 10080 for a week                           |
+| `windows[].usedPercent` | the share used, from 0 to 100, at `readAt`                                            |
+| `windows[].resetsAt`    | when the window starts again; absent when the provider did not say it                 |
+| `windows[].readAt`      | when the core received this reading, the most recent of all the agents of the account |
+
+Claude Code gives its quotas during a turn only, Codex every 5 minutes. A reading older than 7 days is left out.
 
 ## Errors
 

@@ -20,6 +20,7 @@ import { ConfigurationController } from "./api/configuration.controller.ts";
 import { ConversationEventsController } from "./api/conversation-events.controller.ts";
 import { ConversationsController } from "./api/conversations.controller.ts";
 import { HealthController } from "./api/health.controller.ts";
+import { QuotasController } from "./api/quotas.controller.ts";
 import { FRONT_TOKEN, SessionController } from "./api/session.controller.ts";
 import { SessionGuard } from "./api/session.guard.ts";
 import { SessionCookies } from "./api/session-cookies.ts";
@@ -188,6 +189,7 @@ export class CoreModule {
         ChangesController,
         ConversationsController,
         ConversationEventsController,
+        QuotasController,
         ApiNotFoundController,
       ],
       providers,
