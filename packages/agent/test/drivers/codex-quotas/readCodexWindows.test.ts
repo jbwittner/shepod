@@ -66,6 +66,15 @@ describe("readCodexWindows", () => {
     expect(unnamed.windows).toEqual([{ minutes: 300, usedPercent: 7 }]);
   });
 
+  it("gives nothing when the only quota is that of one model", async () => {
+    const { windows } = await read({
+      rateLimits: { limitId: "codex_other", primary: FIVE_HOURS },
+      rateLimitsByLimitId: { codex_other: { primary: FIVE_HOURS } },
+    });
+
+    expect(windows).toEqual([]);
+  });
+
   it("rejects an answer without quotas", async () => {
     await expect(read({})).rejects.toThrow();
   });

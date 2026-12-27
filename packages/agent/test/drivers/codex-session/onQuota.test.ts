@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   benchSession,
+  CHATGPT_ACCOUNT,
   codexQuotas,
   enterTurn,
   type SessionBench,
@@ -45,6 +46,11 @@ function benchQuotas(options: SessionBenchOptions = {}, isSent = (): boolean => 
   const askedCount = (): number =>
     bench.codex.requests.filter(({ method }) => method === READ_METHOD).length;
   return { ...bench, readings, askedCount };
+}
+
+/** Tells whether this request for the account asks for a renewal of the login. */
+function isRenewal(params: unknown): boolean {
+  return (params as { refreshToken?: boolean }).refreshToken === true;
 }
 
 beforeEach(() => {
@@ -98,6 +104,52 @@ describe("CodexSession.onQuota", () => {
     session.start();
     await vi.advanceTimersByTimeAsync(10 * MINUTE_MS);
     expect(askedCount()).toBe(0);
+  });
+
+  it("asks nothing with a token that ends soon, which Codex would renew by itself", async () => {
+    const { session, codex, renewalCount, askedCount, writeLogin } = benchQuotas({
+      lifeMs: 4 * MINUTE_MS,
+      answers: {
+        "account/read": (params) => {
+          if (isRenewal(params)) {
+            throw new Error("the server is away");
+          }
+          return CHATGPT_ACCOUNT;
+        },
+      },
+    });
+    session.start();
+    await vi.advanceTimersByTimeAsync(3 * MINUTE_MS);
+    expect(renewalCount()).toBe(1);
+    expect(askedCount()).toBe(0);
+    codex.answer("account/read", () => CHATGPT_ACCOUNT);
+    writeLogin("second");
+    await vi.advanceTimersByTimeAsync(MINUTE_MS + LOOK_MS);
+    expect(askedCount()).toBe(1);
+  });
+
+  it("asks nothing during a renewal, then reads", async () => {
+    const renewal = Promise.withResolvers<unknown>();
+    const { session, renewalCount, askedCount, writeLogin } = benchQuotas({
+      lifeMs: 20 * MINUTE_MS,
+      answers: {
+        "account/read": (params) => {
+          let answer: unknown = CHATGPT_ACCOUNT;
+          if (isRenewal(params)) {
+            answer = renewal.promise;
+          }
+          return answer;
+        },
+      },
+    });
+    session.start();
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    expect(renewalCount()).toBe(1);
+    expect(askedCount()).toBe(0);
+    writeLogin("renewed");
+    renewal.resolve(CHATGPT_ACCOUNT);
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    expect(askedCount()).toBe(1);
   });
 
   it("reads again after 5 minutes", async () => {

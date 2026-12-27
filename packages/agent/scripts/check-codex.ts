@@ -1514,7 +1514,6 @@ async function checkSubagentSteps(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
-/** Everything to check. */
 /** What is wrong with the quotas read from the real Codex: their shares, their lengths, their reset times. */
 async function checkQuotas(home: string): Promise<string[]> {
   const startedAt = Date.now();
@@ -1542,6 +1541,7 @@ async function checkQuotas(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
+/** Everything to check. */
 const CASES: Case[] = [
   { name: "quotas of the account", findProblems: checkQuotas },
   { name: "SOUL.md, changed then removed", findProblems: checkSoul },

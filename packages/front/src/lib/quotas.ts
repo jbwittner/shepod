@@ -73,14 +73,16 @@ export function describeQuotas(quotas: AccountQuota[], now: number): QuotaGauge[
     for (const { minutes, usedPercent, resetsAt, readAt } of windows) {
       const notes: string[] = [];
       let percent: number | undefined = Math.round(usedPercent);
+      // Without a reset time, a window has started again once its whole length has passed.
+      let latestReset = Date.parse(readAt) + minutes * MINUTE_MS;
       if (resetsAt !== undefined) {
-        const reset = Date.parse(resetsAt);
-        if (reset <= now) {
-          percent = undefined;
-          notes.push("reset since the last reading");
-        } else {
-          notes.push(`resets ${describeReset(reset, now)}`);
-        }
+        latestReset = Date.parse(resetsAt);
+      }
+      if (latestReset <= now) {
+        percent = undefined;
+        notes.push("reset since the last reading");
+      } else if (resetsAt !== undefined) {
+        notes.push(`resets ${describeReset(latestReset, now)}`);
       }
       // Negative when the clock of the browser is behind the core's.
       const age = Math.floor((now - Date.parse(readAt)) / MINUTE_MS);
@@ -116,6 +118,9 @@ function describeLength(minutes: number): string {
 /** When a window starts again: the time left, then the day of the week, then the date. */
 function describeReset(reset: number, now: number): string {
   const left = Math.ceil((reset - now) / MINUTE_MS);
+  const weekday = WEEKDAY_FORMAT.format(reset);
+  // At the end of the coming week, the name of today would be read as today.
+  const isWeekdayClear = left <= MINUTES_PER_WEEK && weekday !== WEEKDAY_FORMAT.format(now);
   let words: string;
   if (left < MINUTES_PER_HOUR) {
     words = `in ${left} min`;
@@ -125,8 +130,8 @@ function describeReset(reset: number, now: number): string {
     if (minutes > 0) {
       words += ` ${String(minutes).padStart(2, "0")}`;
     }
-  } else if (left <= MINUTES_PER_WEEK) {
-    words = WEEKDAY_FORMAT.format(reset);
+  } else if (isWeekdayClear) {
+    words = weekday;
   } else {
     words = DAY_FORMAT.format(reset);
   }

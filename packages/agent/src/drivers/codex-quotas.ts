@@ -22,6 +22,7 @@ const CodexWindowSchema = z.object({
 
 /** The two windows of a quota, each of which is read apart. */
 const CodexQuotaSchema = z.object({
+  limitId: z.string().nullish().catch(undefined),
   primary: z.unknown().optional(),
   secondary: z.unknown().optional(),
 });
@@ -42,8 +43,13 @@ export async function readCodexWindows(client: CodexClient): Promise<QuotaWindow
   );
   const named = CodexQuotaSchema.safeParse(answer.rateLimitsByLimitId?.[GENERAL_QUOTA]);
   const quota = named.data ?? answer.rateLimits;
+  const isGeneral = (quota.limitId ?? GENERAL_QUOTA) === GENERAL_QUOTA;
+  let candidates: unknown[] = [];
+  if (isGeneral) {
+    candidates = [quota.primary, quota.secondary];
+  }
   const windows: QuotaWindow[] = [];
-  for (const each of [quota.primary, quota.secondary]) {
+  for (const each of candidates) {
     const usage = CodexWindowSchema.safeParse(each);
     if (usage.success) {
       const { usedPercent, windowDurationMins, resetsAt } = usage.data;

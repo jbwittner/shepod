@@ -699,6 +699,8 @@ export class CodexSession {
     if (this.#codex === codex) {
       this.#endedChecks += 1;
       this.#update();
+      // After the update, which may start a renewal: the quotas then wait for its end.
+      void this.#readQuotas(codex);
     }
   }
 
@@ -752,6 +754,8 @@ export class CodexSession {
     if (this.#codex === codex) {
       this.#endedChecks += 1;
       this.#update();
+      // After the update, which may start a renewal: the quotas then wait for its end.
+      void this.#readQuotas(codex);
     }
   }
 
@@ -771,7 +775,6 @@ export class CodexSession {
         this.#states.report("account", "info", "the ChatGPT account is confirmed");
         codex.areModelsWanted = true;
         void this.#listModels(codex);
-        void this.#readQuotas(codex);
       } else if (account === CodexAccount.other) {
         this.#states.report("account", "warn", "the login of codex is not one of ChatGPT");
       } else if (this.#login.hasFile) {

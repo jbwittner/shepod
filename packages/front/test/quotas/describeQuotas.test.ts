@@ -46,6 +46,8 @@ describe("describeQuotas", () => {
     [2 * HOUR_MS + 4 * MINUTE_MS, "resets in 2 h 04"],
     [2 * HOUR_MS + 14 * MINUTE_MS, "resets in 2 h 14"],
     [5 * DAY_MS, "resets Monday"],
+    // The same day of the week as today, a week later.
+    [7 * DAY_MS - HOUR_MS, "resets Jan 13"],
     [8 * DAY_MS, "resets Jan 14"],
   ])("says when a window that has %d ms left starts again: %s", (delayMs, note) => {
     expect(gaugeOf({ resetsAt: isoAfter(delayMs) })?.note).toBe(note);
@@ -72,7 +74,15 @@ describe("describeQuotas", () => {
     // The clock of the browser is behind the core's.
     [HOUR_MS, ""],
   ])("says the age of a reading of %d ms: %s", (delayMs, note) => {
-    expect(gaugeOf({ readAt: isoAfter(delayMs) })?.note).toBe(note);
+    expect(gaugeOf({ minutes: 10_080, readAt: isoAfter(delayMs) })?.note).toBe(note);
+  });
+
+  it("gives no percentage any more to a reading older than its window, without a reset time", () => {
+    expect(gaugeOf({ readAt: isoAfter(-299 * MINUTE_MS) })?.percent).toBe(42);
+    expect(gaugeOf({ readAt: isoAfter(-300 * MINUTE_MS) })).toMatchObject({
+      percent: undefined,
+      note: "reset since the last reading · seen 5 h ago",
+    });
   });
 
   it("puts the reset time before the age", () => {

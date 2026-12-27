@@ -31,7 +31,7 @@ Codex · 5 h               7%
 - **With several subscriptions of one provider,** each has its own gauges, and the names of its agents stand below them. With only one, no agent is named.
 - **From 80%,** the bar turns amber _(my call)_.
 - **The age of a reading** appears once it is older than 15 minutes _(my call)_.
-- **Once its reset time has passed,** a window loses its percentage, and says that it was reset since the last reading.
+- **Once its reset time has passed,** or its whole length when that time is not known, a window loses its percentage, and says that it was reset since the last reading.
 - **After 7 days,** a reading is not shown any more _(my call)_.
 - **Without any reading,** an account has no gauge; without any gauge, the block is not there.
 
