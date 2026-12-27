@@ -75,6 +75,12 @@ function currentMissing(): string[] {
 clearRemovedFolders(homedir());
 const profiles = new ProfileStore(homedir(), subagentFiles, config.provider);
 
+/** What no event may show, beside the credential of the provider. */
+const otherTokens: string[] = [];
+if (secrets.coreToken !== undefined) {
+  otherTokens.push(secrets.coreToken);
+}
+
 /** The only Codex of this agent and its login; undefined for another provider, which needs no lock. */
 let session: CodexSession | undefined;
 let driver: AgentDriver;
@@ -84,11 +90,12 @@ if (config.provider === AgentProvider.codex) {
     lock: new DiskLock(homedir()),
     startCodex: createStartCodex({ environment: process.env }),
   });
-  driver = new CodexDriver({ session, home: homedir() });
+  driver = new CodexDriver({ session, home: homedir(), otherTokens });
 } else if (config.provider === AgentProvider.claudeCode) {
   driver = new ClaudeDriver({
     // Never used when empty: the runner refuses the turns while the token is missing.
     token: secrets.claudeToken ?? "",
+    otherTokens,
     environment: process.env,
     sdk: { query, getSessionInfo },
   });

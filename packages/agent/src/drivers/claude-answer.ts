@@ -1,8 +1,10 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
 
+import { countToolResults, readCommandEnd, readCommands } from "./claude-commands.ts";
 import { modelOf, translate } from "./claude-messages.ts";
 import { QUESTION_TOOL } from "./claude-questions.ts";
+import { endDetails, type RawCommandEnd, startDetails } from "./command-details.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
 /** Separates a text from the different one that was streamed before it, which cannot be taken back. */
@@ -10,7 +12,7 @@ const PARAGRAPH_BREAK = "\n\n";
 
 /**
  * One answer of Claude, read message by message: its text is given once, whether it was streamed,
- * came whole or both, and the token is removed from every event.
+ * came whole or both, and the tokens are removed from every event.
  */
 export class ClaudeAnswer {
   readonly #redactor: TokenRedactor;
@@ -19,10 +21,12 @@ export class ClaudeAnswer {
   #hasText = false;
   /** The last model that was named; empty before the first one. */
   #model = "";
+  /** The ids of the commands that run: the result of a tool does not say which tool gave it. */
+  readonly #commands = new Set<string>();
 
-  /** An answer that holds nothing yet, with the token that must never appear in it. */
-  constructor(token: string) {
-    this.#redactor = new TokenRedactor(() => [token]);
+  /** An answer that holds nothing yet, with the tokens that must never appear in it. */
+  constructor(hiddenTokens: readonly string[]) {
+    this.#redactor = new TokenRedactor(() => hiddenTokens);
   }
 
   /** The events that the next message of the SDK gives. */
@@ -58,13 +62,13 @@ export class ClaudeAnswer {
         this.#streamed += event.text;
         events.push(...this.#addText(event.text));
       } else {
-        events.push(...this.end(event));
+        events.push(...this.end(this.#addDetails(event, message)));
       }
     }
     return events;
   }
 
-  /** This event without the token, after the text that was held back, if any. */
+  /** This event without the tokens, already removed from its details, after the text held back, if any. */
   end(event: AgentEvent): AgentEvent[] {
     const events = toTextEvents(this.#redactor.flush());
     let redacted = event;
@@ -75,6 +79,9 @@ export class ClaudeAnswer {
         name: this.#redactor.redact(event.name),
         summary: this.#redactor.redact(event.summary),
       };
+      if (event.details !== undefined) {
+        redacted.details = event.details;
+      }
     } else if (event.kind === AgentEventKind.toolFinished) {
       redacted = { ...event, toolUseId: this.#redactor.redact(event.toolUseId) };
     } else if (event.kind === AgentEventKind.failed) {
@@ -82,6 +89,29 @@ export class ClaudeAnswer {
     }
     events.push(redacted);
     return events;
+  }
+
+  /** This event with the details of its command, without any token; the same event for another tool. */
+  #addDetails(event: AgentEvent, message: SDKMessage): AgentEvent {
+    let detailed = event;
+    if (event.kind === AgentEventKind.toolStarted) {
+      const command = readCommands(message).get(event.toolUseId);
+      if (command !== undefined) {
+        this.#commands.add(event.toolUseId);
+        detailed = { ...event, details: startDetails(command, this.#redactor) };
+      }
+    } else if (event.kind === AgentEventKind.toolFinished && message.type === "user") {
+      const isCommand = this.#commands.delete(event.toolUseId);
+      if (isCommand) {
+        let end: RawCommandEnd = {};
+        // The message holds one output only: with several results, nothing says whose it is.
+        if (countToolResults(message) === 1) {
+          end = readCommandEnd(message.tool_use_result);
+        }
+        detailed = { ...event, details: endDetails(end, this.#redactor) };
+      }
+    }
+    return detailed;
   }
 
   /** Adds this text to the answer and gives what can be shown now. */

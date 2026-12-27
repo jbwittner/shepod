@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CommandEndSchema, CommandStartSchema } from "../agent-protocol/command-details.ts";
 import { AgentNameSchema } from "../agent-protocol/hello.ts";
 import { MessageTextSchema } from "../agent-protocol/message-text.ts";
 import { CommitSchema, ModelNameSchema } from "../agent-protocol/profile.ts";
@@ -151,6 +152,12 @@ export const ConversationEventSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** Body of GET /api/conversations/<id>/commands/<number>; empty when nothing was kept. */
+export const CommandDetailsSchema = z.strictObject({
+  ...CommandStartSchema.shape,
+  ...CommandEndSchema.shape,
+});
+
 /** Why the core refuses a message, an answer or a check of the repository. */
 export const ApiErrorCode = {
   agentOffline: "agent_offline",
@@ -179,4 +186,5 @@ export type NewTurnRequest = z.infer<typeof NewTurnRequestSchema>;
 export type StopTurnRequest = z.infer<typeof StopTurnRequestSchema>;
 export type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
 export type ConversationEvent = z.infer<typeof ConversationEventSchema>;
+export type CommandDetails = z.infer<typeof CommandDetailsSchema>;
 export type ApiError = z.infer<typeof ApiErrorSchema>;

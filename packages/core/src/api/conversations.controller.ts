@@ -1,5 +1,6 @@
 import {
   AnswerRequestSchema,
+  type CommandDetails,
   type Conversation,
   type ConversationList,
   ConversationPath,
@@ -31,6 +32,7 @@ import {
   UnknownConversationError,
 } from "../conversations/conversations.service.ts";
 import { conversationIdOf } from "./conversation-id.ts";
+import { eventNumberOf } from "./event-number.ts";
 import { StoreUnavailableFilter } from "./store-unavailable.filter.ts";
 
 /** Name of the conversation's id in the routes' paths. */
@@ -39,10 +41,13 @@ const ID_PARAMETER = "id";
 /** The conversation's id as a route pattern writes it. */
 const ID_PATTERN = `:${ID_PARAMETER}`;
 
+/** Name of the number of a command's first event in the path of its details. */
+const NUMBER_PARAMETER = "number";
+
 /** What the conversations' routes need from the registry. */
 export type KnownAgents = { knownAgents(): string[] };
 
-/** The conversations of the front end: list, start, read, send a message, stop a turn, answer a question. */
+/** The conversations of the front end: list, start, read, read a command, send a message, stop a turn, answer a question. */
 @Controller()
 @UseFilters(StoreUnavailableFilter)
 export class ConversationsController {
@@ -90,6 +95,22 @@ export class ConversationsController {
       throw new NotFoundException();
     }
     return conversation;
+  }
+
+  /** What was kept of the command that starts with this event; 404 when it starts none. */
+  @Get(ConversationPath.command(ID_PATTERN, `:${NUMBER_PARAMETER}`))
+  async readCommand(
+    @Param(ID_PARAMETER) id: string,
+    @Param(NUMBER_PARAMETER) number: string,
+  ): Promise<CommandDetails> {
+    const details = await this.#conversations.commandDetails(
+      conversationIdOf(id),
+      eventNumberOf(number),
+    );
+    if (details === undefined) {
+      throw new NotFoundException();
+    }
+    return details;
   }
 
   /** Sends a message, which waits for its turn; 404 for an unknown conversation, 409 if the agent cannot take it. */

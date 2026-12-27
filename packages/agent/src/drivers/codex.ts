@@ -61,12 +61,15 @@ export type CodexDriverOptions = {
   session: CodexSession;
   /** The agent's disk, which keeps the thread of each conversation. */
   home: string;
+  /** The other tokens of the agent, which no event may show, beside those of the login. */
+  otherTokens: readonly string[];
 };
 
 /** Runs turns with Codex: each conversation has a thread in the only Codex of the agent. */
 export class CodexDriver implements AgentDriver {
   readonly #session: CodexSession;
   readonly #threads: CodexThreads;
+  readonly #otherTokens: readonly string[];
   /** One for each turn that is not over; aborted to stop it. */
   readonly #stops = new Set<AbortController>();
   /** What close() waits for: each turn until its final event, but not until Codex ended it. */
@@ -78,8 +81,9 @@ export class CodexDriver implements AgentDriver {
   #isClosed = false;
 
   /** A driver that asks Codex for nothing until its first turn. */
-  constructor({ session, home }: CodexDriverOptions) {
+  constructor({ session, home, otherTokens }: CodexDriverOptions) {
     this.#session = session;
+    this.#otherTokens = otherTokens;
     this.#threads = new CodexThreads(home);
   }
 
@@ -157,7 +161,10 @@ export class CodexDriver implements AgentDriver {
     queue: EventQueue,
   ): Promise<RunningTurn | undefined> {
     const session = this.#session;
-    const events = new CodexEvents(() => session.tokens(), turn.profile?.settings.maxTurns);
+    const events = new CodexEvents(
+      () => [...session.tokens(), ...this.#otherTokens],
+      turn.profile?.settings.maxTurns,
+    );
     let pass: CodexPass | undefined;
     let running: RunningTurn | undefined;
     let lastEvents: AgentEvent[];

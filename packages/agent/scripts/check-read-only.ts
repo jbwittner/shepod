@@ -292,6 +292,7 @@ async function tryRoute(route: Route, permissions: AgentSettings["permissions"])
     },
     { PATH: process.env["PATH"], HOME: world.home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
     FAKE_TOKEN,
+    [FAKE_TOKEN],
   );
   if (permissions === Permissions.all && route.openSources !== undefined) {
     options.settingSources = route.openSources;

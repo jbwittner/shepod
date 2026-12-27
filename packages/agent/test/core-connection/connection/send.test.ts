@@ -46,6 +46,38 @@ describe("CoreConnection.send", () => {
     });
   });
 
+  it("sends the details of a command to a core of version 7, and not to one of version 6", async () => {
+    const light: TurnEvent = {
+      ...textEvent(""),
+      event: { kind: "tool_finished", toolUseId: "t", isError: true },
+    };
+    const detailed: TurnEvent = {
+      ...light,
+      event: { kind: "tool_finished", toolUseId: "t", isError: true, details: { exitCode: 1 } },
+    };
+    for (const [protocolVersion, expected] of [
+      [7, detailed],
+      [6, light],
+    ] as const) {
+      core = await startFakeCore({ kind: "silent" });
+      connection = connectionTo(core.url);
+      connection.start();
+      await vi.waitFor(() => {
+        expect(core?.received).toHaveLength(1);
+      });
+      core.send(JSON.stringify({ type: "welcome", protocolVersion }));
+      await vi.waitFor(() => {
+        expect(connection?.state.state).toBe("connected");
+      });
+      connection.send(detailed);
+      await vi.waitFor(() => {
+        expect(core?.received).toStrictEqual([DEMO_HELLO, expected]);
+      });
+      connection.stop();
+      await core.close();
+    }
+  });
+
   it("sends nothing before the welcome, and says so", async () => {
     core = await startFakeCore({ kind: "silent" });
     connection = connectionTo(core.url);

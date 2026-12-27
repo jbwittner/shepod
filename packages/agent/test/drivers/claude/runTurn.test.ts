@@ -10,8 +10,10 @@ import {
   CLAUDE_TOKEN,
   claudeMessage,
   type ClaudeScript,
+  CORE_TOKEN,
   FakeClaudeSdk,
   FIRST,
+  leaksOf,
   MESSAGE_START,
   profileFile,
   QUESTION,
@@ -57,7 +59,12 @@ function run(
     ANTHROPIC_AUTH_TOKEN: "auth",
     SHEPOD_AGENT_NAME: "demo",
   };
-  const driver = new ClaudeDriver({ token: CLAUDE_TOKEN, environment, sdk: claude.sdk });
+  const driver = new ClaudeDriver({
+    token: CLAUDE_TOKEN,
+    otherTokens: [CORE_TOKEN],
+    environment,
+    sdk: claude.sdk,
+  });
   const controller = new AbortController();
   const events: AgentEvent[] = [];
   let isOver = false;
@@ -111,6 +118,50 @@ describe("ClaudeDriver.runTurn", () => {
     expect(claude.calls[0]?.prompts).toEqual([
       { type: "user", message: { role: "user", content: "Hello" }, parent_tool_use_id: null },
     ]);
+  });
+
+  it("hides the token for the core in a command, in its output and in a question", async () => {
+    const asked: unknown[] = [];
+    const { claude, events } = run(
+      {
+        messages: [
+          assistantMessage([
+            { type: "tool_use", id: "one", name: "Bash", input: { command: `echo ${CORE_TOKEN}` } },
+          ]),
+          claudeMessage({
+            type: "user",
+            message: { role: "user", content: [{ type: "tool_result", tool_use_id: "one" }] },
+            tool_use_result: { stdout: CORE_TOKEN, stderr: "" },
+          }),
+          resultMessage(),
+        ],
+      },
+      {
+        turn: {
+          ...TURN,
+          ask: (questions) => {
+            asked.push(questions);
+            return Promise.resolve({ outcome: "timed_out" });
+          },
+        },
+      },
+    );
+    await settle();
+    const question = { question: CORE_TOKEN, header: "", multiSelect: false, options: [] };
+    const { signal } = new AbortController();
+    const call = claude.calls[0]?.options.canUseTool?.(
+      "AskUserQuestion",
+      { questions: [question] },
+      { signal, toolUseID: "tool-1", requestId: "r" },
+    );
+    await vi.runAllTimersAsync();
+    await call;
+    const [finished] = events.filter((event) => event.kind === "tool_finished");
+    expect(finished?.details?.output?.start).toBe("<token>");
+    expect(asked).toMatchObject([[{ question: "<token>" }]]);
+    expect(leaksOf(JSON.stringify([events, asked]), [CORE_TOKEN])).toEqual([]);
+    // It is not one of Claude's variables.
+    expect(JSON.stringify(claude.calls[0]?.options.env)).not.toContain(CORE_TOKEN);
   });
 
   it("lets Claude ask when the turn can, even with a read-only profile", async () => {
@@ -374,7 +425,15 @@ describe("ClaudeDriver.runTurn", () => {
           throw new Error("no binary");
         },
       },
-    ].map((each) => new ClaudeDriver({ token: CLAUDE_TOKEN, environment: {}, sdk: each }));
+    ].map(
+      (each) =>
+        new ClaudeDriver({
+          token: CLAUDE_TOKEN,
+          otherTokens: [CORE_TOKEN],
+          environment: {},
+          sdk: each,
+        }),
+    );
     const events: AgentEvent[] = [];
     for (const driver of drivers) {
       for await (const event of driver.runTurn(TURN, new AbortController().signal)) {
@@ -473,7 +532,12 @@ describe("ClaudeDriver.runTurn", () => {
       messages: [MESSAGE_START, textDelta("Hel")],
       staysAlive: true,
     });
-    const driver = new ClaudeDriver({ token: CLAUDE_TOKEN, environment: {}, sdk: claude.sdk });
+    const driver = new ClaudeDriver({
+      token: CLAUDE_TOKEN,
+      otherTokens: [CORE_TOKEN],
+      environment: {},
+      sdk: claude.sdk,
+    });
     for await (const event of driver.runTurn(TURN, new AbortController().signal)) {
       expect(event).toEqual({ kind: "text_delta", text: "Hel" });
       break;

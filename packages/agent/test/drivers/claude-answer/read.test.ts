@@ -7,6 +7,7 @@ import {
   assistantMessage,
   CLAUDE_TOKEN,
   claudeMessage,
+  CORE_TOKEN,
   madeUpJwt,
   MESSAGE_START,
   messageStart,
@@ -18,7 +19,7 @@ import {
 
 /** The events of these messages, read one after the other. */
 function readAll(messages: SDKMessage[]): AgentEvent[] {
-  const answer = new ClaudeAnswer(CLAUDE_TOKEN);
+  const answer = new ClaudeAnswer([CLAUDE_TOKEN, CORE_TOKEN]);
   return messages.flatMap((message) => answer.read(message));
 }
 
@@ -38,7 +39,73 @@ function wholeText(text: string): SDKMessage {
   return assistantMessage([{ type: "text", text }]);
 }
 
+/** The message by which Claude Code gives the result of a tool. */
+function toolResult(id: string, result: unknown, fields: object = {}): SDKMessage {
+  return claudeMessage({
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id }] },
+    parent_tool_use_id: null,
+    tool_use_result: result,
+    ...fields,
+  });
+}
+
+/** The message by which Claude uses this tool. */
+function toolUse(id: string, name: string, input: unknown): SDKMessage {
+  return assistantMessage([{ type: "tool_use", id, name, input }]);
+}
+
 describe("ClaudeAnswer.read", () => {
+  it("gives the whole command and its output, without any token", () => {
+    const command = `echo ${CLAUDE_TOKEN}\necho ${CORE_TOKEN}`;
+    const stdout = `${CLAUDE_TOKEN}\n${CORE_TOKEN}`;
+    const events = readAll([
+      toolUse("one", "Bash", { command }),
+      toolResult("one", { stdout, stderr: "" }),
+    ]);
+    expect(events).toEqual([
+      {
+        kind: "tool_started",
+        toolUseId: "one",
+        name: "Bash",
+        summary: "echo <token> echo <token>",
+        details: { command: { start: "echo <token>\necho <token>", omitted: 0, end: "" } },
+      },
+      {
+        kind: "tool_finished",
+        toolUseId: "one",
+        isError: false,
+        details: { output: { start: "<token>\n<token>", omitted: 0, end: "" } },
+      },
+    ]);
+  });
+
+  it("gives no details for another tool, whose result may be a whole file", () => {
+    const events = readAll([
+      toolUse("one", "Read", { file_path: "/a" }),
+      toolResult("one", { stdout: "content", stderr: "" }),
+      toolResult("unknown", { stdout: "content", stderr: "" }),
+    ]);
+    expect(events).toHaveLength(3);
+    for (const event of events) {
+      expect(event).not.toHaveProperty("details");
+    }
+  });
+
+  it("gives the details of the recorded command", () => {
+    const events = readAll(readRecording("tool"));
+    expect(events.find((event) => event.kind === "tool_finished")).toMatchObject({
+      details: { output: { start: "hello", omitted: 0, end: "" } },
+    });
+  });
+
+  it("gives no output for a command that was stopped, but the words of Claude Code nowhere", () => {
+    const events = readAll(readRecording("stopped"));
+    const finished = events.find((event) => event.kind === "tool_finished");
+    expect(finished).toMatchObject({ isError: true, details: {} });
+    expect(JSON.stringify(events)).not.toContain("doesn't want to proceed");
+  });
+
   it("shows at once a JWT, which is not the token of Claude", () => {
     const jwt = madeUpJwt({ sub: "an example" });
     expect(readAll([textDelta(`It is ${jwt}`)])).toEqual([
@@ -123,9 +190,40 @@ describe("ClaudeAnswer.read", () => {
     ];
     expect(readAll(messages)).toEqual([
       { kind: "text_delta", text: "<token>" },
-      { kind: "tool_started", toolUseId: "<token>", name: "Bash", summary: "echo <token>" },
-      { kind: "tool_finished", toolUseId: "<token>", isError: false },
+      {
+        kind: "tool_started",
+        toolUseId: "<token>",
+        name: "Bash",
+        summary: "echo <token>",
+        details: { command: { start: "echo <token>", omitted: 0, end: "" } },
+      },
+      { kind: "tool_finished", toolUseId: "<token>", isError: false, details: {} },
       { kind: "failed", message: "bad <token>" },
+    ]);
+  });
+
+  it("gives no output to commands whose results come in one message, which holds a single output", () => {
+    const use = (id: string): Record<string, unknown> => ({
+      type: "tool_use",
+      id,
+      name: "Bash",
+      input: { command: "ls" },
+    });
+    const result = (id: string): Record<string, unknown> => ({
+      type: "tool_result",
+      tool_use_id: id,
+    });
+    const events = readAll([
+      assistantMessage([use("one"), use("two")]),
+      claudeMessage({
+        type: "user",
+        message: { content: [result("one"), result("two")] },
+        tool_use_result: { stdout: "a.txt", stderr: "" },
+      }),
+    ]);
+    expect(events.filter((event) => event.kind === "tool_finished")).toEqual([
+      { kind: "tool_finished", toolUseId: "one", isError: false, details: {} },
+      { kind: "tool_finished", toolUseId: "two", isError: false, details: {} },
     ]);
   });
 
@@ -152,7 +250,13 @@ describe("ClaudeAnswer.read", () => {
     expect(readAll(messages)).toEqual([
       { kind: "text_delta", text: "ye" },
       { kind: "text_delta", text: "s" },
-      { kind: "tool_started", toolUseId: "tool-1", name: "Bash", summary: "ls" },
+      {
+        kind: "tool_started",
+        toolUseId: "tool-1",
+        name: "Bash",
+        summary: "ls",
+        details: { command: { start: "ls", omitted: 0, end: "" } },
+      },
     ]);
   });
 

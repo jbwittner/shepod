@@ -607,7 +607,7 @@ describe("createAgentServer", () => {
     expect(contentsOf(changed)).toEqual([skillDocument("s", "Changed")]);
   });
 
-  it("sends an agent of the previous version nothing but the welcome, even for a new version", async () => {
+  it("gives an agent of the previous version its configurations and its turns", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { service, source } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
@@ -618,7 +618,7 @@ describe("createAgentServer", () => {
       agent.send(JSON.stringify(helloOf({ protocolVersion: PROTOCOL_VERSION - 1 })));
     });
     await vi.waitFor(() => {
-      expect(messages).toHaveLength(1);
+      expect(messages).toHaveLength(2);
     });
     source.commit = NEXT_COMMIT;
     source.files["base/SOUL.md"] = "Changed";
@@ -627,9 +627,14 @@ describe("createAgentServer", () => {
     await roundTrip(agent);
     running.turns.onModuleDestroy();
 
-    expect(messages).toEqual([{ type: "welcome", protocolVersion: PROTOCOL_VERSION }]);
-    expect(running.registry.list()).toMatchObject([{ state: "online", needsUpdate: true }]);
-    expect(running.turns.refusal("demo")?.code).toBe("agent_needs_update");
+    expect(messages).toMatchObject([
+      { type: "welcome", protocolVersion: PROTOCOL_VERSION, turns: [] },
+      { type: "configuration" },
+      { type: "configuration" },
+      { type: "turn_start" },
+    ]);
+    expect(running.registry.list()).toMatchObject([{ state: "online", needsUpdate: false }]);
+    expect(running.turns.refusal("demo")).toBeUndefined();
   });
 
   it("gives each turn its own model, and sends once the configuration that they share", async () => {

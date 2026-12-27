@@ -1,6 +1,7 @@
 import {
   type AgentProfile,
   type AgentSummary,
+  type CommandDetails,
   type Configuration,
   type Conversation,
   type ConversationEvent,
@@ -9,6 +10,7 @@ import {
 } from "@jbwittner/shepod-common";
 
 import { ChoiceForm, type ChoiceView, emptyChoice } from "../src/lib/choice-form.ts";
+import { CLOSED_COMMAND, CommandReader, type CommandView } from "../src/lib/command-reader.ts";
 import {
   ConfigurationReader,
   type ConfigurationView,
@@ -221,6 +223,33 @@ export class SlowCore {
       setTimeout(resolve, 0);
     });
   }
+}
+
+/** The path of the details of the command that starts with the third event of the conversation. */
+export const COMMAND_PATH = `/api/conversations/${CONVERSATION_ID}/commands/3`;
+
+/** What the core kept of a command that ended. */
+export const COMMAND_DETAILS: CommandDetails = {
+  command: { start: "ls -l", omitted: 0, end: "" },
+  output: { start: "a.txt", omitted: 0, end: "" },
+  exitCode: 0,
+};
+
+/** A reader of the command that starts with the third event, and what the page shows of it now. */
+export function commandReaderOf(fetcher: Fetcher): {
+  reader: CommandReader;
+  page: { view: CommandView };
+} {
+  const page = { view: CLOSED_COMMAND };
+  const reader = new CommandReader({
+    conversationId: CONVERSATION_ID,
+    number: 3,
+    fetcher,
+    onChange: (view) => {
+      page.view = view;
+    },
+  });
+  return { reader, page };
 }
 
 /** A reader of the configuration, and what the page shows of it now. */

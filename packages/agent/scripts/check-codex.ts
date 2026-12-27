@@ -34,6 +34,7 @@ import { z } from "zod";
 import { STEPS_LIMIT_MESSAGE } from "../src/drivers/steps-limit-message.ts";
 import {
   CodexBench,
+  CORE_TOKEN,
   LOGIN_LIFETIME_S,
   MODEL,
   type ObservedTurn,
@@ -87,6 +88,9 @@ const OTHER_ACCOUNT = "acct-made-up-too";
 
 /** Time left to what must not happen. */
 const LATE_DELAY_MS = 1_000;
+
+/** Lines of a long output: more characters than what is kept, less than what Codex keeps. */
+const COUNTED_LINES = 20_000;
 
 /** Time between two looks at a command that was killed. */
 const KILL_POLL_MS = 20;
@@ -627,6 +631,38 @@ async function checkTokens(home: string): Promise<string[]> {
   const tool = turn.events.find((event) => event.kind === AgentEventKind.toolStarted);
   if (tool?.summary.includes(HIDDEN_TOKEN) !== true) {
     problems.push("the command does not show where a token was hidden");
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** What a command printed, its error output included, with its exit code and without a token. */
+async function checkCommandDetails(home: string): Promise<string[]> {
+  const command = `echo ${CORE_TOKEN}; echo careful >&2; exit 3`;
+  const bench = await CodexBench.start(home, {
+    replies: [runCommand(command), runCommand(`seq 1 ${COUNTED_LINES}`)],
+  });
+  const turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.completed);
+  const started = turn.events.filter((event) => event.kind === AgentEventKind.toolStarted);
+  const finished = turn.events.filter((event) => event.kind === AgentEventKind.toolFinished);
+  const shown = started[0]?.details?.command?.start ?? "";
+  if (!shown.includes(`echo ${HIDDEN_TOKEN}; echo careful >&2; exit 3`)) {
+    problems.push(`the command was ${JSON.stringify(shown)}`);
+  }
+  const failed = finished[0]?.details;
+  const lines = (failed?.output?.start ?? "").split(/\r?\n/);
+  const isFailureRead =
+    failed?.exitCode === 3 && lines.includes(HIDDEN_TOKEN) && lines.includes("careful");
+  if (!isFailureRead) {
+    problems.push(`the end of the failed command was ${JSON.stringify(failed)}`);
+  }
+  const long = finished[1]?.details?.output;
+  const isLongRead =
+    long?.start.startsWith("1") === true &&
+    long.end.trimEnd().endsWith(`${COUNTED_LINES}`) &&
+    long.omitted > 0;
+  if (!isLongRead) {
+    problems.push(`the long output was ${JSON.stringify(long).slice(0, 200)}`);
   }
   return [...problems, ...(await findFinalProblems(bench))];
 }
@@ -1189,6 +1225,7 @@ const CASES: Case[] = [
   { name: "other address in the settings while codex runs", findProblems: checkAddedAddress },
   { name: "variables of a command", findProblems: checkEnvironment },
   { name: "tokens in the events and the logs", findProblems: checkTokens },
+  { name: "what the commands printed", findProblems: checkCommandDetails },
   { name: "renewal while the model answers", findProblems: checkRenewalDuringAnswer },
   { name: "renewal while a command runs", findProblems: checkRenewalDuringCommand },
   { name: "renewal in progress at the next request", findProblems: checkRenewalDuringRequest },

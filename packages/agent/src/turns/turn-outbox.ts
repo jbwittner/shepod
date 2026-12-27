@@ -8,6 +8,7 @@ import {
   type TurnAck,
   type TurnEvent,
   TURNS_RESUME_TIMEOUT_MS,
+  withoutDetails,
 } from "@jbwittner/shepod-common";
 
 /** Most events of a turn sent and not acknowledged: the core never has more of them to write. */
@@ -15,6 +16,9 @@ const IN_FLIGHT_MAX = 500;
 
 /** Most bytes kept for the core, all turns together. */
 const KEPT_BYTES_MAX = 16 * 1024 * 1024;
+
+/** Past this number of bytes kept, an event loses its details: they must never cost a turn. */
+const DETAILS_BYTES_MAX = KEPT_BYTES_MAX / 2;
 
 /** What the user reads when a turn was stopped because the core did not take its events. */
 const LOST_TOO_LONG_MESSAGE = "The connection to the core was lost for too long, turn stopped.";
@@ -90,7 +94,11 @@ export class TurnOutbox {
     const isEmpty = event.kind === AgentEventKind.textDelta && event.text === "";
     if (turn !== undefined && !turn.hasFinalEvent && !isEmpty) {
       const numbered: TurnEvent = { ...report, sequence: turn.lastNumber + 1 };
-      const size = Buffer.byteLength(JSON.stringify(numbered));
+      let size = Buffer.byteLength(JSON.stringify(numbered));
+      if (this.#keptBytes + size > DETAILS_BYTES_MAX) {
+        numbered.event = withoutDetails(event);
+        size = Buffer.byteLength(JSON.stringify(numbered));
+      }
       const isFinal = isFinalEvent(event);
       if (this.#keptBytes + size > KEPT_BYTES_MAX && !isFinal) {
         log("warn", "a turn was stopped: the core does not take its events", { turnId });

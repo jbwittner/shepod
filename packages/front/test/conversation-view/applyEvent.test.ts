@@ -58,7 +58,14 @@ describe("applyEvent", () => {
     ]);
     expect(view.turns[0]?.blocks).toEqual([
       { kind: "text", text: "I look." },
-      { kind: "tool", toolUseId: "tool-1", name: "Bash", summary: "ls", state: "running" },
+      {
+        kind: "tool",
+        number: 5,
+        toolUseId: "tool-1",
+        name: "Bash",
+        summary: "ls",
+        state: "running",
+      },
       { kind: "text", text: "Found." },
     ]);
   });

@@ -57,6 +57,7 @@ sequenceDiagram
 
 - **One turn at a time** per conversation; the next messages wait in the core.
 - **A browser that reconnects** asks for what follows its last event.
+- **What a command printed is not in this stream:** the core stores it with the event, and gives it when the user opens the command. The agent masks its tokens, then cuts the output ([design](specs/2026-12-27-command-details-design.md)).
 - **A lost connection or a restart of the core** ends nothing, see below.
 
 ### When the connection is lost

@@ -1,4 +1,4 @@
-import { CLAUDE_CODE_MODELS, PROTOCOL_VERSION } from "@jbwittner/shepod-common";
+import { CLAUDE_CODE_MODELS, TURNS_PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { AgentRegistry } from "../../../src/agents/registry.ts";
@@ -14,10 +14,10 @@ describe("AgentRegistry.list", () => {
     ]);
   });
 
-  it("says that an agent of the previous contract version needs an update", () => {
+  it("says that an agent whose contract version takes no turn needs an update", () => {
     const registry = new AgentRegistry(agentTokens({ demo: "t", other: "u" }));
-    registry.accept("demo", fakeConnection("i1", { protocolVersion: PROTOCOL_VERSION - 1 }));
-    registry.accept("other", fakeConnection("i2", { protocolVersion: PROTOCOL_VERSION }));
+    registry.accept("demo", fakeConnection("i1", { protocolVersion: TURNS_PROTOCOL_VERSION - 1 }));
+    registry.accept("other", fakeConnection("i2", { protocolVersion: TURNS_PROTOCOL_VERSION }));
     expect(registry.list()).toMatchObject([{ needsUpdate: true }, { needsUpdate: false }]);
   });
 

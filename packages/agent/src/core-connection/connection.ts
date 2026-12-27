@@ -7,6 +7,7 @@ import {
   AUTHORIZATION_HEADER,
   BEARER_PREFIX,
   CloseCode,
+  COMMAND_DETAILS_PROTOCOL_VERSION,
   type ConfigurationMessage,
   type ConnectionState,
   ConnectionStatus,
@@ -24,6 +25,7 @@ import {
   type TurnEvent,
   type TurnStart,
   type TurnStop,
+  withoutDetails,
 } from "@jbwittner/shepod-common";
 import WebSocket from "ws";
 
@@ -101,6 +103,8 @@ export class CoreConnection {
   #ws: WebSocket | undefined;
   /** The socket the core welcomed, until it closes: turns pass through no other. */
   #welcomedWs: WebSocket | undefined;
+  /** The contract version of the core that last welcomed the agent; 0 before the first one. */
+  #coreVersion = 0;
   /** When the core last welcomed the agent, as performance.now(): the clock may be set meanwhile. */
   #welcomedAt = 0;
   /** What the core was last told that the agent lacks, by this connection's hello or by an update. */
@@ -151,9 +155,16 @@ export class CoreConnection {
     }
   }
 
-  /** Sends what happened during a turn; false when no welcomed connection is open. */
+  /**
+   * Sends what happened during a turn, without the details that an older core would refuse; false when
+   * no welcomed connection is open.
+   */
   send(message: TurnEvent): boolean {
-    return this.#sendWelcomed(message);
+    let sent = message;
+    if (this.#coreVersion < COMMAND_DETAILS_PROTOCOL_VERSION) {
+      sent = { ...message, event: withoutDetails(message.event) };
+    }
+    return this.#sendWelcomed(sent);
   }
 
   /**
@@ -312,6 +323,7 @@ export class CoreConnection {
     } else if (!isWelcomed) {
       this.#welcomedWs = ws;
       this.#welcomedAt = performance.now();
+      this.#coreVersion = message.data.protocolVersion;
       this.#setState(ConnectionStatus.connected, undefined);
       log("info", "connected to the core", { url: this.#options.url });
       // The models again, since the core may have restarted; what is missing is in the hello.

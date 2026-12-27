@@ -14,7 +14,7 @@ const TURN: Pick<DriverTurn, "profile" | "model" | "folder" | "ask"> = {
 
 describe("claudeOptions", () => {
   it("runs in the turn's folder, without a permission request, and with the token", () => {
-    const options = claudeOptions(TURN, { PATH: "/bin" }, TOKEN);
+    const options = claudeOptions(TURN, { PATH: "/bin" }, TOKEN, [TOKEN]);
 
     expect(options).toMatchObject({
       model: "claude-sonnet-5-6",
@@ -27,7 +27,7 @@ describe("claudeOptions", () => {
   });
 
   it("refuses the question tool, and has no way to ask, in a turn that cannot", () => {
-    const options = claudeOptions(TURN, {}, TOKEN);
+    const options = claudeOptions(TURN, {}, TOKEN, [TOKEN]);
 
     expect(options.disallowedTools).toContain("AskUserQuestion");
     expect(options).not.toHaveProperty("canUseTool");
@@ -35,7 +35,7 @@ describe("claudeOptions", () => {
 
   it("allows the question tool, and a way to ask, in a turn that can", () => {
     const ask: DriverTurn["ask"] = () => Promise.resolve({ outcome: QuestionOutcome.timedOut });
-    const options = claudeOptions({ ...TURN, ask }, {}, TOKEN);
+    const options = claudeOptions({ ...TURN, ask }, {}, TOKEN, [TOKEN]);
 
     expect(options.disallowedTools).not.toContain("AskUserQuestion");
     expect(options.canUseTool).toBeTypeOf("function");
@@ -45,7 +45,7 @@ describe("claudeOptions", () => {
     const settings = { effort: Effort.low, permissions: Permissions.readOnly };
     const profile = { settings, soul: undefined, folder: "/p" };
 
-    expect(claudeOptions({ ...TURN, profile }, {}, TOKEN)).toMatchObject({
+    expect(claudeOptions({ ...TURN, profile }, {}, TOKEN, [TOKEN])).toMatchObject({
       settingSources: [],
       strictMcpConfig: true,
       settings: { disableAllHooks: true },

@@ -5,6 +5,7 @@ import {
   AgentEventSchema,
   EVENT_TEXT_MAX_LENGTH,
   FAILURE_MESSAGE_MAX_LENGTH,
+  KEPT_PART_MAX_LENGTH,
   MODEL_NAME_MAX_LENGTH,
   type Question,
   QUESTION_TIMEOUT_MAX_SECONDS,
@@ -27,6 +28,25 @@ const events: AgentEvent[] = [
   { kind: "text_delta", text: "Hello" },
   { kind: "tool_started", toolUseId: "toolu_1", name: "Bash", summary: "echo hello" },
   { kind: "tool_finished", toolUseId: "toolu_1", isError: false },
+  {
+    kind: "tool_started",
+    toolUseId: "toolu_1",
+    name: "Bash",
+    summary: "echo hello",
+    details: { command: { start: "echo hello", omitted: 0, end: "" } },
+  },
+  { kind: "tool_finished", toolUseId: "toolu_1", isError: false, details: {} },
+  {
+    kind: "tool_finished",
+    toolUseId: "toolu_1",
+    isError: true,
+    details: {
+      output: { start: "a", omitted: 5, end: "b" },
+      error: { start: "c", omitted: 0, end: "" },
+      exitCode: 3,
+      isOutputCut: true,
+    },
+  },
   { kind: "context_lost" },
   { kind: "model_used", model: "claude-sonnet-5-5" },
   { kind: "completed" },
@@ -55,6 +75,24 @@ describe("AgentEventSchema", () => {
 
   it.each(events)("rejects an unknown field on a $kind event", (event) => {
     expect(isAccepted({ ...event, extra: true })).toBe(false);
+  });
+
+  it("bounds each part of a command's details", () => {
+    const longest = "x".repeat(KEPT_PART_MAX_LENGTH);
+    const start = { kind: "tool_started", toolUseId: "t", name: "Bash", summary: "" };
+    const finish = { kind: "tool_finished", toolUseId: "t", isError: false };
+    const kept = { start: longest, omitted: 1, end: longest };
+    expect(isAccepted({ ...start, details: { command: kept } })).toBe(true);
+    expect(isAccepted({ ...finish, details: { output: kept, error: kept } })).toBe(true);
+    for (const wrong of [
+      { ...kept, start: `${longest}x` },
+      { ...kept, end: `${longest}x` },
+      { ...kept, omitted: -1 },
+    ]) {
+      expect(isAccepted({ ...start, details: { command: wrong } })).toBe(false);
+      expect(isAccepted({ ...finish, details: { output: wrong } })).toBe(false);
+      expect(isAccepted({ ...finish, details: { error: wrong } })).toBe(false);
+    }
   });
 
   it("bounds the number of questions and the time to answer them", () => {

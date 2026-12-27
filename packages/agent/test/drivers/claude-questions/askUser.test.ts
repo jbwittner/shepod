@@ -54,17 +54,20 @@ async function call(
 ): Promise<Call> {
   const asked: Question[][] = [];
   const signals: AbortSignal[] = [];
-  const canUseTool = askUser((questions, askSignal) => {
-    asked.push(questions);
-    signals.push(askSignal);
-    let given: Promise<QuestionResult>;
-    if (result instanceof Error) {
-      given = Promise.reject(result);
-    } else {
-      given = Promise.resolve(result);
-    }
-    return given;
-  }, CLAUDE_TOKEN);
+  const canUseTool = askUser(
+    (questions, askSignal) => {
+      asked.push(questions);
+      signals.push(askSignal);
+      let given: Promise<QuestionResult>;
+      if (result instanceof Error) {
+        given = Promise.reject(result);
+      } else {
+        given = Promise.resolve(result);
+      }
+      return given;
+    },
+    [CLAUDE_TOKEN],
+  );
   const { signal } = new AbortController();
   const answer = await canUseTool(tool, input, { signal, toolUseID: "tool-1", requestId: "r" });
   return { answer, asked, signals, signal };

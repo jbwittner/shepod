@@ -1,6 +1,7 @@
 import {
   type AgentEvent,
   AgentEventKind,
+  type CommandDetails,
   type ConversationEvent,
   ConversationEventKind,
 } from "@jbwittner/shepod-common";
@@ -10,8 +11,18 @@ type OmitFromEach<Union, Key extends PropertyKey> = Union extends unknown
   ? Omit<Union, Key>
   : never;
 
+/** What an agent reports when a tool starts and when it ends, with the details of a command. */
+type ToolStarted = Extract<AgentEvent, { kind: typeof AgentEventKind.toolStarted }>;
+type ToolFinished = Extract<AgentEvent, { kind: typeof AgentEventKind.toolFinished }>;
+
 /** What a conversation's event says, without its number, its date and its turn. */
 export type EventContent = OmitFromEach<ConversationEvent, "number" | "at" | "turnId">;
+
+/** What the store keeps of an event: what the front end receives, and the details of a command. */
+export type StoredContent =
+  | Exclude<EventContent, { kind: ToolStarted["kind"] | ToolFinished["kind"] }>
+  | ToolStarted
+  | ToolFinished;
 
 /** The content of the start of a turn, with the commit of its agent's configuration if it has one. */
 export function turnStartedContent(commit: string | undefined): EventContent {
@@ -24,9 +35,9 @@ export function turnStartedContent(commit: string | undefined): EventContent {
   return content;
 }
 
-/** Translates an event of the agents' contract into the front end's. */
-export function eventContentOf(event: AgentEvent): EventContent {
-  let content: EventContent;
+/** Translates an event of the agents' contract into what is stored; shownContentOf gives what is shown. */
+export function eventContentOf(event: AgentEvent): StoredContent {
+  let content: StoredContent;
   if (event.kind === AgentEventKind.textDelta) {
     content = { kind: ConversationEventKind.text, text: event.text };
   } else if (event.kind === AgentEventKind.completed) {
@@ -36,8 +47,38 @@ export function eventContentOf(event: AgentEvent): EventContent {
   } else if (event.kind === AgentEventKind.failed) {
     content = { kind: ConversationEventKind.turnFailed, message: event.message };
   } else {
-    // The tools' events, context_lost and model_used are the same in both contracts.
+    // context_lost, model_used and the tools' events, details aside, are the same in both contracts.
     content = event;
   }
   return content;
+}
+
+/** What the front end receives of this content: all but the details of a command, which it asks for. */
+export function shownContentOf(content: StoredContent): EventContent {
+  let shown: EventContent;
+  if (content.kind === ConversationEventKind.toolStarted) {
+    const { kind, toolUseId, name, summary } = content;
+    shown = { kind, toolUseId, name, summary };
+  } else if (content.kind === ConversationEventKind.toolFinished) {
+    const { kind, toolUseId, isError } = content;
+    shown = { kind, toolUseId, isError };
+  } else {
+    shown = content;
+  }
+  return shown;
+}
+
+/** What was kept of a command, from its start and its end if it has one; undefined when this starts no tool. */
+export function detailsOf(
+  start: StoredContent,
+  end: StoredContent | undefined,
+): CommandDetails | undefined {
+  let details: CommandDetails | undefined;
+  if (start.kind === ConversationEventKind.toolStarted) {
+    details = { ...start.details };
+    if (end?.kind === ConversationEventKind.toolFinished) {
+      details = { ...details, ...end.details };
+    }
+  }
+  return details;
 }

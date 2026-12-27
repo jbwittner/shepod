@@ -1,4 +1,4 @@
-import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
+import { type AgentEvent, AgentEventKind, CommandTool } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
 import {
@@ -9,6 +9,7 @@ import {
   readQuestions,
 } from "./codex-questions.ts";
 import { CodexStepLimit } from "./codex-step-limit.ts";
+import { endDetails, type RawCommandEnd, startDetails } from "./command-details.ts";
 import { oneLine } from "./one-line.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
@@ -35,7 +36,7 @@ const ItemType = {
 } as const;
 
 /** The names that the user reads for the tools to which Codex gives none. */
-const ToolName = { command: "command", patch: "patch", webSearch: "web_search" } as const;
+const ToolName = { command: CommandTool.codex, patch: "patch", webSearch: "web_search" } as const;
 
 /** How Codex says that a turn or an item ended; any other status is a failure. */
 const CodexStatus = { completed: "completed", interrupted: "interrupted" } as const;
@@ -98,6 +99,8 @@ const ItemSchema = z.object({
   arguments: z.unknown().optional(),
   status: z.string().nullish(),
   exitCode: z.number().nullish(),
+  /** Both outputs of a command, in one text; null when it printed nothing, or did not run. */
+  aggregatedOutput: z.string().nullish().catch(undefined),
   success: z.boolean().nullish(),
 });
 
@@ -105,6 +108,9 @@ const ItemParamsSchema = z.object({ item: ItemSchema });
 
 type CodexItem = z.infer<typeof ItemSchema>;
 type CodexError = z.infer<typeof CodexErrorSchema>;
+
+/** The event of the end of a tool. */
+type ToolFinished = Extract<AgentEvent, { kind: typeof AgentEventKind.toolFinished }>;
 
 /** What a notification gives: events for the user, or a question that is still to be shown. */
 export type CodexOutput = AgentEvent | CodexQuestion;
@@ -294,12 +300,16 @@ export class CodexEvents {
       this.#openTools.add(item.id);
       // Not flush(): the message may go on after the tool, in the middle of a token.
       events = toTextEvents(this.#redactor.release());
-      events.push({
+      const started: AgentEvent = {
         kind: AgentEventKind.toolStarted,
         toolUseId: this.#redactor.redact(item.id),
         name: this.#redactor.redact(tool.name),
         summary: this.#redactor.redact(oneLine(tool.summary)),
-      });
+      };
+      if (item.type === ItemType.command) {
+        started.details = startDetails(tool.summary, this.#redactor);
+      }
+      events.push(started);
     }
     return events;
   }
@@ -326,7 +336,11 @@ export class CodexEvents {
         typeof item.status === "string" && item.status !== CodexStatus.completed;
       const hasFailedExit = typeof item.exitCode === "number" && item.exitCode !== 0;
       const isError = hasFailedStatus || hasFailedExit || item.success === false;
-      events.push(this.#closeTool(item.id, isError));
+      const finished = this.#closeTool(item.id, isError);
+      if (item.type === ItemType.command) {
+        finished.details = endDetails(readCommandEnd(item), this.#redactor);
+      }
+      events.push(finished);
     }
     return events;
   }
@@ -357,7 +371,7 @@ export class CodexEvents {
   }
 
   /** Closes this tool, which is open. */
-  #closeTool(id: string, isError: boolean): AgentEvent {
+  #closeTool(id: string, isError: boolean): ToolFinished {
     this.#openTools.delete(id);
     return { kind: AgentEventKind.toolFinished, toolUseId: this.#redactor.redact(id), isError };
   }
@@ -390,6 +404,20 @@ function describeTool(item: CodexItem): { name: string; summary: string } | unde
     tool = { name: item.tool ?? "", summary: describeArguments(item.arguments) };
   }
   return tool;
+}
+
+/** What Codex says of the end of this command, with its tokens. */
+function readCommandEnd({ aggregatedOutput, exitCode }: CodexItem): RawCommandEnd {
+  const end: RawCommandEnd = {};
+  if (typeof exitCode === "number") {
+    // It ran: without an output, it printed nothing.
+    end.exitCode = exitCode;
+    end.output = "";
+  }
+  if (typeof aggregatedOutput === "string") {
+    end.output = aggregatedOutput;
+  }
+  return end;
 }
 
 /** The arguments of a tool as JSON; empty when it has none. */

@@ -35,6 +35,10 @@ export const ConversationPath = {
   answer(id: string): string {
     return `${CorePath.conversations}/${id}/answer`;
   },
+  /** Path that reads the details of the command that started with the event of this number (GET). */
+  command(id: string, number: string): string {
+    return `${CorePath.conversations}/${id}/commands/${number}`;
+  },
   /** Path of its event stream (GET, SSE). */
   events(id: string): string {
     return `${CorePath.conversations}/${id}/events`;
