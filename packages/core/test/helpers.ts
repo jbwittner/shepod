@@ -14,6 +14,9 @@ import {
   type AgentEvent,
   type AgentSettings,
   type ApiError,
+  type Changes,
+  type ChangesRequest,
+  ChangesRequestSchema,
   type CommandDetails,
   type ConfigurationMessage,
   type Conversation,
@@ -34,6 +37,7 @@ import { onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
 import { z } from "zod";
 
+import { AgentChanges } from "../src/agents/agent-changes.ts";
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
 import { AgentTurns } from "../src/agents/agent-turns.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
@@ -434,7 +438,7 @@ export async function startAgentServer(
   if (areTurnsOpen) {
     turns.open();
   }
-  const agents = createAgentServer(registry, turns);
+  const agents = createAgentServer(registry, turns, new AgentChanges(registry));
   await new Promise<void>((resolve) => {
     agents.server.listen(0, LOOPBACK, resolve);
   });
@@ -1733,3 +1737,38 @@ export function readCommittedSchema(fileName: string): unknown {
 /** What the failure of a comparison with a committed JSON Schema tells to do. */
 export const OUTDATED_SCHEMA_MESSAGE =
   "run `pnpm --filter @jbwittner/shepod-core schemas`, then `pnpm format`";
+
+/** What an agent answers when nothing changed in a folder that holds one file. */
+export const NO_CHANGES: Changes = {
+  repositories: [],
+  omittedRepositories: 0,
+  looseFiles: ["notes.md"],
+  omittedLooseFiles: 0,
+  isSearchCut: false,
+};
+
+/** The changes of the agent "demo", online through a fake connection, and the last request it received. */
+export type ChangesUnderTest = {
+  registry: AgentRegistry;
+  changes: AgentChanges;
+  connection: AgentConnection;
+  lastRequest(): ChangesRequest;
+};
+
+/** Builds the changes of an online agent whose connection has these fields replaced. */
+export function changesUnderTest(overrides: Partial<AgentConnection> = {}): ChangesUnderTest {
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo" }));
+  const connection = fakeConnection("i1", overrides);
+  registry.accept("demo", connection);
+  return {
+    registry,
+    changes: new AgentChanges(registry),
+    connection,
+    lastRequest: () => lastChangesRequest(connection),
+  };
+}
+
+/** The last changes_request that this fake connection sent; checked against the contract. */
+export function lastChangesRequest(connection: AgentConnection): ChangesRequest {
+  return ChangesRequestSchema.parse(vi.mocked(connection.send).mock.lastCall?.[0]);
+}

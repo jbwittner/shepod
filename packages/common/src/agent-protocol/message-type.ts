@@ -9,4 +9,6 @@ export const MessageType = {
   turnAck: "turn_ack",
   agentUpdate: "agent_update",
   questionAnswer: "question_answer",
+  changesRequest: "changes_request",
+  changesAnswer: "changes_answer",
 } as const;

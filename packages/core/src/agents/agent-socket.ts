@@ -4,6 +4,7 @@ import {
   AGENT_SHUTDOWN_REASON,
   AgentMessageSchema,
   AUTHORIZATION_HEADER,
+  type ChangesRequest,
   CloseCode,
   type ConfigurationMessage,
   HEARTBEAT_INTERVAL_MS,
@@ -27,6 +28,7 @@ import { WebSocket, WebSocketServer } from "ws";
 
 import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 import { errorCode } from "../database/error-code.ts";
+import type { AgentChanges } from "./agent-changes.ts";
 import type { AgentTurns } from "./agent-turns.ts";
 import { ConfigurationSender } from "./configuration-sender.ts";
 import { type AgentConnection, type AgentRegistry, speaksTurnsContract } from "./registry.ts";
@@ -54,7 +56,11 @@ const INVALID_HELLO_REASON = "invalid hello, or agent name does not match the to
 export type AgentServer = { server: Server; close(): Promise<void> };
 
 /** Opens the agents' port: one WebSocket per agent, authenticated by its token, then a hello, then its turns. */
-export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): AgentServer {
+export function createAgentServer(
+  registry: AgentRegistry,
+  turns: AgentTurns,
+  changes: AgentChanges,
+): AgentServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
   // This port only accepts WebSocket upgrades: a plain HTTP request is told so.
@@ -87,7 +93,7 @@ export function createAgentServer(registry: AgentRegistry, turns: AgentTurns): A
         ws.on("pong", () => {
           answeredLastPing.set(ws, true);
         });
-        handleAgentConnection(ws, agent, registry, turns);
+        handleAgentConnection(ws, agent, registry, turns, changes);
       });
     }
   });
@@ -132,6 +138,7 @@ function handleAgentConnection(
   agent: string,
   registry: AgentRegistry,
   turns: AgentTurns,
+  changes: AgentChanges,
 ): void {
   let connection: AgentConnection | undefined;
   let invalidMessages = 0;
@@ -169,6 +176,8 @@ function handleAgentConnection(
       } else if (message.data.type === MessageType.agentUpdate) {
         registry.update(agent, connection, message.data);
         turns.notifyChange(agent);
+      } else if (message.data.type === MessageType.changesAnswer) {
+        changes.receive(connection, message.data);
       } else {
         turns.receive(connection, message.data);
       }
@@ -180,6 +189,7 @@ function handleAgentConnection(
     cancelAnswer?.();
     if (connection !== undefined) {
       registry.release(agent, connection);
+      changes.disconnect(connection);
       // Both: a proxy that restarts may close with the same code, and the agent then goes on.
       const hasStopped =
         code === StandardCloseCode.goingAway && reason.toString() === AGENT_SHUTDOWN_REASON;
@@ -216,14 +226,12 @@ function answerHello(
     log("warn", "agent rejected: hello names another agent", { agent, named: hello.data.agent });
     ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
   } else {
-    const sender = new ConfigurationSender(
-      hello.data.knownContents ?? [],
-      hello.data.protocolVersion,
-    );
+    const sender = new ConfigurationSender(hello.data.knownContents ?? []);
 
     /** Sends this message; throws when the socket is not open, since ws would drop it in silence. */
     function sendMessage(
-      message: ConfigurationMessage | TurnStart | TurnStop | TurnAck | QuestionAnswer,
+      message:
+        ConfigurationMessage | TurnStart | TurnStop | TurnAck | QuestionAnswer | ChangesRequest,
     ): void {
       assertOpen(ws);
       ws.send(JSON.stringify(message));
@@ -252,7 +260,9 @@ function answerHello(
       configure: (configuration: TurnConfiguration): void => {
         sendConfiguration(configuration);
       },
-      send: (message: ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer): void => {
+      send: (
+        message: ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer | ChangesRequest,
+      ): void => {
         if (message.type === MessageType.turnStart) {
           const { configuration, ...turn } = message;
           const start: TurnStart = turn;

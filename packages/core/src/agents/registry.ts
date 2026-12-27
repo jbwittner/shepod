@@ -4,6 +4,7 @@ import {
   AgentState,
   type AgentSummary,
   type AgentUpdate,
+  type ChangesRequest,
   CLAUDE_CODE_MODELS,
   log,
   type QuestionAnswer,
@@ -33,8 +34,8 @@ export type AgentConnection = {
   model: string | undefined;
   /** The models of the agent's last agent_update to name some, kept from a former connection of its provider. */
   models: string[];
-  /** Sends a turn's message to the agent, after its configuration if this changed; throws when the socket is not open. */
-  send(message: ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer): void;
+  /** Sends this message to the agent, a turn after its configuration if this changed; throws when the socket is not open. */
+  send(message: ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer | ChangesRequest): void;
   /** Sends this configuration to the agent, unless it has it already; throws when the socket is not open. */
   configure(configuration: TurnConfiguration): void;
   close(code: number, reason: string): void;

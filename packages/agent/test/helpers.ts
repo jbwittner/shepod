@@ -1,11 +1,11 @@
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFileSync, spawn, type StdioOptions } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type Duplex, PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +21,11 @@ import {
   type AgentEvent,
   type AgentSettings,
   type AgentStatus,
+  type ChangedFileName,
+  type ChangedRepository,
+  ChangesAnswerSchema,
+  type ChangesRequest,
+  type ChangesResult,
   type ConfigurationMessage,
   type Hello,
   MessageType,
@@ -35,10 +40,11 @@ import {
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { type Mock, onTestFinished, vi } from "vitest";
+import { expect, type Mock, onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
+import { ChangesReader, type ChangesReaderOptions } from "../src/changes/changes-reader.ts";
 import { DiskLock } from "../src/config/disk-lock.ts";
 import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
@@ -238,6 +244,7 @@ export function connectionTo(
     turns: () => [],
     onWelcome: () => true,
     onLost: () => {},
+    answerChanges: () => Promise.reject(new Error("no changes are read here")),
     profiles: new ProfileStore(temporaryHome(), subagentFiles, "claude-code"),
     ...overrides,
   });
@@ -1927,3 +1934,91 @@ export function benchShutdown(overrides: Partial<ShutdownOptions> = {}): Shutdow
 
 /** The steps of a whole shutdown, in order. */
 export const SHUTDOWN_STEPS = ["checks", "connection", "start", "turns", "driver", "codex", "api"];
+
+/** Runs the ordinary Git in this folder, with a made-up author, and gives what it writes. */
+export function gitIn(folder: string, ...args: string[]): string {
+  const settings = ["user.name=Test", "user.email=test@example.com", "commit.gpgsign=false"];
+  const options = settings.flatMap((setting) => ["-c", setting]);
+  const environment = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  // Its warnings are not wanted in the output of the tests.
+  const stdio: StdioOptions = ["ignore", "pipe", "ignore"];
+  return execFileSync("git", [...options, ...args], {
+    cwd: folder,
+    env: environment,
+    stdio,
+  }).toString();
+}
+
+/** Writes these files, by path, in this folder, which is created if needed. */
+export function writeFiles(folder: string, files: Record<string, string>): void {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    writeFileSync(join(folder, path), content);
+  }
+}
+
+/** Creates a repository on the branch main, whose only commit holds these files. */
+export function createRepository(folder: string, files: Record<string, string>): void {
+  mkdirSync(folder, { recursive: true });
+  gitIn(folder, "init", "--quiet", "--initial-branch=main");
+  writeFiles(folder, files);
+  gitIn(folder, "add", "--all");
+  gitIn(folder, "commit", "--quiet", "--allow-empty", "--message=First");
+}
+
+/** The conversation that the tests of the changes read. */
+export const CHANGES_CONVERSATION = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0009";
+
+/** A reader of the changes of one conversation, the folder of this one, and its two questions. */
+export type ReaderUnderTest = {
+  reader: ChangesReader;
+  folder: string;
+  list(): Promise<ChangesResult>;
+  diff(path: string, repository?: string): Promise<ChangesResult>;
+};
+
+/** Builds the reader of an agent that hides these tokens, and creates the conversation's folder. */
+export function changesReaderOf(options: Partial<ChangesReaderOptions> = {}): ReaderUnderTest {
+  const home = temporaryHome();
+  const folder = join(home, "sessions", CHANGES_CONVERSATION);
+  mkdirSync(folder, { recursive: true });
+  const reader = new ChangesReader({ home, tokens: () => [], ...options });
+
+  /** Asks this, and gives the result once checked against the contract. */
+  async function ask(file: ChangedFileName | undefined): Promise<ChangesResult> {
+    const request: ChangesRequest = {
+      type: "changes_request",
+      requestId: randomUUID(),
+      conversationId: CHANGES_CONVERSATION,
+    };
+    if (file !== undefined) {
+      request.file = file;
+    }
+    const answer = ChangesAnswerSchema.parse(await reader.answer(request));
+    expect(answer.requestId).toBe(request.requestId);
+    return answer.result;
+  }
+
+  return {
+    reader,
+    folder,
+    list: () => ask(undefined),
+    diff: (path, repository = "") => ask({ repository, path }),
+  };
+}
+
+/** The repositories of a list; fails for another result. */
+export function repositoriesOf(result: ChangesResult): ChangedRepository[] {
+  if (result.kind !== "list") {
+    throw new Error(`not a list: ${JSON.stringify(result)}`);
+  }
+  return result.repositories;
+}
+
+/** The text of a diff; fails for another result. */
+export function diffTextOf(result: ChangesResult): string {
+  if (result.kind !== "diff") {
+    throw new Error(`not a diff: ${JSON.stringify(result)}`);
+  }
+  return result.text;
+}

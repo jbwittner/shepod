@@ -80,6 +80,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `lifecycle/` (agent): the end of the process, on a signal or after an error that nobody caught;
   - `profile/` (agent): the profile and the skills installed on the agent's disk;
   - `turns/` (agent): the `AgentDriver` interface, the `TurnRunner` and the `QuestionDesk`, common to every provider; `drivers/` (agent): one driver per provider, `claude*.ts` and `codex*.ts`;
+  - `changes/` (agent): what changed in the folder of a conversation; `agent-changes.ts` in `agents/` (core) asks for it;
   - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
   - configuration and secrets both come from environment variables (`SHEPOD_*`; table in [docs/configuration.md](docs/configuration.md)). Secrets are **never files**, with two exceptions: the agents' tokens, below, and the ChatGPT login, which Codex keeps on the agent's disk;
@@ -99,6 +100,10 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - a turn fails when Claude Code does not announce an installed skill or sub-agent (`claude-components.ts`);
   - an agent whose configuration is wrong takes no message: never fall back to the default settings, which would lose its limits in silence.
   - no setting limits what an agent may do in its container: `permissions` was removed ([why](docs/specs/2026-12-27-read-only-design.md)), and a profile that still has it is refused, whatever its value. The core still sends `permissions: all` to an agent whose contract is older than `NO_PERMISSIONS_PROTOCOL_VERSION`, which requires it;
+- **Changes of an agent** ([design](docs/specs/2026-12-27-agent-changes-design.md)):
+  - reading them **must run no program that the repository names**. Git therefore never touches a file with the repository's own configuration, only through `withBorrowedRepository`; options that turn things off are not enough, since they leave the `clean` filters;
+  - the core stores and logs nothing of them, and the agent masks its tokens before it cuts a text;
+  - the largest answer must stay under the 1 MiB that the core accepts: a longer one closes the agent's connection.
 - **Questions to the user:** a driver asks through the `QuestionDesk` of its turn, which sends the question, holds the time limit (`SHEPOD_QUESTION_TIMEOUT`) and gives back the reply, the end of the wait or the stop. With `0`, the driver gets no way to ask, and Claude is not offered the tool.
 - **Details of a command** ([design](docs/specs/2026-12-27-command-details-design.md)): the `details` of `tool_started` and `tool_finished`, for `Bash` and `command` only.
   - a driver masks its tokens and `SHEPOD_CORE_TOKEN` in the whole text, and cuts it afterwards (`command-details.ts`). Another secret may be in it: never promise the contrary;

@@ -8,6 +8,28 @@ export {
 } from "./agent-protocol/agent-messages.ts";
 export { AUTHORIZATION_HEADER, BEARER_PREFIX, readBearerToken } from "./agent-protocol/auth.ts";
 export {
+  CHANGED_BRANCH_MAX_LENGTH,
+  CHANGED_FILES_MAX,
+  CHANGED_PATH_MAX_LENGTH,
+  CHANGED_REPOSITORIES_MAX,
+  type ChangedFile,
+  type ChangedFileName,
+  ChangedFileNameSchema,
+  type ChangedRepository,
+  ChangeKind,
+  type ChangesAnswer,
+  ChangesAnswerSchema,
+  ChangesFailure,
+  type ChangesFailureValue,
+  type ChangesRequest,
+  ChangesRequestSchema,
+  type ChangesResult,
+  ChangesResultKind,
+  ComparedWith,
+  DIFF_TEXT_MAX_LENGTH,
+  LOOSE_FILES_MAX,
+} from "./agent-protocol/changes.ts";
+export {
   type CommandEnd,
   type CommandStart,
   CommandTool,
@@ -140,9 +162,9 @@ export {
   withoutDetails,
 } from "./agent-protocol/turns.ts";
 export {
+  CHANGES_PROTOCOL_VERSION,
   COMMAND_DETAILS_PROTOCOL_VERSION,
   isSupportedProtocolVersion,
-  NO_PERMISSIONS_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "./agent-protocol/version.ts";
@@ -155,6 +177,7 @@ export {
   type AgentSummary,
   AgentSummarySchema,
 } from "./front-api/agents.ts";
+export { type Changes, ChangesSchema, type FileDiff, FileDiffSchema } from "./front-api/changes.ts";
 export {
   type AgentProfile,
   AgentProfileSchema,
@@ -208,6 +231,8 @@ export {
   ConfigurationPath,
   ConversationPath,
   CorePath,
+  PATH_PARAMETER,
+  REPOSITORY_PARAMETER,
   SKILL_FOLDER_PARAMETER,
 } from "./front-api/paths.ts";
 export {

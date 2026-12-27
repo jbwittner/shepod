@@ -1,4 +1,6 @@
 import {
+  type ChangesAnswer,
+  type ChangesRequest,
   CloseCode,
   HEARTBEAT_INTERVAL_MS,
   PROTOCOL_VERSION,
@@ -31,6 +33,18 @@ let core: FakeCore | undefined;
 let connection: CoreConnection | undefined;
 
 const TURN_STOP: TurnStop = { type: "turn_stop", turnId: turnStart().turnId };
+
+const CHANGES_REQUEST: ChangesRequest = {
+  type: "changes_request",
+  requestId: "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c000a",
+  conversationId: turnStart().conversationId,
+};
+
+const CHANGES_ANSWER: ChangesAnswer = {
+  type: "changes_answer",
+  requestId: CHANGES_REQUEST.requestId,
+  result: { kind: "failed", reason: "no_git" },
+};
 
 afterEach(async () => {
   connection?.stop();
@@ -455,5 +469,54 @@ describe("CoreConnection.start", () => {
     expect(await delayAfter(0, connection)).toBe(1_000);
     expect(await delayAfter(0, connection)).toBe(2_000);
     expect(await delayAfter(30_000, connection)).toBe(1_000);
+  });
+
+  it("answers what changed on the connection that asked, and tells the turns nothing of it", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const answer = Promise.withResolvers<ChangesAnswer>();
+    const onMessage = vi.fn();
+    const answerChanges = vi.fn(() => answer.promise);
+    connection = connectionTo(core.url, { onMessage, answerChanges });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    core.send(JSON.stringify(CHANGES_REQUEST));
+    await vi.waitFor(() => {
+      expect(answerChanges).toHaveBeenCalledExactlyOnceWith(CHANGES_REQUEST);
+    });
+    answer.resolve(CHANGES_ANSWER);
+    await vi.waitFor(() => {
+      expect(core?.received.at(-1)).toEqual(CHANGES_ANSWER);
+    });
+    expect(onMessage).not.toHaveBeenCalled();
+  });
+
+  it("drops the answer about the changes when the connection that asked is closed", async () => {
+    core = await startFakeCore({ kind: "welcome" });
+    const answer = Promise.withResolvers<ChangesAnswer>();
+    const answerChanges = vi.fn(() => answer.promise);
+    connection = connectionTo(core.url, { answerChanges });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    core.send(JSON.stringify(CHANGES_REQUEST));
+    await vi.waitFor(() => {
+      expect(answerChanges).toHaveBeenCalledOnce();
+    });
+    core.disconnect();
+    // The next connection: its hello follows the first one.
+    await vi.waitFor(
+      () => {
+        expect(core?.received).toHaveLength(2);
+        expect(connection?.state.state).toBe("connected");
+      },
+      { timeout: 5_000 },
+    );
+    answer.resolve(CHANGES_ANSWER);
+    await answer.promise;
+    await core.ping();
+    expect(core.received).toHaveLength(2);
   });
 });

@@ -1,3 +1,5 @@
+import type { ChangedFileName } from "../agent-protocol/changes.ts";
+
 /** Paths the core serves on its front-end port. */
 export const CorePath = {
   livez: "/livez",
@@ -16,6 +18,10 @@ export const CorePath = {
   /** Reads the document of one skill, whose folder is in the query (GET). */
   configurationSkill: "/api/configuration/skill",
 } as const;
+
+/** Names of the repository and of the file in the query of a diff. */
+export const REPOSITORY_PARAMETER = "repository";
+export const PATH_PARAMETER = "path";
 
 /** Paths of one conversation; given ":id", they are the core's route patterns. */
 export const ConversationPath = {
@@ -38,6 +44,22 @@ export const ConversationPath = {
   /** Path that reads the details of the command that started with the event of this number (GET). */
   command(id: string, number: string): string {
     return `${CorePath.conversations}/${id}/commands/${number}`;
+  },
+  /** Path that asks its agent what changed in its folder (GET). */
+  changes(id: string): string {
+    return `${CorePath.conversations}/${id}/changes`;
+  },
+  /** Path that asks its agent the diff of a file, without the query that names it (GET). */
+  diff(id: string): string {
+    return `${ConversationPath.changes(id)}/diff`;
+  },
+  /** The same with the query that names this file. */
+  fileDiff(id: string, { repository, path }: ChangedFileName): string {
+    const query = new URLSearchParams({
+      [REPOSITORY_PARAMETER]: repository,
+      [PATH_PARAMETER]: path,
+    });
+    return `${ConversationPath.diff(id)}?${query.toString()}`;
   },
   /** Path of its event stream (GET, SSE). */
   events(id: string): string {

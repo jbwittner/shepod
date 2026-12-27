@@ -4,6 +4,7 @@
 
   import { isAgentAvailable } from "#lib/agent-label.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
+  import ChangesPanel from "#lib/components/ChangesPanel.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
   import QuestionCard from "#lib/components/QuestionCard.svelte";
   import TurnViewBlock from "#lib/components/TurnView.svelte";
@@ -37,6 +38,8 @@
   let shown = $state.raw<ConversationPage>(UNREAD_PAGE);
   /** The model picked on this page; undefined until then, so that the recorded one shows. */
   let pickedModel = $state<string | undefined>(undefined);
+  /** Whether the changes of the agent are shown over the messages, which stay as they were. */
+  let isShowingChanges = $state(false);
   // Svelte sets both to null when they leave the page, which an answer on its way may outlive.
   let scroller = $state<HTMLElement | null>(null);
   let stopButton = $state<HTMLButtonElement | null>(null);
@@ -146,6 +149,19 @@
   });
 </script>
 
+{#snippet viewTab(label: string, showsChanges: boolean)}
+  <button
+    type="button"
+    aria-pressed={isShowingChanges === showsChanges}
+    onclick={() => {
+      isShowingChanges = showsChanges;
+    }}
+    class="-mb-px min-h-9 cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-0 text-sm text-muted hover:text-ink aria-pressed:border-mark aria-pressed:font-semibold aria-pressed:text-ink"
+  >
+    {label}
+  </button>
+{/snippet}
+
 <svelte:head>
   <title>{conversation?.title ?? "Conversation"} · shepod</title>
 </svelte:head>
@@ -178,35 +194,54 @@
     {/if}
   </div>
 
-  <!-- Focusable, so that the keyboard scrolls it in every browser. -->
-  <!-- Relative, so that the hidden sr-only texts scroll in it instead of making the page longer. -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div
-    bind:this={scroller}
-    role="region"
-    aria-label="Messages"
-    tabindex="0"
-    onscroll={(event) => {
-      follows = isFollowing(follows, lastTop, event.currentTarget);
-      lastTop = event.currentTarget.scrollTop;
-    }}
-    class="relative min-h-0 flex-1 overflow-y-auto -outline-offset-2"
-  >
-    <div {@attach followContent} class="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-6 py-5">
-      {#each view.turns as turn (turn.turnId)}
-        <TurnViewBlock
-          conversationId={id}
-          oncommandtoggle={keepCommandInPlace}
-          {turn}
-          isQueued={turn.state === TurnState.waiting && running !== undefined}
-          isAsking={turn.turnId === asked?.turnId}
-          agent={conversation?.agent}
-          provider={agent?.provider}
-        />
-      {:else}
-        <p class="m-0 text-muted">Loading the conversation…</p>
-      {/each}
+  <div role="group" aria-label="View" class="flex gap-5 border-b border-line px-6">
+    {@render viewTab("Conversation", false)}
+    {@render viewTab("Changes", true)}
+  </div>
+
+  <div class="relative flex min-h-0 flex-1 flex-col">
+    <!-- Focusable, so that the keyboard scrolls it in every browser. -->
+    <!-- Relative, so that the hidden sr-only texts scroll in it instead of making the page longer. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div
+      bind:this={scroller}
+      role="region"
+      aria-label="Messages"
+      tabindex="0"
+      onscroll={(event) => {
+        follows = isFollowing(follows, lastTop, event.currentTarget);
+        lastTop = event.currentTarget.scrollTop;
+      }}
+      class={[
+        "relative min-h-0 flex-1 overflow-y-auto -outline-offset-2",
+        // Not removed: the messages keep their place, and what the user opened in them.
+        { invisible: isShowingChanges },
+      ]}
+    >
+      <div
+        {@attach followContent}
+        class="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-6 py-5"
+      >
+        {#each view.turns as turn (turn.turnId)}
+          <TurnViewBlock
+            conversationId={id}
+            oncommandtoggle={keepCommandInPlace}
+            {turn}
+            isQueued={turn.state === TurnState.waiting && running !== undefined}
+            isAsking={turn.turnId === asked?.turnId}
+            agent={conversation?.agent}
+            provider={agent?.provider}
+          />
+        {:else}
+          <p class="m-0 text-muted">Loading the conversation…</p>
+        {/each}
+      </div>
     </div>
+    {#if isShowingChanges}
+      <div class="absolute inset-0 overflow-y-auto">
+        <ChangesPanel conversationId={id} />
+      </div>
+    {/if}
   </div>
   <!-- Says how the answer goes, never the answer itself, which would be read token by token. -->
   <p role="status" class="sr-only">{announcementOf(view)}</p>

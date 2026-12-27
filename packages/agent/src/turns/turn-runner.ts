@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 
 import {
   type AgentEvent,
@@ -14,13 +13,11 @@ import {
 import { NO_QUESTION, type QuestionTimeout } from "../config/config.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
 import type { AgentDriver, DriverRules, DriverTurn } from "./agent-driver.ts";
+import { conversationFolder } from "./conversation-folder.ts";
 import { describeError } from "./describe-error.ts";
 import { fitEvent } from "./fit-event.ts";
 import { QuestionDesk } from "./question-desk.ts";
 import type { TurnReport } from "./turn-outbox.ts";
-
-/** Folder of the agent's home that holds one folder per conversation. */
-const SESSIONS_FOLDER = "sessions";
 
 /**
  * Longest wait for a driver to end once asked to stop, or once it gave its final event. Longer
@@ -199,7 +196,7 @@ export class TurnRunner {
         if (model === undefined) {
           throw new Error(NO_MODEL_MESSAGE);
         }
-        const folder = join(home, SESSIONS_FOLDER, conversationId);
+        const folder = conversationFolder(home, conversationId);
         mkdirSync(folder, { recursive: true });
         const driverTurn: DriverTurn = { conversationId, text, model, hasHistory, folder };
         if (configurationId !== undefined) {

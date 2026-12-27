@@ -6,12 +6,14 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
 
+import { AgentChanges } from "./agents/agent-changes.ts";
 import { AgentSocketService } from "./agents/agent-socket.service.ts";
 import { AgentTurns } from "./agents/agent-turns.ts";
 import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
 import { AgentsController } from "./api/agents.controller.ts";
 import { ApiNotFoundController } from "./api/api-not-found.controller.ts";
 import { BadRequestFilter } from "./api/bad-request.filter.ts";
+import { ChangesController } from "./api/changes.controller.ts";
 import { ConfigurationController } from "./api/configuration.controller.ts";
 import { ConversationEventsController } from "./api/conversation-events.controller.ts";
 import { ConversationsController } from "./api/conversations.controller.ts";
@@ -128,6 +130,11 @@ export class CoreModule {
         inject: [AGENT_REGISTRY, ConfigurationService],
       },
       {
+        provide: AgentChanges,
+        useFactory: (registry: AgentRegistry): AgentChanges => new AgentChanges(registry),
+        inject: [AGENT_REGISTRY],
+      },
+      {
         provide: ConversationsService,
         useFactory: (
           store: ConversationStore,
@@ -166,6 +173,7 @@ export class CoreModule {
         SessionController,
         AgentsController,
         ConfigurationController,
+        ChangesController,
         ConversationsController,
         ConversationEventsController,
         ApiNotFoundController,
