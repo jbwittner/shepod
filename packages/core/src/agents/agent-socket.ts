@@ -178,6 +178,8 @@ function handleAgentConnection(
         turns.notifyChange(agent);
       } else if (message.data.type === MessageType.changesAnswer) {
         changes.receive(connection, message.data);
+      } else if (message.data.type === MessageType.quotaUpdate) {
+        log("info", "quota ignored", { agent });
       } else {
         turns.receive(connection, message.data);
       }

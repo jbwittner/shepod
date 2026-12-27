@@ -7,6 +7,8 @@ export const CorePath = {
   /** Every route of the JSON API starts with this prefix. */
   apiPrefix: "/api",
   agents: "/api/agents",
+  /** How much of each subscription is used (GET). */
+  quotas: "/api/quotas",
   /** Sign in (POST), read the signed-in actor (GET), sign out (DELETE). */
   session: "/api/session",
   /** List the conversations (GET), start one (POST). */
