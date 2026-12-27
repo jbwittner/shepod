@@ -48,7 +48,8 @@ export function draftChoiceOf(
   savedChoice: AgentChoice | undefined,
 ): DraftChoice {
   let kept = choice;
-  if (choice.agentName === undefined && savedChoice !== undefined) {
+  const isSavedKept = choice.agentName === undefined && savedChoice !== undefined;
+  if (isSavedKept) {
     kept = savedChoice;
   }
   return { agent: kept.agentName, model: kept.pickedModel };
@@ -65,7 +66,9 @@ export class NewConversation {
   constructor(options: NewConversationOptions) {
     this.options = options;
     const { requestedName, savedChoice } = options;
-    if (requestedName !== undefined && requestedName === savedChoice?.agentName) {
+    const isSavedAgentAsked =
+      requestedName !== undefined && requestedName === savedChoice?.agentName;
+    if (isSavedAgentAsked) {
       this.change(savedChoice);
     } else {
       this.change({ agentName: requestedName });
@@ -80,10 +83,11 @@ export class NewConversation {
     // Read first and always, so that an effect of the page that calls this follows the lists.
     const agents = this.options.workspace.agents ?? [];
     const { savedChoice } = this.options;
-    const isSavedListed = agents.some((agent) => agent.name === savedChoice?.agentName);
+    const isSavedListed =
+      savedChoice !== undefined && agents.some((agent) => agent.name === savedChoice.agentName);
     const available = agents.find((agent) => agentProblem(agent) === undefined);
     if (this.choice.agentName === undefined) {
-      if (savedChoice !== undefined && isSavedListed) {
+      if (isSavedListed) {
         this.change(savedChoice);
       } else if (available !== undefined) {
         this.change({ agentName: available.name });

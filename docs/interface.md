@@ -32,7 +32,7 @@ Below the agents, the sidebar shows how much of each subscription is used:
 What you write is kept as you type, in each conversation and on the "New conversation" page: you find it again after a change of page, a reload or a closed tab. The model you picked comes back with it, and so does the agent of a new conversation.
 
 - **The drafts are in the storage of this browser,** never in the core: another browser or another device does not have them.
-- **Anyone who uses this browser profile can read them.** Signing out removes them; a session that expires does not.
+- **Anyone who uses this browser profile can read them.**
 - **A draft goes away once its message is sent.** Drafts older than 30 days are removed too, and so are the oldest ones beyond 50.
 - **Two tabs on the same conversation follow each other.** A tab never replaces what you are typing in it, and the last text written is the one kept.
 - **When the browser refuses to keep drafts,** a line under the message says so: the text is then lost if you leave the page.
@@ -125,7 +125,7 @@ The rest, such as tokens and ports, is set with [environment variables](configur
 
 ## After an update
 
-A page that was open during an update of Shepod says so within seconds, with a "Reload" button. It never reloads by itself. [The message you are writing](#a-message-being-written) is there again after the reload.
+A page that was open during an update of Shepod says so within seconds, with a "Reload" button. It never reloads by itself. [The message you are writing](#a-message-being-written) is there again after the reload, unless the browser refuses to keep drafts.
 
 ## Themes
 

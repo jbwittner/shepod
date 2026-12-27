@@ -27,17 +27,19 @@ export function modelOptions(agent: AgentModels | undefined): ModelOption[] {
 }
 
 /**
- * The value to select: what the user picked on this page, or else what the conversation recorded.
- * The default when the agent does not offer it any more, so that the selector is never blank.
+ * The value to select: what the user picked, or else what the conversation recorded, among what the agent
+ * still offers. The default when it offers neither, so that the selector is never blank.
  */
 export function selectedModel(
   picked: string | undefined,
   recorded: string | undefined,
   agent: AgentModels | undefined,
 ): string {
-  const wanted = picked ?? recorded;
-  const option = modelOptions(agent).find((one) => one.value === wanted);
-  return option?.value ?? DEFAULT_MODEL;
+  const options = modelOptions(agent);
+  const offeredPick = options.find((one) => one.value === picked);
+  const offeredRecord = options.find((one) => one.value === recorded);
+  const selected = offeredPick ?? offeredRecord;
+  return selected?.value ?? DEFAULT_MODEL;
 }
 
 /** The model to send with a message for this selected value; undefined for the agent's default. */

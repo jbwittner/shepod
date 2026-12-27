@@ -17,6 +17,10 @@ describe("selectedModel", () => {
     expect(selectedModel("claude-sonnet-5-6", "claude-haiku-5-5", AGENT)).toBe("claude-sonnet-5-6");
   });
 
+  it("is the one recorded when the one picked is no longer offered", () => {
+    expect(selectedModel("claude-gone", "claude-haiku-5-5", AGENT)).toBe("claude-haiku-5-5");
+  });
+
   it("goes back to the default when the user picks it", () => {
     expect(selectedModel("", "claude-haiku-5-5", AGENT)).toBe("");
   });

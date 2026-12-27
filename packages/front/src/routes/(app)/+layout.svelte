@@ -27,6 +27,12 @@
 
   let { children, data }: LayoutProps = $props();
 
+  // Before the pages are created: a draft must not be on screen, then removed underneath.
+  pruneDrafts(
+    openStorage(() => localStorage),
+    Date.now(),
+  );
+
   /** The sidebar stays beside the page from this width, and opens from a button below it. */
   const isWide = new MediaQuery("min-width: 768px");
 
@@ -97,13 +103,6 @@
   }
 
   onMount(() => poller.start());
-
-  onMount(() => {
-    pruneDrafts(
-      openStorage(() => localStorage),
-      Date.now(),
-    );
-  });
 
   afterNavigate(() => {
     menu?.close();
