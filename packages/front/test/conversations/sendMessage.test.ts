@@ -39,7 +39,7 @@ describe("sendMessage", () => {
     [409, { code: "agent_offline", message: 'The agent "demo" is offline.' }, /^The agent "demo"/],
     [409, { unexpected: true }, /refused this message/],
     [400, undefined, /refused this message/],
-    [401, undefined, /session has ended/],
+    [401, undefined, /^Your session has ended\. Sign in again\.$/],
     [404, undefined, /no longer knows this conversation/],
     [500, undefined, /refused this message/],
     [502, undefined, /cannot be reached/],

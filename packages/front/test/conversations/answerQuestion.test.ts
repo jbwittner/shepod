@@ -76,6 +76,11 @@ describe("answerQuestion", () => {
     });
   });
 
+  it("says that the session has ended when a 401 refuses a written reply", async () => {
+    const result = await answerQuestion(CONVERSATION_ID, written("Green"), answering(401).fetcher);
+    expect(result).toEqual({ ok: false, message: "Your session has ended. Sign in again." });
+  });
+
   it.each([
     ["an empty text", " ", "Write a message first."],
     [

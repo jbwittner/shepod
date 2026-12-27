@@ -24,6 +24,9 @@ export const SignInResult = {
 /** One of the values of SignInResult. */
 export type SignInResultValue = (typeof SignInResult)[keyof typeof SignInResult];
 
+/** Shown when the core refuses a request because the session has ended. */
+export const SESSION_ENDED_MESSAGE = "Your session has ended. Sign in again.";
+
 /** Header that tells the core the body is JSON. */
 export const JSON_HEADERS = { "content-type": "application/json" };
 

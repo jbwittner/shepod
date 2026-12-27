@@ -6,6 +6,8 @@ What Shepod looks like, screen by screen. The agents, conversations and reposito
 
 Paste the access token of your installation: the `SHEPOD_FRONT_TOKEN` of the core. The session lasts 30 days.
 
+When it ends while you are in a conversation, the sign-in page opens by itself, and signing in brings you back to that conversation, with the text you were writing. From any other page, you arrive on "New conversation".
+
 ![Sign-in page asking for the access token of the instance](images/interface/sign-in.png)
 
 ## Start a conversation

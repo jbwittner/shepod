@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { openStorage } from "#lib/browser-storage.ts";
   import ShepodMark from "#lib/components/ShepodMark.svelte";
   import ThemePicker from "#lib/components/ThemePicker.svelte";
+  import { takeReturnConversation } from "#lib/return-path.ts";
   import { SessionStatus, signIn, signInMessage, SignInResult } from "#lib/session.ts";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -18,14 +20,19 @@
   // Shown before any attempt when the session could not even be read.
   const isCoreUnreachable = $derived(data.session.status === SessionStatus.unreachable);
 
-  /** Sends the token to the core; goes to the home page once signed in, or shows why not. */
+  /** Sends the token to the core: opens the conversation that was left, or the home page, or shows why not. */
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     isSigningIn = true;
     const result = await signIn(token, fetch);
     message = signInMessage(result);
     if (result === SignInResult.signedIn) {
-      await goto(resolve("/(app)"), { refreshAll: true });
+      const id = takeReturnConversation(openStorage(() => sessionStorage));
+      if (id === undefined) {
+        await goto(resolve("/(app)"), { refreshAll: true });
+      } else {
+        await goto(resolve("/(app)/conversations/[id]", { id }), { refreshAll: true });
+      }
     }
     isSigningIn = false;
   }

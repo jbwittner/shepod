@@ -1,6 +1,8 @@
 import { redirect } from "@sveltejs/kit";
 
-import { readSession, redirectFor, type SessionState } from "#lib/session.ts";
+import { openStorage } from "#lib/browser-storage.ts";
+import { keepReturnPath } from "#lib/return-path.ts";
+import { FrontPath, readSession, redirectFor, type SessionState } from "#lib/session.ts";
 
 import type { LayoutLoad } from "./$types";
 
@@ -14,6 +16,12 @@ const TEMPORARY_REDIRECT = 307;
 export const load: LayoutLoad = async ({ fetch, url }): Promise<{ session: SessionState }> => {
   const session = await readSession(fetch);
   const target = redirectFor(session, url.pathname);
+  if (target === FrontPath.login) {
+    keepReturnPath(
+      openStorage(() => sessionStorage),
+      url.pathname,
+    );
+  }
   if (target !== undefined) {
     // SvelteKit's redirect works by throwing: it is not a return.
     redirect(TEMPORARY_REDIRECT, target);

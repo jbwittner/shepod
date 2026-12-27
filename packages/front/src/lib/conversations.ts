@@ -18,7 +18,7 @@ import {
   type StopTurnRequest,
 } from "@jbwittner/shepod-common";
 
-import { type Fetcher, JSON_HEADERS } from "./session.ts";
+import { type Fetcher, JSON_HEADERS, SESSION_ENDED_MESSAGE } from "./session.ts";
 
 /** What sending a message gave: what the core answered, or why it was refused, in words for the user. */
 export type SendResult<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -145,7 +145,7 @@ async function postMessage(
 ): Promise<SendResult<Response>> {
   let result: SendResult<Response>;
   let problem: string | undefined;
-  // Chosen labels are not a written message: there is nothing to check in them, nor to copy.
+  // Chosen labels are not a written message: there is nothing to check in them.
   const isWritten = writtenText !== undefined;
   if (isWritten) {
     problem = messageProblem(writtenText);
@@ -184,10 +184,8 @@ async function refusalMessage(
     if (refusal.success) {
       message = refusal.data.message;
     }
-  } else if (response.status === HttpStatus.unauthorized && !isWritten) {
-    message = "Your session has ended. Sign in again.";
   } else if (response.status === HttpStatus.unauthorized) {
-    message = "Your session has ended. Copy your message, then sign in again.";
+    message = SESSION_ENDED_MESSAGE;
   } else if (response.status === HttpStatus.notFound && path === CorePath.conversations) {
     message = "The core no longer knows this agent.";
   } else if (response.status === HttpStatus.notFound) {
