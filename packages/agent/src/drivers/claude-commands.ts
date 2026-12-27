@@ -44,6 +44,15 @@ export function readCommands(message: SDKMessage): Map<string, string> {
   return commands;
 }
 
+/** How many results of tools this message holds. */
+export function countToolResults(message: SDKMessage): number {
+  let count = 0;
+  if (message.type === "user" && Array.isArray(message.message.content)) {
+    count = message.message.content.filter((block) => block.type === "tool_result").length;
+  }
+  return count;
+}
+
 /**
  * What the result of Bash says of the command, with its tokens. Empty for a command that was stopped,
  * and for a form that is not known: the format is not documented.

@@ -10,7 +10,12 @@ describe("CommandReader.toggle", () => {
 
     await reader.toggle();
     expect(core.sent).toEqual([{ path: COMMAND_PATH, method: "GET", body: undefined }]);
-    expect(page.view).toEqual({ isOpen: true, isUnread: false, details: COMMAND_DETAILS });
+    expect(page.view).toEqual({
+      isOpen: true,
+      isOutdated: false,
+      isUnread: false,
+      details: COMMAND_DETAILS,
+    });
 
     await reader.toggle();
     expect(page.view.isOpen).toBe(false);
@@ -20,7 +25,12 @@ describe("CommandReader.toggle", () => {
   it("is open without any detail while the core has not answered", () => {
     const { reader, page } = commandReaderOf(new SlowCore().fetcher);
     void reader.toggle();
-    expect(page.view).toEqual({ isOpen: true, isUnread: false, details: undefined });
+    expect(page.view).toEqual({
+      isOpen: true,
+      isOutdated: true,
+      isUnread: false,
+      details: undefined,
+    });
   });
 
   it("says that the command could not be read, and tries again when it opens again", async () => {
@@ -28,11 +38,21 @@ describe("CommandReader.toggle", () => {
     const { reader, page } = commandReaderOf(core.fetcher);
     void reader.toggle();
     await core.answer(COMMAND_PATH, {}, "oldest", 503);
-    expect(page.view).toEqual({ isOpen: true, isUnread: true, details: undefined });
+    expect(page.view).toEqual({
+      isOpen: true,
+      isOutdated: true,
+      isUnread: true,
+      details: undefined,
+    });
 
     void reader.toggle();
     void reader.toggle();
-    expect(page.view).toEqual({ isOpen: true, isUnread: false, details: undefined });
+    expect(page.view).toEqual({
+      isOpen: true,
+      isOutdated: true,
+      isUnread: false,
+      details: undefined,
+    });
     await core.answer(COMMAND_PATH, COMMAND_DETAILS);
     expect(page.view.details).toEqual(COMMAND_DETAILS);
   });
@@ -43,6 +63,11 @@ describe("CommandReader.toggle", () => {
     void reader.toggle();
     void reader.toggle();
     await core.answer(COMMAND_PATH, COMMAND_DETAILS);
-    expect(page.view).toEqual({ isOpen: false, isUnread: false, details: undefined });
+    expect(page.view).toEqual({
+      isOpen: false,
+      isOutdated: false,
+      isUnread: false,
+      details: undefined,
+    });
   });
 });

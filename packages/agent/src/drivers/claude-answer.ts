@@ -1,10 +1,10 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
 
-import { readCommandEnd, readCommands } from "./claude-commands.ts";
+import { countToolResults, readCommandEnd, readCommands } from "./claude-commands.ts";
 import { modelOf, translate } from "./claude-messages.ts";
 import { QUESTION_TOOL } from "./claude-questions.ts";
-import { endDetails, startDetails } from "./command-details.ts";
+import { endDetails, type RawCommandEnd, startDetails } from "./command-details.ts";
 import { TokenRedactor } from "./token-redactor.ts";
 
 /** Separates a text from the different one that was streamed before it, which cannot be taken back. */
@@ -68,7 +68,7 @@ export class ClaudeAnswer {
     return events;
   }
 
-  /** This event without the tokens, those of its details being removed already, after the text that was held back, if any. */
+  /** This event without the tokens, already removed from its details, after the text held back, if any. */
   end(event: AgentEvent): AgentEvent[] {
     const events = toTextEvents(this.#redactor.flush());
     let redacted = event;
@@ -103,7 +103,11 @@ export class ClaudeAnswer {
     } else if (event.kind === AgentEventKind.toolFinished && message.type === "user") {
       const isCommand = this.#commands.delete(event.toolUseId);
       if (isCommand) {
-        const end = readCommandEnd(message.tool_use_result);
+        let end: RawCommandEnd = {};
+        // The message holds one output only: with several results, nothing says whose it is.
+        if (countToolResults(message) === 1) {
+          end = readCommandEnd(message.tool_use_result);
+        }
         detailed = { ...event, details: endDetails(end, this.#redactor) };
       }
     }

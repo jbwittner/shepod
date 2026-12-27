@@ -202,6 +202,31 @@ describe("ClaudeAnswer.read", () => {
     ]);
   });
 
+  it("gives no output to commands whose results come in one message, which holds a single output", () => {
+    const use = (id: string): Record<string, unknown> => ({
+      type: "tool_use",
+      id,
+      name: "Bash",
+      input: { command: "ls" },
+    });
+    const result = (id: string): Record<string, unknown> => ({
+      type: "tool_result",
+      tool_use_id: id,
+    });
+    const events = readAll([
+      assistantMessage([use("one"), use("two")]),
+      claudeMessage({
+        type: "user",
+        message: { content: [result("one"), result("two")] },
+        tool_use_result: { stdout: "a.txt", stderr: "" },
+      }),
+    ]);
+    expect(events.filter((event) => event.kind === "tool_finished")).toEqual([
+      { kind: "tool_finished", toolUseId: "one", isError: false, details: {} },
+      { kind: "tool_finished", toolUseId: "two", isError: false, details: {} },
+    ]);
+  });
+
   it("gives the last letters of a text once its whole block arrives, without waiting for a tool", () => {
     const text = "Here are the files";
     expect(readAll([MESSAGE_START, textDelta(text), wholeText(text)])).toEqual([

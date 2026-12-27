@@ -45,7 +45,8 @@ A conversation shows of a command only a cut summary, and whether it failed. The
 
 A kept text is `{ start, omitted, end }`: at most 16,000 characters on each side, and the number of characters left out between them. A command keeps its start only. `isOutputCut` says that the provider itself had already cut the output, so that `omitted` does not count everything.
 
-- Version 6 is still accepted, in both directions. Its schemas are strict: the agent removes `details` when it sends an event to a core of version 6, and not before, since an event may be kept for a core that is updated meanwhile.
+- **The core is updated before the agents,** as for each version: a core of version 7 accepts an agent of version 6, but a core of version 6 refuses an agent of version 7.
+- As a second protection, since the schemas of version 6 are strict, the agent removes `details` when it sends an event to a core of version 6, and not before, since an event may be kept for a core that is updated meanwhile.
 - `TURNS_PROTOCOL_VERSION` stays 6: an agent of version 6 takes turns, and its commands have no details. An agent of version 5 is now refused.
 
 ### The agent

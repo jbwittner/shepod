@@ -6,6 +6,8 @@ import type { Fetcher } from "./session.ts";
 /** What the page shows of a command. */
 export type CommandView = {
   isOpen: boolean;
+  /** Whether a read was asked for and gave nothing yet: what is shown may be missing the output. */
+  isOutdated: boolean;
   /** Whether the last read failed. */
   isUnread: boolean;
   /** Undefined until the core gave them, and once the command is closed. */
@@ -13,7 +15,12 @@ export type CommandView = {
 };
 
 /** A command as the page first shows it. */
-export const CLOSED_COMMAND: CommandView = { isOpen: false, isUnread: false, details: undefined };
+export const CLOSED_COMMAND: CommandView = {
+  isOpen: false,
+  isOutdated: false,
+  isUnread: false,
+  details: undefined,
+};
 
 /** What a reader needs, and whom it tells what to show. */
 export type CommandReaderOptions = {
@@ -53,13 +60,14 @@ export class CommandReader {
     if (this.view.isOpen) {
       this.askedRead += 1;
       const number = this.askedRead;
+      this.change({ isOutdated: true, isUnread: false });
       const { conversationId, number: eventNumber, fetcher } = this.options;
       const details = await readCommandDetails(conversationId, eventNumber, fetcher);
       const isExpected = number === this.askedRead;
       if (isExpected && details === undefined) {
         this.change({ isUnread: true });
       } else if (isExpected) {
-        this.change({ isUnread: false, details });
+        this.change({ isOutdated: false, details });
       }
     }
   }

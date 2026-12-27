@@ -106,15 +106,18 @@
             </div>
           </section>
         {/each}
-        {#each notices as notice (notice)}
-          <p class="m-0 font-sans text-[13px]">{notice}</p>
-        {/each}
+        <!-- They would speak of an output that was not read yet. -->
+        {#if !shown.isOutdated}
+          {#each notices as notice (notice)}
+            <p class="m-0 font-sans text-[13px]">{notice}</p>
+          {/each}
+        {/if}
       {/if}
       {#if shown.isUnread}
         <p role="alert" class="m-0 font-sans text-[13px]">
           This could not be read. Close it, then open it again in a moment.
         </p>
-      {:else if shown.details === undefined}
+      {:else if shown.isOutdated}
         <p class="m-0 font-sans text-[13px]">Loading…</p>
       {/if}
     </div>

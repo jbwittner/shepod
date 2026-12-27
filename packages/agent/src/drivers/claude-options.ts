@@ -6,9 +6,8 @@ import { profileOptions } from "./claude-profile.ts";
 import { askUser, disallowedTools } from "./claude-questions.ts";
 
 /**
- * Every option of a Claude turn but its session and its end. scripts/check-read-only.ts uses it too,
- * so that what it proves with the real Claude Code is what the driver runs. Claude gets the token, and
- * its questions show none of the hidden ones.
+ * Every option of a Claude turn but its session and its end, also for scripts/check-read-only.ts, which
+ * proves what the driver runs. Claude gets the token; its questions show none of the hidden ones.
  */
 export function claudeOptions(
   turn: Pick<DriverTurn, "profile" | "model" | "folder" | "ask">,
