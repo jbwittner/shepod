@@ -7,6 +7,7 @@
 
   import { isAgentAvailable } from "#lib/agent-label.ts";
   import { newConversationSearch } from "#lib/agent-link.ts";
+  import { openStorage } from "#lib/browser-storage.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import AgentState from "#lib/components/AgentState.svelte";
   import QuotaGauges from "#lib/components/QuotaGauges.svelte";
@@ -33,18 +34,20 @@
 
   let { agents, conversations, gauges, notice }: Props = $props();
 
+  const storage = openStorage(() => localStorage);
+
   const groups = $derived(groupByAgent(agents ?? [], conversations));
   const isOnHome = $derived(page.url.pathname === resolve("/(app)"));
 
   /** Names of the agents whose conversations are hidden, except those that wait for an answer. */
-  let folded = $state.raw<string[]>(readFoldedAgents(localStorage));
+  let folded = $state.raw<string[]>(readFoldedAgents(storage));
 
   const hasHistory = $derived(groups.some((group) => group.conversations.length > 0));
 
   /** Hides the conversations of these agents only, at once and for the next visits. */
   function fold(names: string[]): void {
     folded = names;
-    saveFoldedAgents(localStorage, names);
+    saveFoldedAgents(storage, names);
   }
 </script>
 

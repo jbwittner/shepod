@@ -1,8 +1,13 @@
-/** What the drafts need of the browser's storage; any of its methods may throw. */
-export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+import type { BrowserStorage } from "./browser-storage.ts";
 
-/** What is being written: the text, the model picked on the page and, for a new conversation, its agent. */
-export type DraftContent = { text: string; model?: string; agent?: string };
+/** What the drafts need of the browser's storage; any of its methods may throw. */
+export type DraftStorage = BrowserStorage;
+
+/** What was chosen for the message: the model picked on the page and, for a new conversation, its agent. */
+export type DraftChoice = { model?: string; agent?: string };
+
+/** What is being written: the text, and the choices made for it. */
+export type DraftContent = DraftChoice & { text: string };
 
 /** A draft of the storage, with the date of its save in milliseconds. */
 export type StoredDraft = DraftContent & { savedAt: number };
@@ -27,6 +32,11 @@ const REMOVAL_MARK: StoredDraft = { text: "", savedAt: OLDEST_DATE };
 
 /** An entry of the drafts as the storage holds it, and when it was saved. */
 type DraftEntry = { key: string; value: string; savedAt: number };
+
+/** Whether both name the same model and the same agent. */
+export function isSameChoice(one: DraftChoice, other: DraftChoice): boolean {
+  return one.model === other.model && one.agent === other.agent;
+}
 
 /** The key in the storage of the draft of this conversation, or of NEW_CONVERSATION_DRAFT. */
 export function draftKey(id: string): string {

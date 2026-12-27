@@ -3,6 +3,7 @@ import {
   type DraftContent,
   draftKey,
   type DraftStorage,
+  isSameChoice,
   parseDraft,
   readDraft,
   saveDraft,
@@ -122,5 +123,5 @@ export class DraftKeeper {
 
 /** Whether both hold the same text and the same choices. */
 function isSameContent(one: DraftContent, other: DraftContent): boolean {
-  return one.text === other.text && one.model === other.model && one.agent === other.agent;
+  return one.text === other.text && isSameChoice(one, other);
 }

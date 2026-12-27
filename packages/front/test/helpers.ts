@@ -474,16 +474,19 @@ export class FakeCard {
 export class FakeNewPage {
   readonly newConversation: NewConversation;
   readonly workspace = new FakeSharedLists();
-  choice: AgentChoice;
+  choice: AgentChoice = { agentName: undefined, pickedModel: undefined };
   readonly startedIds: string[] = [];
 
-  /** The page with this fetch, opened at an address that asks for this agent, or for none. */
-  constructor(fetcher: Fetcher, requestedName?: string) {
-    this.choice = { agentName: requestedName, pickedModel: undefined };
+  /**
+   * The page with this fetch, opened at an address that asks for this agent, or for none, and with
+   * the choice kept with its draft, if any.
+   */
+  constructor(fetcher: Fetcher, requestedName?: string, savedChoice?: AgentChoice) {
     this.newConversation = new NewConversation({
       fetcher,
       workspace: this.workspace,
       requestedName,
+      savedChoice,
       onChange: (choice) => {
         this.choice = choice;
       },

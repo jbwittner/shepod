@@ -2,11 +2,13 @@
   import { onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
 
+  import { openStorage } from "#lib/browser-storage.ts";
   import AccountControls from "#lib/components/AccountControls.svelte";
   import AppHeader from "#lib/components/AppHeader.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import UpdateNotice from "#lib/components/UpdateNotice.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
+  import { pruneDrafts } from "#lib/draft-store.ts";
   import { describeQuotas } from "#lib/quotas.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
   import { VisiblePoller } from "#lib/visible-poller.ts";
@@ -95,6 +97,13 @@
   }
 
   onMount(() => poller.start());
+
+  onMount(() => {
+    pruneDrafts(
+      openStorage(() => localStorage),
+      Date.now(),
+    );
+  });
 
   afterNavigate(() => {
     menu?.close();

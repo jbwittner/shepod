@@ -2,10 +2,17 @@
   import { onDestroy } from "svelte";
 
   import { requestedAgent } from "#lib/agent-link.ts";
+  import { openStorage } from "#lib/browser-storage.ts";
   import AgentCard from "#lib/components/AgentCard.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
+  import { NEW_CONVERSATION_DRAFT, readDraft } from "#lib/draft-store.ts";
   import { modelOptions, selectedModel } from "#lib/model-choice.ts";
-  import { type AgentChoice, chosenProblem, NewConversation } from "#lib/new-conversation.ts";
+  import {
+    type AgentChoice,
+    chosenProblem,
+    draftChoiceOf,
+    NewConversation,
+  } from "#lib/new-conversation.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -15,13 +22,21 @@
 
   const requestedName = requestedAgent(page.url);
 
-  let choice = $state.raw<AgentChoice>({ agentName: requestedName, pickedModel: undefined });
+  /** What was chosen for the draft with which the page opens. */
+  const saved = readDraft(
+    openStorage(() => localStorage),
+    NEW_CONVERSATION_DRAFT,
+  );
+  const savedChoice: AgentChoice = { agentName: saved?.agent, pickedModel: saved?.model };
+
+  let choice = $state.raw<AgentChoice>({ agentName: undefined, pickedModel: undefined });
   let messageField = $state<HTMLTextAreaElement | undefined>(undefined);
 
   const newConversation = new NewConversation({
     fetcher: fetch,
     workspace,
     requestedName,
+    savedChoice,
     onChange: (next) => {
       choice = next;
     },
@@ -100,6 +115,8 @@
     {/if}
 
     <MessageInput
+      draftId={NEW_CONVERSATION_DRAFT}
+      draftChoice={draftChoiceOf(choice, savedChoice)}
       bind:field={messageField}
       label="First message"
       placeholder="Describe the task…"

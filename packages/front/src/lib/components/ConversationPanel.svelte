@@ -3,6 +3,7 @@
   import { onMount, tick } from "svelte";
 
   import { isAgentAvailable } from "#lib/agent-label.ts";
+  import { openStorage } from "#lib/browser-storage.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import ChangesPanel from "#lib/components/ChangesPanel.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
@@ -10,6 +11,7 @@
   import TurnViewBlock from "#lib/components/TurnView.svelte";
   import { StreamStatus } from "#lib/conversation-stream.ts";
   import { announcementOf, openQuestion, runningTurn, TurnState } from "#lib/conversation-view.ts";
+  import { clearDraft, readDraft } from "#lib/draft-store.ts";
   import { followEnd, isFollowing } from "#lib/follow-scroll.ts";
   import {
     type ModelOption,
@@ -33,11 +35,13 @@
   const NO_MODELS: ModelOption[] = [];
 
   const workspace = getWorkspace();
+  const storage = openStorage(() => localStorage);
 
   /** What is on screen: a class cannot be followed by Svelte, so it gives a new page each time. */
   let shown = $state.raw<ConversationPage>(UNREAD_PAGE);
-  /** The model picked on this page; undefined until then, so that the recorded one shows. */
-  let pickedModel = $state<string | undefined>(undefined);
+  /** The model picked on this page or kept with its draft; undefined until then: the recorded one shows. */
+  // svelte-ignore state_referenced_locally
+  let pickedModel = $state<string | undefined>(readDraft(storage, id)?.model);
   /** Whether the changes of the agent are shown over the messages, which stay as they were. */
   let isShowingChanges = $state(false);
   // Svelte sets both to null when they leave the page, which an answer on its way may outlive.
@@ -87,6 +91,18 @@
   // them because readUnlisted looks at them first.
   $effect(() => {
     void opened.readUnlisted();
+  });
+
+  /** Removes the draft of a conversation that does not exist, once the input has left and saved it. */
+  async function forgetDraft(): Promise<void> {
+    await tick();
+    clearDraft(storage, id);
+  }
+
+  $effect(() => {
+    if (shown.isNotFound) {
+      void forgetDraft();
+    }
   });
 
   /** Shows the end of the conversation while the reader follows it. */
@@ -276,6 +292,8 @@
     </div>
     <!-- One bar for both, so that an answer refused because it is late stays in it as a message. -->
     <MessageInput
+      draftId={id}
+      draftChoice={{ model: pickedModel }}
       label={asked === undefined ? "Message" : "Your answer"}
       placeholder={asked === undefined ? messagePlaceholder : "…or answer in your own words"}
       rows={1}
