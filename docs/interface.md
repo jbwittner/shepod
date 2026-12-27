@@ -31,8 +31,17 @@ The answer appears as it is written, with one line per tool: `…` while it runs
 - an error message has its own block only when the provider gives it apart. Claude Code and Codex usually mix the errors of a command with its output;
 - the commands that ran before this feature have no details.
 
+**Click on a sub-agent** to see its work below its line, live: its messages, its commands, which open the same way, and its other tools.
+
+- its line says how many steps it made: a step is a message or a tool;
+- with Claude, the task that the agent gave it comes first. Codex does not say it;
+- its messages come one by one, not letter by letter;
+- the first 200 steps of each sub-agent are kept, and the block says how many are missing. A message is cut after 16,000 characters, and very long ones may be left out sooner;
+- a sub-agent that it starts itself is one step, whose own work is not shown;
+- the sub-agents that ran before this feature, or with an older agent, stay a line that does not open.
+
 > [!WARNING]
-> **An output can hold a secret.** Shepod masks the tokens it knows: those of Claude or ChatGPT, and the agent's `SHEPOD_CORE_TOKEN`. Any other secret that a command prints, such as the content of a `.env` file or a key of your project, is stored in the core's database and shown here as it is. So is a known token that the command encodes, or a piece of one under 16 characters.
+> **An output can hold a secret.** Shepod masks the tokens it knows: those of Claude or ChatGPT, and the agent's `SHEPOD_CORE_TOKEN`. Any other secret that a command prints, of the agent or of a sub-agent, such as the content of a `.env` file or a key of your project, is stored in the core's database and shown here as it is. So is a known token that the command encodes, or a piece of one under 16 characters.
 
 ![Turn in progress, with the tools used so far and the "Stop the turn" button](images/interface/running-turn.png)
 

@@ -17,6 +17,7 @@ import { conversationFolder } from "./conversation-folder.ts";
 import { describeError } from "./describe-error.ts";
 import { fitEvent } from "./fit-event.ts";
 import { QuestionDesk } from "./question-desk.ts";
+import { SubagentSteps } from "./subagent-steps.ts";
 import type { TurnReport } from "./turn-outbox.ts";
 
 /**
@@ -66,6 +67,8 @@ type Turn = {
   controller: AbortController;
   /** Holds the questions of its driver; closed as soon as the turn ends or is asked to stop. */
   desk: QuestionDesk;
+  /** Bounds what its sub-agents give. */
+  subagentSteps: SubagentSteps;
   /** False while the turn waits for the previous one of its conversation. */
   isDriverStarted: boolean;
   /** True once its final event is sent, or stopAll() called: nothing more is sent. */
@@ -111,6 +114,7 @@ export class TurnRunner {
         desk: new QuestionDesk(this.#options.questionTimeout, (event) => {
           this.#report(turn, event);
         }),
+        subagentSteps: new SubagentSteps(),
         isDriverStarted: false,
         hasEnded: false,
         timer: undefined,
@@ -258,7 +262,7 @@ export class TurnRunner {
   #report(turn: Turn, event: AgentEvent): void {
     if (!turn.hasEnded) {
       // First, since it throws on a malformed event: the turn can then still end as failed.
-      const fittedEvents = fitEvent(event);
+      const fittedEvents = fitEvent(event).flatMap((fitted) => turn.subagentSteps.limit(fitted));
       if (isFinalEvent(event)) {
         // Before the turn ends, since the end of an open question is sent too.
         turn.desk.close();

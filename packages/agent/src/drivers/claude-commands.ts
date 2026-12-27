@@ -28,6 +28,10 @@ const EXIT_CODE_LINE = /^Exit code (\d+)(?:\n|$)/;
 /** What Claude Code writes in place of the middle of a long error. */
 const TRUNCATION_MARK = /\n\.\.\. \[\d+ characters truncated\] \.\.\.\n/;
 
+/** What Claude gets in place of a long output: where the whole of it is, then its start. */
+const PERSISTED_OUTPUT =
+  /^<persisted-output>\n[^\n]*\n\nPreview [^\n]*:\n([\s\S]*?)(?:\n\.\.\.)?\n<\/persisted-output>$/;
+
 /** The commands that this message of Claude runs, whole and with their tokens, by the id of their tool. */
 export function readCommands(message: SDKMessage): Map<string, string> {
   const commands = new Map<string, string>();
@@ -73,6 +77,31 @@ export function readCommandEnd(result: unknown): RawCommandEnd {
     }
   } else if (typeof result === "string" && result.startsWith(ERROR_PREFIX)) {
     end = readError(result.slice(ERROR_PREFIX.length));
+  }
+  return end;
+}
+
+/**
+ * The same, read in the text that Claude gets, with its tokens: Claude Code gives no other result for
+ * a command of a sub-agent that succeeded. Empty when this message holds no text for this tool.
+ */
+export function readToolText(message: SDKMessage, toolUseId: string): RawCommandEnd {
+  let end: RawCommandEnd = {};
+  if (message.type === "user" && Array.isArray(message.message.content)) {
+    for (const block of message.message.content) {
+      const isResult = block.type === "tool_result" && block.tool_use_id === toolUseId;
+      if (isResult && typeof block.content === "string") {
+        if (block.is_error === true) {
+          end = readError(block.content);
+        } else {
+          const [, start] = PERSISTED_OUTPUT.exec(block.content) ?? [];
+          end = { output: start ?? block.content };
+          if (start !== undefined) {
+            end.isOutputCut = true;
+          }
+        }
+      }
+    }
   }
   return end;
 }

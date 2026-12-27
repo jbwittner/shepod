@@ -29,14 +29,24 @@ const UNEXPLAINED_FAILURE_MESSAGE = "The agent failed without saying why.";
  * none for an empty text. Rebuilt without unknown fields; throws on a malformed event.
  */
 export function fitEvent(event: AgentEvent): AgentEvent[] {
-  let fitted: AgentEvent[];
+  let fitted: AgentEvent[] = [];
   if (event.kind === AgentEventKind.textDelta) {
     fitted = splitText(event.text);
+  } else if (event.kind === AgentEventKind.subagentText) {
+    // Cut, not split: two events would be read as two messages.
+    const text = cutText(event.text, EVENT_TEXT_MAX_LENGTH);
+    const parentToolUseId = fitName(event.parentToolUseId, TOOL_USE_ID_MAX_LENGTH);
+    if (text !== "") {
+      fitted = [{ kind: event.kind, parentToolUseId, text, isTask: event.isTask }];
+    }
   } else if (event.kind === AgentEventKind.toolStarted) {
     const toolUseId = fitName(event.toolUseId, TOOL_USE_ID_MAX_LENGTH);
     const name = fitName(event.name, TOOL_NAME_MAX_LENGTH);
     const summary = cutText(event.summary, TOOL_SUMMARY_MAX_LENGTH);
     const started: AgentEvent = { kind: event.kind, toolUseId, name, summary };
+    if (event.parentToolUseId !== undefined) {
+      started.parentToolUseId = fitName(event.parentToolUseId, TOOL_USE_ID_MAX_LENGTH);
+    }
     // Cut by the driver, once its tokens are hidden.
     if (event.details !== undefined) {
       started.details = event.details;
@@ -45,6 +55,12 @@ export function fitEvent(event: AgentEvent): AgentEvent[] {
   } else if (event.kind === AgentEventKind.toolFinished) {
     const toolUseId = fitName(event.toolUseId, TOOL_USE_ID_MAX_LENGTH);
     const finished: AgentEvent = { kind: event.kind, toolUseId, isError: event.isError };
+    if (event.parentToolUseId !== undefined) {
+      finished.parentToolUseId = fitName(event.parentToolUseId, TOOL_USE_ID_MAX_LENGTH);
+    }
+    if (event.omittedSteps !== undefined) {
+      finished.omittedSteps = event.omittedSteps;
+    }
     if (event.details !== undefined) {
       finished.details = event.details;
     }

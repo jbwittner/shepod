@@ -51,6 +51,8 @@ export type TurnBlock =
       name: string;
       summary: string;
       state: ToolStateValue;
+      /** What the sub-agent that this tool shows does; absent for any other tool, or when nothing says it. */
+      work?: SubagentWork;
     }
   | { kind: typeof BlockKind.contextLost }
   | {
@@ -65,6 +67,15 @@ export type TurnBlock =
 
 /** The block of a tool the agent uses. */
 export type ToolBlock = Extract<TurnBlock, { kind: typeof BlockKind.tool }>;
+
+/** A step of a sub-agent: a whole message, or a tool. */
+export type SubagentStep = Extract<TurnBlock, { kind: typeof BlockKind.text }> | ToolBlock;
+
+/** What a sub-agent was asked, if it is known, and its steps, without those that were not kept. */
+export type SubagentWork = { task?: string; steps: SubagentStep[]; omittedSteps: number };
+
+/** A sub-agent of which nothing is known yet. */
+const NO_WORK: SubagentWork = { steps: [], omittedSteps: 0 };
 
 /** The block of a question the agent asked. */
 export type QuestionBlock = Extract<TurnBlock, { kind: typeof BlockKind.question }>;
@@ -129,7 +140,7 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
       updated = { ...turn, blocks: [...turn.blocks, { kind: BlockKind.text, text: event.text }] };
     }
   } else if (event.kind === ConversationEventKind.toolStarted) {
-    const tool: TurnBlock = {
+    const tool: ToolBlock = {
       kind: BlockKind.tool,
       number: event.number,
       toolUseId: event.toolUseId,
@@ -137,10 +148,34 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
       summary: event.summary,
       state: ToolState.running,
     };
-    updated = { ...turn, blocks: [...turn.blocks, tool] };
+    if (event.parentToolUseId === undefined) {
+      updated = { ...turn, blocks: [...turn.blocks, tool] };
+    } else {
+      updated = changeWork(turn, event.parentToolUseId, (work) => addStep(work, tool));
+    }
+  } else if (event.kind === ConversationEventKind.subagentText) {
+    const { text, isTask } = event;
+    updated = changeWork(turn, event.parentToolUseId, (work) => {
+      let changed: SubagentWork = { ...work, task: text };
+      if (!isTask) {
+        changed = addStep(work, { kind: BlockKind.text, text });
+      }
+      return changed;
+    });
   } else if (event.kind === ConversationEventKind.toolFinished) {
     const state = event.isError ? ToolState.failed : ToolState.done;
-    updated = { ...turn, blocks: finishTools(turn.blocks, state, event.toolUseId) };
+    const { toolUseId, parentToolUseId, omittedSteps } = event;
+    if (parentToolUseId === undefined) {
+      updated = { ...turn, blocks: finishTools(turn.blocks, state, toolUseId) };
+    } else {
+      updated = changeWork(turn, parentToolUseId, (work) => ({
+        ...work,
+        steps: finishTools(work.steps, state, toolUseId),
+      }));
+    }
+    if (omittedSteps !== undefined) {
+      updated = changeWork(updated, toolUseId, (work) => ({ ...work, omittedSteps }));
+    }
   } else if (event.kind === ConversationEventKind.contextLost) {
     updated = { ...turn, blocks: [...turn.blocks, { kind: BlockKind.contextLost }] };
   } else if (event.kind === ConversationEventKind.questionAsked) {
@@ -171,20 +206,54 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
   return updated;
 }
 
+/** The turn once the work of the sub-agent that this tool shows is changed; the same turn without this tool. */
+function changeWork(
+  turn: TurnView,
+  toolUseId: string,
+  change: (work: SubagentWork) => SubagentWork,
+): TurnView {
+  let updated = turn;
+  const position = turn.blocks.findIndex(
+    (block) => block.kind === BlockKind.tool && block.toolUseId === toolUseId,
+  );
+  const block = turn.blocks.at(position);
+  if (position >= 0 && block?.kind === BlockKind.tool) {
+    const changed: ToolBlock = { ...block, work: change(block.work ?? NO_WORK) };
+    updated = { ...turn, blocks: turn.blocks.with(position, changed) };
+  }
+  return updated;
+}
+
+/** This work with one more step, the last. */
+function addStep(work: SubagentWork, step: SubagentStep): SubagentWork {
+  return { ...work, steps: [...work.steps, step] };
+}
+
 /** The turn once it ended in this state: an unfinished tool failed, an open question is cancelled. */
 function endTurn(turn: TurnView, state: TurnStateValue): TurnView {
   const tools = finishTools(turn.blocks, ToolState.failed);
   return { ...turn, state, blocks: closeQuestions(tools, QuestionState.cancelled) };
 }
 
-/** The blocks once the running tools have this state: the tool with this id, or all of them without an id. */
-function finishTools(blocks: TurnBlock[], state: ToolStateValue, toolUseId?: string): TurnBlock[] {
+/**
+ * The blocks once the running tools have this state: the tool with this id, or all of them without an
+ * id. The steps that a sub-agent leaves unfinished failed.
+ */
+function finishTools<Block extends TurnBlock>(
+  blocks: Block[],
+  state: ToolStateValue,
+  toolUseId?: string,
+): Block[] {
   return blocks.map((block) => {
     let finished = block;
     if (block.kind === BlockKind.tool && block.state === ToolState.running) {
       const isConcerned = toolUseId === undefined || block.toolUseId === toolUseId;
       if (isConcerned) {
         finished = { ...block, state };
+        if (block.work !== undefined) {
+          const steps = finishTools(block.work.steps, ToolState.failed);
+          finished = { ...finished, work: { ...block.work, steps } };
+        }
       }
     }
     return finished;

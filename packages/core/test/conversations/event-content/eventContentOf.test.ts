@@ -21,6 +21,10 @@ const TRANSLATIONS: [AgentEvent, EventContent][] = [
     { kind: "tool_finished", toolUseId: "t1", isError: true },
     { kind: "tool_finished", toolUseId: "t1", isError: true },
   ],
+  [
+    { kind: "subagent_text", parentToolUseId: "t1", text: "Done.", isTask: false },
+    { kind: "subagent_text", parentToolUseId: "t1", text: "Done.", isTask: false },
+  ],
   [{ kind: "context_lost" }, { kind: "context_lost" }],
   [
     { kind: "model_used", model: "claude-sonnet-5-5" },

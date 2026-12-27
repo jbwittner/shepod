@@ -83,6 +83,19 @@ describe("TypeormConversationStore.commandDetails", () => {
     });
   });
 
+  it("gives a command of a sub-agent as any other", async () => {
+    const step = { parentToolUseId: "a1" };
+    const { id, stored } = await storeEvents([
+      { ...commandStart("one", "echo 1"), ...step },
+      { ...commandEnd("one", "1"), ...step },
+    ]);
+    expect(stored).toMatchObject([step, step]);
+    expect(await running.store.commandDetails(id, 3)).toMatchObject({
+      command: { start: "echo 1" },
+      output: { start: "1" },
+    });
+  });
+
   it("gives an empty object for a command stored without details", async () => {
     const { id } = await storeEvents([
       { kind: "tool_started", toolUseId: "one", name: "Bash", summary: "ls" },

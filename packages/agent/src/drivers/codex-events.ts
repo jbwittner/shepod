@@ -110,6 +110,9 @@ type CodexError = z.infer<typeof CodexErrorSchema>;
 /** The event of the end of a tool. */
 type ToolFinished = Extract<AgentEvent, { kind: typeof AgentEventKind.toolFinished }>;
 
+/** A tool that runs; its parent is the tool of the sub-agent that uses it, none for the agent itself. */
+type OpenTool = { id: string; parent: string | undefined };
+
 /** What a notification gives: events for the user, or a question that is still to be shown. */
 export type CodexOutput = AgentEvent | CodexQuestion;
 
@@ -133,7 +136,8 @@ export class CodexEvents {
   #lastMessageId: string | undefined;
   /** What was streamed of each message that is not complete. */
   readonly #streamed = new Map<string, string>();
-  readonly #openTools = new Set<string>();
+  /** The tools that run, by the key of their id and of the sub-agent that uses them. */
+  readonly #openTools = new Map<string, OpenTool>();
   readonly #subagents = new CodexSubagents();
   #lastError: CodexError | undefined;
   #isRetrying = false;
@@ -191,6 +195,7 @@ export class CodexEvents {
         events = this.#read(method, params);
       } else if (turnId !== undefined) {
         this.#countStep(method, params, turnId);
+        events = this.#readStep(method, params, turnId);
       }
       this.#subagents.receive(method, params);
       events.push(...this.#showSubagents(method, params));
@@ -208,8 +213,9 @@ export class CodexEvents {
       this.#hasEnded = true;
       this.#isRetrying = false;
       events.push(...toTextEvents(this.#redactor.flush()));
-      for (const id of this.#openTools) {
-        events.push(this.#closeTool(id, true));
+      const ownTools = [...this.#openTools.values()].filter(({ parent }) => parent === undefined);
+      for (const { id } of ownTools) {
+        events.push(this.#closeTool({ id, parent: undefined }, true));
       }
       let redacted = final;
       if (final.kind === AgentEventKind.failed) {
@@ -286,7 +292,30 @@ export class CodexEvents {
     }
   }
 
-  /** One tool for each turn of a direct sub-agent: opened when it works, closed when this ends it. */
+  /** What this turn of a sub-agent gives as a step of its tool, if it has one: a whole message, or a tool. */
+  #readStep(method: string, params: unknown, turnId: string): AgentEvent[] {
+    let events: AgentEvent[] = [];
+    // Only a direct sub-agent has a tool of the agent itself.
+    const hasTool = this.#openTools.has(keyOf(turnId, undefined));
+    const item = ItemParamsSchema.safeParse(params).data?.item;
+    if (hasTool && item !== undefined && method === CodexNotification.itemStarted) {
+      events = this.#startItem(item, turnId);
+    } else if (hasTool && item !== undefined && method === CodexNotification.itemCompleted) {
+      const text = this.#redactor.redact(item.text ?? "").trim();
+      if (item.type !== ItemType.message) {
+        events = this.#completeTool(item, turnId);
+      } else if (text !== "") {
+        const { subagentText: kind } = AgentEventKind;
+        events = [{ kind, parentToolUseId: this.#redactor.redact(turnId), text, isTask: false }];
+      }
+    }
+    return events;
+  }
+
+  /**
+   * One tool for each turn of a direct sub-agent, and one step in it for each turn of its own: opened
+   * when it works, closed when this ends it.
+   */
   #showSubagents(method: string, params: unknown): AgentEvent[] {
     const events: AgentEvent[] = [];
     const ended = OwnerSchema.safeParse(params).data?.turn?.id;
@@ -296,13 +325,20 @@ export class CodexEvents {
     if (!this.#hasEnded) {
       running = this.#subagents.runningUnder(this.#turn?.threadId ?? "");
     }
-    if (isEnd && ended !== undefined && this.#openTools.has(ended)) {
+    const endedTool = [...this.#openTools.values()].find(({ id }) => id === ended);
+    if (isEnd && endedTool !== undefined) {
       const status = EndSchema.safeParse(params).data?.turn.status;
-      events.push(this.#closeTool(ended, status !== CodexStatus.completed));
+      events.push(this.#closeTool(endedTool, status !== CodexStatus.completed));
     }
-    for (const { turnId, task, isDirect } of running) {
-      if (isDirect && !this.#openTools.has(turnId)) {
-        events.push(...this.#openTool(turnId, { name: ToolName.subagent, summary: task }, false));
+    // The nearest first: the tool of a sub-agent is open before those of its own sub-agents.
+    for (const { turnId: id, task, parentThreadId } of running) {
+      const isDirect = parentThreadId === this.#turn?.threadId;
+      const parent = running.find(({ threadId }) => threadId === parentThreadId)?.turnId;
+      const isStep = parent !== undefined && this.#openTools.has(keyOf(parent, undefined));
+      const isShown = isDirect || isStep;
+      if (isShown && !this.#openTools.has(keyOf(id, parent))) {
+        const tool = { name: ToolName.subagent, summary: task };
+        events.push(...this.#openTool({ id, parent }, tool, false));
       }
     }
     return events;
@@ -341,27 +377,39 @@ export class CodexEvents {
     return events;
   }
 
-  /** The start of a tool, after the text that need not wait; nothing for any other item. */
-  #startItem(item: CodexItem): AgentEvent[] {
+  /** The start of a tool, of this sub-agent if any; nothing for any other item. */
+  #startItem(item: CodexItem, parent?: string): AgentEvent[] {
     let events: AgentEvent[] = [];
     const tool = describeTool(item);
-    if (tool !== undefined && !this.#openTools.has(item.id)) {
-      events = this.#openTool(item.id, tool, item.type === ItemType.command);
+    if (tool !== undefined && !this.#openTools.has(keyOf(item.id, parent))) {
+      events = this.#openTool({ id: item.id, parent }, tool, item.type === ItemType.command);
     }
     return events;
   }
 
-  /** Opens this tool, after the text that need not wait; a command also gives its details. */
-  #openTool(id: string, tool: { name: string; summary: string }, isCommand: boolean): AgentEvent[] {
-    this.#openTools.add(id);
-    // Not flush(): the message may go on after the tool, in the middle of a token.
-    const events = toTextEvents(this.#redactor.release());
+  /**
+   * Opens this tool, after the text that need not wait unless a sub-agent uses it; a command also
+   * gives its details.
+   */
+  #openTool(
+    { id, parent }: OpenTool,
+    tool: { name: string; summary: string },
+    isCommand: boolean,
+  ): AgentEvent[] {
+    this.#openTools.set(keyOf(id, parent), { id, parent });
+    const events: AgentEvent[] = [];
     const started: AgentEvent = {
       kind: AgentEventKind.toolStarted,
       toolUseId: this.#redactor.redact(id),
       name: this.#redactor.redact(tool.name),
       summary: this.#redactor.redact(oneLine(tool.summary)),
     };
+    if (parent === undefined) {
+      // Not flush(): the message may go on after the tool, in the middle of a token.
+      events.push(...toTextEvents(this.#redactor.release()));
+    } else {
+      started.parentToolUseId = this.#redactor.redact(parent);
+    }
     if (isCommand) {
       started.details = startDetails(tool.summary, this.#redactor);
     }
@@ -386,12 +434,22 @@ export class CodexEvents {
       this.#streamed.delete(item.id);
       // Its last letters must not wait for the next message, maybe after a long command.
       events.push(...toTextEvents(this.#redactor.release()));
-    } else if (this.#openTools.has(item.id)) {
+    } else {
+      events.push(...this.#completeTool(item));
+    }
+    return events;
+  }
+
+  /** The end of a tool that was started, by this sub-agent if any; nothing for any other item. */
+  #completeTool(item: CodexItem, parent?: string): AgentEvent[] {
+    const events: AgentEvent[] = [];
+    const tool = this.#openTools.get(keyOf(item.id, parent));
+    if (tool !== undefined) {
       const hasFailedStatus =
         typeof item.status === "string" && item.status !== CodexStatus.completed;
       const hasFailedExit = typeof item.exitCode === "number" && item.exitCode !== 0;
       const isError = hasFailedStatus || hasFailedExit || item.success === false;
-      const finished = this.#closeTool(item.id, isError);
+      const finished = this.#closeTool(tool, isError);
       if (item.type === ItemType.command) {
         finished.details = endDetails(readCommandEnd(item), this.#redactor);
       }
@@ -425,10 +483,21 @@ export class CodexEvents {
     };
   }
 
-  /** Closes this tool, which is open. */
-  #closeTool(id: string, isError: boolean): ToolFinished {
-    this.#openTools.delete(id);
-    return { kind: AgentEventKind.toolFinished, toolUseId: this.#redactor.redact(id), isError };
+  /** Closes this tool, which is open; for a sub-agent, its own ones are forgotten, since it ends them. */
+  #closeTool({ id, parent }: OpenTool, isError: boolean): ToolFinished {
+    this.#openTools.delete(keyOf(id, parent));
+    const toolUseId = this.#redactor.redact(id);
+    const finished: ToolFinished = { kind: AgentEventKind.toolFinished, toolUseId, isError };
+    if (parent === undefined) {
+      for (const [key, tool] of this.#openTools) {
+        if (tool.parent === id) {
+          this.#openTools.delete(key);
+        }
+      }
+    } else {
+      finished.parentToolUseId = this.#redactor.redact(parent);
+    }
+    return finished;
   }
 
   /** Names the model that answers, when it is not the last one named. */
@@ -440,6 +509,11 @@ export class CodexEvents {
     }
     return events;
   }
+}
+
+/** One text for a tool: two threads may give the same id to theirs. */
+function keyOf(id: string, parent: string | undefined): string {
+  return JSON.stringify([id, parent]);
 }
 
 /** The name of the tool that an item is, and what it was asked to do; undefined for any other item. */

@@ -1,7 +1,7 @@
 /**
  * Checks with the real Claude Code, and a fake API, that a question of Claude reaches the user, that
  * the model is not called during the wait, and what it reads after it; and that the user can read what a
- * command printed, whose format is not documented. Run it after each update of
+ * command printed and what a sub-agent does, whose format is not documented. Run it after each update of
  * the SDK, with `pnpm --filter @jbwittner/shepod-agent check:questions`; no token nor network is needed.
  */
 import { randomUUID } from "node:crypto";
@@ -31,7 +31,14 @@ import { QUESTION_TOOL } from "../src/drivers/claude-questions.ts";
 import { subagentFiles } from "../src/drivers/claude-subagents.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
 import { TurnRunner } from "../src/turns/turn-runner.ts";
-import { type ApiRequest, FAKE_TOKEN, MODEL, startApi, type ToolUse } from "./fake-api.ts";
+import {
+  type ApiRequest,
+  FAKE_TOKEN,
+  MODEL,
+  startApi,
+  SUBAGENT_WORDS,
+  type ToolUse,
+} from "./fake-api.ts";
 
 /** Longest duration of one turn. */
 const TURN_TIMEOUT_MS = 40_000;
@@ -101,11 +108,15 @@ const MISSING_SYSTEM_FOLDER = "/shepod-check-no-such-folder";
 /** What a turn does, and what the user does during it. */
 type Scenario = {
   tools: ToolUse[];
+  /** What the sub-agents ask for, in order; none by default. */
+  subagentTools?: ToolUse[];
   timeout: QuestionTimeout;
   /** The user's reply, after ANSWER_DELAY_MS. */
   reply?: QuestionReply;
   /** True when the user stops the turn during the question, after STOP_DELAY_MS. */
   isStopped?: boolean;
+  /** True when the user stops the turn during the first command of a sub-agent, after STOP_DELAY_MS. */
+  isStoppedInSubagent?: boolean;
 };
 
 /** What was seen of a turn. */
@@ -197,11 +208,16 @@ function watchedSdk(url: string, onTools: (tools: string[]) => void): ClaudeDriv
   };
 }
 
+/** Tells whether this is the start of a tool of a sub-agent. */
+function isCommandOfSubagent(event: AgentEvent): boolean {
+  return event.kind === AgentEventKind.toolStarted && event.parentToolUseId !== undefined;
+}
+
 /** Runs this turn with the real runner and driver, and gives what was seen of it. */
 async function observe(scenario: Scenario): Promise<Observation> {
-  const { timeout, reply, isStopped = false } = scenario;
+  const { timeout, reply, isStopped = false, isStoppedInSubagent = false } = scenario;
   const home = realpathSync(mkdtempSync(join(tmpdir(), "shepod-questions-")));
-  const api = await startApi([...scenario.tools], []);
+  const api = await startApi([...scenario.tools], [...(scenario.subagentTools ?? [])]);
   const { requests } = api;
   const seen: Observation = {
     events: [],
@@ -262,6 +278,10 @@ async function observe(scenario: Scenario): Promise<Observation> {
       if (event.kind === AgentEventKind.questionAsked) {
         seen.requestsWhenAsked = requests.length;
         void act(event.questionId);
+      } else if (isStoppedInSubagent && isCommandOfSubagent(event)) {
+        setTimeout(() => {
+          runner.stop(turnId);
+        }, STOP_DELAY_MS);
       } else if (isFinalEvent(event)) {
         ended.resolve(undefined);
       }
@@ -449,9 +469,105 @@ async function checkCommandDetails(): Promise<string[]> {
   return problems;
 }
 
+/** The start of a sub-agent with this name, whose requests the fake API recognizes. */
+function startSubagent(description: string): ToolUse {
+  const prompt = `${SUBAGENT_WORDS} ${CORE_TOKEN}`;
+  return { name: "Agent", input: { description, prompt, subagent_type: "general-purpose" } };
+}
+
+/** One use of Bash by the fake model, after this text if there is one. */
+function useBash(command: string, text?: string): ToolUse {
+  const tool: ToolUse = { name: "Bash", input: { command, description: "check" } };
+  if (text !== undefined) {
+    tool.text = text;
+  }
+  return tool;
+}
+
+/** What is wrong with what the user can read of a sub-agent, and of the one that it starts itself. */
+async function checkSubagent(): Promise<string[]> {
+  const { events } = await observe({
+    tools: [startSubagent("outer")],
+    subagentTools: [
+      useBash(`echo ${CORE_TOKEN}`, "I look."),
+      useBash("echo out; exit 3"),
+      useBash("seq 1 20000"),
+      startSubagent("inner"),
+      useBash("echo hidden", "hidden"),
+    ],
+    timeout: NO_QUESTION,
+  });
+  const seen: string[] = [];
+  const outerId = events.find((event) => event.kind === AgentEventKind.toolStarted)?.toolUseId;
+  for (const event of events) {
+    const isStep = "parentToolUseId" in event && event.parentToolUseId === outerId;
+    if (isStep && event.kind === AgentEventKind.subagentText) {
+      seen.push(`${event.isTask ? "task" : "text"} ${event.text}`);
+    } else if (isStep && event.kind === AgentEventKind.toolStarted) {
+      seen.push(`${event.name} ${event.summary}`);
+    } else if (isStep && event.kind === AgentEventKind.toolFinished) {
+      const { output, exitCode, isOutputCut } = event.details ?? {};
+      if (isOutputCut === true && output?.start.startsWith("1\n2\n") === true) {
+        seen.push("end cut");
+      } else {
+        seen.push(`end ${output?.start ?? ""} ${exitCode ?? ""}`);
+      }
+    } else if ("parentToolUseId" in event) {
+      seen.push(`stranger ${JSON.stringify(event)}`);
+    }
+  }
+  const expected = [
+    `task ${SUBAGENT_WORDS} <token>`,
+    "text I look.",
+    "Bash echo <token>",
+    "end <token> ",
+    "Bash echo out; exit 3",
+    "end out 3",
+    "Bash seq 1 20000",
+    "end cut",
+    "Agent inner",
+    "end  ",
+    "text done",
+  ];
+  const problems: string[] = [];
+  if (!isDeepStrictEqual(seen, expected)) {
+    problems.push(`the user saw ${JSON.stringify(seen)}`);
+  }
+  if (events.at(-1)?.kind !== AgentEventKind.completed) {
+    problems.push(`the turn ended with ${JSON.stringify(events.at(-1))}`);
+  }
+  return problems;
+}
+
+/** What is wrong with a turn stopped during a command of a sub-agent: its end holds no words for Claude. */
+async function checkStopInSubagent(): Promise<string[]> {
+  const { events } = await observe({
+    tools: [startSubagent("outer")],
+    subagentTools: [useBash("sleep 30")],
+    timeout: NO_QUESTION,
+    isStoppedInSubagent: true,
+  });
+  const problems: string[] = [];
+  for (const event of events) {
+    const details = event.kind === AgentEventKind.toolFinished ? event.details : undefined;
+    if (details?.output !== undefined || details?.error !== undefined) {
+      problems.push(`the user saw ${JSON.stringify(event)}`);
+    }
+  }
+  if (!events.some(isCommandOfSubagent)) {
+    problems.push("proves nothing: the sub-agent ran no command");
+  }
+  if (events.at(-1)?.kind !== AgentEventKind.stopped) {
+    problems.push(`the turn ended with ${JSON.stringify(events.at(-1))}`);
+  }
+  return problems;
+}
+
 /** Everything to check. */
 const CHECKS: Check[] = [
   { name: "what the commands printed", findProblems: checkCommandDetails },
+  { name: "what a sub-agent does", findProblems: checkSubagent },
+  { name: "stop during a command of a sub-agent", findProblems: checkStopInSubagent },
   {
     name: "choices, after a wait without a request",
     findProblems: () => checkReply(CHOICES, CHOICE_WORDS),

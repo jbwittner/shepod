@@ -18,6 +18,25 @@ describe("shownContentOf", () => {
     expect(shownContentOf({ ...finished, details: { exitCode: 1 } })).toStrictEqual(finished);
   });
 
+  it("keeps what says that a tool is a step of a sub-agent, and how many are missing", () => {
+    const started: EventContent = {
+      kind: "tool_started",
+      toolUseId: "t1",
+      name: "Bash",
+      summary: "ls",
+      parentToolUseId: "p1",
+    };
+    const finished: EventContent = {
+      kind: "tool_finished",
+      toolUseId: "t1",
+      isError: true,
+      parentToolUseId: "p1",
+      omittedSteps: 2,
+    };
+    expect(shownContentOf({ ...started, details })).toStrictEqual(started);
+    expect(shownContentOf({ ...finished, details: {} })).toStrictEqual(finished);
+  });
+
   it("gives any other content back", () => {
     const content: EventContent = { kind: "text", text: "details" };
     expect(shownContentOf(content)).toBe(content);
