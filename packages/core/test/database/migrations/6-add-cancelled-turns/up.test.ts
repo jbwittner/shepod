@@ -31,6 +31,7 @@ describe("AddCancelledTurns.up", () => {
        VALUES ($1, 'demo', 'Hello', 2, now(), now())`,
       [id],
     );
+    /** Adds a turn of this state to the conversation. */
     const insert = (turnId: string, number: number, state: string): Promise<unknown> =>
       dataSource.query(
         "INSERT INTO turns (id, conversation_id, message_number, state) VALUES ($1, $2, $3, $4)",

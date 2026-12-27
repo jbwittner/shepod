@@ -138,8 +138,8 @@ export function saveDraft(
         }
       }
       if (!isSaved) {
-        for (const draft of removed) {
-          tryToWrite(storage, draft.key, draft.value);
+        for (const entry of removed) {
+          tryToWrite(storage, entry.key, entry.value);
         }
       }
     }

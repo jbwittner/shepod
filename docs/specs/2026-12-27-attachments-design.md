@@ -110,7 +110,8 @@ Files attached by the user:
 ## Edge cases
 
 - **A message that waits** has its files in the core: they are downloaded when it starts.
-- **A message sent again** may name the same ids, since a file belongs to the conversation, not to one message. "Edit", in the [design of the queue](2026-12-27-drafts-and-queue-design.md), can therefore put the files back with the text, and a saved draft can hold their ids. A draft whose file is gone says so.
+- **A message sent again** may name the same ids, since a file belongs to the conversation, not to one message. "Edit", in the [design of the queue](2026-12-27-drafts-and-queue-design.md), can therefore put the files back with the text, and a saved draft can hold their ids. A draft whose file is gone says so. Today both carry the text only: `DraftContent` and `parseDraft` have to gain the ids, "Edit" and a stop have to give them back, and a draft without text, which is removed today, has to stay while it holds files.
+- **A message cancelled before it started** keeps the state `cancelled` and its events. Its files stay linked to the conversation, and go with it.
 - **The core restarts during a download:** the turn goes on. The agent tries again for as long as it keeps its turns, 15 minutes, and "Stop" ends the wait. The driver has not started, so nothing runs twice.
 - **A file that cannot be had** (404, wrong SHA-256, full disk) fails the turn before the model is asked: "The file server.log could not be received: …". A 426 says that the core or a proxy does not serve files on this port.
 - **The agent lost its disk:** an older file is not downloaded again; the user attaches it again.
@@ -118,7 +119,7 @@ Files attached by the user:
 
 ## The contract, the API and the database
 
-**Protocol version 12,** since the branch `feat/quotas` takes 11; 11 if this one is merged first. `turn_start` gains `attachments`, left out when there is none, and `ATTACHMENTS_PROTOCOL_VERSION` names the version.
+**Protocol version 12,** since the quotas took 11. `turn_start` gains `attachments`, left out when there is none, and `ATTACHMENTS_PROTOCOL_VERSION` names the version.
 
 | Front-end API                                                                 | Change                                                              |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------- |

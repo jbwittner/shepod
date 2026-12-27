@@ -58,7 +58,7 @@ Conversations accumulate. Their title is the first line of the first message, fo
 **Find.** A field above the agents, in the sidebar. The results replace the lists, grouped by agent, folded ones included.
 
 - It searches the titles and the user's own messages, in **every** conversation, and shows the 500 most recent matches.
-- A message cancelled before it started, from the [design of the queue](2026-12-27-drafts-and-queue-design.md), is not searched: the screen no longer shows it _(my call)_.
+- A message cancelled before it started, from the [design of the queue](2026-12-27-drafts-and-queue-design.md), is not searched: the screen no longer shows it _(my call)_. Its turn has the state `cancelled` in `turns`, and its events stay.
 - Case does not count, accents do _(my call)_: ignoring them needs an extension of Postgres.
 - When the list is full, a line below it says "Only the 500 latest are listed. Search to find the others."
 
@@ -125,7 +125,7 @@ These two commands read the repository's own Git folder, as `merge-base` does to
 
 ## Contract and database
 
-**Core ↔ agent,** in the next free version: the quotas (`feat/quotas`) take 11, and the attachments may take 12.
+**Core ↔ agent,** in the next free version: the quotas took 11, and the attachments may take 12.
 
 | Message                               | Content                                                                                                                                          |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -177,8 +177,8 @@ One file per method, seen failing first. The most important:
 **What the designs written at the same time add.** Whoever is merged second adapts:
 
 - **attachments:** their rows go in the same transaction, and `~/sessions/<id>--attachments` with the folder; the search still expects the text right after the kind in a stored message;
-- **drafts:** the page removes `shepod.draft.<id>` from the browser. **Unread marks** are columns of `conversations`, and go with the row; their stream tells the other tabs of a deletion and of a new name;
-- **migrations:** several of them plan to be the fifth. Each takes the next free number when it is merged; `Sidebar.svelte` is also changed by `feat/resizable-sidebar`.
+- **drafts:** the page removes `shepod.draft.<id>` from the browser with `clearDraft`, once the message bar has left the screen, since it saves its text when it leaves. "Conversation not found" already does it. **Unread marks** are columns of `conversations`, and go with the row; their stream tells the other tabs of a deletion and of a new name;
+- **migrations:** the fifth is that of the quotas and the sixth adds the state `cancelled`. Each of the others takes the next free number when it is merged; `Sidebar.svelte` is also changed by `feat/resizable-sidebar`.
 
 ## Decisions of the owner
 
