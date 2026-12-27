@@ -31,6 +31,21 @@ describe("pruneDrafts", () => {
     expect(keys).not.toContain("shepod.draft.51");
   });
 
+  it("removes an entry left with an empty text", () => {
+    const storage = new FakeStorage();
+    storage.setItem("shepod.draft.new", savedDraft("", NOW));
+    pruneDrafts(storage, NOW);
+    expect(storage.length).toBe(0);
+  });
+
+  it("removes without an empty text, which would empty the input of another tab", () => {
+    const storage = new FakeStorage();
+    storage.setItem(DRAFT_KEY, savedDraft("Old", NOW - THIRTY_DAYS_MS - 1));
+    storage.changes.length = 0;
+    pruneDrafts(storage, NOW);
+    expect(storage.changes).toEqual([{ key: DRAFT_KEY, newValue: null }]);
+  });
+
   it("removes a damaged draft", () => {
     const storage = new FakeStorage();
     storage.setItem("shepod.draft.new", "{");

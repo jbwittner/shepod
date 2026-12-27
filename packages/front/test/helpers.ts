@@ -583,6 +583,9 @@ export function diffReaderOf(fetcher: Fetcher): {
   return { reader, page };
 }
 
+/** What a tab is told when another one changes the storage. */
+export type StorageChange = Pick<StorageEvent, "key" | "newValue">;
+
 /** The storage of a browser, which the test can fill or block. */
 export class FakeStorage implements DraftStorage {
   readonly entries = new Map<string, string>();
@@ -592,8 +595,10 @@ export class FakeStorage implements DraftStorage {
   isBlocked = false;
   /** How many entries it can hold. */
   maxEntries = Number.POSITIVE_INFINITY;
-  /** How many writes were asked of it, the refused ones included. */
-  writeCount = 0;
+  /** The longest value it takes: a longer one is refused, as a text larger than the quota. */
+  maxValueLength = Number.POSITIVE_INFINITY;
+  /** What another tab is told of, in order: the values written, and null for a removal. */
+  readonly changes: StorageChange[] = [];
 
   /** How many entries it holds. */
   get length(): number {
@@ -616,18 +621,21 @@ export class FakeStorage implements DraftStorage {
   /** Keeps this value, or throws when it refuses or when a new entry is one too many. */
   setItem(key: string, value: string): void {
     this.throwWhenBlocked();
-    this.writeCount += 1;
     const isFull = !this.entries.has(key) && this.entries.size >= this.maxEntries;
-    if (this.isRefusing || isFull) {
+    if (this.isRefusing || isFull || value.length > this.maxValueLength) {
       throw new Error("quota exceeded");
     }
     this.entries.set(key, value);
+    this.changes.push({ key, newValue: value });
   }
 
   /** Forgets the value under this key. */
   removeItem(key: string): void {
     this.throwWhenBlocked();
-    this.entries.delete(key);
+    const isRemoved = this.entries.delete(key);
+    if (isRemoved) {
+      this.changes.push({ key, newValue: null });
+    }
   }
 
   /** Throws when the test blocked the storage. */

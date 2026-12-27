@@ -24,6 +24,10 @@ describe("parseDraft", () => {
     });
   });
 
+  it("gives an empty text, by which a tab learns that another one removed the draft", () => {
+    expect(parseDraft('{"text":"","savedAt":0}')).toStrictEqual({ text: "", savedAt: 0 });
+  });
+
   it.each([
     ["nothing", null],
     ["a cut text", "{"],

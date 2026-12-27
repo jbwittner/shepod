@@ -15,6 +15,12 @@ describe("readDraft", () => {
     expect(readDraft(new FakeStorage(), CONVERSATION_ID)).toBeUndefined();
   });
 
+  it("gives nothing for an entry left with an empty text", () => {
+    const storage = new FakeStorage();
+    storage.setItem(DRAFT_KEY, savedDraft(""));
+    expect(readDraft(storage, CONVERSATION_ID)).toBeUndefined();
+  });
+
   it("gives nothing when the storage cannot be read", () => {
     const storage = new FakeStorage();
     storage.isBlocked = true;

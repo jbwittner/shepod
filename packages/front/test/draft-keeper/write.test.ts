@@ -19,9 +19,9 @@ describe("DraftKeeper.write", () => {
     vi.advanceTimersByTime(299);
     keeper.write({ text: "One two", model: "opus" });
     vi.advanceTimersByTime(299);
-    expect(storage.writeCount).toBe(0);
+    expect(storage.changes).toHaveLength(0);
     vi.advanceTimersByTime(1);
-    expect(storage.writeCount).toBe(1);
+    expect(storage.changes).toHaveLength(1);
     expect(readDraft(storage, CONVERSATION_ID)).toEqual({
       text: "One two",
       model: "opus",
@@ -47,6 +47,16 @@ describe("DraftKeeper.write", () => {
     keeper.write({ text: "One" });
     vi.advanceTimersByTime(300);
     expect(storage.getItem(DRAFT_KEY)).toBe(savedDraft("One"));
+  });
+
+  it("removes nothing when its text is still empty: another tab may have saved one", () => {
+    const storage = new FakeStorage();
+    const { keeper } = draftKeeperOf(storage);
+    keeper.open();
+    storage.setItem(DRAFT_KEY, savedDraft("Two"));
+    keeper.write({ text: "", model: "opus" });
+    vi.advanceTimersByTime(300);
+    expect(storage.getItem(DRAFT_KEY)).toBe(savedDraft("Two"));
   });
 
   it("says that a save was refused, then that the next one was not", () => {

@@ -30,6 +30,25 @@ describe("saveDraft", () => {
     expect(storage.length).toBe(0);
   });
 
+  it("announces the removal by an empty text first", () => {
+    const storage = new FakeStorage();
+    storage.setItem(DRAFT_KEY, savedDraft("Hello"));
+    storage.changes.length = 0;
+    saveDraft(storage, CONVERSATION_ID, { text: "" }, NOW);
+    expect(storage.changes).toEqual([
+      { key: DRAFT_KEY, newValue: savedDraft("", 0) },
+      { key: DRAFT_KEY, newValue: null },
+    ]);
+  });
+
+  it("removes the draft of a storage that refuses to write", () => {
+    const storage = new FakeStorage();
+    storage.setItem(DRAFT_KEY, savedDraft("Hello"));
+    storage.isRefusing = true;
+    saveDraft(storage, CONVERSATION_ID, { text: "" }, NOW);
+    expect(storage.length).toBe(0);
+  });
+
   it("removes the oldest draft of a full storage, then saves", () => {
     const storage = fullStorage();
     expect(saveDraft(storage, CONVERSATION_ID, { text: "Hello" }, NOW)).toBe(true);
@@ -43,13 +62,22 @@ describe("saveDraft", () => {
     expect([...storage.entries.keys()]).toEqual(["shepod.theme", "shepod.draft.oldest", DRAFT_KEY]);
   });
 
-  it("answers false when the storage still refuses, and keeps its own last save and the theme", () => {
+  it("answers false for a text too large, and writes back every draft that it removed", () => {
     const storage = fullStorage();
     storage.entries.set(DRAFT_KEY, savedDraft("Before"));
-    storage.isRefusing = true;
-    expect(saveDraft(storage, CONVERSATION_ID, { text: "Hello" }, NOW)).toBe(false);
-    expect([...storage.entries.keys()]).toEqual(["shepod.theme", DRAFT_KEY]);
-    expect(storage.getItem(DRAFT_KEY)).toBe(savedDraft("Before"));
+    storage.entries.set("shepod.draft.damaged", "{");
+    const before = Object.fromEntries(storage.entries);
+    storage.maxEntries = Number.POSITIVE_INFINITY;
+    storage.maxValueLength = 100;
+    expect(saveDraft(storage, CONVERSATION_ID, { text: "x".repeat(101) }, NOW)).toBe(false);
+    expect(Object.fromEntries(storage.entries)).toEqual(before);
+  });
+
+  it("removes a draft to make room without an empty text", () => {
+    const storage = fullStorage();
+    storage.changes.length = 0;
+    saveDraft(storage, CONVERSATION_ID, { text: "Hello" }, NOW);
+    expect(storage.changes[0]).toEqual({ key: "shepod.draft.oldest", newValue: null });
   });
 
   it("answers false when the storage refuses to write and to remove", () => {
@@ -60,7 +88,7 @@ describe("saveDraft", () => {
     expect(saveDraft(storage, CONVERSATION_ID, { text: "Hello" }, NOW)).toBe(false);
   });
 
-  it("survives a blocked storage, where only an empty text loses nothing", () => {
+  it("answers false in a blocked storage, and true for an empty text, which has nothing to keep", () => {
     const storage = new FakeStorage();
     storage.isBlocked = true;
     expect(saveDraft(storage, CONVERSATION_ID, { text: "Hello" }, NOW)).toBe(false);

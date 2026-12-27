@@ -19,18 +19,24 @@ const MAX_DRAFT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** How many drafts are kept at most. */
 const MAX_DRAFTS = 50;
 
-/** The date given to a damaged draft, so that it counts as the oldest one. */
-const DAMAGED_DRAFT_DATE = 0;
+/** The date given to an entry that is no draft, so that it counts as the oldest one. */
+const OLDEST_DATE = 0;
 
-/** The key of a draft, and when it was saved. */
-type DatedKey = { key: string; savedAt: number };
+/** Written just before a deliberate removal: it tells the other tabs to empty their input. */
+const REMOVAL_MARK: StoredDraft = { text: "", savedAt: OLDEST_DATE };
+
+/** An entry of the drafts as the storage holds it, and when it was saved. */
+type DraftEntry = { key: string; value: string; savedAt: number };
 
 /** The key in the storage of the draft of this conversation, or of NEW_CONVERSATION_DRAFT. */
 export function draftKey(id: string): string {
   return `${DRAFT_KEY_PREFIX}${id}`;
 }
 
-/** The draft that this value of the storage holds; undefined when there is none or when it is damaged. */
+/**
+ * The draft that this value of the storage holds; undefined when there is none or when it is damaged.
+ * Its text is empty when a tab is removing the draft on purpose.
+ */
 export function parseDraft(saved: string | null): StoredDraft | undefined {
   let draft: StoredDraft | undefined;
   try {
@@ -73,7 +79,11 @@ function isOptionalText(value: unknown): boolean {
 export function readDraft(storage: DraftStorage, id: string): StoredDraft | undefined {
   let draft: StoredDraft | undefined;
   try {
-    draft = parseDraft(storage.getItem(draftKey(id)));
+    const stored = parseDraft(storage.getItem(draftKey(id)));
+    // An empty text stays only when the page died during a removal.
+    if (stored?.text !== "") {
+      draft = stored;
+    }
   } catch {
     // A browser can block the storage: the input opens empty.
   }
@@ -82,7 +92,7 @@ export function readDraft(storage: DraftStorage, id: string): StoredDraft | unde
 
 /**
  * Saves this draft, or removes it when its text is empty. A full storage loses its oldest drafts first;
- * false when it still refuses.
+ * when it still refuses, they are written back and the answer is false.
  */
 export function saveDraft(
   storage: DraftStorage,
@@ -99,11 +109,18 @@ export function saveDraft(
     const value = JSON.stringify(draft);
     isSaved = tryToWrite(storage, key, value);
     if (!isSaved) {
+      const removed: DraftEntry[] = [];
       const others = listDrafts(storage).filter((other) => other.key !== key);
       for (const oldest of others) {
         if (!isSaved) {
           removeEntry(storage, oldest.key);
+          removed.push(oldest);
           isSaved = tryToWrite(storage, key, value);
+        }
+      }
+      if (!isSaved) {
+        for (const draft of removed) {
+          tryToWrite(storage, draft.key, draft.value);
         }
       }
     }
@@ -122,9 +139,11 @@ function tryToWrite(storage: DraftStorage, key: string, value: string): boolean 
   return isWritten;
 }
 
-/** Removes the draft of this conversation; a storage that throws is ignored. */
+/** Removes the draft of this conversation, sent or erased, which empties the input of the other tabs too. */
 export function clearDraft(storage: DraftStorage, id: string): void {
-  removeEntry(storage, draftKey(id));
+  const key = draftKey(id);
+  tryToWrite(storage, key, JSON.stringify(REMOVAL_MARK));
+  removeEntry(storage, key);
 }
 
 /** Removes the drafts of every conversation, and nothing else; a storage that throws is ignored. */
@@ -173,12 +192,17 @@ function listDraftKeys(storage: DraftStorage): string[] {
 }
 
 /** Every draft, the oldest first and the damaged ones before; empty when the storage cannot be read. */
-function listDrafts(storage: DraftStorage): DatedKey[] {
-  let drafts: DatedKey[] = [];
+function listDrafts(storage: DraftStorage): DraftEntry[] {
+  let drafts: DraftEntry[] = [];
   try {
     drafts = listDraftKeys(storage).map((key) => {
-      const draft = parseDraft(storage.getItem(key));
-      return { key, savedAt: draft?.savedAt ?? DAMAGED_DRAFT_DATE };
+      const value = storage.getItem(key) ?? "";
+      let savedAt = OLDEST_DATE;
+      const draft = parseDraft(value);
+      if (draft !== undefined && draft.text !== "") {
+        savedAt = draft.savedAt;
+      }
+      return { key, value, savedAt };
     });
   } catch {
     // A draft that cannot be read is not a damaged one: none is listed, so that none is removed.

@@ -19,7 +19,7 @@ describe("DraftKeeper.flush", () => {
     keeper.flush();
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("One");
     vi.advanceTimersByTime(300);
-    expect(storage.writeCount).toBe(1);
+    expect(storage.changes).toHaveLength(1);
   });
 
   it("writes nothing when the text is already saved", () => {
@@ -30,7 +30,7 @@ describe("DraftKeeper.flush", () => {
     keeper.flush();
     keeper.write({ text: "One" });
     keeper.flush();
-    expect(storage.writeCount).toBe(1);
+    expect(storage.changes).toHaveLength(1);
   });
 
   it("tries again a save that was refused", () => {

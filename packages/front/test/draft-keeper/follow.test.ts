@@ -13,24 +13,67 @@ describe("DraftKeeper.follow", () => {
   });
 
   it("takes the text of another tab when its own is the last one saved", () => {
-    const { keeper, followed } = draftKeeperOf(new FakeStorage());
+    const storage = new FakeStorage();
+    const { keeper, followed } = draftKeeperOf(storage);
     keeper.write({ text: "One" });
     keeper.flush();
-    keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Two") });
-    keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Three") });
+    for (const text of ["Two", "Three"]) {
+      storage.setItem(DRAFT_KEY, savedDraft(text));
+      keeper.follow({ key: DRAFT_KEY, newValue: savedDraft(text) });
+    }
     expect(followed).toEqual(["Two", "Three"]);
   });
 
   it.each([
-    ["the entry was removed", DRAFT_KEY],
-    ["the whole storage was cleared", null],
-  ])("empties the text when %s", (_case, key) => {
+    ["sent", "One", undefined],
+    ["erased", undefined, ""],
+  ])("empties the text that another tab %s", (_case, sent, written) => {
     const storage = new FakeStorage();
     storage.setItem(DRAFT_KEY, savedDraft("One"));
     const { keeper, followed } = draftKeeperOf(storage);
     keeper.open();
-    keeper.follow({ key, newValue: null });
+    const other = draftKeeperOf(storage).keeper;
+    other.open();
+    storage.changes.length = 0;
+    if (sent !== undefined) {
+      other.settleSent(sent);
+    }
+    if (written !== undefined) {
+      other.write({ text: written });
+      other.flush();
+    }
+    for (const change of storage.changes) {
+      keeper.follow(change);
+    }
     expect(followed).toEqual([""]);
+  });
+
+  it.each([
+    ["the entry was removed to make room", DRAFT_KEY],
+    ["the whole storage was cleared", null],
+  ])("keeps the text on the screen, and writes nothing, when %s", (_case, key) => {
+    const storage = new FakeStorage();
+    storage.setItem(DRAFT_KEY, savedDraft("One"));
+    const { keeper, followed } = draftKeeperOf(storage);
+    keeper.open();
+    storage.removeItem(DRAFT_KEY);
+    keeper.follow({ key, newValue: null });
+    vi.advanceTimersByTime(300);
+    keeper.flush();
+    expect(followed).toEqual([]);
+    expect(storage.length).toBe(0);
+  });
+
+  it.each([
+    ["a text", savedDraft("Two")],
+    ["a removal", savedDraft("")],
+  ])("ignores %s announced late, after its own newer save", (_case, newValue) => {
+    const storage = new FakeStorage();
+    const { keeper, followed } = draftKeeperOf(storage);
+    keeper.write({ text: "One" });
+    keeper.flush();
+    keeper.follow({ key: DRAFT_KEY, newValue });
+    expect(followed).toEqual([]);
   });
 
   it("keeps its own text when the user typed since, and saves it last", () => {
@@ -91,7 +134,9 @@ describe("DraftKeeper.follow", () => {
   });
 
   it("ignores another key", () => {
-    const { keeper, followed } = draftKeeperOf(new FakeStorage());
+    const storage = new FakeStorage();
+    storage.setItem(DRAFT_KEY, savedDraft("Two"));
+    const { keeper, followed } = draftKeeperOf(storage);
     keeper.follow({ key: "shepod.draft.new", newValue: savedDraft("Two") });
     expect(followed).toEqual([]);
   });

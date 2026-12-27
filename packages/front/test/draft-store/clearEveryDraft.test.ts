@@ -10,7 +10,9 @@ describe("clearEveryDraft", () => {
     storage.setItem("shepod.draft.new", "{");
     storage.setItem("shepod.theme", "light");
     storage.setItem("shepod.draft.other", savedDraft("Other"));
+    storage.changes.length = 0;
     clearEveryDraft(storage);
+    expect(storage.changes.every((change) => change.newValue === null)).toBe(true);
     expect([...storage.entries.keys()]).toEqual(["shepod.theme"]);
   });
 
