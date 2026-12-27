@@ -37,7 +37,7 @@ describe("GET /api/conversations/<id>/changes/diff", () => {
     expect(FileDiffSchema.parse(await response.json())).toEqual(diff);
   });
 
-  it("answers 400 for a query that names no file, and 404 for an unknown conversation", async () => {
+  it("answers 400 for a query that names no file, 404 for an unknown conversation and 401 without a session", async () => {
     const { headers, ...started } = await startConversationCore();
     core = started.core;
     const url = core.url + ConversationPath.diff(randomUUID());
@@ -45,5 +45,7 @@ describe("GET /api/conversations/<id>/changes/diff", () => {
       expect((await fetch(url + query, { headers })).status).toBe(400);
     }
     expect((await fetch(`${url}?repository=&path=a`, { headers })).status).toBe(404);
+    const named = core.url + ConversationPath.fileDiff(randomUUID(), { repository: "", path: "a" });
+    expect((await fetch(named)).status).toBe(401);
   });
 });

@@ -50,11 +50,15 @@ The commands that need the references of the repository (`rev-parse`, `symbolic-
 
 ## What is compared
 
-- **The base:** the merge base of `HEAD` and `origin/HEAD`, or `origin/main`, or `origin/master`. Without any of them, `HEAD`. Without any commit, nothing: every file is new.
+- **The base:** the merge base of `HEAD` and `origin/HEAD`, or `origin/main`, or `origin/master`. Without any of them, `HEAD`; the same when no common commit is found, such as in a shallow clone, and the screen says so. Without any commit, nothing: every file is new.
 - **The state compared with it:** the files on the disk, so both the commits of the branch and what is not committed yet. A file that also differs from `HEAD` is marked "not committed".
 - **Files that Git ignores** are left out, with the `info/exclude` of the repository. The ignore file of the agent's own Git configuration is not read.
 - **Git LFS:** its filter does not run, so an LFS file whose date is that of the index, such as right after a clone, is shown as modified although it is not. Tried, and accepted _(my call)_: running the filter is what this design refuses.
 - Renames are shown as a deletion and a new file _(my call)_: finding them costs a comparison of every pair.
+
+## On the screen
+
+The tab lies over the messages, which stay as they were: the answer still arrives, and the draft and the place in the conversation are kept. The message bar and the questions of the agent stay visible in both tabs _(my call)_.
 
 ## The contract, version 9
 
@@ -72,12 +76,12 @@ The commands that need the references of the repository (`rev-parse`, `symbolic-
 - 500 files for all the repositories, 50 repositories, 200 files outside of any repository, and 700 kB for the whole list, since the core refuses a message of 1 MiB. The screen says how many are left out.
 - 100,000 characters for a diff, cut at the end of a line, unless this line is very long. The screen says that it is cut.
 - A file of more than 5 MB is shown as a binary one: comparing it would take too much memory.
-- One request at a time for each agent.
-- Repositories are searched 5 folders deep, never through a symbolic link nor in `node_modules`, and in 20,000 folders at most.
+- One request at a time for each agent: the others wait, and their wait counts in the 15 seconds.
+- Repositories are searched 5 folders deep, never through a symbolic link nor in `node_modules`, and in 20,000 folders at most. The screen says when the search stopped before its end.
 
 ## Secrets
 
-The agent masks the tokens that Shepod knows, before it cuts the text. A path that holds one is masked too. **Any other secret written in a file that Git does not ignore is shown.**
+The agent masks the tokens that Shepod knows, and any JWT, before it cuts the text. A path that holds one is masked too. **Any other secret written in a file that Git does not ignore is shown.**
 
 ## Tests
 

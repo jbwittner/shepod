@@ -23,6 +23,7 @@
   const changes = $derived(shown.changes);
   const isEmpty = $derived(
     changes?.repositories.length === 0 &&
+      !changes.isSearchCut &&
       changes.omittedRepositories === 0 &&
       changes.looseFiles.length === 0,
   );
