@@ -3,8 +3,9 @@
   import ThemePicker from "#lib/components/ThemePicker.svelte";
   import type { CoreStateValue } from "#lib/core-state.ts";
   import { openInputs } from "#lib/open-inputs.ts";
+  import { pendingCancels } from "#lib/pending-cancels.ts";
   import { signOut } from "#lib/session.ts";
-  import { leaveBrowserClean } from "#lib/sign-out.ts";
+  import { forgetEditedTexts, leaveBrowserClean } from "#lib/sign-out.ts";
   import { getWorkspace } from "#lib/workspace.ts";
 
   /** The core's state, and the signed-in actor's name when the session could be read. */
@@ -19,7 +20,7 @@
     const isSignedOut = await signOut(fetch);
     isSignOutFailed = !isSignedOut;
     if (isSignedOut) {
-      openInputs.signOut();
+      forgetEditedTexts({ cancels: pendingCancels, inputs: openInputs });
       await leaveBrowserClean({
         leave: () => workspace.leave(),
         drafts: openStorage(() => localStorage),

@@ -51,7 +51,7 @@ You can write while the agent works: your message waits for the end of the curre
 "Edit" is not there while the agent asks a question: the message bar then sends your answer.
 
 - **A message that has just started can no longer be cancelled.** The page says so: stop the turn instead.
-- **The core may take up to a minute to answer** when its database is away. You can go on meanwhile, even in another conversation: the text of an edited message then goes to [the draft](#a-message-being-written) of its own conversation. It is lost if you close or reload the page before the core has answered.
+- **The core may take up to a minute to answer** when its database is away. You can go on meanwhile, even in another conversation: the text of an edited message then goes to [the draft](#a-message-being-written) of its own conversation. It is lost only if you close or reload the page before the text is back.
 - **Every tab sees the message leave.** Its text goes to the tab where you pressed "Edit"; another tab of this browser shows it too, unless you are typing there.
 
 ## Follow the work

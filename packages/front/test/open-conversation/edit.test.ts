@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { PendingCancels } from "../../src/lib/pending-cancels.ts";
 import {
   answering,
   answeringInTurn,
@@ -140,5 +141,72 @@ describe("OpenConversation.edit", () => {
     await core.answer(CANCEL_PATH, undefined, "oldest", 204);
     await editing;
     expect(shown.takenBack).toEqual(["Then dry it"]);
+  });
+
+  it("gives the text back on reopening when the answer was lost after the conversation was left", async () => {
+    const cancels = new PendingCancels();
+    const left = new FakeConversationPage(unreachable(), CONVERSATION_ID, cancels);
+    const close = left.followWith(QUEUE);
+    const editing = left.conversation.edit(SECOND_TURN);
+    close();
+    await editing;
+    const reopened = new FakeConversationPage(unreachable(), CONVERSATION_ID, cancels);
+    reopened.followWith([...QUEUE, { kind: "turn_cancelled", turnId: SECOND_TURN }]);
+    expect(left.takenBack).toEqual([]);
+    expect(reopened.takenBack).toEqual(["Then dry it"]);
+  });
+
+  it.each(["answer", "event"] as const)(
+    "refuses a second click in the page opened again, and gives the text once, the %s first",
+    async (first) => {
+      const cancels = new PendingCancels();
+      const core = new SlowCore();
+      const left = new FakeConversationPage(core.fetcher, CONVERSATION_ID, cancels);
+      const close = left.followWith(QUEUE);
+      const editing = left.conversation.edit(SECOND_TURN);
+      close();
+      const reopened = new FakeConversationPage(core.fetcher, CONVERSATION_ID, cancels);
+      reopened.followWith(QUEUE);
+      expect(reopened.page.cancels).toEqual([{ turnId: SECOND_TURN, isEdit: true }]);
+      await reopened.conversation.cancel(SECOND_TURN);
+      if (first === "event") {
+        reopened.source.send(4, CANCELLED);
+      }
+      // One answer is enough: a second request would still wait.
+      await core.answer(CANCEL_PATH, undefined, "oldest", 204);
+      await editing;
+      if (first === "answer") {
+        expect(reopened.page.cancels).toEqual([{ turnId: SECOND_TURN, isEdit: true }]);
+        reopened.source.send(4, CANCELLED);
+      }
+      expect([...left.takenBack, ...reopened.takenBack]).toEqual(["Then dry it"]);
+      expect(reopened.page.cancels).toEqual([]);
+    },
+  );
+
+  it("frees the buttons of the page opened again when the core refuses", async () => {
+    const cancels = new PendingCancels();
+    const core = new SlowCore();
+    const left = new FakeConversationPage(core.fetcher, CONVERSATION_ID, cancels);
+    const close = left.followWith(QUEUE);
+    const editing = left.conversation.edit(SECOND_TURN);
+    close();
+    const reopened = new FakeConversationPage(core.fetcher, CONVERSATION_ID, cancels);
+    reopened.followWith(QUEUE);
+    await core.answer(CANCEL_PATH, undefined, "oldest", 503);
+    await editing;
+    expect(reopened.page.cancels).toEqual([]);
+  });
+
+  it.each([
+    [401, undefined],
+    [404, undefined],
+    [409, STARTED_REFUSAL],
+  ])("gives nothing back after a %i when the message is cancelled later", async (status, body) => {
+    const shown = new FakeConversationPage(answering(status, body).fetcher);
+    shown.followWith(QUEUE);
+    await shown.conversation.edit(SECOND_TURN);
+    shown.source.send(4, CANCELLED);
+    expect(shown.takenBack).toEqual([]);
   });
 });

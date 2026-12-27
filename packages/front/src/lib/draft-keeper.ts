@@ -1,8 +1,9 @@
 import {
+  areDraftsCleared,
   clearDraft,
+  type DraftChoice,
   type DraftContent,
   draftKey,
-  DRAFTS_CLEARED_KEY,
   type DraftStorage,
   isSameChoice,
   parseDraft,
@@ -10,6 +11,7 @@ import {
   saveDraft,
   type StoredDraft,
 } from "./draft-store.ts";
+import { type Draft, settleDraft } from "./message-draft.ts";
 
 /** How long after the last change the draft is saved. */
 const SAVE_DELAY_MS = 300;
@@ -106,6 +108,22 @@ export class DraftKeeper {
     }
   }
 
+  /**
+   * The draft once the core answered its message. The text sent leaves the storage, and what was taken
+   * back meanwhile stays there, unless another tab has signed out since.
+   */
+  settle(sending: Draft, refusal: string | undefined, choice: DraftChoice): Draft {
+    const isForgotten = this.unsaved === undefined && this.knownText === "";
+    if (refusal === undefined) {
+      this.settleSent(sending.text);
+    }
+    const settled = settleDraft(sending, refusal);
+    if (sending.takenBack !== "" && !isForgotten) {
+      this.saveNow({ ...choice, text: settled.text });
+    }
+    return settled;
+  }
+
   /** Takes the text that another tab saved, sent or erased, unless the user has typed another one here since. */
   follow(event: Pick<StorageEvent, "key" | "newValue">): void {
     // A plain removal has no value: it made room or cleared the storage, and the text on the screen stays.
@@ -126,8 +144,7 @@ export class DraftKeeper {
 
   /** Forgets what was typed here before another tab signed out; what is typed next is kept as a new text. */
   forgetAfterSignOut(event: Pick<StorageEvent, "key" | "newValue">): void {
-    const isSignedOut = event.key === DRAFTS_CLEARED_KEY && event.newValue !== null;
-    if (isSignedOut) {
+    if (areDraftsCleared(event)) {
       this.forgetUnsaved();
       // This tab may have saved its text again in the instant before it learned of the sign-out.
       const stored = readDraft(this.options.storage, this.options.id);

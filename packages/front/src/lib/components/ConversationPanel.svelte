@@ -32,6 +32,7 @@
     UNREAD_PAGE,
   } from "#lib/open-conversation.ts";
   import { openInputs, type TakeBack } from "#lib/open-inputs.ts";
+  import { pendingCancels } from "#lib/pending-cancels.ts";
   import { StopStatus, stopStatusOf } from "#lib/stop-state.ts";
   import { getWorkspace } from "#lib/workspace.ts";
 
@@ -76,6 +77,7 @@
       cancelAnimationFrame(frame);
     },
     workspace,
+    cancels: pendingCancels,
     onChange: (next) => {
       shown = next;
     },
@@ -188,9 +190,18 @@
     }
   }
 
+  /** What decides which buttons the waiting messages have: it changes with them, not with an answer. */
+  const waitingButtons = $derived.by(() => {
+    const waiting = turns.filter((turn) => turn.state === TurnState.waiting);
+    return [askedId, ...waiting.map((turn) => turn.turnId)].join();
+  });
+  let shownButtons = "";
+
   // So do the buttons of a message once it starts or is cancelled, and "Edit" when a question comes.
   $effect.pre(() => {
-    if (view.turns.length > 0) {
+    const areButtonsChanging = waitingButtons !== shownButtons;
+    shownButtons = waitingButtons;
+    if (areButtonsChanging) {
       void keepFocusInMessages();
     }
   });

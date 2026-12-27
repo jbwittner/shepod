@@ -198,6 +198,11 @@ export function clearEveryDraft(storage: DraftStorage): void {
   removeEntry(storage, DRAFTS_CLEARED_KEY);
 }
 
+/** Whether this change of the storage says that another tab has signed out, and cleared every draft. */
+export function areDraftsCleared(event: Pick<StorageEvent, "key" | "newValue">): boolean {
+  return event.key === DRAFTS_CLEARED_KEY && event.newValue !== null;
+}
+
 /** Removes the drafts older than 30 days, the damaged ones, then the oldest ones beyond 50. */
 export function pruneDrafts(storage: DraftStorage, now: number): void {
   const drafts = listDrafts(storage);

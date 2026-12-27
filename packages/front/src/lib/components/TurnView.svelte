@@ -5,7 +5,7 @@
   import ToolBlockView from "#lib/components/ToolBlockView.svelte";
   import { BlockKind, QuestionState, TurnState, type TurnView } from "#lib/conversation-view.ts";
   import { messageStart } from "#lib/conversations.ts";
-  import type { MessageCancel } from "#lib/open-conversation.ts";
+  import type { MessageCancel } from "#lib/pending-cancels.ts";
   import { replyText } from "#lib/question-form.ts";
   import { turnStatus } from "#lib/turn-status.ts";
 

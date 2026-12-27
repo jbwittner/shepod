@@ -1,4 +1,4 @@
-import { type DraftStorage, putBackInStore } from "./draft-store.ts";
+import { type DraftStorage, joinTexts, putBackInStore } from "./draft-store.ts";
 
 /** Puts a text back in the input of a conversation, which keeps it. */
 export type TakeBack = (text: string) => void;
@@ -7,12 +7,20 @@ export type TakeBack = (text: string) => void;
 export class OpenInputs {
   /** By the id of the draft that each input shows. */
   private readonly inputs = new Map<string, TakeBack>();
-  private isSignedOut = false;
+  /** The texts that the browser refused to store, by the id of their draft. */
+  private readonly unstored = new Map<string, string>();
 
-  /** Adds the input of this draft; gives the function to call when it leaves the screen. */
+  /**
+   * Adds the input of this draft, which gets the texts that the browser refused meanwhile; gives the
+   * function to call when it leaves the screen.
+   */
   open(id: string, takeBack: TakeBack): () => void {
     this.inputs.set(id, takeBack);
-    this.isSignedOut = false;
+    const unstored = this.unstored.get(id);
+    if (unstored !== undefined) {
+      this.unstored.delete(id);
+      takeBack(unstored);
+    }
     return () => {
       if (this.inputs.get(id) === takeBack) {
         this.inputs.delete(id);
@@ -28,14 +36,17 @@ export class OpenInputs {
     const takeBack = this.inputs.get(id);
     if (takeBack !== undefined) {
       takeBack(text);
-    } else if (!this.isSignedOut) {
-      putBackInStore(storage, id, text, Date.now());
+    } else {
+      const isStored = putBackInStore(storage, id, text, Date.now());
+      if (!isStored) {
+        this.unstored.set(id, joinTexts(text, this.unstored.get(id) ?? ""));
+      }
     }
   }
 
-  /** Stores no text that comes back late, since signing out leaves no draft, until an input opens again. */
-  signOut(): void {
-    this.isSignedOut = true;
+  /** Forgets the texts that the browser refused, on a sign-out; the inputs on screen stay. */
+  clear(): void {
+    this.unstored.clear();
   }
 }
 

@@ -39,4 +39,18 @@ describe("OpenInputs.giveBack", () => {
       new OpenInputs().giveBack(storage, CONVERSATION_ID, "Old");
     }).not.toThrow();
   });
+
+  it("keeps the texts that the browser refused for the next input of that conversation, once", () => {
+    const storage = new FakeStorage();
+    storage.isRefusing = true;
+    const inputs = new OpenInputs();
+    const given: string[] = [];
+    inputs.giveBack(storage, CONVERSATION_ID, "Second");
+    inputs.giveBack(storage, CONVERSATION_ID, "First");
+    inputs.open(OTHER_CONVERSATION_ID, () => given.push("other conversation"));
+    const leave = inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    leave();
+    inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    expect(given).toEqual(["First\n\nSecond"]);
+  });
 });

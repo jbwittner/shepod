@@ -24,6 +24,20 @@ import { type Fetcher, JSON_HEADERS, SESSION_ENDED_MESSAGE } from "./session.ts"
 /** What sending a message gave: what the core answered, or why it was refused, in words for the user. */
 export type SendResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
+/** Why a message is not cancelled: nothing says if it is, it no longer waits, or the core denies the request. */
+export const CancelFailure = {
+  unclear: "unclear",
+  notWaiting: "not_waiting",
+  denied: "denied",
+} as const;
+
+/** One of the values of CancelFailure. */
+export type CancelFailureValue = (typeof CancelFailure)[keyof typeof CancelFailure];
+
+/** What cancelling a message gave: nothing, or why it is not cancelled, in words for the user too. */
+export type CancelResult =
+  { ok: true; value: undefined } | { ok: false; message: string; failure: CancelFailureValue };
+
 /** What reading one conversation gave. */
 export const ReadStatus = { found: "found", notFound: "not_found", unread: "unread" } as const;
 
@@ -251,8 +265,12 @@ export async function cancelMessage(
   id: string,
   turnId: string,
   fetcher: Fetcher,
-): Promise<SendResult<undefined>> {
-  let result: SendResult<undefined> = { ok: false, message: NOT_CANCELLED_MESSAGE };
+): Promise<CancelResult> {
+  let result: CancelResult = {
+    ok: false,
+    message: NOT_CANCELLED_MESSAGE,
+    failure: CancelFailure.unclear,
+  };
   const request: CancelTurnRequest = { turnId };
   try {
     const response = await fetcher(ConversationPath.cancel(encodeURIComponent(id)), {
@@ -265,12 +283,17 @@ export async function cancelMessage(
     } else if (response.status === HttpStatus.conflict) {
       const refusal = ApiErrorSchema.safeParse(await readBody(response));
       if (refusal.success) {
-        result = { ok: false, message: refusal.data.message };
+        const { message } = refusal.data;
+        result = { ok: false, message, failure: CancelFailure.notWaiting };
       }
     } else if (response.status === HttpStatus.notFound) {
-      result = { ok: false, message: UNKNOWN_CONVERSATION_MESSAGE };
+      result = {
+        ok: false,
+        message: UNKNOWN_CONVERSATION_MESSAGE,
+        failure: CancelFailure.denied,
+      };
     } else if (response.status === HttpStatus.unauthorized) {
-      result = { ok: false, message: SESSION_ENDED_MESSAGE };
+      result = { ok: false, message: SESSION_ENDED_MESSAGE, failure: CancelFailure.denied };
     }
   } catch {
     // The core could not be reached: the result already says that the message is not cancelled.

@@ -35,6 +35,7 @@ import {
   OpenConversation,
   UNREAD_PAGE,
 } from "../src/lib/open-conversation.ts";
+import { PendingCancels } from "../src/lib/pending-cancels.ts";
 import type { Fetcher } from "../src/lib/session.ts";
 import { VisiblePoller } from "../src/lib/visible-poller.ts";
 import type { Workspace } from "../src/lib/workspace.ts";
@@ -366,10 +367,11 @@ export class FakeConversationPage {
   readonly frames = new Map<number, () => void>();
   private frameCount = 0;
 
-  /** The page of the conversation of this id, which nothing follows yet, with this fetch. */
-  constructor(fetcher: Fetcher, id: string = CONVERSATION_ID) {
+  /** The page of this conversation, which nothing follows yet, with this fetch and the cancels of its tab. */
+  constructor(fetcher: Fetcher, id: string = CONVERSATION_ID, cancels = new PendingCancels()) {
     this.conversation = new OpenConversation({
       id,
+      cancels,
       fetcher,
       createSource: (path) => {
         const source = new FakeSource(path);

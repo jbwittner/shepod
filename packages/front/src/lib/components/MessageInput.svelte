@@ -11,7 +11,6 @@
     type Draft,
     EMPTY_DRAFT,
     putBack,
-    settleDraft,
     submitDraft,
     textToKeep,
     writeDraft,
@@ -114,15 +113,7 @@
       draft = submitted;
       const refusal = await onsend(submitted.text);
       // Even once the input has left the screen, as it does when a conversation starts.
-      if (refusal === undefined) {
-        keeper.settleSent(submitted.text);
-      }
-      const hasTakenBack = draft.takenBack !== "";
-      draft = settleDraft(draft, refusal);
-      if (hasTakenBack) {
-        // It was kept with the text sent, which must not come back.
-        keeper.saveNow({ ...draftChoice, text: draft.text });
-      }
+      draft = keeper.settle(draft, refusal, draftChoice);
     }
   }
 </script>

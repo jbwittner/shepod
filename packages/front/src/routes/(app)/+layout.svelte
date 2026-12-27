@@ -8,10 +8,13 @@
   import Sidebar from "#lib/components/Sidebar.svelte";
   import UpdateNotice from "#lib/components/UpdateNotice.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
-  import { pruneDrafts } from "#lib/draft-store.ts";
+  import { areDraftsCleared, pruneDrafts } from "#lib/draft-store.ts";
+  import { openInputs } from "#lib/open-inputs.ts";
+  import { pendingCancels } from "#lib/pending-cancels.ts";
   import { describeQuotas } from "#lib/quotas.ts";
   import { keepReturnPath } from "#lib/return-path.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
+  import { forgetEditedTexts } from "#lib/sign-out.ts";
   import { VisiblePoller } from "#lib/visible-poller.ts";
   import { setWorkspace } from "#lib/workspace.ts";
   import {
@@ -119,6 +122,11 @@
 <svelte:window
   onfocus={() => {
     poller.refresh();
+  }}
+  onstorage={(event: StorageEvent) => {
+    if (areDraftsCleared(event)) {
+      forgetEditedTexts({ cancels: pendingCancels, inputs: openInputs });
+    }
   }}
 />
 

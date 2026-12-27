@@ -31,12 +31,10 @@ import {
   stopTurn,
 } from "./conversations.ts";
 import { requestedModel } from "./model-choice.ts";
+import type { MessageCancel, PendingCancels } from "./pending-cancels.ts";
 import type { Fetcher } from "./session.ts";
 import { answerStop, askStop, NO_STOP, type StopState } from "./stop-state.ts";
 import type { Workspace } from "./workspace.ts";
-
-/** A message whose cancel is asked for, to edit it or to remove it. */
-export type MessageCancel = { turnId: string; isEdit: boolean };
 
 /** What the page of a conversation shows. */
 export type ConversationPage = {
@@ -49,7 +47,7 @@ export type ConversationPage = {
   /** The conversation itself, read only when the lists do not hold it. */
   read: Conversation | undefined;
   stopState: StopState;
-  /** The cancels on their way or accepted, until the core refuses them. */
+  /** The messages whose cancel is on its way, or accepted and not received yet. */
   cancels: MessageCancel[];
   /** Why the core did not cancel the last message; undefined when there is nothing to say. */
   cancelRefusal: string | undefined;
@@ -75,6 +73,8 @@ export type OpenConversationOptions = {
   requestFrame: (show: () => void) => number;
   cancelFrame: (frame: number) => void;
   workspace: Workspace;
+  /** The cancels of this tab, which outlive this page. */
+  cancels: PendingCancels;
   onChange: (page: ConversationPage) => void;
   /** Called when the core took a message or a reply, which appears at the end of the conversation. */
   onTaken: () => void;
@@ -101,8 +101,6 @@ export class OpenConversation {
   private frame: number | undefined;
   /** The question whose answer is on its way, or taken; undefined before one and after a refusal. */
   private answeredId: string | undefined;
-  /** The messages to edit whose text is not given back yet; kept after a refusal, which may be wrong. */
-  private readonly editedIds = new Set<string>();
   /** The message that cancelRefusal is about. */
   private refusedId: string | undefined;
 
@@ -113,7 +111,13 @@ export class OpenConversation {
 
   /** Follows the events until the returned function is called; what was sent before still settles. */
   follow(): () => void {
-    const { id, fetcher, createSource, cancelFrame, workspace } = this.options;
+    const { id, fetcher, createSource, cancelFrame, workspace, cancels } = this.options;
+    const showCancels = (): void => {
+      this.change({ cancels: cancels.awaited(id) });
+    };
+    const stopFollowingCancels = cancels.follow(showCancels);
+    // This conversation may have been left and opened again before the answer.
+    showCancels();
     const closeStream = openStream(id, {
       createSource,
       fetcher,
@@ -132,6 +136,7 @@ export class OpenConversation {
     });
     return () => {
       closeStream();
+      stopFollowingCancels();
       if (this.frame !== undefined) {
         cancelFrame(this.frame);
       }
@@ -204,31 +209,28 @@ export class OpenConversation {
 
   /** Cancels this message before it starts, once; the page says why when the core does not. */
   async cancel(turnId: string): Promise<void> {
-    await this.askCancel({ turnId, isEdit: false });
+    await this.askCancel(turnId, false);
   }
 
   /** Cancels this message as cancel does, and gives its text back once the core has confirmed. */
   async edit(turnId: string): Promise<void> {
-    await this.askCancel({ turnId, isEdit: true });
+    await this.askCancel(turnId, true);
   }
 
   /** Asks the core for this cancel, unless one is on its way or accepted for the same message. */
-  private async askCancel(cancel: MessageCancel): Promise<void> {
-    const { id, fetcher } = this.options;
-    const { turnId, isEdit } = cancel;
-    const isAsked = this.page.cancels.some((one) => one.turnId === turnId);
-    if (!isAsked) {
-      if (isEdit) {
-        this.editedIds.add(turnId);
-      } else {
-        this.editedIds.delete(turnId);
-      }
-      this.change({ cancels: [...this.page.cancels, cancel], cancelRefusal: undefined });
+  private async askCancel(turnId: string, isEdit: boolean): Promise<void> {
+    const { id, fetcher, cancels } = this.options;
+    const asked = cancels.ask(id, turnId, isEdit);
+    if (asked !== undefined) {
+      this.change({ cancelRefusal: undefined });
       const result = await cancelMessage(id, turnId, fetcher);
       if (result.ok) {
-        this.giveBack(turnId);
+        const isTextDue = cancels.confirm(asked);
+        if (isTextDue) {
+          this.giveBack(turnId);
+        }
       } else {
-        this.change({ cancels: this.page.cancels.filter((one) => one.turnId !== turnId) });
+        cancels.refuse(asked, result.failure);
         // A lost answer, or a cancel of another tab: the message is gone, as it was asked.
         const isGone = this.receivedTurn(turnId)?.state === TurnState.cancelled;
         if (!isGone) {
@@ -239,11 +241,10 @@ export class OpenConversation {
     }
   }
 
-  /** Gives back the text of this message if it is edited, once: the answer and the event both say it. */
+  /** Gives back the text of this message. */
   private giveBack(turnId: string): void {
     const turn = this.receivedTurn(turnId);
-    const isEdited = this.editedIds.delete(turnId);
-    if (isEdited && turn !== undefined) {
+    if (turn !== undefined) {
       this.options.onTakenBack(turn.message);
     }
   }
@@ -253,13 +254,10 @@ export class OpenConversation {
     return this.folded.turns.find((turn) => turn.turnId === turnId);
   }
 
-  /** Takes the text of a message now cancelled, and the refusal about a turn now over. */
-  private settleCancel(turnId: string): void {
+  /** Takes the refusal of a cancel away once its turn is over. */
+  private clearOldRefusal(turnId: string): void {
     const state = this.receivedTurn(turnId)?.state;
     const isOver = state !== TurnState.waiting && state !== TurnState.running;
-    if (state === TurnState.cancelled) {
-      this.giveBack(turnId);
-    }
     if (isOver && turnId === this.refusedId) {
       this.refusedId = undefined;
       this.change({ cancelRefusal: undefined });
@@ -273,7 +271,11 @@ export class OpenConversation {
     this.folded = applyEvent(this.folded, event);
     if (isNew) {
       // Not at the next frame, which a hidden tab does not draw.
-      this.settleCancel(event.turnId);
+      const isTextDue = this.options.cancels.receive(event);
+      if (isTextDue) {
+        this.giveBack(event.turnId);
+      }
+      this.clearOldRefusal(event.turnId);
     }
     if (this.folded !== this.page.view && this.frame === undefined) {
       this.frame = requestFrame(() => {
