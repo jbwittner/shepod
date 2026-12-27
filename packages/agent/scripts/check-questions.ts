@@ -14,12 +14,10 @@ import { type Query, query, type SDKMessage } from "@anthropic-ai/claude-agent-s
 import {
   type AgentEvent,
   AgentEventKind,
-  type AgentSettings,
   type CommandEnd,
   Effort,
   isFinalEvent,
   MessageType,
-  Permissions,
   type Question,
   QuestionOutcome,
   type QuestionReply,
@@ -103,7 +101,6 @@ const MISSING_SYSTEM_FOLDER = "/shepod-check-no-such-folder";
 /** What a turn does, and what the user does during it. */
 type Scenario = {
   tools: ToolUse[];
-  permissions: AgentSettings["permissions"];
   timeout: QuestionTimeout;
   /** The user's reply, after ANSWER_DELAY_MS. */
   reply?: QuestionReply;
@@ -126,7 +123,7 @@ type Observation = {
 };
 
 /** A scenario where the fake model asks its question once, to nobody. */
-const QUESTION: Scenario = { tools: [ASK], permissions: Permissions.all, timeout: NO_TIME_LIMIT };
+const QUESTION: Scenario = { tools: [ASK], timeout: NO_TIME_LIMIT };
 
 /** The commands of the check of what they print, each with what the user must read of its end. */
 const COMMANDS: { command: string; end: CommandEnd }[] = [
@@ -202,7 +199,7 @@ function watchedSdk(url: string, onTools: (tools: string[]) => void): ClaudeDriv
 
 /** Runs this turn with the real runner and driver, and gives what was seen of it. */
 async function observe(scenario: Scenario): Promise<Observation> {
-  const { permissions, timeout, reply, isStopped = false } = scenario;
+  const { timeout, reply, isStopped = false } = scenario;
   const home = realpathSync(mkdtempSync(join(tmpdir(), "shepod-questions-")));
   const api = await startApi([...scenario.tools], []);
   const { requests } = api;
@@ -220,7 +217,7 @@ async function observe(scenario: Scenario): Promise<Observation> {
   profiles.install({
     type: MessageType.configuration,
     id: configurationId,
-    settings: { effort: Effort.low, permissions },
+    settings: { effort: Effort.low },
     subagents: [],
     files: [],
   });
@@ -333,12 +330,8 @@ function findEndProblems(
 }
 
 /** What is wrong with a turn where the user gives this reply, of which the model must read these words. */
-async function checkReply(
-  permissions: AgentSettings["permissions"],
-  reply: QuestionReply,
-  words: string,
-): Promise<string[]> {
-  const seen = await observe({ ...QUESTION, permissions, reply });
+async function checkReply(reply: QuestionReply, words: string): Promise<string[]> {
+  const seen = await observe({ ...QUESTION, reply });
   const problems = [
     ...findAskingProblems(seen),
     ...findEndProblems(seen, AgentEventKind.completed, QuestionOutcome.answered),
@@ -382,9 +375,9 @@ async function checkStop(): Promise<string[]> {
 }
 
 /** What is wrong with the tools of an agent that can ask, compared with one that cannot. */
-async function checkTools(permissions: AgentSettings["permissions"]): Promise<string[]> {
-  const silent = await observe({ tools: [], permissions, timeout: NO_QUESTION });
-  const asking = await observe({ tools: [], permissions, timeout: NO_TIME_LIMIT });
+async function checkTools(): Promise<string[]> {
+  const silent = await observe({ tools: [], timeout: NO_QUESTION });
+  const asking = await observe({ tools: [], timeout: NO_TIME_LIMIT });
   const gained = asking.tools.filter((tool) => !silent.tools.includes(tool));
   const lost = silent.tools.filter((tool) => !asking.tools.includes(tool));
   const problems: string[] = [];
@@ -433,7 +426,6 @@ async function checkCommandDetails(): Promise<string[]> {
   const commands = [...COMMANDS.map(({ command }) => command), ...LONG_COMMANDS];
   const { events } = await observe({
     tools: commands.map((command) => ({ name: "Bash", input: { command, description: "check" } })),
-    permissions: Permissions.all,
     timeout: NO_QUESTION,
   });
   const problems: string[] = [];
@@ -462,15 +454,11 @@ const CHECKS: Check[] = [
   { name: "what the commands printed", findProblems: checkCommandDetails },
   {
     name: "choices, after a wait without a request",
-    findProblems: () => checkReply(Permissions.all, CHOICES, CHOICE_WORDS),
-  },
-  {
-    name: "choices of a read-only agent",
-    findProblems: () => checkReply(Permissions.readOnly, CHOICES, CHOICE_WORDS),
+    findProblems: () => checkReply(CHOICES, CHOICE_WORDS),
   },
   {
     name: "ordinary message, after a wait without a request",
-    findProblems: () => checkReply(Permissions.all, MESSAGE, MESSAGE.text),
+    findProblems: () => checkReply(MESSAGE, MESSAGE.text),
   },
   ...Array.from({ length: ATTEMPTS }, (_, index) => ({
     name: `end of the wait, text shown before the question (${index + 1})`,
@@ -482,11 +470,7 @@ const CHECKS: Check[] = [
   })),
   {
     name: "tools gained by an agent that can ask",
-    findProblems: () => checkTools(Permissions.all),
-  },
-  {
-    name: "tools gained by a read-only agent that can ask",
-    findProblems: () => checkTools(Permissions.readOnly),
+    findProblems: checkTools,
   },
   { name: "dangerous command refused", findProblems: checkDangerousCommand },
 ];

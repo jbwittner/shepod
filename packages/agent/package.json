@@ -32,8 +32,7 @@
     "dev": "node ../../scripts/dev-agent.ts",
     "start": "node dist/main.js",
     "check:codex": "node --import ../../scripts/register-swc.ts --conditions=source scripts/check-codex.ts",
-    "check:questions": "node --import ../../scripts/register-swc.ts --conditions=source scripts/check-questions.ts",
-    "check:read-only": "node --import ../../scripts/register-swc.ts --conditions=source scripts/check-read-only.ts"
+    "check:questions": "node --import ../../scripts/register-swc.ts --conditions=source scripts/check-questions.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "catalog:",

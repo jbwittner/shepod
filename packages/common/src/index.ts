@@ -41,7 +41,6 @@ export { MESSAGE_TEXT_MAX_LENGTH } from "./agent-protocol/message-text.ts";
 export { MessageType } from "./agent-protocol/message-type.ts";
 export {
   type AgentSettings,
-  AgentSettingsSchema,
   CommitSchema,
   type ConfigurationMessage,
   ConfigurationMessageSchema,
@@ -52,7 +51,6 @@ export {
   MaxTurnsSchema,
   MODEL_NAME_MAX_LENGTH,
   ModelNameSchema,
-  Permissions,
   PROFILE_BYTES_MAX,
   PROFILE_DESCRIPTION_MAX_LENGTH,
   PROFILE_FILES_MAX,
@@ -144,6 +142,7 @@ export {
 export {
   COMMAND_DETAILS_PROTOCOL_VERSION,
   isSupportedProtocolVersion,
+  NO_PERMISSIONS_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "./agent-protocol/version.ts";

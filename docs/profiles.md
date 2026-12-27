@@ -79,7 +79,6 @@ agents:
 description: Compares options and cites its sources
 effort: medium
 maxTurns: 60
-permissions: read-only
 ```
 
 | Setting       | Values                                    | Default  |
@@ -87,27 +86,24 @@ permissions: read-only
 | `effort`      | `low`, `medium`, `high`, `xhigh`, `max`   | required |
 | `description` | shown on the agent's card, 200 characters | none     |
 | `maxTurns`    | steps for one message, from 1 to 1,000    | no limit |
-| `permissions` | `all`, or `read-only`                     | `all`    |
 
-**`read-only`** means files and the web, nothing else: no command, no written file, not even through a sub-agent or a skill. A skill that runs a script does not work with it.
+**No setting limits what an agent may do in its container:** `permissions` no longer exists, and a profile that still has it is refused. What limits an agent is [around it](installation.md#what-an-agent-can-do): its container, its secrets and its network. A `SOUL.md` that forbids something guides the model, and guarantees nothing.
 
 > [!CAUTION]
-> With `all`, a Claude agent also loads the `.claude/` folder at the root of the conversation's folder, whose settings can steal its token. See [what an agent can do](installation.md#what-an-agent-can-do).
+> A Claude agent also loads the `.claude/` folder at the root of the conversation's folder, whose settings can steal its token. See [what an agent can do](installation.md#what-an-agent-can-do).
 
 ### What each provider applies
 
-| Setting                  | `claude-code` | `codex` |
-| ------------------------ | ------------- | ------- |
-| `effort`                 | yes           | yes     |
-| `description`            | yes           | yes     |
-| `permissions: all`       | yes           | yes     |
-| `permissions: read-only` | yes           | not yet |
-| `maxTurns`               | yes           | yes     |
-| `SOUL.md`                | yes           | yes     |
-| skills                   | yes           | yes     |
-| sub-agents               | yes           | partly  |
+| Setting       | `claude-code` | `codex` |
+| ------------- | ------------- | ------- |
+| `effort`      | yes           | yes     |
+| `description` | yes           | yes     |
+| `maxTurns`    | yes           | yes     |
+| `SOUL.md`     | yes           | yes     |
+| skills        | yes           | yes     |
+| sub-agents    | yes           | partly  |
 
-A `codex` agent whose profile uses `read-only`, or a sub-agent with `tools`, `disallowedTools`, `maxTurns` or `skills`, **takes no message**: Codex cannot apply them, and a limit is never ignored. Its card names the setting, as in `Codex agents cannot apply maxTurns of the sub-agent code-reviewer yet.` Give it a profile of its own, such as [`codex-developer`](../examples/agents-config/profiles/codex-developer/profile.yaml).
+A `codex` agent whose profile has a sub-agent with `tools`, `disallowedTools`, `maxTurns` or `skills`, **takes no message**: Codex cannot apply them, and a limit is never ignored. Its card names the setting, as in `Codex agents cannot apply maxTurns of the sub-agent code-reviewer yet.` Give it a profile of its own, such as [`codex-developer`](../examples/agents-config/profiles/codex-developer/profile.yaml).
 
 With `codex`, also:
 
@@ -123,7 +119,7 @@ A profile names no model, and no provider. Both belong to the agent: its [`SHEPO
 - **The message bar** can choose another model for a conversation, from the next message; its first choice follows the default again.
 - **A sub-agent** may name its own `model`. One of another provider, such as a `gpt-…` model for a `claude-code` agent, is refused: the agent takes no message. Without `model`, it uses the conversation's one.
 
-The effort and the permissions stay those of the profile.
+The effort stays the one of the profile.
 
 ### A sub-agent
 

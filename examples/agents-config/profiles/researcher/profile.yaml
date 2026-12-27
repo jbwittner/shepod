@@ -2,4 +2,3 @@
 description: Compares options and cites its sources
 effort: medium
 maxTurns: 60
-permissions: read-only # no command, no written file

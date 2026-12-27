@@ -26,7 +26,7 @@ describe("ConfigurationService.resolve", () => {
 
   it("gives an agent what it receives with a turn", async () => {
     const { service } = configurationUnderTest("{ demo: { profile: p, skills: [s] } }", {
-      "p/profile.yaml": `${PROFILE_TEXT}permissions: read-only`,
+      "p/profile.yaml": `${PROFILE_TEXT}maxTurns: 3`,
       "p/SOUL.md": "Be kind.",
       "p/agents/a.md": "---\nname: reviewer\ndescription: Reviews\ntools: Read\n---\nReview.",
       "s/SKILL.md": skillDocument("java"),
@@ -37,7 +37,7 @@ describe("ConfigurationService.resolve", () => {
       kind: "ready",
       configuration: {
         commit: COMMIT,
-        settings: { ...SETTINGS, permissions: "read-only" },
+        settings: { ...SETTINGS, maxTurns: 3 },
         soul: "Be kind.",
         subagents: [
           { name: "reviewer", description: "Reviews", tools: "Read", instructions: "Review." },

@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [read-only, questions, codex]
+        check: [questions, codex]
     concurrency:
       group: ci-providers-${{ matrix.check }}-${{ github.ref }}
       cancel-in-progress: true

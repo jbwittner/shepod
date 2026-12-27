@@ -11,13 +11,6 @@ import { configurationMessage, subagentOf, temporaryHome } from "../../helpers.t
 /** A configuration for each setting that Codex cannot apply yet, alone. */
 const CODEX_REFUSALS: [string, ConfigurationMessage][] = [
   [
-    "permissions: read-only",
-    {
-      ...configurationMessage({}),
-      settings: { ...configurationMessage({}).settings, permissions: "read-only" },
-    },
-  ],
-  [
     "disable-model-invocation of the skill java",
     configurationMessage({ java: "---\ndisable-model-invocation: true\n---\n" }),
   ],
@@ -94,7 +87,7 @@ describe("ProfileStore.prepare", () => {
     },
   );
 
-  it("accepts for a Codex agent a SOUL.md, skills, a limit of steps and every right", () => {
+  it("accepts for a Codex agent a SOUL.md, skills and a limit of steps", () => {
     const home = temporaryHome();
     const store = new ProfileStore(home, subagentFiles, "codex");
     const message = configurationMessage({ java: "Java" });

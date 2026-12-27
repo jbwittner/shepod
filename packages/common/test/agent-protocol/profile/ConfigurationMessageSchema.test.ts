@@ -11,7 +11,6 @@ const MESSAGE: ConfigurationMessage = {
   id: "b".repeat(64),
   settings: {
     effort: "high",
-    permissions: "read-only",
   },
   soul: "Be kind.",
   subagents: [SUBAGENT],
@@ -31,7 +30,7 @@ describe("ConfigurationMessageSchema", () => {
     expect(isAccepted({ files: [{ ...FILE, digest: undefined }] })).toBe(false);
   });
 
-  it.each([{ provider: "claude" }, { model: "claude-opus-5-6" }])(
+  it.each([{ provider: "claude" }, { model: "claude-opus-5-6" }, { permissions: "all" }])(
     "refuses %j in its settings",
     (setting) => {
       expect(isAccepted({ settings: { ...MESSAGE.settings, ...setting } })).toBe(false);
@@ -43,7 +42,7 @@ describe("ConfigurationMessageSchema", () => {
     expect(isAccepted({ subagents: [{ ...SUBAGENT, tools: [] }] })).toBe(false);
   });
 
-  it("refuses a file outside the profile, missing permissions and an unknown field", () => {
+  it("refuses a file outside the profile, a missing effort and an unknown field", () => {
     expect(isAccepted({ files: [{ ...FILE, path: "../x" }] })).toBe(false);
     expect(isAccepted({ settings: {} })).toBe(false);
     expect(isAccepted({ commit: "a".repeat(40) })).toBe(false);

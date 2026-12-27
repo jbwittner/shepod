@@ -216,7 +216,10 @@ function answerHello(
     log("warn", "agent rejected: hello names another agent", { agent, named: hello.data.agent });
     ws.close(CloseCode.invalidHello, INVALID_HELLO_REASON);
   } else {
-    const sender = new ConfigurationSender(hello.data.knownContents ?? []);
+    const sender = new ConfigurationSender(
+      hello.data.knownContents ?? [],
+      hello.data.protocolVersion,
+    );
 
     /** Sends this message; throws when the socket is not open, since ws would drop it in silence. */
     function sendMessage(

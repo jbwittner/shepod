@@ -12,7 +12,7 @@ agents:
     profile: profiles/researcher
     skills: [skills/writing/decision-note] # a single skill
 
-  # A Codex agent. It takes no read-only profile yet, nor a sub-agent with `tools` or `maxTurns`.
+  # A Codex agent. It takes no sub-agent with `tools` or `maxTurns`.
   codex:
     profile: profiles/codex-developer
     skills: [skills/engineering]

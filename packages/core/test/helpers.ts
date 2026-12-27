@@ -32,6 +32,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { DataSource } from "typeorm";
 import { onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
+import { z } from "zod";
 
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
 import { AgentTurns } from "../src/agents/agent-turns.ts";
@@ -1293,7 +1294,6 @@ export function treeOf(contents: Record<string, TestFile>): RepositoryTree {
 /** The settings of a profile that says only what it must. */
 export const SETTINGS: AgentSettings = {
   effort: "high",
-  permissions: "all",
 };
 
 /** The profile.yaml of these settings. */
@@ -1611,6 +1611,17 @@ export function packedWithProviderAndModel(): PackedConfiguration {
   return packed;
 }
 
+/** The sharing version as an earlier core stored it, with `permissions` in its settings. */
+export function packedWithPermissions(): PackedConfiguration {
+  const packed = structuredClone(packConfiguration(sharingConfiguration()));
+  for (const { result } of packed.configuration.agents) {
+    if (result.kind === "ready") {
+      Object.assign(result.content.settings, { permissions: "read-only" });
+    }
+  }
+  return packed;
+}
+
 /** The sharing version as an earlier core stored it, whose sub-agents say only their name and their description. */
 export function packedWithDescribedSubagents(): PackedConfiguration {
   const packed = structuredClone(packConfiguration(sharingConfiguration()));
@@ -1698,6 +1709,15 @@ export function readyConfiguration(service: ConfigurationService): {
     throw new Error("the agent has no configuration");
   }
   return { configuration: resolved.configuration };
+}
+
+/** The messages that an agent of this version of the contract accepts, from its committed file. */
+export function readCoreMessageContract(version: number): z.ZodType {
+  const file = `../../common/contracts/agent-protocol.v${version}.schema.json`;
+  const contract = z
+    .object({ coreMessage: z.record(z.string(), z.unknown()) })
+    .parse(JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")));
+  return z.fromJSONSchema(contract.coreMessage);
 }
 
 /** A JSON Schema committed in schemas/, parsed; undefined when missing, to fail with the message. */

@@ -16,11 +16,8 @@ describe("profileJsonSchema", () => {
     });
   });
 
-  it("requires the effort, and not the permissions, which have a default", () => {
-    expect(profileJsonSchema()).toMatchObject({
-      required: ["effort"],
-      properties: { permissions: { default: "all" } },
-    });
+  it("requires the effort only", () => {
+    expect(profileJsonSchema()).toMatchObject({ required: ["effort"] });
   });
 
   it("refuses an unknown setting", () => {

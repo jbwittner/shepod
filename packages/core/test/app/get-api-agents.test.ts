@@ -65,14 +65,14 @@ describe("GET /api/agents", () => {
 
   it("says which setting a Codex agent cannot apply", async () => {
     const { core: configured, headers } = await startConfiguredCore("{ demo: { profile: p } }", {
-      "p/profile.yaml": `${PROFILE_TEXT}permissions: read-only\n`,
+      ...profileWithSubagent("maxTurns: 3"),
     });
     const registry = configured.app.get<AgentRegistry>(AGENT_REGISTRY);
     registry.accept("demo", fakeConnection("i1", { provider: "codex", model: "gpt-5.5" }));
     const response = await fetch(`${configured.url}/api/agents`, { headers });
     expect(AgentListSchema.parse(await response.json()).agents[1]).toMatchObject({
       name: "demo",
-      configurationError: "Codex agents cannot apply permissions: read-only yet.",
+      configurationError: "Codex agents cannot apply maxTurns of the sub-agent code-reviewer yet.",
     });
   });
 

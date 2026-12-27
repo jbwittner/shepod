@@ -521,16 +521,14 @@ describe("CodexDriver.runTurn", () => {
       expect(bench.methods()).toEqual([]);
     });
 
-    it.each([["permissions: read-only", profileWith({ permissions: "read-only" })]])(
-      "refuses %s before any request",
-      async (setting, profile) => {
-        const bench = await benchCodexDriver();
-        expect(await runToEnd(bench, { profile })).toEqual([
-          failed(`Codex agents cannot apply ${setting} yet.`),
-        ]);
-        expect(bench.methods()).toEqual([]);
-      },
-    );
+    it("refuses a setting that Codex cannot apply before any request", async () => {
+      const bench = await benchCodexDriver();
+      const profile = { ...profileWith(), subagents: [subagentOf({ tools: "Read" })] };
+      expect(await runToEnd(bench, { profile })).toEqual([
+        failed("Codex agents cannot apply tools of the sub-agent reviewer yet."),
+      ]);
+      expect(bench.methods()).toEqual([]);
+    });
   });
 
   describe("on the SOUL.md and the skills of the profile", () => {

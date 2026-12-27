@@ -277,7 +277,7 @@ export function laterConfigurationOf(fields: Partial<Configuration> = {}): Confi
 export function profileOf(name: string, soul: string): AgentProfile {
   return {
     name,
-    settings: { effort: "high", permissions: "all" },
+    settings: { effort: "high" },
     soul,
     skills: [],
     subagents: [],

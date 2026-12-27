@@ -31,6 +31,7 @@ import {
   NEXT_COMMIT,
   nextMessage,
   nextPingOrClose,
+  readCoreMessageContract,
   readyConfiguration,
   roundTrip,
   type RunningAgentServer,
@@ -633,6 +634,10 @@ describe("createAgentServer", () => {
       { type: "configuration" },
       { type: "turn_start" },
     ]);
+    const contract = readCoreMessageContract(PROTOCOL_VERSION - 1);
+    expect(messages.map((message) => contract.safeParse(message).error)).toEqual(
+      messages.map(() => undefined),
+    );
     expect(running.registry.list()).toMatchObject([{ state: "online", needsUpdate: false }]);
     expect(running.turns.refusal("demo")).toBeUndefined();
   });
@@ -724,7 +729,7 @@ describe("createAgentServer", () => {
     });
     await service.check();
     running = await startAgentServer(service);
-    const { message } = new ConfigurationSender([]).prepare(
+    const { message } = new ConfigurationSender([], PROTOCOL_VERSION).prepare(
       readyConfiguration(service).configuration,
     );
     const knownContents = message?.files.map((file) => file.digest) ?? [];

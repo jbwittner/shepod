@@ -14,15 +14,15 @@ describe("isSupportedProtocolVersion", () => {
     expect(isSupportedProtocolVersion(PROTOCOL_VERSION - 2)).toBe(false);
   });
 
-  it("accepts version 7, which has the details of the commands, and 6, but not 5 nor 8", () => {
+  it("accepts version 8, whose profiles have no permissions, and 7, but not 6 nor 9", () => {
+    expect(isSupportedProtocolVersion(8)).toBe(true);
     expect(isSupportedProtocolVersion(7)).toBe(true);
-    expect(isSupportedProtocolVersion(6)).toBe(true);
-    expect(isSupportedProtocolVersion(5)).toBe(false);
-    expect(isSupportedProtocolVersion(8)).toBe(false);
+    expect(isSupportedProtocolVersion(6)).toBe(false);
+    expect(isSupportedProtocolVersion(9)).toBe(false);
   });
 
-  it("accepts only versions that take turns: an update of the core stops no agent of version 6", () => {
+  it("accepts only versions that take turns: an update of the core stops no agent of version 7", () => {
     expect(TURNS_PROTOCOL_VERSION).toBe(6);
-    expect(isSupportedProtocolVersion(TURNS_PROTOCOL_VERSION)).toBe(true);
+    expect(PROTOCOL_VERSION - 1).toBeGreaterThanOrEqual(TURNS_PROTOCOL_VERSION);
   });
 });

@@ -922,7 +922,7 @@ export function configurationMessage(
   return {
     type: MessageType.configuration,
     id: digestOf(JSON.stringify(skills)),
-    settings: { effort: "high", permissions: "all" },
+    settings: { effort: "high" },
     subagents: [],
     files,
   };
@@ -941,7 +941,6 @@ export function subagentOf(overrides: Partial<Subagent> = {}): Subagent {
 /** The settings of a profile that says only what it must. */
 export const SETTINGS: AgentSettings = {
   effort: "high",
-  permissions: "all",
 };
 
 /** A client on two streams in memory, and the side of Codex. */

@@ -73,7 +73,9 @@ The "Configuration" page shows what your agents receive from [your Git repositor
 
 Open an agent to see its settings, its `SOUL.md` and its skills.
 
-![The researcher agent opened: effort, limits, permissions, SOUL.md and skills](images/interface/configuration-agent.png)
+![The researcher agent opened: effort, limits, SOUL.md and skills](images/interface/configuration-agent.png)
+
+_This picture still shows "Permissions", a setting that [no longer exists](profiles.md#the-profile)._
 
 **Connected agents** lists the agents of this Shepod only, online or not, and marks those that the repository keeps from working.
 

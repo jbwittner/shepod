@@ -12,7 +12,7 @@ const FILE = { path: "skills/java/SKILL.md", content: "SGVsbG8=", isExecutable: 
 const SUBAGENT = { name: "reviewer", description: "Reviews", instructions: "You review." };
 const CONFIGURATION: TurnConfiguration = {
   commit: "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3",
-  settings: { effort: "high", permissions: "all" },
+  settings: { effort: "high" },
   subagents: [SUBAGENT],
   files: [FILE],
 };
@@ -33,14 +33,14 @@ describe("TurnConfigurationSchema", () => {
     expect(isAccepted({ files: [{ ...FILE, mode: 777 }] })).toBe(false);
   });
 
-  it.each([{ provider: "claude" }, { model: "claude-opus-5-6" }])(
+  it.each([{ provider: "claude" }, { model: "claude-opus-5-6" }, { permissions: "all" }])(
     "refuses %j in its settings",
     (setting) => {
       expect(isAccepted({ settings: { ...CONFIGURATION.settings, ...setting } })).toBe(false);
     },
   );
 
-  it("requires the permissions, which an agent must never guess", () => {
+  it("requires the effort, which an agent must never guess", () => {
     expect(isAccepted({ settings: {} })).toBe(false);
   });
 

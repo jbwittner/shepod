@@ -274,8 +274,8 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - delete the session.
 - **Credentials:** the driver hands the agent's secret to the SDK: the Claude token, read at startup, passed in the SDK's `env` on each turn, the Codex session in its `CODEX_HOME` (point 5). Commands launched by the agent do not receive these variables, insofar as the SDK allows it.
   - _Nuance with the anti-goals:_ the `env` passed to the SDK is not the container's environment, and the token is written nowhere. If the SDK still passes this variable to the commands it launches (Claude Code's Bash tool), the accepted assumption covers it: an agent can read its own secrets anyway. To check during milestone 2a and to note, without blocking.
-- **Declared capabilities,** for example native questions, sub-agents, quotas, read-only, terminal.
-  - A missing **security** capability blocks the turn: read-only.
+- **Declared capabilities,** for example native questions, sub-agents, quotas, terminal.
+  - A missing **security** capability blocks the turn, such as a limit of a profile that the provider cannot apply. The `read-only` agents planned here [were removed](2026-12-27-read-only-design.md).
   - A missing **display** capability only makes the corresponding card disappear.
 - **Lost session:** if the resume fails because the SDK session no longer exists (disk lost), the driver opens a new session. The conversation shows "context lost: the agent starts over".
 - **Tests:** a conformance suite common to the drivers, which replays **real recorded exchanges** with each SDK, not SDKs mocked by hand.

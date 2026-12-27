@@ -4,8 +4,12 @@ import {
   type ConfigurationMessage,
   DIGEST_ALGORITHM,
   MessageType,
+  NO_PERMISSIONS_PROTOCOL_VERSION,
   type TurnConfiguration,
 } from "@jbwittner/shepod-common";
+
+/** What a former agent must read in its settings: it could do everything, or only read. */
+const FORMER_PERMISSIONS = { permissions: "all" };
 
 /** The identifier of a configuration, and what to send first: nothing when the agent has it already. */
 export type PreparedConfiguration = { id: string; message: ConfigurationMessage | undefined };
@@ -15,15 +19,22 @@ export class ConfigurationSender {
   /** The contents that the agent holds: those of the last configuration it received. */
   #digests: ReadonlySet<string>;
   #lastId: string | undefined;
+  readonly #protocolVersion: number;
 
-  /** A sender for an agent that said it holds these contents when it connected. */
-  constructor(digests: readonly string[]) {
+  /** A sender for an agent that said, when it connected, its contract version and the contents it holds. */
+  constructor(digests: readonly string[], protocolVersion: number) {
     this.#digests = new Set(digests);
+    this.#protocolVersion = protocolVersion;
   }
 
   /** Prepares this configuration for the agent. The message must then be sent: it counts as received. */
   prepare(configuration: TurnConfiguration): PreparedConfiguration {
-    const { settings, soul, subagents } = configuration;
+    const { soul, subagents } = configuration;
+    let { settings } = configuration;
+    if (this.#protocolVersion < NO_PERMISSIONS_PROTOCOL_VERSION) {
+      const formerSettings = { ...settings, ...FORMER_PERMISSIONS };
+      settings = formerSettings;
+    }
     const known = new Set(this.#digests);
     const digests = new Set<string>();
     const files = configuration.files.map(({ path, isExecutable, content }) => {

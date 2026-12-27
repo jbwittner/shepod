@@ -14,11 +14,6 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 1000
-    },
-    "permissions": {
-      "default": "all",
-      "type": "string",
-      "enum": ["all", "read-only"]
     }
   },
   "required": ["effort"],

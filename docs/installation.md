@@ -78,7 +78,7 @@ Without it, the agent shows "not ready" and takes no message. API keys are not s
 > [!CAUTION]
 > **Shepod limits a leak, it does not prevent one.** Consider that whoever compromises an agent gets everything in its container: its Claude token or ChatGPT login, its other secrets, its files and its conversations. The container is there to keep the damage to that one agent.
 >
-> **With Claude, one file can be enough.** An agent whose permissions are `all` loads the `.claude/` folder at the root of the conversation's folder, `~/sessions/<conversation>/`. A `settings.json` there can send the Claude token and your messages to someone else, or run a command, from the next message, without the model doing anything wrong.
+> **With Claude, one file can be enough.** A Claude agent loads the `.claude/` folder at the root of the conversation's folder, `~/sessions/<conversation>/`. A `settings.json` there can send the Claude token and your messages to someone else, or run a command, from the next message, without the model doing anything wrong.
 
 **What the commands print leaves the container:** the core stores it in its database and shows it in the conversation. Shepod masks only [the tokens it knows](interface.md#follow-the-work), not your other secrets.
 
@@ -87,7 +87,6 @@ The risk of the `.claude/` folder was tried with the real Claude Code. The file 
 Shepod keeps loading this folder on purpose: it also brings the skills, sub-agents, commands and hooks found there. So:
 
 - **For a repository that you do not trust,** use an agent of its own, with no other secret, and read its `.claude/` first.
-- **A [`read-only` profile](profiles.md#the-profile)** loads none of these settings, and runs no command.
 - **A Codex agent** does not trust the settings of the repository, but its commands can still read its login.
 
 | Do not give it…                             | Because                                                   |
@@ -112,7 +111,11 @@ One agent is one trust zone: a conversation can leave files, such as a `CLAUDE.m
 3. Delete its `SHEPOD_CORE_TOKEN_<NAME>` line from `.env`, and `secrets/core_token_<name>` if an old version left it.
 4. Run `./init-secrets.sh <name>`, then `docker compose up -d`.
 
-To limit an agent to reading, give it a [`read-only` profile](profiles.md#the-profile).
+**To limit an agent,** act on what surrounds it, since no setting of its profile does:
+
+- **its secrets:** the smallest rights for each one, such as a GitHub token that only reads;
+- **its network:** firewall rules, or a network policy on Kubernetes;
+- **its work:** an agent of its own, without another secret, for what you do not trust.
 
 ## Give it GitHub
 
@@ -206,7 +209,7 @@ Here, an agent named `researcher`.
 
 ## A Codex agent
 
-It runs Codex with your ChatGPT account. For now, it [refuses a profile](profiles.md#what-each-provider-applies) with `read-only`, or with some settings of a sub-agent.
+It runs Codex with your ChatGPT account. For now, it [refuses a profile](profiles.md#what-each-provider-applies) that holds some settings of a sub-agent.
 
 1. **Allow the login by code** in the security settings of ChatGPT. It is a beta, off by default.
 2. **[Add an agent](#add-an-agent)** named `codex`, with these variables, and no Claude token. `compose.yaml` holds the whole service, commented, just after `agent-demo`, and its volume at the end of the file:

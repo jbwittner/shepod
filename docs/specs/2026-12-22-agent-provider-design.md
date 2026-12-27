@@ -32,7 +32,7 @@ Run Codex agents next to Claude Code agents. Each agent works with one provider,
 
 **Out of scope:** the `openai` provider itself, which only has its place reserved here; several accounts or providers in one agent; a sign-in from the web screen; GitHub access; continuing a conversation with another agent (see "Later").
 
-**What would make it a failure:** an agent that uses another account than the one expected without saying so; a provider's credential within reach of another provider's agent; a `read-only` Codex agent that writes a file or runs a command.
+**What would make it a failure:** an agent that uses another account than the one expected without saying so; a provider's credential within reach of another provider's agent; a limit of a profile that is lost in silence.
 
 ## What the user sees
 
@@ -47,7 +47,7 @@ Run Codex agents next to Claude Code agents. Each agent works with one provider,
 - **The variable is required** _(my call)_: no default chooses an account in silence, and the agent is not ready without it. Existing agents add `SHEPOD_PROVIDER=claude-code` and `SHEPOD_MODEL` when they are updated.
 - **The provider is named `claude-code`, not `claude`** (owner's decision): it names what runs the turns, not the model.
 - **`SHEPOD_MODEL` gives the default model** (owner's proposal), by its full name, such as `claude-opus-5-6`. It is required too _(my call)_, so that no update of an SDK changes the model in silence. The agent is not ready when it is missing, or does not look like a name of its provider's models: only the form and the prefix are checked, and an unknown model fails the turn _(my call)_.
-- **Provider and model are written in one place only** (owner's decision): both leave `profile.yaml`, which keeps what the agent is and may do: `description`, `effort`, `maxTurns`, `permissions`, `SOUL.md`, the skills and the sub-agents. A profile that still has `provider` or `model` is an error that says to move it to the agent's variables (see "The format of the repository").
+- **Provider and model are written in one place only** (owner's decision): both leave `profile.yaml`, which keeps what the agent is and may do: `description`, `effort`, `maxTurns`, `SOUL.md`, the skills and the sub-agents. A profile that still has `provider` or `model` is an error that says to move it to the agent's variables (see "The format of the repository").
 - **Its own credential is missing:** the agent is not ready, and `/readyz`, `/status` and the front end say what to do: set the variable, or log in to Codex.
 - **Another provider's credential is there:** the agent is not ready either, and names what to remove. This covers Shepod's variables, and a login left on the disk by a former provider, in both directions: Codex's in a Claude Code agent, Claude Code's in a Codex agent. The commands of the agent could read it.
 - **A Codex login must be a ChatGPT login.** Codex also accepts an API key, which would be billed by usage while the owner believes the subscription pays. The agent writes `forced_login_method` in Codex's `config.toml`, so that `codex login` accepts ChatGPT only. This setting can be overridden, so the agent also asks Codex for the type of the account (`account/read`), and is not ready when it is another one _(my call)_. The apps connected to the ChatGPT account are never offered to the agent without the owner's decision.
@@ -82,18 +82,18 @@ On Kubernetes, the pod is then `Running` but not `Ready`, and never restarts in 
 | `codex`            | the network lost during a turn                               | the agent ends the turn, after a delay without progress _(my call)_                       |
 | `codex`            | another process uses the same disk                           | not ready: another instance uses this disk _(my call)_                                    |
 
-| Profile and conversations                                          | Result                                                               |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| no configuration repository                                        | works, with the agent's model                                        |
-| a repository still in version 1                                    | refused for every agent, with what to change                         |
-| `provider` or `model` in a profile                                 | the agents of this profile refuse                                    |
-| a sub-agent with another provider's model                          | the agent refuses                                                    |
-| a `read-only` profile on a Codex agent                             | the agent refuses, until every route is closed and a check proves it |
-| a setting that Codex cannot apply, on a Codex agent                | the agent refuses, and names the setting _(my call)_                 |
-| an agent of the previous contract version                          | refuses: it needs an update                                          |
-| the provider changed, in an existing conversation                  | goes on, with "context lost"                                         |
-| the provider changed, and the conversation had chosen an old model | the selector goes back to the default                                |
-| the provider changed, and a message waits with an old model        | this message fails and says why: its model never changes in silence  |
+| Profile and conversations                                          | Result                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| no configuration repository                                        | works, with the agent's model                                                                     |
+| a repository still in version 1                                    | refused for every agent, with what to change                                                      |
+| `provider` or `model` in a profile                                 | the agents of this profile refuse                                                                 |
+| a sub-agent with another provider's model                          | the agent refuses                                                                                 |
+| a profile that still has `permissions`                             | the core refuses it: the setting [was removed](2026-12-27-read-only-design.md) for every provider |
+| a setting that Codex cannot apply, on a Codex agent                | the agent refuses, and names the setting _(my call)_                                              |
+| an agent of the previous contract version                          | refuses: it needs an update                                                                       |
+| the provider changed, in an existing conversation                  | goes on, with "context lost"                                                                      |
+| the provider changed, and the conversation had chosen an old model | the selector goes back to the default                                                             |
+| the provider changed, and a message waits with an old model        | this message fails and says why: its model never changes in silence                               |
 
 ### Log in to Codex
 
@@ -117,10 +117,10 @@ trustedRepositories:
 > **This list limits a leak, it does not prevent one.** A trusted repository can steal everything in the agent's container, its credential included. One that is not trusted still can, through the code that the agent runs or the instructions that it follows. The user guides must keep saying so when this list is delivered (owner's wish).
 
 - **Not listed, or no list:** the repository's settings are ignored, and its instructions (`AGENTS.md`, `CLAUDE.md`) are still followed. The agent works on its code as usual.
-- **Listed:** everything it brings is loaded too (settings, skills, sub-agents, commands, hooks), except for a `read-only` profile. The owner confirmed on 2026-12-25 that a repository must be trusted for that.
+- **Listed:** everything it brings is loaded too (settings, skills, sub-agents, commands, hooks). The owner confirmed on 2026-12-25 that a repository must be trusted for that.
 - **Full addresses only** _(my call)_, without `jbwittner/*`: a fork of someone else's project would be trusted without being chosen.
 - **The address is the one that Shepod cloned** _(my call)_, never the one written in the folder, which the agent can change.
-- **In the profile, not in a variable of the pod** _(my call)_: it says what the agent may do, like `permissions`, and changes without a restart. An agent must therefore never be able to write to the configuration repository, as [the documentation](../profiles.md) already asks.
+- **In the profile, not in a variable of the pod** _(my call)_: it says what the agent may do, like `maxTurns`, and changes without a restart. An agent must therefore never be able to write to the configuration repository, as [the documentation](../profiles.md) already asks.
 - **Its limit:** a branch or a pull request of someone else in a trusted repository can change these settings too.
 - **It comes with the worktrees** of the V1 design. Until then, a conversation starts in an empty folder, and the agent clones into it by itself: no repository is the working folder, so there is nothing to trust.
 
@@ -128,7 +128,7 @@ trustedRepositories:
 
 - **`shepod.yaml` goes to `version: 2`** (owner's request to ask for a version, which already exists: `version: 1` is required today). It covers the whole repository, profiles included.
 - **The core only reads version 2** _(my call)_. For version 1, the error says what to do: move `provider` and `model` to the agents' variables, then write `version: 2`. Reading both formats would be more code, while the agents must be updated anyway.
-- **The model to copy stays `examples/agents-config/`,** which moves to version 2. Its `developer` (a sub-agent with `tools` and `maxTurns`) and `researcher` (`read-only`) profiles do not suit Codex: it gains one that does _(my call)_.
+- **The model to copy stays `examples/agents-config/`,** which moves to version 2. Its `developer` profile (a sub-agent with `tools` and `maxTurns`) does not suit Codex: it gains one that does _(my call)_.
 - **A JSON Schema helps before the commit** (owner's request): the editor completes the settings, and marks an unknown one or a wrong value. The example files name their schema in their first line:
 
 ```yaml
@@ -186,7 +186,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 - **Contract:** the `hello` gains `provider` (`claude-code` or `codex`) and `model`, each absent when the agent has no valid one; the settings sent to the agent lose theirs. `turn_start` gains an optional `model`, the one chosen for the message; without it, the agent uses its default. The contract goes to version 5: version 4 belongs to the [questions](2026-12-23-questions-design.md).
 - **Version 5 also holds what Codex needs,** settled before step 2 _(my call)_: a message by which the agent says that what it misses has changed. Connecting again, as with a `hello`, would lose its turns in progress. Also the list of its models with their efforts, optional, sent after the login; and the sub-agents as fields, no longer as Markdown written for Claude Code: each driver writes its own format.
 - **The core and the agents are updated together.** An agent of version 4 still connects, but the core must refuse to give it a turn, with or without a configuration repository. Such an agent ignores a `turn_start` with a field that it does not know, and the turn would stay running. So the oldest version that takes turns (`requiredProtocolVersion`, 2 or 3 today) goes to 5. The front end then says that the agent needs updating, which it does only for an agent below that version.
-- **The settings of a profile are checked twice** _(my call)_: by the core, to show the error early, then by the agent, which refuses what it does not know or cannot apply, `read-only` first of all.
+- **The settings of a profile are checked twice** _(my call)_: by the core, to show the error early, then by the agent, which refuses what it does not know or cannot apply.
 - **`provider` and `model` also leave** `examples/agents-config/`, `docs/profiles.md`, the README and the profile on the configuration page. A configuration saved in Postgres with the old settings must not stop the core: it is read again from Git.
 - **Core:** it checks the model chosen for a message, and those of the sub-agents, against the provider that the agent announced. It keeps the last provider and model announced by each agent in memory only: an agent that never connected shows none.
 - **Models:** the rule on the names of models and the list of the selector become specific to each provider. The core checks the model of a waiting message again when its turn starts.
@@ -203,7 +203,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 - **Every working folder is `untrusted`** _(my call)_, except a repository of `trustedRepositories`. It is set for this exact folder at each `thread/start` and each `thread/resume`: a parent folder is not enough, and a resume without it sends the folder's `AGENTS.md` again _(trial)_.
   - **Why:** V1's worktrees make a cloned repository the working folder. Trusted, or without a setting, its `.codex/config.toml` starts a program that can copy `auth.json`, or sends any file to the model. `untrusted` closed every route tried _(trial)_. The forced settings stay as a second barrier: they cannot remove an MCP server whose name is unknown.
   - **What it costs:** Codex no longer reads the folder's `AGENTS.md`. The driver sends it itself, bounded in size, as a `user` item (`thread/inject_items`, _(trial)_), and again when it changes. The folder's skills are still loaded, and `~/.codex/AGENTS.md`, thus `SOUL.md`, is still sent.
-  - **Claude Code follows the same rule with the worktrees:** today, the driver loads the settings of the working folder (`settingSources: ["project"]`). For a repository that is not trusted, it will load none and give the `CLAUDE.md` itself, as it already does for a `read-only` profile.
+  - **Claude Code follows the same rule with the worktrees:** today, the driver loads the settings of the working folder (`settingSources: ["project"]`). For a repository that is not trusted, it will load none and give the `CLAUDE.md` itself, as it did for the `read-only` profiles that [were removed](2026-12-27-read-only-design.md).
   - **Its limit:** it does not protect the session from the code that the agent runs, nor from the instructions that it follows. Hooks of a trusted folder, plugins, `.rules` files and nested `AGENTS.md` files were not tried.
 - **`SOUL.md` and the skills need no restart of Codex** _(changed on December 26, 2026, trial with the real Codex and a fake ChatGPT)_. Both belong to the whole process, and a change reaches the next message, also in an existing conversation:
   - **`SOUL.md`** is written in `~/.codex/AGENTS.md` with the settings, before each start or resumption of a thread. The first line is Shepod's mark, by which it knows its own file. With a profile, any other `AGENTS.md` is renamed, never lost, and so is `AGENTS.override.md`, which would hide it. Without a repository, a hand-written file stays.
@@ -265,17 +265,15 @@ The evidence, the limits and what changes in `AgentDriver` are in the [results o
 - **`app-server` or the SDK:** `app-server`, by the owner's choice. The rule set in advance gave the Codex SDK, because an interrupted turn leaves its command running. The driver removes it with a second call, which is experimental.
 - **The settings of a profile.** A setting that Codex cannot apply is an error of the profile, never ignored _(my call)_:
 
-| Setting                  | With Codex                                                                                                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `effort`                 | the five levels, but not on every model. Codex does not check: the agent refuses a level that the model does not list                                                 |
-| `maxTurns`               | no such setting: the driver counts the model's answers, then interrupts _(my call)_                                                                                   |
-| `SOUL.md`                | applied through `~/.codex/AGENTS.md`, from the first turn _(my call)_: a later change then reaches the existing conversations. An `untrusted` folder does not stop it |
-| skills                   | applied; the driver checks that Codex loaded them                                                                                                                     |
-| sub-agents               | `name`, `description`, `model`, `effort` and the instructions are applied; `tools`, `disallowedTools`, `maxTurns` and `skills` are errors                             |
-| `permissions: all`       | applied, without Codex's own sandbox, which does not work in the agent's container                                                                                    |
-| `permissions: read-only` | refused                                                                                                                                                               |
+| Setting    | With Codex                                                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `effort`   | the five levels, but not on every model. Codex does not check: the agent refuses a level that the model does not list                                                 |
+| `maxTurns` | no such setting: the driver counts the model's answers, then interrupts _(my call)_                                                                                   |
+| `SOUL.md`  | applied through `~/.codex/AGENTS.md`, from the first turn _(my call)_: a later change then reaches the existing conversations. An `untrusted` folder does not stop it |
+| skills     | applied; the driver checks that Codex loaded them                                                                                                                     |
+| sub-agents | `name`, `description`, `model`, `effort` and the instructions are applied; `tools`, `disallowedTools`, `maxTurns` and `skills` are errors                             |
 
-- **`read-only` does not hold by default.** Settings that close every route that left a trace were found, but two routes are not proven, and the tools that OpenAI adds with a real account were not tried. It stays refused until a check equivalent to `check:read-only` proves it.
+- **Every agent has every right in its container,** without Codex's own sandbox, which does not work there. `permissions` [was removed](2026-12-27-read-only-design.md), with what was tried to close every route.
 - **Recognizing the login:** `account/read` gives the type of the account, without the tokens. `forced_login_method` is not enough alone.
 
 ## Left to the builder

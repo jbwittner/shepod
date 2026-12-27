@@ -6,6 +6,7 @@ import {
 } from "../../../src/database/configuration-content.ts";
 import {
   packedWithDescribedSubagents,
+  packedWithPermissions,
   packedWithProviderAndModel,
   sharingConfiguration,
 } from "../../helpers.ts";
@@ -39,6 +40,10 @@ describe("unpackConfiguration", () => {
 
   it("gives nothing for a version stored before the sub-agents were fields: their limits are missing", () => {
     expect(unpackConfiguration(packedWithDescribedSubagents())).toBeUndefined();
+  });
+
+  it("gives nothing for a version stored with `permissions`: a limited agent would get every right", () => {
+    expect(unpackConfiguration(packedWithPermissions())).toBeUndefined();
   });
 
   it("gives nothing for what this core does not understand", () => {

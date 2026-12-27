@@ -1,4 +1,4 @@
-import { Permissions, type Subagent, type TurnConfiguration } from "./profile.ts";
+import { type Subagent, type TurnConfiguration } from "./profile.ts";
 import { AgentProvider, type AgentProviderValue } from "./provider.ts";
 
 /** What a configuration imposes on a turn. */
@@ -41,14 +41,12 @@ export function unsupportedSetting(
   provider: AgentProviderValue,
   configuration: ProviderSettings,
 ): string | undefined {
-  const { settings, subagents, files } = configuration;
+  const { subagents, files } = configuration;
   const userOnlySkill = findUserOnlySkill(files);
   const subagentSetting = findSubagentSetting(subagents);
   let setting: string | undefined;
   if (provider !== AgentProvider.codex) {
     setting = undefined;
-  } else if (settings.permissions === Permissions.readOnly) {
-    setting = `permissions: ${Permissions.readOnly}`;
   } else if (userOnlySkill !== undefined) {
     // Codex would offer it to the model all the same.
     setting = `disable-model-invocation of the skill ${userOnlySkill}`;
