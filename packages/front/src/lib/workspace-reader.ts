@@ -1,8 +1,9 @@
-import type { AgentSummary, Conversation } from "@jbwittner/shepod-common";
+import type { AccountQuota, AgentSummary, Conversation } from "@jbwittner/shepod-common";
 
 import { readAgents } from "./agents.ts";
 import { readConversations } from "./conversations.ts";
 import { CoreState, type CoreStateValue, readCoreState } from "./core-state.ts";
+import { readQuotas } from "./quotas.ts";
 import { type Fetcher, readSession, SessionStatus } from "./session.ts";
 
 /** What the application shows on every page; the agents are undefined until the core gave them once. */
@@ -10,7 +11,9 @@ export type WorkspaceLists = {
   core: CoreStateValue;
   agents: AgentSummary[] | undefined;
   conversations: Conversation[];
-  /** When the core last gave both lists, in milliseconds; undefined before the first time. */
+  /** The last ones that the core gave: they never make the lists stale. */
+  quotas: AccountQuota[];
+  /** When the core last gave the agents and the conversations, in milliseconds; undefined before the first time. */
   readAt: number | undefined;
   /** Whether the last read missed a list: the one shown may be old. */
   isStale: boolean;
@@ -21,6 +24,7 @@ export const UNREAD_LISTS: WorkspaceLists = {
   core: CoreState.checking,
   agents: undefined,
   conversations: [],
+  quotas: [],
   readAt: undefined,
   isStale: false,
 };
@@ -57,7 +61,7 @@ export type WorkspaceReaderOptions = {
   onSignedOut: () => Promise<void>;
 };
 
-/** Reads the core's state, the agents and the conversations, whatever the order of the answers. */
+/** Reads the core's state, the agents, the conversations and the quotas, whatever the order of the answers. */
 export class WorkspaceReader {
   private readonly options: WorkspaceReaderOptions;
   private lists: WorkspaceLists = UNREAD_LISTS;
@@ -78,10 +82,11 @@ export class WorkspaceReader {
     const { fetcher, onRead, onSignedOut } = this.options;
     this.askedRead += 1;
     const number = this.askedRead;
-    const [core, agents, conversations] = await Promise.all([
+    const [core, agents, conversations, quotas] = await Promise.all([
       readCoreState(fetcher),
       readAgents(fetcher),
       readConversations(fetcher),
+      readQuotas(fetcher),
     ]);
     if (number > this.shownRead) {
       this.shownRead = number;
@@ -94,6 +99,7 @@ export class WorkspaceReader {
         core,
         agents: agents ?? this.lists.agents,
         conversations: conversations ?? this.lists.conversations,
+        quotas: quotas ?? this.lists.quotas,
         readAt,
         isStale,
       };

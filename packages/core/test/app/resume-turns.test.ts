@@ -207,6 +207,7 @@ async function startNextCore(
     databaseHealth: undefined,
     conversationStore: undefined,
     configurationStore: undefined,
+    quotaStore: undefined,
     databaseUrl: postgres.getConnectionUri(),
     databaseRetryDelayMs: 100,
   });

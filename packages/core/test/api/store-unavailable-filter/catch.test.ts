@@ -25,5 +25,7 @@ describe("StoreUnavailableFilter.catch", () => {
       503,
     );
     expect(String(output.mock.calls[0])).toContain('"code":"ECONNREFUSED"');
+    // The quotas use this filter too.
+    expect(String(output.mock.calls[0])).toContain('"msg":"store unavailable"');
   });
 });

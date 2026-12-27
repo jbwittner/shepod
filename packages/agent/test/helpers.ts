@@ -64,7 +64,11 @@ import {
 } from "../src/drivers/codex-questions.ts";
 import { CodexClient, CodexRequestError } from "../src/drivers/codex-rpc.ts";
 import { RunningTurn } from "../src/drivers/codex-running-turn.ts";
-import { type CodexPass, CodexSession } from "../src/drivers/codex-session.ts";
+import {
+  type CodexPass,
+  CodexSession,
+  type CodexSessionOptions,
+} from "../src/drivers/codex-session.ts";
 import { CodexTurnQuestions } from "../src/drivers/codex-turn-questions.ts";
 import { EventQueue } from "../src/drivers/event-queue.ts";
 import { Shutdown, type ShutdownOptions } from "../src/lifecycle/shutdown.ts";
@@ -1471,6 +1475,8 @@ export type SessionBenchOptions = {
   answers?: Record<string, FakeAnswer>;
   /** Changes how Codex starts. */
   wrapStart?: (startCodex: StartCodex) => StartCodex;
+  /** Receives the readings of the quotas; they are sent, by default. */
+  onQuota?: CodexSessionOptions["onQuota"];
 };
 
 /** A session on a made-up login and a Codex in memory; needs fake timers. */
@@ -1490,6 +1496,13 @@ export type SessionBench = {
 /** What Codex answers when the login is the one wanted. */
 export const CHATGPT_ACCOUNT = { account: { type: "chatgpt", email: "nobody@example.org" } };
 
+/** What Codex answers about the quotas of an account, 7% of five hours and 11% of a week, without reset times. */
+export function codexQuotas(): unknown {
+  const primary = { usedPercent: 7, windowDurationMins: 300, resetsAt: null };
+  const secondary = { usedPercent: 11, windowDurationMins: 10_080, resetsAt: null };
+  return { rateLimits: { primary, secondary }, rateLimitsByLimitId: null };
+}
+
 /** Prepares a session that is not started; Codex confirms the account, and has no model, by default. */
 export function benchSession(options: SessionBenchOptions = {}): SessionBench {
   const home = temporaryHome();
@@ -1497,6 +1510,7 @@ export function benchSession(options: SessionBenchOptions = {}): SessionBench {
   const codex = fakeAppServer({
     "account/read": () => CHATGPT_ACCOUNT,
     "model/list": () => ({ data: [], nextCursor: null }),
+    "account/rateLimits/read": codexQuotas,
     ...options.answers,
   });
   /** Replaces the login of the disk. */
@@ -1513,7 +1527,8 @@ export function benchSession(options: SessionBenchOptions = {}): SessionBench {
   if (options.wrapStart !== undefined) {
     startCodex = options.wrapStart(startCodex);
   }
-  const session = new CodexSession({ home, lock, startCodex });
+  const onQuota = options.onQuota ?? ((): boolean => true);
+  const session = new CodexSession({ home, lock, startCodex, onQuota });
   return {
     home,
     codex,
@@ -1644,7 +1659,13 @@ export type CodexDriverBench = SessionBench & {
 };
 
 /** The requests of the session and those for the skills, which most tests of the driver leave out. */
-const SETUP_METHODS = ["account/read", "model/list", "skills/extraRoots/set", "skills/list"];
+const SETUP_METHODS = [
+  "account/read",
+  "account/rateLimits/read",
+  "model/list",
+  "skills/extraRoots/set",
+  "skills/list",
+];
 
 /** Longer than the time between two looks at the login. */
 const LOGIN_LOOK_MS = 31_000;

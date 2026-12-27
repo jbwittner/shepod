@@ -9,6 +9,7 @@ import {
 import type { CoreConfig } from "../config/config.ts";
 import { CORE_CONFIG } from "../config/core-config.ts";
 import { AgentChanges } from "./agent-changes.ts";
+import { AgentQuotas } from "./agent-quotas.ts";
 import { type AgentServer, createAgentServer } from "./agent-socket.ts";
 import { AgentTurns } from "./agent-turns.ts";
 import { AGENT_REGISTRY, type AgentRegistry } from "./registry.ts";
@@ -26,8 +27,9 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
     @Inject(CORE_CONFIG) config: CoreConfig,
     turns: AgentTurns,
     changes: AgentChanges,
+    quotas: AgentQuotas,
   ) {
-    this.#agents = createAgentServer(registry, turns, changes);
+    this.#agents = createAgentServer(registry, turns, changes, quotas);
     this.#configuredPort = config.agentPort;
     this.#address = config.agentAddress;
   }

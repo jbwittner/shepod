@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Fetcher } from "../../src/lib/session.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../../src/lib/workspace-reader.ts";
-import { conversationOf, readerOf } from "../helpers.ts";
+import { conversationOf, quotaOf, readerOf } from "../helpers.ts";
 
 const AGENT = { name: "demo", state: "online", models: [] };
 const READY = { status: 200, body: { status: "ready" } };
@@ -90,6 +90,25 @@ describe("WorkspaceReader.refresh", () => {
       expect(shown.at(-1)).toMatchObject({ isStale: false, readAt: SECOND_READ });
     },
   );
+
+  it("gives the quotas, and keeps the last ones without a word when the core does not", async () => {
+    const answers = {
+      "/readyz": READY,
+      "/api/agents": AGENTS,
+      "/api/conversations": listing(conversationOf()),
+      "/api/quotas": { status: 200, body: { quotas: [quotaOf()] } },
+      // Asked for only when a list is missing.
+      "/api/session": { status: 401 },
+    };
+    const { reader, shown, signedOut } = readerOf(answers);
+    await reader.refresh();
+    expect(shown.at(-1)).toMatchObject({ quotas: [quotaOf()], isStale: false });
+    Object.assign(answers, { "/api/quotas": FAILED });
+    await reader.refresh();
+    expect(shown.at(-1)).toMatchObject({ quotas: [quotaOf()], isStale: false });
+    expect(shown).toHaveLength(2);
+    expect(signedOut.count).toBe(0);
+  });
 
   it("says that the lists are missing when the first read gives none", async () => {
     const { reader, shown } = readerOf({ "/readyz": READY });

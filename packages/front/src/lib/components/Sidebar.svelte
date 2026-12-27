@@ -9,6 +9,7 @@
   import { newConversationSearch } from "#lib/agent-link.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import AgentState from "#lib/components/AgentState.svelte";
+  import QuotaGauges from "#lib/components/QuotaGauges.svelte";
   import { type AgentGroup, groupByAgent, shownConversations } from "#lib/conversations.ts";
   import {
     isEveryHistoryFolded,
@@ -17,6 +18,7 @@
     toggleEveryHistory,
     toggleFoldedAgent,
   } from "#lib/folded-agents.ts";
+  import type { QuotaGauge } from "#lib/quotas.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
 
@@ -24,11 +26,12 @@
     /** Undefined until the core gave them once. */
     agents: AgentSummary[] | undefined;
     conversations: Conversation[];
+    gauges: QuotaGauge[];
     /** Why the lists may be old; undefined while they are not. */
     notice: string | undefined;
   };
 
-  let { agents, conversations, notice }: Props = $props();
+  let { agents, conversations, gauges, notice }: Props = $props();
 
   const groups = $derived(groupByAgent(agents ?? [], conversations));
   const isOnHome = $derived(page.url.pathname === resolve("/(app)"));
@@ -159,4 +162,6 @@
       </section>
     {/each}
   </div>
+
+  <QuotaGauges {gauges} />
 </nav>

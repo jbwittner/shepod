@@ -55,6 +55,7 @@ import {
   readLoginNumber,
   startFakeChatgpt,
   type ToolCall,
+  USED_QUOTAS,
   writeLogin,
 } from "./fake-chatgpt.ts";
 import { keepRunning, listDescendants, listProcesses, type RunningProcess } from "./processes.ts";
@@ -67,6 +68,9 @@ const CASE_TIMEOUT_MS = 90_000;
 
 /** How many times what depends on the order of two events is tried. */
 const ATTEMPTS = 5;
+
+/** How far the reset time of a quota may be from the one expected: Codex may count it itself. */
+const QUOTA_RESET_MARGIN_MS = 60_000;
 
 /** The variables by which a case, which runs in a process of its own, knows what to do. */
 const CASE_VARIABLE = "CHECK_CASE";
@@ -1510,8 +1514,36 @@ async function checkSubagentSteps(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
+/** What is wrong with the quotas read from the real Codex: their shares, their lengths, their reset times. */
+async function checkQuotas(home: string): Promise<string[]> {
+  const startedAt = Date.now();
+  const bench = await CodexBench.start(home);
+  await waitFor("the quotas", () => bench.quotas.length > 0);
+  const windows = bench.quotas[0]?.windows ?? [];
+  const problems: string[] = [];
+  const shares = windows.map(({ minutes, usedPercent }) => [minutes, usedPercent]);
+  const expected = Object.values(USED_QUOTAS);
+  if (
+    !isDeepStrictEqual(
+      shares,
+      expected.map(({ minutes, percent }) => [minutes, percent]),
+    )
+  ) {
+    problems.push(`the windows were ${JSON.stringify(shares)}`);
+  }
+  for (const [index, { resetAfterS }] of expected.entries()) {
+    const resetsAt = Date.parse(windows[index]?.resetsAt ?? "");
+    const isRight = Math.abs(resetsAt - startedAt - resetAfterS * 1_000) < QUOTA_RESET_MARGIN_MS;
+    if (!isRight) {
+      problems.push(`a window starts again at ${windows[index]?.resetsAt ?? "no known time"}`);
+    }
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
 /** Everything to check. */
 const CASES: Case[] = [
+  { name: "quotas of the account", findProblems: checkQuotas },
   { name: "SOUL.md, changed then removed", findProblems: checkSoul },
   { name: "SOUL.md and skill changed during another turn", findProblems: checkChangeDuringTurn },
   { name: "skills, also after a restart", findProblems: checkSkills },

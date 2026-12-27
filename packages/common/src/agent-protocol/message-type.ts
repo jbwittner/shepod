@@ -11,4 +11,5 @@ export const MessageType = {
   questionAnswer: "question_answer",
   changesRequest: "changes_request",
   changesAnswer: "changes_answer",
+  quotaUpdate: "quota_update",
 } as const;

@@ -1,6 +1,8 @@
-import type { AgentEvent, Question } from "@jbwittner/shepod-common";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentEvent, Question, QuotaReading } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { accountFingerprint } from "../../../src/drivers/account-fingerprint.ts";
 import { ClaudeDriver } from "../../../src/drivers/claude.ts";
 import { updateProfileFolder } from "../../../src/profile/profile-folder.ts";
 import type { DriverTurn } from "../../../src/turns/agent-driver.ts";
@@ -21,6 +23,7 @@ import {
   resultMessage,
   SETTINGS,
   settle,
+  spyOnLogs,
   temporaryHome,
   textDelta,
 } from "../../helpers.ts";
@@ -41,6 +44,8 @@ type TestTurn = {
   claude: FakeClaudeSdk;
   controller: AbortController;
   events: AgentEvent[];
+  /** The readings of the quotas that the driver gave. */
+  quotas: QuotaReading[];
   /** Whether the driver's iteration has ended. */
   isOver(): boolean;
 };
@@ -48,7 +53,11 @@ type TestTurn = {
 /** Runs a turn on this script and collects its events; a driver that throws fails the test. */
 function run(
   script: ClaudeScript,
-  { turn = TURN, hasSession = false }: { turn?: DriverTurn; hasSession?: boolean } = {},
+  {
+    turn = TURN,
+    hasSession = false,
+    isQuotaRefused = false,
+  }: { turn?: DriverTurn; hasSession?: boolean; isQuotaRefused?: boolean } = {},
 ): TestTurn {
   const claude = new FakeClaudeSdk(script);
   claude.hasSession = hasSession;
@@ -59,11 +68,19 @@ function run(
     ANTHROPIC_AUTH_TOKEN: "auth",
     SHEPOD_AGENT_NAME: "demo",
   };
+  const quotas: QuotaReading[] = [];
   const driver = new ClaudeDriver({
     token: CLAUDE_TOKEN,
     otherTokens: [CORE_TOKEN],
     environment,
     sdk: claude.sdk,
+    onQuota: (reading) => {
+      quotas.push(reading);
+      if (isQuotaRefused) {
+        throw new Error(`refused: ${reading.account}`);
+      }
+      return true;
+    },
   });
   const controller = new AbortController();
   const events: AgentEvent[] = [];
@@ -78,7 +95,7 @@ function run(
   }
 
   void collect();
-  return { claude, controller, events, isOver: () => isOver };
+  return { claude, controller, events, quotas, isOver: () => isOver };
 }
 
 beforeEach(() => {
@@ -89,6 +106,7 @@ afterEach(() => {
   // Whatever the turn, the driver leaves no timer behind.
   expect(vi.getTimerCount()).toBe(0);
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("ClaudeDriver.runTurn", () => {
@@ -435,6 +453,7 @@ describe("ClaudeDriver.runTurn", () => {
           otherTokens: [CORE_TOKEN],
           environment: {},
           sdk: each,
+          onQuota: () => true,
         }),
     );
     const events: AgentEvent[] = [];
@@ -540,6 +559,7 @@ describe("ClaudeDriver.runTurn", () => {
       otherTokens: [CORE_TOKEN],
       environment: {},
       sdk: claude.sdk,
+      onQuota: () => true,
     });
     for await (const event of driver.runTurn(TURN, new AbortController().signal)) {
       expect(event).toEqual({ kind: "text_delta", text: "Hel" });
@@ -547,5 +567,42 @@ describe("ClaudeDriver.runTurn", () => {
     }
     await settle();
     expect(claude.calls[0]).toMatchObject({ hasEnded: true, isInputOpen: false });
+  });
+
+  it("gives the quotas received before and after the final event, apart from the events", async () => {
+    const quotaOf = (utilization: number): SDKMessage =>
+      claudeMessage({
+        type: "rate_limit_event",
+        rate_limit_info: { unifiedWindows: { five_hour: { utilization } } },
+      });
+    const turn = run({ messages: [quotaOf(0.42), resultMessage(), quotaOf(0.43)] });
+    await settle();
+    const account = accountFingerprint("claude-code", CLAUDE_TOKEN);
+
+    expect(turn.quotas).toEqual([
+      { account, windows: [{ minutes: 300, usedPercent: 42 }] },
+      { account, windows: [{ minutes: 300, usedPercent: 43 }] },
+    ]);
+    expect(turn.events).toEqual([{ kind: "completed" }]);
+    expect(turn.isOver()).toBe(true);
+  });
+
+  it("ends the turn the same when a quota cannot be given nor read, and says each once", async () => {
+    const lines = spyOnLogs();
+    const good = claudeMessage({
+      type: "rate_limit_event",
+      rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.42 } } },
+    });
+    const bad = claudeMessage({ type: "rate_limit_event", rate_limit_info: "private" });
+    const { events, isOver } = run(
+      { messages: [good, good, bad, bad, resultMessage()] },
+      { isQuotaRefused: true },
+    );
+    await settle();
+
+    expect(events).toEqual([{ kind: "completed" }]);
+    expect(isOver()).toBe(true);
+    expect(lines()).toHaveLength(2);
+    expect(lines().join()).not.toMatch(/private|[0-9a-f]{64}/);
   });
 });

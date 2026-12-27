@@ -1,12 +1,14 @@
-import { type AgentModel, log } from "@jbwittner/shepod-common";
+import { type AgentModel, AgentProvider, log, type QuotaReading } from "@jbwittner/shepod-common";
 
 import type { DiskLock } from "../config/disk-lock.ts";
 import type { DriverRules } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
+import { accountFingerprint } from "./account-fingerprint.ts";
 import { CodexAccount, type CodexAccountValue, listModels, readAccount } from "./codex-account.ts";
 import type { CodexLogin } from "./codex-login.ts";
 import { CodexLoginTracker, isSameLogin, isSameWorkspace } from "./codex-login-tracker.ts";
 import type { CodexProcess, StartCodex } from "./codex-process.ts";
+import { QUOTAS_UPDATED_METHOD, readCodexWindows } from "./codex-quotas.ts";
 import { type CodexClient, CodexRequestError, waitForEnd } from "./codex-rpc.ts";
 import {
   CodexMachineSettingsError,
@@ -47,6 +49,10 @@ const CODEX_RENEWS_MS = 5 * MINUTE_MS;
 
 /** Between two looks at the clock, the login and an account not checked: no timer is set for later. */
 const LOOK_INTERVAL_MS = 30_000;
+
+/** Between two readings of the quotas, and the shortest time between them, whatever happens. */
+const QUOTAS_INTERVAL_MS = 5 * MINUTE_MS;
+const QUOTAS_MIN_INTERVAL_MS = MINUTE_MS;
 
 /** What the agent may miss, for the owner to correct. */
 const MissingItem = {
@@ -134,6 +140,10 @@ type RunningCodex = {
   areModelsWanted: boolean;
   /** The reading of the models in progress, which never rejects. */
   listing: Promise<void> | undefined;
+  /** When the quotas were last asked for, and are to be again, as performance.now(). */
+  quotasAskedAt: number;
+  quotasDueAt: number;
+  areQuotasAsked: boolean;
   /** One entry for each turn that has not left. */
   turns: Set<symbol>;
 };
@@ -152,6 +162,8 @@ export type CodexSessionOptions = {
   home: string;
   lock: DiskLock;
   startCodex: StartCodex;
+  /** Receives each reading of the quotas; false when it could not be sent. */
+  onQuota: (reading: QuotaReading) => boolean;
 };
 
 /**
@@ -162,6 +174,7 @@ export class CodexSession {
   readonly #home: string;
   readonly #lock: DiskLock;
   readonly #startCodex: StartCodex;
+  readonly #onQuota: CodexSessionOptions["onQuota"];
 
   #phase: PhaseValue = Phase.new;
   /** The Codex that runs; undefined in every phase but running, and closing at first. */
@@ -190,10 +203,11 @@ export class CodexSession {
   readonly #states = new StateLog();
 
   /** A session that does nothing until start(). */
-  constructor({ home, lock, startCodex }: CodexSessionOptions) {
+  constructor({ home, lock, startCodex, onQuota }: CodexSessionOptions) {
     this.#home = home;
     this.#lock = lock;
     this.#startCodex = startCodex;
+    this.#onQuota = onQuota;
     this.#login = new CodexLoginTracker(home);
   }
 
@@ -534,12 +548,20 @@ export class CodexSession {
         renewal: undefined,
         areModelsWanted: false,
         listing: undefined,
+        quotasAskedAt: 0,
+        quotasDueAt: 0,
+        areQuotasAsked: false,
         turns: new Set(),
       };
       this.#codex = codex;
       this.#hasMachineSettings = false;
       void process.ended.then(() => {
         this.#onEnd(codex);
+      });
+      process.client.onNotification((method) => {
+        if (method === QUOTAS_UPDATED_METHOD) {
+          hastenQuotas(codex);
+        }
       });
       if (this.#phase === Phase.starting) {
         this.#phase = Phase.running;
@@ -606,7 +628,7 @@ export class CodexSession {
     });
   }
 
-  /** Looks again at the login, the clock, and what Codex could not say: its account, its models. */
+  /** Looks again at the login, the clock, the quotas, and what Codex could not say: its account, its models. */
   #look(): void {
     this.#login.read();
     const codex = this.#codex;
@@ -616,6 +638,9 @@ export class CodexSession {
     this.#update();
     if (codex?.areModelsWanted === true) {
       void this.#listModels(codex);
+    }
+    if (codex !== undefined) {
+      void this.#readQuotas(codex);
     }
   }
 
@@ -674,6 +699,8 @@ export class CodexSession {
     if (this.#codex === codex) {
       this.#endedChecks += 1;
       this.#update();
+      // After the update, which may start a renewal: the quotas then wait for its end.
+      void this.#readQuotas(codex);
     }
   }
 
@@ -727,6 +754,8 @@ export class CodexSession {
     if (this.#codex === codex) {
       this.#endedChecks += 1;
       this.#update();
+      // After the update, which may start a renewal: the quotas then wait for its end.
+      void this.#readQuotas(codex);
     }
   }
 
@@ -810,6 +839,60 @@ export class CodexSession {
     codex.listing = undefined;
   }
 
+  /**
+   * Reads the quotas when they are due and gives them, unless the login changed meanwhile. A failure is
+   * only logged, and tried again later. Never rejects.
+   */
+  async #readQuotas(codex: RunningCodex): Promise<void> {
+    if (this.#canReadQuotas(codex)) {
+      codex.areQuotasAsked = true;
+      codex.quotasAskedAt = performance.now();
+      codex.quotasDueAt = codex.quotasAskedAt + QUOTAS_INTERVAL_MS;
+      let isSettled = false;
+      try {
+        const windows = await readCodexWindows(codex.process.client);
+        this.#login.read();
+        const workspace = this.#login.login?.workspace;
+        const isStillUsed = this.#codex === codex && this.#holdsLogin(codex);
+        if (isStillUsed && workspace !== undefined && windows.length > 0) {
+          const account = accountFingerprint(AgentProvider.codex, workspace);
+          isSettled = this.#onQuota({ account, windows });
+          this.#states.recover("quotas", "the quotas of codex were read");
+        } else if (isStillUsed) {
+          this.#states.report("quotas", "warn", "the quotas of codex ignored: none can be read");
+          // Asked again no sooner: the next answer would most likely be the same.
+          isSettled = true;
+        }
+      } catch (error: unknown) {
+        if (this.#codex === codex) {
+          const reason = describeError(error).name;
+          this.#states.report("quotas", "warn", "the quotas of codex could not be read", {
+            reason,
+          });
+        }
+      }
+      if (!isSettled) {
+        hastenQuotas(codex);
+      }
+      codex.areQuotasAsked = false;
+    }
+  }
+
+  /** Tells whether to ask for the quotas now; never while Codex could renew its login because of it. */
+  #canReadQuotas(codex: RunningCodex): boolean {
+    this.#login.read();
+    const isDue = performance.now() >= codex.quotasDueAt && !codex.areQuotasAsked;
+    const isInUse = this.#codex === codex && this.#phase === Phase.running;
+    const isLoginReady =
+      codex.account === CodexAccount.confirmed &&
+      codex.renewal === undefined &&
+      this.#holdsLogin(codex) &&
+      this.#login.login?.expiresAt !== undefined &&
+      this.#login.timeLeft() >= CODEX_RENEWS_MS;
+    // Without a workspace, two logins of one account would seem to be two accounts.
+    return isDue && isInUse && isLoginReady && this.#login.login.workspace !== undefined;
+  }
+
   /** Tells whether a renewal may be asked: none is in progress, and Codex holds the login of the disk. */
   #canRenew(codex: RunningCodex): boolean {
     const mayWork = codex.account === undefined || codex.account === CodexAccount.confirmed;
@@ -826,6 +909,11 @@ export class CodexSession {
     const marginMs = codex.turns.size === 0 ? RENEW_WHEN_IDLE_MS : RENEW_ANYWAY_MS;
     return this.#canRenew(codex) && this.#login.timeLeft() <= marginMs && !this.#isRenewalRecent();
   }
+}
+
+/** Has the quotas of this Codex read again as soon as the shortest time since the last reading allows it. */
+function hastenQuotas(codex: RunningCodex): void {
+  codex.quotasDueAt = Math.min(codex.quotasDueAt, codex.quotasAskedAt + QUOTAS_MIN_INTERVAL_MS);
 }
 
 /** Tells whether this happened less than this time ago; not when the clock went back since. */

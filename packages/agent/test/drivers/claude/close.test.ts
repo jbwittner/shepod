@@ -11,6 +11,7 @@ describe("ClaudeDriver.close", () => {
       otherTokens: [CORE_TOKEN],
       environment: {},
       sdk: claude.sdk,
+      onQuota: () => true,
     });
     await driver.close();
     await driver.close();

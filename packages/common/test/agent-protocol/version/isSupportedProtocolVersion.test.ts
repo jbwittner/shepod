@@ -14,11 +14,11 @@ describe("isSupportedProtocolVersion", () => {
     expect(isSupportedProtocolVersion(PROTOCOL_VERSION - 2)).toBe(false);
   });
 
-  it("accepts version 10, whose agents give the steps of their sub-agents, and 9, but not 8 nor 11", () => {
+  it("accepts version 11, whose agents give their quotas, and 10, but not 9 nor 12", () => {
+    expect(isSupportedProtocolVersion(11)).toBe(true);
     expect(isSupportedProtocolVersion(10)).toBe(true);
-    expect(isSupportedProtocolVersion(9)).toBe(true);
-    expect(isSupportedProtocolVersion(8)).toBe(false);
-    expect(isSupportedProtocolVersion(11)).toBe(false);
+    expect(isSupportedProtocolVersion(9)).toBe(false);
+    expect(isSupportedProtocolVersion(12)).toBe(false);
   });
 
   it("accepts only versions that take turns: an update of the core stops no agent of version 9", () => {

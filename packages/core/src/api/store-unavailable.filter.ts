@@ -11,7 +11,7 @@ import { HttpAdapterHost } from "@nestjs/core";
 
 import { StoreUnavailableError } from "../conversations/conversation-store.ts";
 
-/** Answers 503 while the conversations' store is unavailable, and logs why by its code only. */
+/** Answers 503 while the store of the conversations or of the quotas is unavailable, and logs why by its code only. */
 @Catch(StoreUnavailableError)
 export class StoreUnavailableFilter implements ExceptionFilter<StoreUnavailableError> {
   readonly #adapterHost: HttpAdapterHost;
@@ -23,7 +23,7 @@ export class StoreUnavailableFilter implements ExceptionFilter<StoreUnavailableE
 
   /** Sends the 503, with the body of Nest's own errors. */
   catch(error: StoreUnavailableError, host: ArgumentsHost): void {
-    log("warn", "conversations unavailable", { code: error.code });
+    log("warn", "store unavailable", { code: error.code });
     const answer = new ServiceUnavailableException();
     const response = host.switchToHttp().getResponse<ServerResponse>();
     this.#adapterHost.httpAdapter.reply(response, answer.getResponse(), answer.getStatus());
