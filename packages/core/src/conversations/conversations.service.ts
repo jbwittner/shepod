@@ -141,6 +141,12 @@ const ANSWER_NOT_CONFIRMED: ApiError = {
   message: "The agent did not confirm this answer in time. You can send it again.",
 };
 
+/** Why a cancel is refused whose message has started, ended or been cancelled already. */
+const TURN_NOT_WAITING: ApiError = {
+  code: ApiErrorCode.turnNotWaiting,
+  message: "This message has started: stop the turn instead.",
+};
+
 /** Why a turn was lost that the agent never took. */
 const NOT_TAKEN_MESSAGE = "The agent could not take this turn, turn lost.";
 
@@ -369,6 +375,32 @@ export class ConversationsService {
   }
 
   /**
+   * Cancels a message that waits: its agent never gets it. Throws UnknownConversationError, or
+   * TurnRefusedError when it no longer waits; when the store fails, tries only once.
+   */
+  async cancel(id: string, turnId: string): Promise<void> {
+    let work = this.#works.get(id);
+    if (work === undefined) {
+      const conversation = await this.#store.find(id);
+      if (conversation === undefined) {
+        throw new UnknownConversationError();
+      }
+      if (this.#isClosed) {
+        // Once closed, a conversation is forgotten even with messages that wait: the next core has them.
+        const lastNumber = await this.#store.lastEventNumber(id);
+        work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
+      }
+    }
+    let event: ConversationEvent | undefined;
+    if (work !== undefined) {
+      event = await this.#cancelQueued(work, turnId);
+    }
+    if (event === undefined) {
+      throw new TurnRefusedError(TURN_NOT_WAITING);
+    }
+  }
+
+  /**
    * Gives the agent the reply to its open question; resolves once it took it and that is stored. Throws
    * UnknownConversationError, InvalidAnswerError, or TurnRefusedError when the agent does not take it.
    */
@@ -586,6 +618,31 @@ export class ConversationsService {
       this.#publish(work, result.event);
       this.#askForNextTurn(work);
       return result;
+    });
+  }
+
+  /** Cancels this message in its place among the writes, and publishes it; undefined when it does not wait. */
+  #cancelQueued(work: ConversationWork, turnId: string): Promise<ConversationEvent | undefined> {
+    return this.#enqueue(work, async () => {
+      // First, so that the events it publishes keep their place before this one.
+      await this.#recordFailure(work);
+      let event: ConversationEvent | undefined;
+      try {
+        event = await this.#store.cancelQueued(work.id, turnId);
+      } catch (error: unknown) {
+        // Not tried again: the user is told at once, and can ask again.
+        if (!isCertainlyNotStored(error)) {
+          // The cancel may be stored: this publishes it, and fails the message otherwise.
+          this.#abandonTurns(work);
+        }
+        throw error;
+      }
+      if (event !== undefined) {
+        this.#publish(work, event);
+      }
+      // Also ends the wait for the agent when no message is left.
+      this.#askForNextTurn(work);
+      return event;
     });
   }
 

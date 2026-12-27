@@ -33,6 +33,7 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | `GET /api/conversations/<id>`                   | one conversation                                                                                                                                                                                       |
 | `POST /api/conversations/<id>/turns`            | sends a message: `text`, optional `model` → 202; it waits for those before it                                                                                                                          |
 | `POST /api/conversations/<id>/stop`             | stops a turn: `turnId` → 202, even if it is not running                                                                                                                                                |
+| `POST /api/conversations/<id>/cancel`           | cancels a message that has not started: `turnId` → 204; the agent never receives it                                                                                                                    |
 | `POST /api/conversations/<id>/answer`           | answers the agent's open question: `turnId`, `questionId`, `reply` → 202 once the agent took it                                                                                                        |
 | `GET /api/conversations/<id>/events`            | its events, as server-sent events                                                                                                                                                                      |
 | `GET /api/conversations/<id>/commands/<number>` | a command and what it printed; `<number>` is the one of its `tool_started` event. `{}` when nothing was kept, 404 when this event starts no tool. [It may hold a secret](interface.md#follow-the-work) |
@@ -78,6 +79,7 @@ Claude Code gives its quotas during a turn only, Codex every 5 minutes. A readin
 | 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured` |
 | 409    | the agent does not offer the chosen model: `model_not_offered`                                             |
 | 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                |
+| 409    | the message to cancel has started, ended or been cancelled already: `turn_not_waiting`                     |
 | 409    | `POST /api/configuration/check` without a repository: `no_repository`                                      |
 | 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere                                               |
 | 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait             |

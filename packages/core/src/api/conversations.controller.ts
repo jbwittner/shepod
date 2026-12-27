@@ -1,5 +1,6 @@
 import {
   AnswerRequestSchema,
+  CancelTurnRequestSchema,
   type CommandDetails,
   type Conversation,
   type ConversationList,
@@ -47,7 +48,7 @@ const NUMBER_PARAMETER = "number";
 /** What the conversations' routes need from the registry. */
 export type KnownAgents = { knownAgents(): string[] };
 
-/** The conversations of the front end: list, start, read, read a command, send a message, stop a turn, answer a question. */
+/** The conversations of the front end: list, start, read, read a command, send or cancel a message, stop a turn, answer a question. */
 @Controller()
 @UseFilters(StoreUnavailableFilter)
 export class ConversationsController {
@@ -140,6 +141,22 @@ export class ConversationsController {
     }
     try {
       await this.#conversations.stop(conversationId, request.data.turnId.toLowerCase());
+    } catch (error: unknown) {
+      throw toHttpError(error);
+    }
+  }
+
+  /** Cancels a message that waits; 404 for an unknown conversation, 409 when it no longer waits. */
+  @Post(ConversationPath.cancel(ID_PATTERN))
+  @HttpCode(HttpStatus.noContent)
+  async cancel(@Param(ID_PARAMETER) id: string, @Body() body: unknown): Promise<void> {
+    const conversationId = conversationIdOf(id);
+    const request = CancelTurnRequestSchema.safeParse(body);
+    if (!request.success) {
+      throw new BadRequestException();
+    }
+    try {
+      await this.#conversations.cancel(conversationId, request.data.turnId.toLowerCase());
     } catch (error: unknown) {
       throw toHttpError(error);
     }
