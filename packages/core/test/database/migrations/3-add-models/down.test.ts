@@ -26,6 +26,7 @@ describe("AddModels.down", () => {
     // The later migration first: TypeORM undoes them one by one.
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     for (const table of ["conversations", "turns"]) {
       await expect(dataSource.query(`SELECT model FROM ${table}`)).rejects.toMatchObject({
         code: "42703",

@@ -744,4 +744,27 @@ describe("createAgentServer", () => {
     });
     expect(contentsOf(ConfigurationMessageSchema.parse(messages[1]))).toEqual([undefined]);
   });
+
+  it("stores the quotas that an agent gives, and stays connected when they cannot be", async () => {
+    running = await startAgentServer();
+    const { quotaStore } = running;
+    const ws = await connectAgent(running.url, "token-demo", helloOf({ provider: "codex" }), true);
+    const update = (usedPercent: number): string =>
+      JSON.stringify({
+        type: "quota_update",
+        account: "a".repeat(64),
+        windows: [{ minutes: 300, usedPercent }],
+      });
+    quotaStore.isFailing = true;
+    ws.send(update(42));
+    await roundTrip(ws);
+    quotaStore.isFailing = false;
+    ws.send(update(43));
+    await roundTrip(ws);
+
+    expect(quotaStore.quotas).toMatchObject([
+      { agent: "demo", provider: "codex", usedPercent: 43 },
+    ]);
+    expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
+  });
 });

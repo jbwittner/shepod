@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from "@nestjs/common";
 import { TerminusModule } from "@nestjs/terminus";
 import { TypeOrmModule } from "@nestjs/typeorm";
 
+import { QuotaStore } from "../agents/quota-store.ts";
 import { ConfigurationStore } from "../configuration/configuration-store.ts";
 import { ConversationStore } from "../conversations/conversation-store.ts";
 import { DATABASE_RETRY_DELAY, DatabaseConnector } from "./database-connector.ts";
@@ -10,6 +11,7 @@ import { databaseOptions } from "./database-options.ts";
 import { TerminusDatabaseHealth } from "./terminus-database-health.ts";
 import { TypeormConfigurationStore } from "./typeorm-configuration-store.ts";
 import { TypeormConversationStore } from "./typeorm-conversation-store.ts";
+import { TypeormQuotaStore } from "./typeorm-quota-store.ts";
 
 /** What the database module is built from. */
 export type DatabaseModuleOptions = {
@@ -19,10 +21,10 @@ export type DatabaseModuleOptions = {
   retryDelayMs: number;
 };
 
-/** Postgres through TypeORM, connected in the background: the conversations, the configuration, and its health for /readyz. */
+/** Postgres through TypeORM, connected in the background: the conversations, the configuration, the quotas, and its health for /readyz. */
 @Module({})
 export class DatabaseModule {
-  /** The module for this URL; it exports DatabaseHealth and both stores. */
+  /** The module for this URL; it exports DatabaseHealth and the stores. */
   static register(options: DatabaseModuleOptions): DynamicModule {
     return {
       module: DatabaseModule,
@@ -37,9 +39,10 @@ export class DatabaseModule {
         TypeormConversationStore,
         { provide: ConversationStore, useExisting: TypeormConversationStore },
         { provide: ConfigurationStore, useClass: TypeormConfigurationStore },
+        { provide: QuotaStore, useClass: TypeormQuotaStore },
         { provide: DatabaseHealth, useClass: TerminusDatabaseHealth },
       ],
-      exports: [DatabaseHealth, ConversationStore, ConfigurationStore],
+      exports: [DatabaseHealth, ConversationStore, ConfigurationStore, QuotaStore],
     };
   }
 }

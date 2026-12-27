@@ -21,6 +21,8 @@ import {
   MessageType,
   MISSING_CONFIGURATION_CLOSE_CODE,
   type QuestionAnswer,
+  type QuotaReading,
+  type QuotaUpdate,
   type ResumedTurn,
   StandardCloseCode,
   type TurnAck,
@@ -186,6 +188,11 @@ export class CoreConnection {
     this.#tell(cutMissing(missing));
   }
 
+  /** Sends a reading of the quotas; false when no welcomed connection is open, and it is then lost. */
+  sendQuota(reading: QuotaReading): boolean {
+    return this.#sendWelcomed({ type: MessageType.quotaUpdate, ...reading });
+  }
+
   /** Sends an agent_update when this connection was not told what is missing, or the models. */
   #tell(missing: string[]): void {
     const isMissingNew = !isDeepStrictEqual(missing, this.#toldMissing);
@@ -211,7 +218,7 @@ export class CoreConnection {
   }
 
   /** Sends this message on the connection that the core welcomed; false when there is none open. */
-  #sendWelcomed(message: TurnEvent | AgentUpdate): boolean {
+  #sendWelcomed(message: TurnEvent | AgentUpdate | QuotaUpdate): boolean {
     let isSent = false;
     const ws = this.#welcomedWs;
     if (ws !== undefined && ws.readyState === WebSocket.OPEN) {

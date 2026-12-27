@@ -38,8 +38,10 @@ import WebSocket from "ws";
 import { z } from "zod";
 
 import { AgentChanges } from "../src/agents/agent-changes.ts";
+import { AgentQuotas } from "../src/agents/agent-quotas.ts";
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
 import { AgentTurns } from "../src/agents/agent-turns.ts";
+import { QuotaStore, type StoredQuota } from "../src/agents/quota-store.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
 import {
@@ -248,9 +250,14 @@ export async function openStore(
   return { store, dataSource };
 }
 
-/** A store whose data source never connected, as before Postgres first answers. */
+/** A data source that never connected, as before Postgres first answers. */
+export function unconnectedDataSource(): DataSource {
+  return new DataSource(databaseOptions(UNUSED_DATABASE_URL));
+}
+
+/** A store on such a data source. */
 export function unconnectedStore(): TypeormConversationStore {
-  return new TypeormConversationStore(new DataSource(databaseOptions(UNUSED_DATABASE_URL)));
+  return new TypeormConversationStore(unconnectedDataSource());
 }
 
 /** A new conversation with random identifiers, with the given fields replaced. */
@@ -316,6 +323,7 @@ export function coreOptions(config: Partial<CoreConfig> = {}): CoreModuleOptions
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
     conversationStore: new InMemoryConversationStore(),
     configurationStore: new InMemoryConfigurationStore(),
+    quotaStore: new InMemoryQuotaStore(),
     databaseUrl: UNUSED_DATABASE_URL,
     frontToken: TEST_FRONT_TOKEN,
   };
@@ -426,6 +434,7 @@ export type RunningAgentServer = {
   registry: AgentRegistry;
   turns: AgentTurns;
   agents: AgentServer;
+  quotaStore: InMemoryQuotaStore;
 };
 
 /** Starts the agents' server on a free port, its turns known unless asked; the caller closes it with agents.close(). */
@@ -438,12 +447,14 @@ export async function startAgentServer(
   if (areTurnsOpen) {
     turns.open();
   }
-  const agents = createAgentServer(registry, turns, new AgentChanges(registry));
+  const quotaStore = new InMemoryQuotaStore();
+  const quotas = new AgentQuotas(registry, quotaStore);
+  const agents = createAgentServer(registry, turns, new AgentChanges(registry), quotas);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, LOOPBACK, resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
-  return { url: `ws://127.0.0.1:${port}`, registry, turns, agents };
+  return { url: `ws://127.0.0.1:${port}`, registry, turns, agents, quotaStore };
 }
 
 /** A valid hello of the agent "demo", with the given fields replaced. */
@@ -1482,6 +1493,56 @@ export class InMemoryConfigurationStore extends ConfigurationStore {
     this.#check();
     this.stored = configuration;
     return Promise.resolve();
+  }
+
+  /** Throws while the store fails. */
+  #check(): void {
+    if (this.isFailing) {
+      throw new StoreUnavailableError("ECONNREFUSED", false);
+    }
+  }
+}
+
+/** A reading of the five hours of the agent "demo", 42% used, with the given fields replaced. */
+export function storedQuota(overrides: Partial<StoredQuota> = {}): StoredQuota {
+  return {
+    agent: "demo",
+    provider: "claude-code",
+    account: "a".repeat(64),
+    minutes: 300,
+    usedPercent: 42,
+    resetsAt: new Date("2026-12-27T15:00:00Z"),
+    readAt: new Date("2026-12-27T12:00:00Z"),
+    ...overrides,
+  };
+}
+
+/** The store of the quotas of the tests, in memory; it fails while the test says so. */
+export class InMemoryQuotaStore extends QuotaStore {
+  quotas: StoredQuota[] = [];
+  isFailing = false;
+  /** What each write waits for. */
+  gate: Promise<unknown> = Promise.resolve();
+
+  /** Everything that is kept. */
+  override load(): Promise<StoredQuota[]> {
+    return new Promise((resolve) => {
+      this.#check();
+      resolve([...this.quotas]);
+    });
+  }
+
+  /** Replaces these windows of the agent, and drops those of its former account. */
+  override async save(agent: string, quotas: StoredQuota[]): Promise<void> {
+    await this.gate;
+    this.#check();
+    const [first] = quotas;
+    const kept = this.quotas.filter((former) => {
+      const isSameAccount = former.provider === first?.provider && former.account === first.account;
+      const isReplaced = quotas.some(({ minutes }) => minutes === former.minutes);
+      return former.agent !== agent || (isSameAccount && !isReplaced);
+    });
+    this.quotas = [...kept, ...quotas];
   }
 
   /** Throws while the store fails. */

@@ -7,8 +7,10 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
 
 import { AgentChanges } from "./agents/agent-changes.ts";
+import { AgentQuotas } from "./agents/agent-quotas.ts";
 import { AgentSocketService } from "./agents/agent-socket.service.ts";
 import { AgentTurns } from "./agents/agent-turns.ts";
+import { QuotaStore } from "./agents/quota-store.ts";
 import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
 import { AgentsController } from "./api/agents.controller.ts";
 import { ApiNotFoundController } from "./api/api-not-found.controller.ts";
@@ -87,11 +89,12 @@ export type CoreModuleOptions = {
   repositoryToken?: string | undefined;
   /** Delay between two connection attempts; DATABASE_RETRY_DELAY_MS when not set. */
   databaseRetryDelayMs?: number | undefined;
-  /** Tests only: a fake health, which replaces Postgres entirely; it needs both stores too. */
+  /** Tests only: a fake health, which replaces Postgres entirely; it needs the stores too. */
   databaseHealth?: DatabaseHealth | undefined;
   /** Tests only: the stores to use instead of Postgres. */
   conversationStore?: ConversationStore | undefined;
   configurationStore?: ConfigurationStore | undefined;
+  quotaStore?: QuotaStore | undefined;
 };
 
 /** The core's root module: health probes, the session gate, the agents' API and WebSocket, Postgres and, when built, the front end. */
@@ -135,6 +138,12 @@ export class CoreModule {
         inject: [AGENT_REGISTRY],
       },
       {
+        provide: AgentQuotas,
+        useFactory: (registry: AgentRegistry, store: QuotaStore): AgentQuotas =>
+          new AgentQuotas(registry, store),
+        inject: [AGENT_REGISTRY, QuotaStore],
+      },
+      {
         provide: ConversationsService,
         useFactory: (
           store: ConversationStore,
@@ -163,6 +172,9 @@ export class CoreModule {
     }
     if (options.configurationStore !== undefined) {
       providers.push({ provide: ConfigurationStore, useValue: options.configurationStore });
+    }
+    if (options.quotaStore !== undefined) {
+      providers.push({ provide: QuotaStore, useValue: options.quotaStore });
     }
     return {
       module: CoreModule,

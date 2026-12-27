@@ -4,6 +4,7 @@ import { TurnStartSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AgentChanges } from "../../../src/agents/agent-changes.ts";
+import { AgentQuotas } from "../../../src/agents/agent-quotas.ts";
 import { AgentSocketService } from "../../../src/agents/agent-socket.service.ts";
 import type { AgentTurns } from "../../../src/agents/agent-turns.ts";
 import { AgentRegistry } from "../../../src/agents/registry.ts";
@@ -15,6 +16,7 @@ import {
   exchange,
   helloOf,
   InMemoryConversationStore,
+  InMemoryQuotaStore,
   nextMessage,
   type RunningCore,
   startCore,
@@ -71,7 +73,9 @@ describe("AgentSocketService.onApplicationBootstrap", () => {
       const config = readConfig({ SHEPOD_AGENT_PORT: String(port), SHEPOD_AGENT_ADDRESS: address });
       const registry = new AgentRegistry(new Map());
       const turns = { receive: () => {}, lose: () => {} } as unknown as AgentTurns;
-      const service = new AgentSocketService(registry, config, turns, new AgentChanges(registry));
+      const changes = new AgentChanges(registry);
+      const quotas = new AgentQuotas(registry, new InMemoryQuotaStore());
+      const service = new AgentSocketService(registry, config, turns, changes, quotas);
       await expect(service.onApplicationBootstrap()).rejects.toMatchObject({ code });
     },
   );

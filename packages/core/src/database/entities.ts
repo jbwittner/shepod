@@ -1,3 +1,4 @@
+import type { AgentProviderValue } from "@jbwittner/shepod-common";
 import { Check, Column, Entity, ForeignKey, Index, PrimaryColumn } from "typeorm";
 
 import type { StoredContent } from "../conversations/event-content.ts";
@@ -135,4 +136,31 @@ export class ConfigurationEntity {
   /** json and not jsonb, for the same reason as the events. */
   @Column("json")
   content!: PackedConfiguration;
+}
+
+/** The last reading of one window of the quotas, by one agent. */
+@Entity("quotas")
+export class QuotaEntity {
+  @PrimaryColumn("text", { primaryKeyConstraintName: "quotas_pkey" })
+  agent!: string;
+
+  @PrimaryColumn("integer", { name: "window_minutes", primaryKeyConstraintName: "quotas_pkey" })
+  minutes!: number;
+
+  @Column("text")
+  provider!: AgentProviderValue;
+
+  /** The fingerprint of the account. */
+  @Column("text")
+  account!: string;
+
+  @Column("double precision", { name: "used_percent" })
+  usedPercent!: number;
+
+  /** When the window starts again; null when the provider did not say it. */
+  @Column("timestamptz", { name: "resets_at", nullable: true })
+  resetsAt!: Date | null;
+
+  @Column("timestamptz", { name: "read_at" })
+  readAt!: Date;
 }

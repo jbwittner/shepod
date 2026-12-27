@@ -96,7 +96,7 @@ if (config.provider === AgentProvider.codex) {
     home: homedir(),
     lock: new DiskLock(homedir()),
     startCodex: createStartCodex({ environment: process.env }),
-    onQuota: () => false,
+    onQuota: (reading) => connection.sendQuota(reading),
   });
   driver = new CodexDriver({ session, home: homedir(), otherTokens });
 } else if (config.provider === AgentProvider.claudeCode) {
@@ -106,7 +106,7 @@ if (config.provider === AgentProvider.codex) {
     otherTokens,
     environment: process.env,
     sdk: { query, getSessionInfo },
-    onQuota: () => false,
+    onQuota: (reading) => connection.sendQuota(reading),
   });
 } else {
   driver = {

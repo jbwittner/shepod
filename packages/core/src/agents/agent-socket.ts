@@ -29,6 +29,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 import { errorCode } from "../database/error-code.ts";
 import type { AgentChanges } from "./agent-changes.ts";
+import type { AgentQuotas } from "./agent-quotas.ts";
 import type { AgentTurns } from "./agent-turns.ts";
 import { ConfigurationSender } from "./configuration-sender.ts";
 import { type AgentConnection, type AgentRegistry, speaksTurnsContract } from "./registry.ts";
@@ -60,6 +61,7 @@ export function createAgentServer(
   registry: AgentRegistry,
   turns: AgentTurns,
   changes: AgentChanges,
+  quotas: AgentQuotas,
 ): AgentServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
@@ -93,7 +95,7 @@ export function createAgentServer(
         ws.on("pong", () => {
           answeredLastPing.set(ws, true);
         });
-        handleAgentConnection(ws, agent, registry, turns, changes);
+        handleAgentConnection(ws, agent, registry, turns, changes, quotas);
       });
     }
   });
@@ -139,6 +141,7 @@ function handleAgentConnection(
   registry: AgentRegistry,
   turns: AgentTurns,
   changes: AgentChanges,
+  quotas: AgentQuotas,
 ): void {
   let connection: AgentConnection | undefined;
   let invalidMessages = 0;
@@ -179,7 +182,7 @@ function handleAgentConnection(
       } else if (message.data.type === MessageType.changesAnswer) {
         changes.receive(connection, message.data);
       } else if (message.data.type === MessageType.quotaUpdate) {
-        log("info", "quota ignored", { agent });
+        void quotas.receive(agent, connection, message.data);
       } else {
         turns.receive(connection, message.data);
       }
