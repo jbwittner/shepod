@@ -15,6 +15,8 @@ export const TurnState = {
   completed: "completed",
   stopped: "stopped",
   failed: "failed",
+  /** Cancelled before it started: the page does not show it. */
+  cancelled: "cancelled",
 } as const;
 
 /** One of the values of TurnState. */
@@ -202,6 +204,8 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
     updated = endTurn(turn, TurnState.stopped);
   } else if (event.kind === ConversationEventKind.turnFailed) {
     updated = { ...endTurn(turn, TurnState.failed), error: event.message };
+  } else if (event.kind === ConversationEventKind.turnCancelled) {
+    updated = endTurn(turn, TurnState.cancelled);
   }
   return updated;
 }
@@ -284,6 +288,11 @@ function closeQuestions(
   });
 }
 
+/** The turns that the page shows: all but the messages cancelled before they started. */
+export function shownTurns(view: ConversationView): TurnView[] {
+  return view.turns.filter((turn) => turn.state !== TurnState.cancelled);
+}
+
 /** The turn in progress, the one "Stop the turn" ends; undefined when none runs. */
 export function runningTurn(view: ConversationView): TurnView | undefined {
   return view.turns.find((turn) => turn.state === TurnState.running);
@@ -334,7 +343,7 @@ function questionStateOf(block: TurnBlock | undefined): QuestionStateValue | und
 /** How the last turn that started goes, for a screen reader; empty before the first one. */
 export function announcementOf(view: ConversationView): string {
   let text = "";
-  const last = view.turns.findLast((turn) => turn.state !== TurnState.waiting);
+  const last = shownTurns(view).findLast((turn) => turn.state !== TurnState.waiting);
   if (openQuestion(view) !== undefined) {
     text = "The agent asks a question.";
   } else if (last?.state === TurnState.running) {

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { writeDraft } from "../../src/lib/message-draft.ts";
+import { EMPTY_DRAFT, writeDraft } from "../../src/lib/message-draft.ts";
 
 describe("writeDraft", () => {
   it("has the new text, and no longer the refusal of the previous one", () => {
-    const refused = { text: "Hello", isSending: false, refusal: "The agent is offline." };
-    const written = { text: "Hello!", isSending: false, refusal: undefined };
+    const refused = { ...EMPTY_DRAFT, text: "Hello", refusal: "The agent is offline." };
+    const written = { ...EMPTY_DRAFT, text: "Hello!" };
     expect(writeDraft(refused, "Hello!")).toEqual(written);
   });
 });

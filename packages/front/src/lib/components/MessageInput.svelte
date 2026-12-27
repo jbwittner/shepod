@@ -10,8 +10,10 @@
     canSend,
     type Draft,
     EMPTY_DRAFT,
+    putBack,
     settleDraft,
     submitDraft,
+    textToKeep,
     writeDraft,
   } from "#lib/message-draft.ts";
   import type { ModelOption } from "#lib/model-choice.ts";
@@ -90,14 +92,20 @@
   $effect(() => {
     if (!isSameChoice(keptChoice, draftChoice)) {
       keptChoice = draftChoice;
-      const text = untrack(() => draft.text);
+      const text = untrack(() => textToKeep(draft));
       keeper.write({ ...draftChoice, text });
     }
   });
 
   onDestroy(() => {
-    keeper.flush();
+    keeper.close();
   });
+
+  /** Puts the text of a message taken back before the one written, and keeps both at once. */
+  export function takeBack(text: string): void {
+    draft = putBack(draft, text);
+    keeper.saveNow({ ...draftChoice, text: textToKeep(draft) });
+  }
 
   /** Sends the text once, however many times it is asked before the answer; clears it once sent. */
   async function send(): Promise<void> {
@@ -109,7 +117,12 @@
       if (refusal === undefined) {
         keeper.settleSent(submitted.text);
       }
+      const hasTakenBack = draft.takenBack !== "";
       draft = settleDraft(draft, refusal);
+      if (hasTakenBack) {
+        // It was kept with the text sent, which must not come back.
+        keeper.saveNow({ ...draftChoice, text: draft.text });
+      }
     }
   }
 </script>

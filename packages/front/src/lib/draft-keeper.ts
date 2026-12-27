@@ -32,6 +32,8 @@ export class DraftKeeper {
   /** What was written and is not saved yet, a refused save included. */
   private unsaved: DraftContent | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the input has left the screen: another one may show this draft since. */
+  private isClosed = false;
 
   /** A keeper that has read nothing yet. */
   constructor(options: DraftKeeperOptions) {
@@ -68,6 +70,23 @@ export class DraftKeeper {
       }
       this.options.onRefusal(!isSaved);
     }
+  }
+
+  /** Saves this content at once; once closed, only in place of the last text that this input saved. */
+  saveNow(content: DraftContent): void {
+    // Another input may have changed the draft since, or a sign-out removed it.
+    const stored = readDraft(this.options.storage, this.options.id);
+    const isStillItsOwn = stored?.text === this.knownText;
+    if (!this.isClosed || isStillItsOwn) {
+      this.write(content);
+      this.flush();
+    }
+  }
+
+  /** Saves what is not saved yet, when the input leaves the screen. */
+  close(): void {
+    this.flush();
+    this.isClosed = true;
   }
 
   /** Forgets the draft of this text, which the core has taken, and its older version; another text is kept. */

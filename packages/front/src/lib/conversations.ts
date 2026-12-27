@@ -2,6 +2,7 @@ import {
   type AgentSummary,
   type AnswerRequest,
   ApiErrorSchema,
+  type CancelTurnRequest,
   type CommandDetails,
   CommandDetailsSchema,
   type Conversation,
@@ -42,6 +43,15 @@ export type AgentGroup = {
 /** Shown when the core did not answer, or a proxy answered for it. */
 const UNREACHABLE_MESSAGE = "The core cannot be reached. Try again in a moment.";
 
+/** Shown when the conversation of the address is gone. */
+const UNKNOWN_CONVERSATION_MESSAGE = "The core no longer knows this conversation.";
+
+/** Shown when a message could not be cancelled, or when nothing says that it was. */
+const NOT_CANCELLED_MESSAGE = "The core could not cancel this message. Try again in a moment.";
+
+/** How many characters of a message name it in the label of its buttons. */
+const MESSAGE_START_LENGTH = 40;
+
 /** Statuses a proxy answers when the core behind it does not. */
 const PROXY_ERROR_STATUSES: readonly number[] = [502, 504];
 
@@ -61,6 +71,12 @@ export function messageProblem(text: string): string | undefined {
     problem = `This message is too long: ${maximum} characters at most.`;
   }
   return problem;
+}
+
+/** The first characters of this message, which name it to a screen reader. */
+export function messageStart(text: string): string {
+  // By code points: a slice of the text could cut an emoji in two.
+  return Array.from(text).slice(0, MESSAGE_START_LENGTH).join("");
 }
 
 /** How long this message is, next to the most it may be: "21,500 / 20,000 characters". */
@@ -189,7 +205,7 @@ async function refusalMessage(
   } else if (response.status === HttpStatus.notFound && path === CorePath.conversations) {
     message = "The core no longer knows this agent.";
   } else if (response.status === HttpStatus.notFound) {
-    message = "The core no longer knows this conversation.";
+    message = UNKNOWN_CONVERSATION_MESSAGE;
   } else if (response.status === HttpStatus.serviceUnavailable) {
     // The write may have reached the database although its answer did not come back.
     message = `The database is unavailable. Your ${posted} may have been recorded: check before sending it again.`;
@@ -228,6 +244,38 @@ export async function stopTurn(id: string, turnId: string, fetcher: Fetcher): Pr
     // The core could not be reached: the turn goes on, so isAccepted stays false.
   }
   return isAccepted;
+}
+
+/** Asks the core to cancel this message, which must still wait; gives why it did not. Never throws. */
+export async function cancelMessage(
+  id: string,
+  turnId: string,
+  fetcher: Fetcher,
+): Promise<SendResult<undefined>> {
+  let result: SendResult<undefined> = { ok: false, message: NOT_CANCELLED_MESSAGE };
+  const request: CancelTurnRequest = { turnId };
+  try {
+    const response = await fetcher(ConversationPath.cancel(encodeURIComponent(id)), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(request),
+    });
+    if (response.status === HttpStatus.noContent) {
+      result = { ok: true, value: undefined };
+    } else if (response.status === HttpStatus.conflict) {
+      const refusal = ApiErrorSchema.safeParse(await readBody(response));
+      if (refusal.success) {
+        result = { ok: false, message: refusal.data.message };
+      }
+    } else if (response.status === HttpStatus.notFound) {
+      result = { ok: false, message: UNKNOWN_CONVERSATION_MESSAGE };
+    } else if (response.status === HttpStatus.unauthorized) {
+      result = { ok: false, message: SESSION_ENDED_MESSAGE };
+    }
+  } catch {
+    // The core could not be reached: the result already says that the message is not cancelled.
+  }
+  return result;
 }
 
 /** The conversations, the most recently active first; undefined when the core does not give them. */

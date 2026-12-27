@@ -225,7 +225,7 @@ export class SlowCore {
       this.waiting.push({ path, answer: resolve });
     });
 
-  /** Answers the oldest request on this path that waits, or the newest one, and lets the page read it. */
+  /** Answers the oldest request on this path, or the newest one, and lets the page read it; undefined is no body. */
   async answer(
     path: string,
     body: unknown,
@@ -238,7 +238,11 @@ export class SlowCore {
       throw new Error(`nothing waits on ${path}`);
     }
     this.waiting.splice(this.waiting.indexOf(request), 1);
-    request.answer(new Response(JSON.stringify(body), { status }));
+    let payload: string | null = null;
+    if (body !== undefined) {
+      payload = JSON.stringify(body);
+    }
+    request.answer(new Response(payload, { status }));
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
     });
@@ -356,6 +360,8 @@ export class FakeConversationPage {
   page: ConversationPage = UNREAD_PAGE;
   /** How many times the core took what was sent. */
   takenCount = 0;
+  /** The texts given back to the input, in order. */
+  readonly takenBack: string[] = [];
   /** The frames asked for and neither shown nor cancelled, by their number. */
   readonly frames = new Map<number, () => void>();
   private frameCount = 0;
@@ -385,6 +391,9 @@ export class FakeConversationPage {
       },
       onTaken: () => {
         this.takenCount += 1;
+      },
+      onTakenBack: (text) => {
+        this.takenBack.push(text);
       },
     });
   }
@@ -419,11 +428,19 @@ export class FakeConversationPage {
   }
 }
 
-/** The contents of a turn that runs, then of the question that it asks. */
+/** The contents of a turn that runs. */
 export const RUNNING_TURN: EventContent[] = [
   { kind: "user_message", turnId: FIRST_TURN, text: "Paint it" },
   { kind: "turn_started", turnId: FIRST_TURN },
 ];
+
+/** A turn that runs, then a message that waits behind it. */
+export const QUEUE: EventContent[] = [
+  ...RUNNING_TURN,
+  { kind: "user_message", turnId: SECOND_TURN, text: "Then dry it" },
+];
+
+/** A turn that runs and asks a question. */
 export const ASKING_TURN: EventContent[] = [
   ...RUNNING_TURN,
   {

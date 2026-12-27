@@ -10,7 +10,13 @@
   import QuestionCard from "#lib/components/QuestionCard.svelte";
   import TurnViewBlock from "#lib/components/TurnView.svelte";
   import { StreamStatus } from "#lib/conversation-stream.ts";
-  import { announcementOf, openQuestion, runningTurn, TurnState } from "#lib/conversation-view.ts";
+  import {
+    announcementOf,
+    openQuestion,
+    runningTurn,
+    shownTurns,
+    TurnState,
+  } from "#lib/conversation-view.ts";
   import { clearDraft, readDraft } from "#lib/draft-store.ts";
   import { followEnd, isFollowing } from "#lib/follow-scroll.ts";
   import {
@@ -25,11 +31,16 @@
     shownConversation,
     UNREAD_PAGE,
   } from "#lib/open-conversation.ts";
+  import { openInputs, type TakeBack } from "#lib/open-inputs.ts";
   import { StopStatus, stopStatusOf } from "#lib/stop-state.ts";
   import { getWorkspace } from "#lib/workspace.ts";
 
   /** The conversation shown: another one needs another panel, so that nothing of this one stays. */
   let { id }: { id: string } = $props();
+
+  /** Kept apart: once this conversation is left, the property already names the next one. */
+  // svelte-ignore state_referenced_locally
+  const openedId = id;
 
   /** An answer goes to the model that asked: there is none to choose. */
   const NO_MODELS: ModelOption[] = [];
@@ -49,14 +60,15 @@
   let stopButton = $state<HTMLButtonElement | null>(null);
   let cardHolder = $state<HTMLElement | null>(null);
   let modelField = $state<HTMLSelectElement | null>(null);
+  let messageInput = $state<{ takeBack: TakeBack } | null>(null);
+  let messageField = $state<HTMLTextAreaElement | undefined>();
 
   /** Whether the page follows the answer, and where the last scroll left it. */
   let follows = true;
   let lastTop = 0;
 
   const opened = new OpenConversation({
-    // svelte-ignore state_referenced_locally
-    id,
+    id: openedId,
     fetcher: fetch,
     createSource: (path) => new EventSource(path),
     requestFrame: (show) => requestAnimationFrame(show),
@@ -71,6 +83,9 @@
       follows = true;
       scrollToEnd();
     },
+    onTakenBack: (text) => {
+      openInputs.giveBack(storage, openedId, text);
+    },
   });
 
   const view = $derived(shown.view);
@@ -80,12 +95,24 @@
   const models = $derived(modelOptions(agent));
   const warning = $derived(modelWarning(chosenModel, conversation?.model, agent));
   const messagePlaceholder = $derived(`Write to ${conversation?.agent ?? "the agent"}…`);
+  const turns = $derived(shownTurns(view));
   const running = $derived(runningTurn(view));
   const asked = $derived(openQuestion(view));
   const askedId = $derived(asked?.block.questionId);
   const stopStatus = $derived(stopStatusOf(shown.stopState, running?.turnId));
 
   onMount(() => opened.follow());
+  onMount(() => openInputs.open(openedId, takeBack));
+
+  /** Puts this text back in the input, with the keyboard unless the user has gone elsewhere since. */
+  function takeBack(text: string): void {
+    const focused = document.activeElement;
+    const isStillHere = focused === document.body || scroller?.contains(focused) === true;
+    messageInput?.takeBack(text);
+    if (isStillHere) {
+      messageField?.focus();
+    }
+  }
 
   // Tried again each time the lists are read, until the conversation is known: this effect follows
   // them because readUnlisted looks at them first.
@@ -149,6 +176,22 @@
       askedId !== undefined && modelField !== null && document.activeElement === modelField;
     if (isFocusLost) {
       scroller?.focus({ preventScroll: true });
+    }
+  });
+
+  /** Keeps the keyboard in the messages when the button that has it goes away with the next change. */
+  async function keepFocusInMessages(): Promise<void> {
+    const wasInMessages = scroller?.contains(document.activeElement) === true;
+    await tick();
+    if (wasInMessages && document.activeElement === document.body) {
+      scroller?.focus({ preventScroll: true });
+    }
+  }
+
+  // So do the buttons of a message once it starts or is cancelled, and "Edit" when a question comes.
+  $effect.pre(() => {
+    if (view.turns.length > 0) {
+      void keepFocusInMessages();
     }
   });
 
@@ -238,18 +281,28 @@
         {@attach followContent}
         class="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-6 py-5"
       >
-        {#each view.turns as turn (turn.turnId)}
+        {#each turns as turn (turn.turnId)}
           <TurnViewBlock
             conversationId={id}
             oncommandtoggle={keepCommandInPlace}
             {turn}
             isQueued={turn.state === TurnState.waiting && running !== undefined}
             isAsking={turn.turnId === asked?.turnId}
+            canEdit={asked === undefined}
+            cancel={shown.cancels.find((one) => one.turnId === turn.turnId)}
+            onedit={() => opened.edit(turn.turnId)}
+            onremove={() => opened.cancel(turn.turnId)}
             agent={conversation?.agent}
             provider={agent?.provider}
           />
         {:else}
-          <p class="m-0 text-muted">Loading the conversation…</p>
+          <p class="m-0 text-muted">
+            {#if view.turns.length > 0}
+              No message is left in this conversation.
+            {:else}
+              Loading the conversation…
+            {/if}
+          </p>
         {/each}
       </div>
     </div>
@@ -279,6 +332,11 @@
         The core could not stop the turn. Try again in a moment.
       </p>
     {/if}
+    {#if shown.cancelRefusal !== undefined}
+      <p role="alert" class="m-0 pb-2.5 text-[13px] wrap-anywhere text-danger">
+        {shown.cancelRefusal}
+      </p>
+    {/if}
     <div bind:this={cardHolder}>
       {#if asked !== undefined}
         {#key askedId}
@@ -292,6 +350,8 @@
     </div>
     <!-- One bar for both, so that an answer refused because it is late stays in it as a message. -->
     <MessageInput
+      bind:this={messageInput}
+      bind:field={messageField}
       draftId={id}
       draftChoice={{ model: pickedModel }}
       label={asked === undefined ? "Message" : "Your answer"}

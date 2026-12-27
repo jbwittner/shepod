@@ -36,6 +36,9 @@ const OLDEST_DATE = 0;
 /** Written just before a deliberate removal: it tells the other tabs to empty their input. */
 const REMOVAL_MARK: StoredDraft = { text: "", savedAt: OLDEST_DATE };
 
+/** What separates a text put back from the one written since: a blank line. */
+const TEXT_SEPARATOR = "\n\n";
+
 /** An entry of the drafts as the storage holds it, and when it was saved. */
 type DraftEntry = { key: string; value: string; savedAt: number };
 
@@ -142,6 +145,29 @@ export function saveDraft(
     }
   }
   return isSaved;
+}
+
+/** Both texts with a blank line between, or the only one that is not empty. */
+export function joinTexts(before: string, after: string): string {
+  let joined = `${before}${TEXT_SEPARATOR}${after}`;
+  if (before === "") {
+    joined = after;
+  } else if (after === "") {
+    joined = before;
+  }
+  return joined;
+}
+
+/** Puts this text in the saved draft, before what it holds; false when the storage refuses. */
+export function putBackInStore(
+  storage: DraftStorage,
+  id: string,
+  text: string,
+  now: number,
+): boolean {
+  const stored = readDraft(storage, id);
+  const joined = joinTexts(text, stored?.text ?? "");
+  return saveDraft(storage, id, { ...stored, text: joined }, now);
 }
 
 /** Writes this entry; false when the storage refuses. */

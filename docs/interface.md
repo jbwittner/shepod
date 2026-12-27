@@ -41,6 +41,19 @@ What you write is kept as you type, in each conversation and on the "New convers
 - **Two tabs on the same conversation follow each other.** A tab never replaces what you are typing in it, and the last text written is the one kept.
 - **When the browser refuses to keep drafts,** a line under the message says so: the text is then lost if you leave the page.
 
+## Messages that wait
+
+You can write while the agent works: your message waits for the end of the current turn, or for its agent to come back. Until it starts, two buttons are under it:
+
+- **"Remove"** cancels it: it leaves the conversation, and the agent never receives it;
+- **"Edit"** cancels it too, and puts its text back in the message bar, before what you are writing there. Sent again, it goes to the end of the queue. While another message is being sent, the text comes back once that one is taken or refused.
+
+"Edit" is not there while the agent asks a question: the message bar then sends your answer.
+
+- **A message that has just started can no longer be cancelled.** The page says so: stop the turn instead.
+- **The core may take up to a minute to answer** when its database is away. You can go on meanwhile, even in another conversation: the text of an edited message then goes to [the draft](#a-message-being-written) of its own conversation. It is lost if you close or reload the page before the core has answered.
+- **Every tab sees the message leave.** Its text goes to the tab where you pressed "Edit"; another tab of this browser shows it too, unless you are typing there.
+
 ## Follow the work
 
 The answer appears as it is written, with one line per tool: `…` while it runs, `✓` when it is done, `✗` when it failed. "Stop the turn" interrupts the agent.

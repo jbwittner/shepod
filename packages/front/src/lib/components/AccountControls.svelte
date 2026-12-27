@@ -2,6 +2,7 @@
   import { openStorage } from "#lib/browser-storage.ts";
   import ThemePicker from "#lib/components/ThemePicker.svelte";
   import type { CoreStateValue } from "#lib/core-state.ts";
+  import { openInputs } from "#lib/open-inputs.ts";
   import { signOut } from "#lib/session.ts";
   import { leaveBrowserClean } from "#lib/sign-out.ts";
   import { getWorkspace } from "#lib/workspace.ts";
@@ -18,6 +19,7 @@
     const isSignedOut = await signOut(fetch);
     isSignOutFailed = !isSignedOut;
     if (isSignedOut) {
+      openInputs.signOut();
       await leaveBrowserClean({
         leave: () => workspace.leave(),
         drafts: openStorage(() => localStorage),

@@ -8,6 +8,7 @@ import {
   FIRST_TURN,
   QUESTION_ID,
   questionOf,
+  QUEUE,
   SECOND_TURN,
   viewOf,
 } from "../helpers.ts";
@@ -345,5 +346,14 @@ describe("applyEvent", () => {
     expect(closed.turns[0]?.blocks[0]).toBe(before.turns[0]?.blocks[0]);
     expect(closed.turns[0]?.blocks[1]).not.toBe(before.turns[0]?.blocks[1]);
     expect(ended.turns[0]?.blocks[1]).toBe(closed.turns[0]?.blocks[1]);
+  });
+
+  it("cancels a waiting message, and leaves the other turns the same objects", () => {
+    const before = viewOf(QUEUE);
+    const cancelled = { kind: "turn_cancelled", turnId: SECOND_TURN, stopOf: FIRST_TURN } as const;
+    const after = applyEvent(before, eventOf(4, cancelled));
+    expect(after.lastNumber).toBe(4);
+    expect(after.turns[1]).toEqual({ ...before.turns[1], state: "cancelled" });
+    expect(after.turns[0]).toBe(before.turns[0]);
   });
 });
