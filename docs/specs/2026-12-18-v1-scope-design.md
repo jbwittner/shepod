@@ -12,6 +12,8 @@ December 18, 2026 · design · validated in the conversation. Rewritten after th
 >
 > Amended on December 26, 2026 by the [design of the turns' resumption](2026-12-26-turns-resume-design.md), which settles the sequence numbers, the acknowledgements and the resending.
 >
+> Amended on December 27, 2026 by the [design of the changes of an agent](2026-12-27-agent-changes-design.md): the changes view reads every Git repository of the conversation's folder, on demand, since the worktrees do not exist yet.
+>
 > Amended on December 27, 2026 by the [design of the details of a command](2026-12-27-command-details-design.md): the core stores what a command printed, cut and without the tokens that Shepod knows, and gives it on a click.
 
 ## Intent

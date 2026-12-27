@@ -41,8 +41,10 @@ Tried with Git 2.56 on a repository that sets a trap in each place. `git diff` w
 So the agent never compares files with the configuration of the repository:
 
 1. It creates an empty Git folder of its own in a temporary folder, whose `alternates` file borrows the objects of the repository.
-2. It copies the index there, and records the files that are not tracked (`git add --intent-to-add`) in this copy only.
+2. It copies the index there, with its date: Git compares this date with those of the files, to doubt a file changed right after the index. It then records the files that are not tracked in this copy only, as empty ones (`git update-index --index-info`).
 3. It compares with that Git folder, and the folder of the repository as the working tree. A `.gitattributes` may still name a filter, a `textconv` or a diff program: without a configuration that defines it, Git ignores the name.
+
+Tried again with this method, on the Mac (Git 2.56) and in the image of the agent (Git 2.47): no trap ran, and the repository did not change.
 
 The commands that need the references of the repository (`rev-parse`, `symbolic-ref`, `merge-base`) do read its configuration, but touch no file of the working tree, and run nothing. Every command gets an environment of its own: no system nor user configuration, no fetch of missing objects, no prompt, and none of the agent's variables. Submodules are never compared, since Git would run `git status` inside with their own configuration: each one is a repository of its own in the list.
 
@@ -50,7 +52,8 @@ The commands that need the references of the repository (`rev-parse`, `symbolic-
 
 - **The base:** the merge base of `HEAD` and `origin/HEAD`, or `origin/main`, or `origin/master`. Without any of them, `HEAD`. Without any commit, nothing: every file is new.
 - **The state compared with it:** the files on the disk, so both the commits of the branch and what is not committed yet. A file that also differs from `HEAD` is marked "not committed".
-- **Files that Git ignores** are left out, with the `info/exclude` of the repository.
+- **Files that Git ignores** are left out, with the `info/exclude` of the repository. The ignore file of the agent's own Git configuration is not read.
+- **Git LFS:** its filter does not run, so an LFS file whose date is that of the index, such as right after a clone, is shown as modified although it is not. Tried, and accepted _(my call)_: running the filter is what this design refuses.
 - Renames are shown as a deletion and a new file _(my call)_: finding them costs a comparison of every pair.
 
 ## The contract, version 9
@@ -66,13 +69,15 @@ The commands that need the references of the repository (`rev-parse`, `symbolic-
 
 ## Limits
 
-- 500 files and 50 repositories, 200 files outside of any repository. The screen says how many are left out.
-- 100,000 characters for a diff, cut at the end of a line. The screen says how many changed lines are shown, out of how many.
-- Repositories are searched 5 folders deep, never through a symbolic link nor in `node_modules`.
+- 500 files for all the repositories, 50 repositories, 200 files outside of any repository, and 700 kB for the whole list, since the core refuses a message of 1 MiB. The screen says how many are left out.
+- 100,000 characters for a diff, cut at the end of a line, unless this line is very long. The screen says that it is cut.
+- A file of more than 5 MB is shown as a binary one: comparing it would take too much memory.
+- One request at a time for each agent.
+- Repositories are searched 5 folders deep, never through a symbolic link nor in `node_modules`, and in 20,000 folders at most.
 
 ## Secrets
 
-The agent masks the tokens that Shepod knows, before it cuts the text. **Any other secret written in a file that Git does not ignore is shown.**
+The agent masks the tokens that Shepod knows, before it cuts the text. A path that holds one is masked too. **Any other secret written in a file that Git does not ignore is shown.**
 
 ## Tests
 

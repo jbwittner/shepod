@@ -110,13 +110,14 @@ The "Configuration" page shows what each agent receives:
 
 Shepod is young, and has no released version yet. One installation serves one person.
 
-| Works today                                                                            | Planned                                      |
-| -------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Conversations with Claude or Codex, streamed, in parallel                              | Changes of an agent, shown in the web screen |
-| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account          | Projects, whose tasks go to the right agent  |
-| Roles, skills, sub-agents and limits from Git                                          | GitHub App                                   |
-| [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh` | Kubernetes manifests                         |
-| Docker Compose; your own image based on the agent                                      |                                              |
+| Works today                                                                               | Planned                                     |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Conversations with Claude or Codex, streamed, in parallel                                 | Projects, whose tasks go to the right agent |
+| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account             | GitHub App                                  |
+| Roles, skills, sub-agents and limits from Git                                             | Kubernetes manifests                        |
+| [Changes of an agent](docs/interface.md#the-changes-of-an-agent), shown in the web screen |                                             |
+| [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh`    |                                             |
+| Docker Compose; your own image based on the agent                                         |                                             |
 
 ## Documentation
 

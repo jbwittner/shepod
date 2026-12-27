@@ -72,40 +72,47 @@ function digestOfGit(folder: string): string {
   return execFileSync("sh", ["-c", command], { cwd: folder }).toString();
 }
 
+/** Time limit of the test that starts dozens of Git, on a busy machine. */
+const MANY_GITS_TIMEOUT_MS = 30_000;
+
 describe("ChangesReader.answer", () => {
-  it("runs no program that the repository or its submodule names, and changes nothing in it", async () => {
-    const { folder, list, diff } = changesReaderOf();
-    createRepository(folder, { "a.txt": "a\n", "b.filtered": "b\n", "c.served": "c\n" });
-    createRepository(join(folder, "module"), { "a.txt": "a\n", "b.filtered": "b\n" });
-    gitIn(folder, "add", "module");
-    gitIn(folder, "commit", "--quiet", "--message=Module");
-    const ranPrograms = [setTraps(folder), setTraps(join(folder, "module"))];
-    const changed = { "a.txt": "a\n2\n", "b.filtered": "b\n2\n", "c.served": "c\n2\n" };
-    writeFiles(folder, { ...changed, "new.filtered": "new\n" });
-    writeFiles(join(folder, "module"), changed);
-    // The traps work: the ordinary Git falls into them.
-    gitIn(folder, "diff", "HEAD");
-    gitIn(folder, "diff", "--no-ext-diff", "HEAD");
-    gitIn(folder, "status");
-    const [ofFolder, ofModule] = ranPrograms.map((ran) => ran());
-    expect(ofFolder).toEqual(["clean", "external", "fsmonitor", "hook", "process", "textconv"]);
-    expect(ofModule).toContain("fsmonitor");
-    const before = digestOfGit(folder);
+  it(
+    "runs no program that the repository or its submodule names, and changes nothing in it",
+    async () => {
+      const { folder, list, diff } = changesReaderOf();
+      createRepository(folder, { "a.txt": "a\n", "b.filtered": "b\n", "c.served": "c\n" });
+      createRepository(join(folder, "module"), { "a.txt": "a\n", "b.filtered": "b\n" });
+      gitIn(folder, "add", "module");
+      gitIn(folder, "commit", "--quiet", "--message=Module");
+      const ranPrograms = [setTraps(folder), setTraps(join(folder, "module"))];
+      const changed = { "a.txt": "a\n2\n", "b.filtered": "b\n2\n", "c.served": "c\n2\n" };
+      writeFiles(folder, { ...changed, "new.filtered": "new\n" });
+      writeFiles(join(folder, "module"), changed);
+      // The traps work: the ordinary Git falls into them.
+      gitIn(folder, "diff", "HEAD");
+      gitIn(folder, "diff", "--no-ext-diff", "HEAD");
+      gitIn(folder, "status");
+      const [ofFolder, ofModule] = ranPrograms.map((ran) => ran());
+      expect(ofFolder).toEqual(["clean", "external", "fsmonitor", "hook", "process", "textconv"]);
+      expect(ofModule).toContain("fsmonitor");
+      const before = digestOfGit(folder);
 
-    const repositories = repositoriesOf(await list());
-    for (const { path, files } of repositories) {
-      for (const file of files) {
-        expect(diffTextOf(await diff(file.path, path))).toContain("@@");
+      const repositories = repositoriesOf(await list());
+      for (const { path, files } of repositories) {
+        for (const file of files) {
+          expect(diffTextOf(await diff(file.path, path))).toContain("@@");
+        }
       }
-    }
 
-    expect(repositories.map(({ path, files }) => [path, files.length])).toEqual([
-      ["", 5],
-      ["module", 4],
-    ]);
-    expect(ranPrograms.map((ran) => ran())).toEqual([[], []]);
-    expect(digestOfGit(folder)).toBe(before);
-  });
+      expect(repositories.map(({ path, files }) => [path, files.length])).toEqual([
+        ["", 5],
+        ["module", 4],
+      ]);
+      expect(ranPrograms.map((ran) => ran())).toEqual([[], []]);
+      expect(digestOfGit(folder)).toBe(before);
+    },
+    MANY_GITS_TIMEOUT_MS,
+  );
 
   it("lists what differs from origin, and tells what is not committed", async () => {
     const { folder, list } = changesReaderOf();

@@ -44,6 +44,20 @@ A stopped turn stays in the conversation, and a failed one says why. You can wri
 
 ![Conversation with a stopped turn, then a failed one and its reason](images/interface/stopped-and-failed.png)
 
+## The changes of an agent
+
+The "Changes" tab of a conversation shows what its agent changed in the conversation's folder. It only reads: nothing can be changed, undone or committed there.
+
+- **Each Git repository has its block,** with its branch. The files are compared with the point where the branch left `origin`, so that the work already committed stays visible; "not committed" marks the rest. Without `origin`, they are compared with the last commit.
+- **Click on a file** to read its diff. A very long one is cut, and a binary file, or one of more than 5 MB, is only named.
+- **Files that Git ignores are not shown.** Outside of any repository, the files are only named.
+- **Nothing is updated by itself:** "Refresh" reads the files again, and the open diffs with them.
+- **The agent must be online,** since Shepod keeps no copy of these files.
+- **A file of Git LFS may be shown as modified although it is not,** mostly right after a clone: Shepod runs no filter of the repository.
+
+> [!WARNING]
+> **A diff can hold a secret.** Shepod masks the tokens it knows, as for the commands. Any other secret, written in a file that Git does not ignore, is shown as it is.
+
 ## Answer a question
 
 An agent can ask you a question in the middle of a turn. An amber card then appears above the message bar, with the choices and the time left:

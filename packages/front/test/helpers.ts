@@ -25,8 +25,8 @@ import {
 import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
 import type { AgentGroup } from "../src/lib/conversations.ts";
-import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import { CLOSED_DIFF, DiffReader, type DiffView } from "../src/lib/diff-reader.ts";
+import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import {
   type ConversationPage,
   OpenConversation,

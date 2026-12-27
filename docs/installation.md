@@ -150,7 +150,7 @@ With a token, an agent clones your private repositories, pushes branches and ope
    docker compose exec agent-demo git ls-remote https://github.com/<owner>/<repository>
    ```
 
-Then ask for the work in a conversation: "Clone `https://github.com/<owner>/<repository>`, fix …, push a branch and open a pull request." You read the changes on GitHub: the web screen does not show them yet.
+Then ask for the work in a conversation: "Clone `https://github.com/<owner>/<repository>`, fix …, push a branch and open a pull request." You read the changes on GitHub, or in the ["Changes" tab](interface.md#the-changes-of-an-agent) of the conversation, even before a commit.
 
 > [!CAUTION]
 > **Every command of the agent can read this token**, and so can the code of a repository it runs. Shepod does not hide it if the agent writes it in an answer. Protect your main branch on GitHub, so that nothing reaches it without a pull request that you approve.
@@ -338,7 +338,7 @@ USER 1000:1000
 
 ## Install an agent with npm
 
-For an agent in an image of your own, or on a VM. It needs Node 24 or later, and `git`.
+For an agent in an image of your own, or on a VM. It needs Node 24 or later, and `git` 2.32 or later.
 
 > [!NOTE]
 > The core of this `compose.yaml` only takes agents of its own Docker networks: it does not publish their port, 8081. An agent on another machine cannot reach it yet.
