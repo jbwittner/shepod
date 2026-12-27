@@ -848,7 +848,7 @@ export class CodexSession {
       codex.areQuotasAsked = true;
       codex.quotasAskedAt = performance.now();
       codex.quotasDueAt = codex.quotasAskedAt + QUOTAS_INTERVAL_MS;
-      let isGiven = false;
+      let isSettled = false;
       try {
         const windows = await readCodexWindows(codex.process.client);
         this.#login.read();
@@ -856,10 +856,12 @@ export class CodexSession {
         const isStillUsed = this.#codex === codex && this.#holdsLogin(codex);
         if (isStillUsed && workspace !== undefined && windows.length > 0) {
           const account = accountFingerprint(AgentProvider.codex, workspace);
-          isGiven = this.#onQuota({ account, windows });
+          isSettled = this.#onQuota({ account, windows });
           this.#states.recover("quotas", "the quotas of codex were read");
         } else if (isStillUsed) {
           this.#states.report("quotas", "warn", "the quotas of codex ignored: none can be read");
+          // Asked again no sooner: the next answer would most likely be the same.
+          isSettled = true;
         }
       } catch (error: unknown) {
         if (this.#codex === codex) {
@@ -869,7 +871,7 @@ export class CodexSession {
           });
         }
       }
-      if (!isGiven) {
+      if (!isSettled) {
         hastenQuotas(codex);
       }
       codex.areQuotasAsked = false;
@@ -885,9 +887,10 @@ export class CodexSession {
       codex.account === CodexAccount.confirmed &&
       codex.renewal === undefined &&
       this.#holdsLogin(codex) &&
+      this.#login.login?.expiresAt !== undefined &&
       this.#login.timeLeft() >= CODEX_RENEWS_MS;
     // Without a workspace, two logins of one account would seem to be two accounts.
-    return isDue && isInUse && isLoginReady && this.#login.login?.workspace !== undefined;
+    return isDue && isInUse && isLoginReady && this.#login.login.workspace !== undefined;
   }
 
   /** Tells whether a renewal may be asked: none is in progress, and Codex holds the login of the disk. */

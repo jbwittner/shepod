@@ -128,6 +128,26 @@ describe("CodexSession.onQuota", () => {
     expect(askedCount()).toBe(1);
   });
 
+  it("asks nothing with a token that does not say when it ends", async () => {
+    const { session, askedCount } = benchQuotas({ lifeMs: Number.NaN });
+    session.start();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE_MS);
+    expect(session.missing()).toEqual([]);
+    expect(askedCount()).toBe(0);
+  });
+
+  it("waits 5 minutes after an answer that holds no window, like after any other", async () => {
+    const { session, readings, askedCount } = benchQuotas({
+      answers: { [READ_METHOD]: () => ({ rateLimits: { primary: null, secondary: null } }) },
+    });
+    session.start();
+    await vi.advanceTimersByTimeAsync(4 * MINUTE_MS);
+    expect(askedCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(MINUTE_MS + LOOK_MS);
+    expect(askedCount()).toBe(2);
+    expect(readings).toEqual([]);
+  });
+
   it("asks nothing during a renewal, then reads", async () => {
     const renewal = Promise.withResolvers<unknown>();
     const { session, renewalCount, askedCount, writeLogin } = benchQuotas({
