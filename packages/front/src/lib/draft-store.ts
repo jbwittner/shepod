@@ -18,6 +18,12 @@ export const NEW_CONVERSATION_DRAFT = "new";
 /** Start of the key of every draft in the browser's storage. */
 const DRAFT_KEY_PREFIX = "shepod.draft.";
 
+/** Written, then removed, once every draft is cleared: the storage event tells the other tabs. */
+export const DRAFTS_CLEARED_KEY = "shepod.drafts-cleared";
+
+/** The value of DRAFTS_CLEARED_KEY, which nothing reads. */
+const DRAFTS_CLEARED_VALUE = "cleared";
+
 /** Age from which a draft is removed: 30 days. */
 const MAX_DRAFT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -156,11 +162,14 @@ export function clearDraft(storage: DraftStorage, id: string): void {
   removeEntry(storage, key);
 }
 
-/** Removes the drafts of every conversation, and nothing else; a storage that throws is ignored. */
+/** Removes the drafts of every conversation and tells the other tabs; a storage that throws is ignored. */
 export function clearEveryDraft(storage: DraftStorage): void {
   for (const key of listDraftKeys(storage)) {
     removeEntry(storage, key);
   }
+  // A tab whose text was never saved has no entry whose removal it could notice.
+  tryToWrite(storage, DRAFTS_CLEARED_KEY, DRAFTS_CLEARED_VALUE);
+  removeEntry(storage, DRAFTS_CLEARED_KEY);
 }
 
 /** Removes the drafts older than 30 days, the damaged ones, then the oldest ones beyond 50. */

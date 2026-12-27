@@ -2,6 +2,7 @@ import {
   clearDraft,
   type DraftContent,
   draftKey,
+  DRAFTS_CLEARED_KEY,
   type DraftStorage,
   isSameChoice,
   parseDraft,
@@ -101,6 +102,20 @@ export class DraftKeeper {
         this.knownText = announced.text;
         this.options.onFollow(announced.text);
       }
+    }
+  }
+
+  /** Forgets what was typed here before another tab signed out; what is typed next is kept as a new text. */
+  forgetAfterSignOut(event: Pick<StorageEvent, "key" | "newValue">): void {
+    const isSignedOut = event.key === DRAFTS_CLEARED_KEY && event.newValue !== null;
+    if (isSignedOut) {
+      this.forgetUnsaved();
+      // This tab may have saved its text again in the instant before it learned of the sign-out.
+      const stored = readDraft(this.options.storage, this.options.id);
+      if (stored?.text === this.knownText) {
+        clearDraft(this.options.storage, this.options.id);
+      }
+      this.knownText = "";
     }
   }
 

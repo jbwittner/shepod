@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { openStorage } from "#lib/browser-storage.ts";
   import ThemePicker from "#lib/components/ThemePicker.svelte";
   import type { CoreStateValue } from "#lib/core-state.ts";
   import { signOut } from "#lib/session.ts";
+  import { leaveBrowserClean } from "#lib/sign-out.ts";
   import { getWorkspace } from "#lib/workspace.ts";
 
   /** The core's state, and the signed-in actor's name when the session could be read. */
@@ -11,12 +13,16 @@
 
   let isSignOutFailed = $state(false);
 
-  /** Signs out and goes back to the sign-in page; says so when the core could not sign out. */
+  /** Signs out and goes to the sign-in page, leaving no draft; says so when the core could not sign out. */
   async function leave(): Promise<void> {
     const isSignedOut = await signOut(fetch);
     isSignOutFailed = !isSignedOut;
     if (isSignedOut) {
-      await workspace.leave();
+      await leaveBrowserClean({
+        leave: () => workspace.leave(),
+        drafts: openStorage(() => localStorage),
+        session: openStorage(() => sessionStorage),
+      });
     }
   }
 </script>

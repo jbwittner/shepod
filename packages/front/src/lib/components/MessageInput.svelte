@@ -119,6 +119,7 @@
     keeper.flush();
   }}
   onstorage={(event: StorageEvent) => {
+    keeper.forgetAfterSignOut(event);
     if (!draft.isSending) {
       keeper.follow(event);
     }

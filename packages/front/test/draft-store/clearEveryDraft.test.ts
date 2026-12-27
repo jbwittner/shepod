@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clearEveryDraft } from "../../src/lib/draft-store.ts";
+import { clearEveryDraft, DRAFTS_CLEARED_KEY } from "../../src/lib/draft-store.ts";
 import { DRAFT_KEY, FakeStorage, savedDraft } from "../helpers.ts";
 
 describe("clearEveryDraft", () => {
@@ -12,8 +12,21 @@ describe("clearEveryDraft", () => {
     storage.setItem("shepod.draft.other", savedDraft("Other"));
     storage.changes.length = 0;
     clearEveryDraft(storage);
-    expect(storage.changes.every((change) => change.newValue === null)).toBe(true);
+    const draftChanges = storage.changes.filter((change) =>
+      change.key?.startsWith("shepod.draft."),
+    );
+    expect(draftChanges.every((change) => change.newValue === null)).toBe(true);
     expect([...storage.entries.keys()]).toEqual(["shepod.theme"]);
+  });
+
+  it("tells the other tabs once the drafts are removed, even when there was none, and leaves no trace", () => {
+    const storage = new FakeStorage();
+    clearEveryDraft(storage);
+    expect(storage.changes).toEqual([
+      { key: DRAFTS_CLEARED_KEY, newValue: expect.any(String) as string },
+      { key: DRAFTS_CLEARED_KEY, newValue: null },
+    ]);
+    expect(storage.length).toBe(0);
   });
 
   it("ignores a storage that throws", () => {
