@@ -57,6 +57,7 @@ sequenceDiagram
 
 - **One turn at a time** per conversation; the next messages wait in the core.
 - **A browser that reconnects** asks for what follows its last event.
+- **The steps of a sub-agent are in this stream,** each with the tool that shows it: the agent bounds their number ([design](specs/2026-12-27-subagent-work-design.md)).
 - **What a command printed is not in this stream:** the core stores it with the event, and gives it when the user opens the command. The agent masks its tokens, then cuts the output ([design](specs/2026-12-27-command-details-design.md)).
 - **A lost connection or a restart of the core** ends nothing, see below.
 
@@ -135,7 +136,7 @@ flowchart LR
 - **A new version replaces the previous one in one step,** errors included. A failed check changes nothing.
 - **An error stays with its agent;** only a wrong `shepod.yaml` stops them all.
 - **Only what the agent lacks is sent.**
-- **The sub-agents travel as fields,** not as files: each driver writes the format of its provider, `claude-subagents.ts` for Claude Code. Codex agents take none yet.
+- **The sub-agents travel as fields,** not as files: each driver writes the format of its provider, `claude-subagents.ts` for Claude Code, `codex-subagent-files.ts` for Codex.
 - **The JSON Schemas of `schemas/`** are generated from the zod schemas that `readConfiguration` uses.
 - **A turn takes the version in use when it starts,** and records its commit. It keeps these settings and this `SOUL.md`; only the files of the skills and sub-agents may be newer.
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { AgentEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
+import { SUBAGENT_STEPS_MAX } from "../../../src/turns/subagent-steps.ts";
 import type { TurnReport } from "../../../src/turns/turn-outbox.ts";
 import {
   askQuestion,
@@ -327,6 +328,25 @@ describe("TurnRunner.start", () => {
     await settle();
     expect(eventsOf(FIRST)).toMatchObject([{ kind: "failed" }]);
     expect(driver.runs).toHaveLength(0);
+  });
+
+  it("leaves out the steps of a sub-agent past the most that are kept", async () => {
+    const { runner, driver, eventsOf } = createRunner();
+    runner.start(FIRST);
+    await settle();
+    const step = {
+      kind: "subagent_text",
+      parentToolUseId: "a",
+      text: "Hi",
+      isTask: false,
+    } as const;
+    for (let index = 0; index <= SUBAGENT_STEPS_MAX; index += 1) {
+      driver.runs[0]?.give(step);
+    }
+    driver.runs[0]?.give({ kind: "tool_finished", toolUseId: "a", isError: false });
+    await settle();
+    expect(eventsOf(FIRST)).toHaveLength(SUBAGENT_STEPS_MAX + 1);
+    expect(eventsOf(FIRST).at(-1)).toMatchObject({ omittedSteps: 1 });
   });
 
   it("makes the events fit the contract: a long text is sent in several parts", async () => {

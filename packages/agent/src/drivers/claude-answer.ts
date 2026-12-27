@@ -1,8 +1,8 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
 
-import { countToolResults, readCommandEnd, readCommands } from "./claude-commands.ts";
-import { modelOf, translate } from "./claude-messages.ts";
+import { countToolResults, readCommandEnd, readCommands, readToolText } from "./claude-commands.ts";
+import { modelOf, readSubagentTasks, translate, translateSubagent } from "./claude-messages.ts";
 import { QUESTION_TOOL } from "./claude-questions.ts";
 import { endDetails, type RawCommandEnd, startDetails } from "./command-details.ts";
 import { TokenRedactor } from "./token-redactor.ts";
@@ -24,6 +24,9 @@ export class ClaudeAnswer {
   /** The ids of the commands that run: the result of a tool does not say which tool gave it. */
   readonly #commands = new Set<string>();
 
+  /** The tools that show the sub-agents at work: the steps of any other are left out. */
+  readonly #subagents = new Set<string>();
+
   /** An answer that holds nothing yet, with the tokens that must never appear in it. */
   constructor(hiddenTokens: readonly string[]) {
     this.#redactor = new TokenRedactor(() => hiddenTokens);
@@ -31,6 +34,30 @@ export class ClaudeAnswer {
 
   /** The events that the next message of the SDK gives. */
   read(message: SDKMessage): AgentEvent[] {
+    let events: AgentEvent[];
+    const parentToolUseId = subagentOf(message);
+    if (parentToolUseId === undefined) {
+      events = this.#readOwn(message);
+    } else {
+      events = this.#readSubagent(message, parentToolUseId);
+    }
+    return events;
+  }
+
+  /** The steps that a message of this sub-agent gives, without touching the text of the answer. */
+  #readSubagent(message: SDKMessage, parentToolUseId: string): AgentEvent[] {
+    let events: AgentEvent[] = [];
+    // Not for the sub-agent of a sub-agent, which is only one step, nor for one that has ended.
+    if (this.#subagents.has(parentToolUseId)) {
+      events = translateSubagent(message, parentToolUseId).map((event) =>
+        this.#redactEvent(this.#addDetails(event, message)),
+      );
+    }
+    return events;
+  }
+
+  /** The events of a message that comes from no sub-agent. */
+  #readOwn(message: SDKMessage): AgentEvent[] {
     const events: AgentEvent[] = [];
     const model = modelOf(message);
     const isNewModel = model !== "" && model !== this.#model;
@@ -44,11 +71,9 @@ export class ClaudeAnswer {
       events.push(...this.#addText(missingText));
     }
     if (message.type === "assistant") {
-      const hasQuestion = message.message.content.some(
+      const endsMainText = message.message.content.some(
         (block) => block.type === "tool_use" && block.name === QUESTION_TOOL,
       );
-      // Not for a sub-agent's: the main text may go on after it, in the middle of the token.
-      const endsMainText = hasQuestion && message.parent_tool_use_id === null;
       if (endsMainText) {
         // The question gives no event here, yet the whole text must be shown before it.
         events.push(...toTextEvents(this.#redactor.flush()));
@@ -57,6 +82,7 @@ export class ClaudeAnswer {
         events.push(...toTextEvents(this.#redactor.release()));
       }
     }
+    const tasks = readSubagentTasks(message);
     for (const event of translate(message)) {
       if (event.kind === AgentEventKind.textDelta) {
         this.#streamed += event.text;
@@ -64,31 +90,51 @@ export class ClaudeAnswer {
       } else {
         events.push(...this.end(this.#addDetails(event, message)));
       }
+      if (event.kind === AgentEventKind.toolStarted) {
+        events.push(...this.#startSubagent(event.toolUseId, tasks.get(event.toolUseId)));
+      } else if (event.kind === AgentEventKind.toolFinished) {
+        this.#subagents.delete(event.toolUseId);
+      }
     }
     return events;
   }
 
   /** This event without the tokens, already removed from its details, after the text held back, if any. */
   end(event: AgentEvent): AgentEvent[] {
-    const events = toTextEvents(this.#redactor.flush());
+    return [...toTextEvents(this.#redactor.flush()), this.#redactEvent(event)];
+  }
+
+  /** Follows the sub-agent that this tool shows, and gives its task if there is one; nothing for another tool. */
+  #startSubagent(parentToolUseId: string, task: string | undefined): AgentEvent[] {
+    const events: AgentEvent[] = [];
+    if (task !== undefined) {
+      this.#subagents.add(parentToolUseId);
+      if (task.trim() !== "") {
+        const { subagentText: kind } = AgentEventKind;
+        events.push(this.#redactEvent({ kind, parentToolUseId, text: task.trim(), isTask: true }));
+      }
+    }
+    return events;
+  }
+
+  /** This event without the tokens, already removed from its details. */
+  #redactEvent(event: AgentEvent): AgentEvent {
     let redacted = event;
     if (event.kind === AgentEventKind.toolStarted) {
       redacted = {
-        kind: event.kind,
+        ...event,
         toolUseId: this.#redactor.redact(event.toolUseId),
         name: this.#redactor.redact(event.name),
         summary: this.#redactor.redact(event.summary),
       };
-      if (event.details !== undefined) {
-        redacted.details = event.details;
-      }
+    } else if (event.kind === AgentEventKind.subagentText) {
+      redacted = { ...event, text: this.#redactor.redact(event.text) };
     } else if (event.kind === AgentEventKind.toolFinished) {
       redacted = { ...event, toolUseId: this.#redactor.redact(event.toolUseId) };
     } else if (event.kind === AgentEventKind.failed) {
       redacted = { kind: event.kind, message: this.#redactor.redact(event.message) };
     }
-    events.push(redacted);
-    return events;
+    return redacted;
   }
 
   /** This event with the details of its command, without any token; the same event for another tool. */
@@ -107,6 +153,11 @@ export class ClaudeAnswer {
         // The message holds one output only: with several results, nothing says whose it is.
         if (countToolResults(message) === 1) {
           end = readCommandEnd(message.tool_use_result);
+        }
+        const isStepWithoutResult =
+          event.parentToolUseId !== undefined && message.tool_use_result === undefined;
+        if (isStepWithoutResult) {
+          end = readToolText(message, event.toolUseId);
         }
         detailed = { ...event, details: endDetails(end, this.#redactor) };
       }
@@ -169,6 +220,15 @@ export class ClaudeAnswer {
     }
     return missingText;
   }
+}
+
+/** The tool that shows the sub-agent from which this message comes; undefined for one of the answer itself. */
+function subagentOf(message: SDKMessage): string | undefined {
+  let parentToolUseId: string | undefined;
+  if ("parent_tool_use_id" in message) {
+    parentToolUseId = message.parent_tool_use_id ?? undefined;
+  }
+  return parentToolUseId;
 }
 
 /** One event for this text, none when it is empty. */

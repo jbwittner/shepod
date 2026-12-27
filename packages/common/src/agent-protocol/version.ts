@@ -1,5 +1,5 @@
 /** Version of the contract between the core and the agents. */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /**
  * First version whose agents take turns and configurations: an older one does not number

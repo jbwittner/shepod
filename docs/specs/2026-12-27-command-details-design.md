@@ -16,7 +16,7 @@ A conversation shows of a command only a cut summary, and whether it failed. The
 
 - The output of a command while it runs.
 - The details of the other tools (files read or changed, searches).
-- The commands of the sub-agents, which the conversation does not show.
+- The commands of the sub-agents. _Added since by the [design of the work of a sub-agent](2026-12-27-subagent-work-design.md)._
 
 ## Anti-goals
 

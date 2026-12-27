@@ -47,7 +47,7 @@ export function eventContentOf(event: AgentEvent): StoredContent {
   } else if (event.kind === AgentEventKind.failed) {
     content = { kind: ConversationEventKind.turnFailed, message: event.message };
   } else {
-    // context_lost, model_used and the tools' events, details aside, are the same in both contracts.
+    // context_lost, model_used, the texts of sub-agents and the tools' events, details aside, are the same in both contracts.
     content = event;
   }
   return content;
@@ -57,11 +57,13 @@ export function eventContentOf(event: AgentEvent): StoredContent {
 export function shownContentOf(content: StoredContent): EventContent {
   let shown: EventContent;
   if (content.kind === ConversationEventKind.toolStarted) {
-    const { kind, toolUseId, name, summary } = content;
-    shown = { kind, toolUseId, name, summary };
+    const started = { ...content };
+    delete started.details;
+    shown = started;
   } else if (content.kind === ConversationEventKind.toolFinished) {
-    const { kind, toolUseId, isError } = content;
-    shown = { kind, toolUseId, isError };
+    const finished = { ...content };
+    delete finished.details;
+    shown = finished;
   } else {
     shown = content;
   }

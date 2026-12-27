@@ -41,8 +41,8 @@ export type RunningSubagent = {
   turnId: string;
   /** The name that the model gave to its task. */
   task: string;
-  /** False for the sub-agent of a sub-agent. */
-  isDirect: boolean;
+  /** The thread that named it first: another sub-agent for the sub-agent of a sub-agent. */
+  parentThreadId: string;
 };
 
 /**
@@ -87,26 +87,17 @@ export class CodexSubagents {
 
   /** The threads of every sub-agent of this one, at any depth. */
   threadsUnder(threadId: string): string[] {
-    const found = new Set([threadId]);
-    // A set also gives what is added while it is read.
-    for (const thread of found) {
-      for (const named of this.#named.get(thread) ?? []) {
-        found.add(named);
-      }
-    }
-    found.delete(threadId);
-    return [...found];
+    return [...this.#parentsUnder(threadId).keys()];
   }
 
   /** The turns in progress of the sub-agents of this thread, at any depth. */
   runningUnder(threadId: string): RunningSubagent[] {
     const running: RunningSubagent[] = [];
-    for (const subagent of this.threadsUnder(threadId)) {
+    for (const [subagent, parentThreadId] of this.#parentsUnder(threadId)) {
       const turnId = this.#turns.get(subagent);
       if (turnId !== undefined) {
         const task = this.#tasks.get(subagent) ?? "";
-        const isDirect = this.#named.get(threadId)?.has(subagent) === true;
-        running.push({ threadId: subagent, turnId, task, isDirect });
+        running.push({ threadId: subagent, turnId, task, parentThreadId });
       }
     }
     return running;
@@ -118,6 +109,21 @@ export class CodexSubagents {
     return this.threadsUnder(threadId).some(
       (subagent) => now < (this.#expectedUntil.get(subagent) ?? 0),
     );
+  }
+
+  /** Every sub-agent of this thread, at any depth and the nearest first, with the thread that named it. */
+  #parentsUnder(threadId: string): Map<string, string> {
+    const parents = new Map<string, string>([[threadId, ""]]);
+    // A map also gives what is added while it is read.
+    for (const thread of parents.keys()) {
+      for (const named of this.#named.get(thread) ?? []) {
+        if (!parents.has(named)) {
+          parents.set(named, thread);
+        }
+      }
+    }
+    parents.delete(threadId);
+    return parents;
   }
 
   /** Notes the sub-agent that this item names, if it is one, and that its turn is expected. */

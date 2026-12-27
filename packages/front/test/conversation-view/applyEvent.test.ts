@@ -139,6 +139,93 @@ describe("applyEvent", () => {
     expect(view.turns[0]?.blocks).toMatchObject([{ state: "done" }, { state: "failed" }]);
   });
 
+  describe("with a sub-agent", () => {
+    const AGENT = { ...TOOL, toolUseId: "a1", name: "Agent", summary: "look" } as const;
+    const STEP = { ...TOOL, parentToolUseId: "a1" } as const;
+    const MESSAGE_OF_IT = {
+      kind: "subagent_text",
+      turnId: FIRST_TURN,
+      parentToolUseId: "a1",
+      text: "I look.",
+      isTask: false,
+    } as const;
+    const STEP_END = {
+      kind: "tool_finished",
+      turnId: FIRST_TURN,
+      toolUseId: "tool-1",
+      isError: false,
+      parentToolUseId: "a1",
+    } as const;
+
+    it("puts its task, its messages and its tools in the block of its tool, in order", () => {
+      const view = viewOf([
+        MESSAGE,
+        STARTED,
+        AGENT,
+        { ...MESSAGE_OF_IT, text: "Look at it.", isTask: true },
+        MESSAGE_OF_IT,
+        STEP,
+        STEP_END,
+        MESSAGE_OF_IT,
+        MESSAGE_OF_IT,
+      ]);
+      const text = { kind: "text", text: "I look." };
+      expect(view.turns[0]?.blocks).toMatchObject([
+        {
+          toolUseId: "a1",
+          state: "running",
+          work: {
+            task: "Look at it.",
+            steps: [text, { number: 6, toolUseId: "tool-1", state: "done" }, text, text],
+            omittedSteps: 0,
+          },
+        },
+      ]);
+    });
+
+    it("leaves alone the tools of the agent and the text that it goes on writing", () => {
+      const text = { kind: "text", turnId: FIRST_TURN, text: "On" } as const;
+      const view = viewOf([MESSAGE, STARTED, AGENT, TOOL, text, STEP, STEP_END, text]);
+      expect(view.turns[0]?.blocks).toMatchObject([
+        { toolUseId: "a1", work: { steps: [{ state: "done" }] } },
+        { toolUseId: "tool-1", state: "running" },
+        { kind: "text", text: "OnOn" },
+      ]);
+    });
+
+    it("says how many steps are missing, and shows as failed those that its end cut", () => {
+      const end = { ...STEP_END, toolUseId: "a1", parentToolUseId: undefined, omittedSteps: 4 };
+      const view = viewOf([MESSAGE, STARTED, AGENT, STEP, end]);
+      expect(view.turns[0]?.blocks).toMatchObject([
+        { state: "done", work: { steps: [{ state: "failed" }], omittedSteps: 4 } },
+      ]);
+    });
+
+    it("shows as failed the steps that the end of the turn cut", () => {
+      const stopped = { kind: "turn_stopped", turnId: FIRST_TURN } as const;
+      const view = viewOf([MESSAGE, STARTED, AGENT, STEP, stopped]);
+      expect(view.turns[0]?.blocks).toMatchObject([
+        { state: "failed", work: { steps: [{ state: "failed" }] } },
+      ]);
+    });
+
+    it("keeps the same objects for the other blocks and the other steps", () => {
+      const before = viewOf([MESSAGE, STARTED, TOOL, AGENT, MESSAGE_OF_IT]);
+      const after = applyEvent(before, eventOf(6, STEP));
+      const [firstTool, agent] = before.turns[0]?.blocks ?? [];
+      const [sameTool, changedAgent] = after.turns[0]?.blocks ?? [];
+      expect(sameTool).toBe(firstTool);
+      expect(changedAgent).not.toBe(agent);
+      expect(agent).toMatchObject({ work: { steps: [{ kind: "text" }] } });
+    });
+
+    it("ignores a step whose sub-agent, or whose start, is not known", () => {
+      const view = viewOf([MESSAGE, STARTED, STEP, MESSAGE_OF_IT, AGENT, STEP_END]);
+      expect(view.turns[0]?.blocks).toMatchObject([{ toolUseId: "a1", state: "running" }]);
+      expect(view.turns[0]?.blocks).toHaveLength(1);
+    });
+  });
+
   it("says why a turn failed, even one that never started", () => {
     const view = viewOf([
       MESSAGE,

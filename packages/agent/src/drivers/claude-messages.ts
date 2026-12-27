@@ -2,8 +2,11 @@ import type {
   SDKAssistantMessage,
   SDKMessage,
   SDKResultMessage,
+  SDKUserMessage,
+  SDKUserMessageReplay,
 } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentEvent, AgentEventKind, CommandTool, HttpStatus } from "@jbwittner/shepod-common";
+import { z } from "zod";
 
 import { AgentSecretEnv } from "../config/secrets.ts";
 import { QUESTION_TOOL } from "./claude-questions.ts";
@@ -25,6 +28,19 @@ const TOO_MANY_REQUESTS = 429;
 /** Why a turn ended, for one that was interrupted: during the answer, or during a tool. */
 const INTERRUPTED_REASONS: readonly (string | undefined)[] = ["aborted_streaming", "aborted_tools"];
 
+/** The tool that starts a sub-agent, whose name changed between versions of Claude Code. */
+const SubagentTool = { current: "Agent", former: "Task" } as const;
+
+/** Its names. */
+const SUBAGENT_TOOLS: readonly string[] = Object.values(SubagentTool);
+
+/** What is read in its input. */
+const SubagentInputSchema = z.object({ prompt: z.string() });
+
+/** The events of the start and of the end of a tool. */
+type ToolStarted = Extract<AgentEvent, { kind: typeof AgentEventKind.toolStarted }>;
+type ToolFinished = Extract<AgentEvent, { kind: typeof AgentEventKind.toolFinished }>;
+
 /** The field that tells best what each usual tool was asked to do; other tools have no summary. */
 const TELLING_FIELDS: ReadonlyMap<string, string> = new Map([
   [CommandTool.claude, "command"],
@@ -38,9 +54,8 @@ const TELLING_FIELDS: ReadonlyMap<string, string> = new Map([
   ["WebSearch", "query"],
   ["ToolSearch", "query"],
   ["Skill", "skill"],
-  // The same tool, whose name changed between versions of Claude Code.
-  ["Agent", "description"],
-  ["Task", "description"],
+  [SubagentTool.current, "description"],
+  [SubagentTool.former, "description"],
   ["Monitor", "description"],
 ]);
 
@@ -64,22 +79,49 @@ export function translate(message: SDKMessage): AgentEvent[] {
   } else if (message.type === "assistant") {
     events = translateToolUses(message);
   } else if (message.type === "user") {
-    const { content } = message.message;
-    // A list of blocks holds the tools' results; what a person wrote may be a plain text.
-    if (Array.isArray(content)) {
-      for (const block of content) {
-        if (block.type === "tool_result") {
-          // Without its content: an interrupted tool's is a long text written for Claude. ClaudeAnswer
-          // adds what a command printed.
-          const isError = block.is_error === true;
-          events.push({ kind: AgentEventKind.toolFinished, toolUseId: block.tool_use_id, isError });
-        }
-      }
-    }
+    events = translateToolResults(message);
   } else if (message.type === "result") {
     events = [translateResult(message)];
   }
   return events;
+}
+
+/**
+ * The steps that a message of a sub-agent gives, for the tool that shows it: its texts, which come
+ * whole, and its tools. Neither what it thinks nor its task, which the tool's input holds.
+ */
+export function translateSubagent(message: SDKMessage, parentToolUseId: string): AgentEvent[] {
+  const events: AgentEvent[] = [];
+  if (message.type === "assistant") {
+    for (const block of message.message.content) {
+      if (block.type === "text" && block.text.trim() !== "") {
+        const text = block.text.trim();
+        events.push({ kind: AgentEventKind.subagentText, parentToolUseId, text, isTask: false });
+      }
+    }
+    for (const started of translateToolUses(message)) {
+      events.push({ ...started, parentToolUseId });
+    }
+  } else if (message.type === "user") {
+    for (const finished of translateToolResults(message)) {
+      events.push({ ...finished, parentToolUseId });
+    }
+  }
+  return events;
+}
+
+/** The task that each sub-agent started by this message is given, by the id of the tool that shows it. */
+export function readSubagentTasks(message: SDKMessage): Map<string, string> {
+  const tasks = new Map<string, string>();
+  if (message.type === "assistant") {
+    for (const block of message.message.content) {
+      if (block.type === "tool_use" && SUBAGENT_TOOLS.includes(block.name)) {
+        const input = SubagentInputSchema.safeParse(block.input).data;
+        tasks.set(block.id, input?.prompt ?? "");
+      }
+    }
+  }
+  return tasks;
 }
 
 /** The exact name of the model that writes this message; empty for a sub-agent's or when none does. */
@@ -100,13 +142,31 @@ export function modelOf(message: SDKMessage): string {
 }
 
 /** The start of each tool that this message uses, but the one that asks: its question is shown instead. */
-function translateToolUses(message: SDKAssistantMessage): AgentEvent[] {
-  const events: AgentEvent[] = [];
+function translateToolUses(message: SDKAssistantMessage): ToolStarted[] {
+  const events: ToolStarted[] = [];
   for (const block of message.message.content) {
     if (block.type === "tool_use" && block.name !== QUESTION_TOOL) {
       const summary = summarizeTool(block.name, block.input);
       const { id: toolUseId, name } = block;
       events.push({ kind: AgentEventKind.toolStarted, toolUseId, name, summary });
+    }
+  }
+  return events;
+}
+
+/** The end of each tool whose result this message holds. */
+function translateToolResults(message: SDKUserMessage | SDKUserMessageReplay): ToolFinished[] {
+  const events: ToolFinished[] = [];
+  const { content } = message.message;
+  // A list of blocks holds the tools' results; what a person wrote may be a plain text.
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (block.type === "tool_result") {
+        // Without its content: an interrupted tool's is a long text written for Claude. ClaudeAnswer
+        // adds what a command printed.
+        const isError = block.is_error === true;
+        events.push({ kind: AgentEventKind.toolFinished, toolUseId: block.tool_use_id, isError });
+      }
     }
   }
   return events;

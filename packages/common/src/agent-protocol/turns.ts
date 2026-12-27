@@ -33,21 +33,48 @@ export const EventTextSchema = z.string().max(EVENT_TEXT_MAX_LENGTH);
 /** Why a turn failed, in words for the user. */
 export const FailureMessageSchema = z.string().max(FAILURE_MESSAGE_MAX_LENGTH);
 
+/** The identifier a driver gives to one use of a tool. */
+const ToolUseIdSchema = z.string().min(1).max(TOOL_USE_ID_MAX_LENGTH);
+
 /** What both contracts say when a tool starts. */
 export const TOOL_STARTED_FIELDS: {
   toolUseId: z.ZodString;
   name: z.ZodString;
   summary: z.ZodString;
+  parentToolUseId: z.ZodOptional<z.ZodString>;
 } = {
-  toolUseId: z.string().min(1).max(TOOL_USE_ID_MAX_LENGTH),
+  toolUseId: ToolUseIdSchema,
   name: z.string().min(1).max(TOOL_NAME_MAX_LENGTH),
   summary: z.string().max(TOOL_SUMMARY_MAX_LENGTH),
+  /** For the step of a sub-agent only: the tool that shows this sub-agent. */
+  parentToolUseId: ToolUseIdSchema.optional(),
 };
 
 /** What both contracts say when a tool ends. */
-export const TOOL_FINISHED_FIELDS: { toolUseId: z.ZodString; isError: z.ZodBoolean } = {
-  toolUseId: TOOL_STARTED_FIELDS.toolUseId,
+export const TOOL_FINISHED_FIELDS: {
+  toolUseId: z.ZodString;
+  isError: z.ZodBoolean;
+  parentToolUseId: z.ZodOptional<z.ZodString>;
+  omittedSteps: z.ZodOptional<z.ZodNumber>;
+} = {
+  toolUseId: ToolUseIdSchema,
   isError: z.boolean(),
+  /** For the step of a sub-agent only, as at its start. */
+  parentToolUseId: ToolUseIdSchema.optional(),
+  /** For a sub-agent that made too many steps: how many of them were left out. */
+  omittedSteps: z.number().int().positive().optional(),
+};
+
+/** What both contracts say of a text of a sub-agent: a whole message, or the task it was given. */
+export const SUBAGENT_TEXT_FIELDS: {
+  parentToolUseId: z.ZodString;
+  text: z.ZodString;
+  isTask: z.ZodBoolean;
+} = {
+  /** The tool that shows this sub-agent. */
+  parentToolUseId: ToolUseIdSchema,
+  text: EventTextSchema,
+  isTask: z.boolean(),
 };
 
 /** What both contracts say when a model starts to answer: its exact name. */
@@ -60,6 +87,7 @@ export const AgentEventKind = {
   textDelta: "text_delta",
   toolStarted: "tool_started",
   toolFinished: "tool_finished",
+  subagentText: "subagent_text",
   contextLost: "context_lost",
   /** The model that answers, once at the start of the turn, then each time it changes. */
   modelUsed: "model_used",
@@ -85,6 +113,7 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
     /** For a command only; a peer before version 7 refuses this field. */
     details: CommandEndSchema.optional(),
   }),
+  z.strictObject({ kind: z.literal(AgentEventKind.subagentText), ...SUBAGENT_TEXT_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.contextLost) }),
   z.strictObject({ kind: z.literal(AgentEventKind.modelUsed), ...MODEL_USED_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.questionAsked), ...QUESTION_ASKED_FIELDS }),
@@ -108,11 +137,13 @@ export function isFinalEvent(event: AgentEvent): boolean {
 export function withoutDetails(event: AgentEvent): AgentEvent {
   let light = event;
   if (event.kind === AgentEventKind.toolStarted) {
-    const { kind, toolUseId, name, summary } = event;
-    light = { kind, toolUseId, name, summary };
+    const started = { ...event };
+    delete started.details;
+    light = started;
   } else if (event.kind === AgentEventKind.toolFinished) {
-    const { kind, toolUseId, isError } = event;
-    light = { kind, toolUseId, isError };
+    const finished = { ...event };
+    delete finished.details;
+    light = finished;
   }
   return light;
 }

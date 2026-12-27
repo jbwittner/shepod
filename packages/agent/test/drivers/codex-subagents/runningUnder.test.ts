@@ -14,13 +14,13 @@ describe("CodexSubagents.runningUnder", () => {
     expect(subagents.runningUnder("main")).toEqual([]);
     subagents.receive(STARTED, codexTurnOf("child", "turn-c"));
     expect(subagents.runningUnder("main")).toEqual([
-      { threadId: "child", turnId: "turn-c", task: "review", isDirect: true },
+      { threadId: "child", turnId: "turn-c", task: "review", parentThreadId: "main" },
     ]);
     subagents.receive(COMPLETED, codexTurnOf("child", "turn-c", "completed"));
     expect(subagents.runningUnder("main")).toEqual([]);
   });
 
-  it("gives those of a sub-agent too, which are not direct, even if two name each other", () => {
+  it("gives those of a sub-agent too, with the thread that named them first, even if two name each other", () => {
     const subagents = new CodexSubagents();
     subagents.receive(ITEM, codexNaming("main", "child", "/root/review"));
     subagents.receive(ITEM, codexNaming("child", "inner", "/root/review/look"));
@@ -29,7 +29,7 @@ describe("CodexSubagents.runningUnder", () => {
     subagents.receive(STARTED, codexTurnOf("main", "turn-m"));
     subagents.receive(STARTED, codexTurnOf("inner", "turn-i"));
     expect(subagents.runningUnder("main")).toEqual([
-      { threadId: "inner", turnId: "turn-i", task: "look", isDirect: false },
+      { threadId: "inner", turnId: "turn-i", task: "look", parentThreadId: "child" },
     ]);
   });
 

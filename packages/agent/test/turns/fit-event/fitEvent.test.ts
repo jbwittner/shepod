@@ -26,6 +26,10 @@ describe("fitEvent", () => {
         isError: true,
         details: { output: { start: "a", omitted: 3, end: "b" }, exitCode: 1 },
       },
+      { kind: "tool_started", toolUseId: "3", name: "Bash", summary: "", parentToolUseId: "2" },
+      { kind: "tool_finished", toolUseId: "3", isError: true, parentToolUseId: "2" },
+      { kind: "tool_finished", toolUseId: "2", isError: true, omittedSteps: 4 },
+      { kind: "subagent_text", parentToolUseId: "2", text: "Hi", isTask: true },
       { kind: "context_lost" },
       { kind: "model_used", model: "claude-sonnet-5-5" },
       { kind: "completed" },
@@ -41,6 +45,26 @@ describe("fitEvent", () => {
       (event) => event.kind === "text_delta" && event.text,
     );
     expect(texts).toEqual(["a".repeat(15_999), `😀${"b".repeat(15_998)}`, "bb"]);
+  });
+
+  it("cuts a long message of a sub-agent, and gives none for an empty one", () => {
+    const message = { kind: "subagent_text", parentToolUseId: "2", isTask: false } as const;
+    expect(fitEvent({ ...message, text: "a".repeat(16_001) })).toEqual([
+      { ...message, text: "a".repeat(16_000) },
+    ]);
+    expect(fitEvent({ ...message, text: "" })).toEqual([]);
+  });
+
+  it("cuts the id of the sub-agent of a step as that of its tool", () => {
+    const parentToolUseId = "i".repeat(200);
+    const ids = [
+      { kind: "tool_started", toolUseId: "1", name: "Bash", summary: "", parentToolUseId } as const,
+      { kind: "tool_finished", toolUseId: "1", isError: false, parentToolUseId } as const,
+      { kind: "subagent_text", parentToolUseId, text: "Hi", isTask: false } as const,
+    ].map((event) => fitEvent(event)[0]);
+    for (const event of ids) {
+      expect(event).toMatchObject({ parentToolUseId: "i".repeat(128) });
+    }
   });
 
   it("cuts a model's long name", () => {

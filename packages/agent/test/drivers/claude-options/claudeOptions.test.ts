@@ -41,6 +41,10 @@ describe("claudeOptions", () => {
     expect(options.canUseTool).toBeTypeOf("function");
   });
 
+  it("asks for the messages of the sub-agents, which Claude Code does not give by itself", () => {
+    expect(claudeOptions(TURN, {}, TOKEN, [TOKEN])).toMatchObject({ forwardSubagentText: true });
+  });
+
   it("applies the profile", () => {
     const profile = {
       settings: { effort: Effort.low },

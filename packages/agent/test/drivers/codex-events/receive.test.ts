@@ -515,24 +515,114 @@ describe("CodexEvents.receive", () => {
     const started = { kind: "tool_started", toolUseId: "turn-child" };
     const line = { ...started, name: "sub_agent", summary: "review" };
     expect(turn("started", "child")).toEqual([line]);
-    events.receive("item/started", codexNaming("child", "inner", "/root/review/look"));
-    expect(turn("started", "inner")).toEqual([]);
     expect(turn("started", "stranger")).toEqual([]);
-    expect(turn("completed", "inner", "completed")).toEqual([]);
     expect(turn("completed", "child", "completed")).toEqual([finished(false)]);
     expect(turn("started", "child")).toEqual([line]);
     expect(turn("completed", "child", "failed")).toEqual([finished(true)]);
   });
 
-  it("gives neither the text nor the tools of a sub-agent, nor ends with it", () => {
-    const events = followedEvents();
-    events.receive("item/started", codexNaming(CODEX_TURN.threadId, "child", "/root/review"));
-    events.receive("turn/started", codexTurnOf("child", "turn-c"));
-    const child = { threadId: "child", turnId: "turn-c" };
-    const command = { type: "commandExecution", id: "one", command: "ls" };
-    expect(
-      events.receive("item/agentMessage/delta", { ...codexDelta("a", "Hi"), ...child }),
-    ).toEqual([]);
-    expect(events.receive("item/started", { ...child, item: command })).toEqual([]);
+  describe("with a sub-agent that works", () => {
+    /** The fields by which a step says which sub-agent makes it. */
+    const step = { parentToolUseId: "turn-c" };
+
+    /** The events of a turn whose sub-agent "child" has just started its turn "turn-c". */
+    function eventsWithSubagent(tokens: string[] = []): CodexEvents {
+      const events = followedEvents(tokens);
+      events.receive("item/started", codexNaming(CODEX_TURN.threadId, "child", "/root/review"));
+      events.receive("turn/started", codexTurnOf("child", "turn-c"));
+      return events;
+    }
+
+    /** The parameters of an item of the sub-agent. */
+    function childItem(fields: Record<string, unknown>): Record<string, unknown> {
+      return { threadId: "child", turnId: "turn-c", item: { id: "one", ...fields } };
+    }
+
+    it("gives its messages whole, and its tools, as the steps of its tool", () => {
+      const { refreshToken: token } = madeUpLogin("sub", 1);
+      const events = eventsWithSubagent([token]);
+      const message = { type: "agentMessage", id: "m", text: `See ${token}` };
+      const command = { type: "commandExecution", command: "ls" };
+      const delta = { threadId: "child", turnId: "turn-c", itemId: "m", delta: "See" };
+      expect(events.receive("item/agentMessage/delta", delta)).toEqual([]);
+      expect(events.receive("item/completed", childItem(message))).toEqual([
+        { kind: "subagent_text", ...step, text: "See <token>", isTask: false },
+      ]);
+      expect(events.receive("item/started", childItem(command))).toEqual([
+        {
+          kind: "tool_started",
+          toolUseId: "one",
+          name: "command",
+          summary: "ls",
+          ...step,
+          details: { command: { start: "ls", omitted: 0, end: "" } },
+        },
+      ]);
+      const ended = { ...command, exitCode: 1, aggregatedOutput: "a" };
+      expect(events.receive("item/completed", childItem(ended))).toEqual([
+        {
+          kind: "tool_finished",
+          toolUseId: "one",
+          isError: true,
+          ...step,
+          details: { output: { start: "a", omitted: 0, end: "" }, exitCode: 1 },
+        },
+      ]);
+    });
+
+    it("never mixes its tools with those of the agent that have the same id", () => {
+      const events = eventsWithSubagent();
+      const command = { type: "commandExecution", id: "one", command: "ls" };
+      events.receive("item/started", item(command));
+      expect(events.receive("item/started", childItem(command))).toMatchObject([step]);
+      const [ended] = events.receive("item/completed", item(command));
+      expect(ended).not.toHaveProperty("parentToolUseId");
+      expect(events.receive("item/completed", childItem(command))).toMatchObject([step]);
+    });
+
+    it("leaves the text of the agent as it is, even cut in the middle of a token", () => {
+      const { refreshToken: token } = madeUpLogin("sub", 1);
+      const events = eventsWithSubagent([token]);
+      const given = events.receive("item/agentMessage/delta", codexDelta("a", token.slice(0, 9)));
+      events.receive("item/completed", childItem({ type: "agentMessage", text: "Hi" }));
+      events.receive("item/started", childItem({ type: "commandExecution", command: "ls" }));
+      given.push(...events.receive("item/agentMessage/delta", codexDelta("a", token.slice(9))));
+      expect(textOf(given)).toBe("<token>");
+    });
+
+    it("shows its own sub-agent as one step, whose steps are not given", () => {
+      const events = eventsWithSubagent();
+      events.receive("item/started", codexNaming("child", "inner", "/root/review/look"));
+      expect(events.receive("turn/started", codexTurnOf("inner", "turn-i"))).toEqual([
+        { kind: "tool_started", toolUseId: "turn-i", name: "sub_agent", summary: "look", ...step },
+      ]);
+      const inner = { type: "agentMessage", id: "m", text: "hidden" };
+      expect(
+        events.receive("item/completed", { threadId: "inner", turnId: "turn-i", item: inner }),
+      ).toEqual([]);
+      expect(events.receive("turn/completed", codexTurnOf("inner", "turn-i", "completed"))).toEqual(
+        [{ kind: "tool_finished", toolUseId: "turn-i", isError: false, ...step }],
+      );
+    });
+
+    it("gives nothing more of it once it has ended, nor of the tools it left open", () => {
+      const events = eventsWithSubagent();
+      const command = { type: "commandExecution", command: "ls" };
+      events.receive("item/started", childItem(command));
+      expect(events.receive("turn/completed", codexTurnOf("child", "turn-c", "completed"))).toEqual(
+        [{ kind: "tool_finished", toolUseId: "turn-c", isError: false }],
+      );
+      expect(events.receive("item/completed", childItem(command))).toEqual([]);
+      expect(events.end({ kind: "completed" })).toEqual([{ kind: "completed" }]);
+    });
+
+    it("closes only its own line when the turn ends before it", () => {
+      const events = eventsWithSubagent();
+      events.receive("item/started", childItem({ type: "commandExecution", command: "ls" }));
+      expect(events.end({ kind: "stopped" })).toEqual([
+        { kind: "tool_finished", toolUseId: "turn-c", isError: true },
+        { kind: "stopped" },
+      ]);
+    });
   });
 });

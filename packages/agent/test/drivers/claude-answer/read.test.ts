@@ -156,9 +156,61 @@ describe("ClaudeAnswer.read", () => {
     expect(textOf(messages)).toBe("HelHello");
   });
 
-  it("gives nothing for a sub-agent's whole text", () => {
-    const message = assistantMessage([{ type: "text", text: "x" }], { parent_tool_use_id: "t" });
-    expect(readAll([message])).toEqual([]);
+  it("gives the task and the steps of a sub-agent, as those of the tool that shows it", () => {
+    const parent = { parent_tool_use_id: "a1" };
+    const step = { parentToolUseId: "a1" };
+    const command = { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } };
+    const result = { type: "tool_result", tool_use_id: "t1", content: `a ${CORE_TOKEN}` };
+    const messages = [
+      toolUse("a1", "Agent", { description: "look", prompt: `Look ${CLAUDE_TOKEN}` }),
+      assistantMessage([{ type: "text", text: `I see ${CLAUDE_TOKEN}` }], parent),
+      assistantMessage([command], parent),
+      claudeMessage({ type: "user", message: { content: [result] }, ...parent }),
+      toolResult("a1", undefined),
+      assistantMessage([{ type: "text", text: "Too late" }], parent),
+    ];
+    expect(readAll(messages)).toEqual([
+      { kind: "tool_started", toolUseId: "a1", name: "Agent", summary: "look" },
+      { kind: "subagent_text", ...step, text: "Look <token>", isTask: true },
+      { kind: "subagent_text", ...step, text: "I see <token>", isTask: false },
+      {
+        kind: "tool_started",
+        toolUseId: "t1",
+        name: "Bash",
+        summary: "ls",
+        ...step,
+        details: { command: { start: "ls", omitted: 0, end: "" } },
+      },
+      {
+        kind: "tool_finished",
+        toolUseId: "t1",
+        isError: false,
+        ...step,
+        details: { output: { start: "a <token>", omitted: 0, end: "" } },
+      },
+      { kind: "tool_finished", toolUseId: "a1", isError: false },
+    ]);
+  });
+
+  it("gives the sub-agent of a sub-agent as one step, without its task nor its own steps", () => {
+    const messages = [
+      toolUse("a1", "Agent", { description: "outer", prompt: "" }),
+      assistantMessage(
+        [{ type: "tool_use", id: "a2", name: "Agent", input: { description: "in", prompt: "x" } }],
+        { parent_tool_use_id: "a1" },
+      ),
+      assistantMessage([{ type: "text", text: "hidden" }], { parent_tool_use_id: "a2" }),
+    ];
+    expect(readAll(messages)).toEqual([
+      { kind: "tool_started", toolUseId: "a1", name: "Agent", summary: "outer" },
+      {
+        kind: "tool_started",
+        toolUseId: "a2",
+        name: "Agent",
+        summary: "in",
+        parentToolUseId: "a1",
+      },
+    ]);
   });
 
   it("gives the result's text when nothing else was shown, as for a command such as /usage", () => {
@@ -265,9 +317,10 @@ describe("ClaudeAnswer.read", () => {
     (name) => {
       const tool = { type: "tool_use", id: "tool-2", name, input: {} };
       const messages = [
+        toolUse("tool-1", "Agent", {}),
         MESSAGE_START,
         textDelta(CLAUDE_TOKEN.slice(0, 10)),
-        assistantMessage([tool], { parent_tool_use_id: "tool-1" }),
+        assistantMessage([tool, { type: "text", text: "Hi" }], { parent_tool_use_id: "tool-1" }),
         ...Array.from(CLAUDE_TOKEN.slice(10), (letter) => textDelta(letter)),
         resultMessage(),
       ];

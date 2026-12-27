@@ -24,6 +24,8 @@ export function claudeOptions(
     allowDangerouslySkipPermissions: true,
     disallowedTools: disallowedTools(canAsk),
     includePartialMessages: true,
+    // Otherwise only the tools of the sub-agents are given, without their messages.
+    forwardSubagentText: true,
     cwd: folder,
     env: claudeEnvironment(environment, token),
   };

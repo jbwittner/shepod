@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   type AgentEvent,
@@ -1316,6 +1317,57 @@ async function checkSubagents(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
+/** What the user can read of a sub-agent, and of the one that it starts itself: a message, a failed command. */
+async function checkSubagentWork(home: string): Promise<string[]> {
+  const agentReplies = [giveTask("outer"), WAIT_FOR_SUBAGENTS];
+  // The first request of each sub-agent, then the next ones of the outer one.
+  const firstReplies = [runCommand(`echo ${CORE_TOKEN}; exit 3`), { text: ["Inner text"] }];
+  const nextReplies = [giveTask("inner"), WAIT_FOR_SUBAGENTS, { text: ["Outer ", "text"] }];
+  const bench = await CodexBench.start(home, {
+    reply: (request) => {
+      let replies: ModelReply[] = agentReplies;
+      if (isFromSubagent(request)) {
+        // For a command and for any other tool, whose types differ; the word alone is in a tool's help.
+        const isFirst = !inputOf(request).includes('call_output","');
+        replies = isFirst ? firstReplies : nextReplies;
+      }
+      return replies.shift() ?? { text: ["Done", "."] };
+    },
+  });
+  bench.install({ subagents: [reviewer("ONE")] });
+  const turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.completed);
+  const outer = turn.events.find((event) => event.kind === AgentEventKind.toolStarted)?.toolUseId;
+  const seen: string[] = [];
+  for (const event of turn.events) {
+    const isStep = "parentToolUseId" in event && event.parentToolUseId === outer;
+    if (isStep && event.kind === AgentEventKind.subagentText) {
+      seen.push(`text ${event.text}`);
+    } else if (isStep && event.kind === AgentEventKind.toolStarted) {
+      seen.push(event.name);
+    } else if (isStep && event.kind === AgentEventKind.toolFinished) {
+      const { output, exitCode } = event.details ?? {};
+      seen.push(`end ${event.isError} ${output?.start.trim() ?? ""} ${exitCode ?? ""}`);
+    } else if ("parentToolUseId" in event) {
+      seen.push(`stranger ${JSON.stringify(event)}`);
+    }
+  }
+  const expected = [
+    "command",
+    `end true ${HIDDEN_TOKEN} 3`,
+    "sub_agent",
+    "end false  ",
+    "text Outer text",
+  ];
+  if (!isDeepStrictEqual(seen, expected)) {
+    problems.push(`the user saw ${JSON.stringify(seen)}`);
+  }
+  if (readText(turn.events) !== "Done.") {
+    problems.push(`the text of the agent was "${readText(turn.events)}"`);
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
 /** The last tools that this request offers: the history keeps the former ones, which it replaces. */
 function lastToolsOf(request: ModelRequest | undefined): string {
   const offers = (request?.body.input ?? []).filter((item) =>
@@ -1415,7 +1467,11 @@ async function checkNestedSubagent(home: string): Promise<string[]> {
   await waitFor("the command of the inner sub-agent", () => isEndlessRunning(home));
   bench.stop(turn.turnId);
   const problems = await findEndProblems(turn, AgentEventKind.stopped);
-  if (readSubagentTools(turn) !== "outer:failed") {
+  // Codex may say, or not, that the inner one has ended before the end of the turn.
+  const isShownRight = ["outer:failed", "inner:failed,outer:failed"].includes(
+    readSubagentTools(turn),
+  );
+  if (!isShownRight) {
     problems.push(`the user saw "${readSubagentTools(turn)}"`);
   }
   if (await doesEndlessStay(home)) {
@@ -1463,6 +1519,7 @@ const CASES: Case[] = [
   { name: "answer in the last step allowed", findProblems: checkLastStep },
   { name: "turn past its limit of steps", findProblems: checkStepLimit },
   { name: "sub-agents added, changed after a restart, then removed", findProblems: checkSubagents },
+  { name: "messages and commands of a sub-agent", findProblems: checkSubagentWork },
   {
     name: "sub-agents changed after a message that failed",
     findProblems: checkSubagentsAfterFailure,

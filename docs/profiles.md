@@ -138,12 +138,13 @@ Fields allowed: `name`, `description`, `tools`, `disallowedTools`, `model`, `eff
 
 The two providers do not run them alike:
 
-|                                             | `claude-code`            | `codex`                                             |
-| ------------------------------------------- | ------------------------ | --------------------------------------------------- |
-| Fields applied                              | all                      | `name`, `description`, `model`, `effort`            |
-| Its steps count in the profile's `maxTurns` | no: give it its own      | yes, with those of its agent                        |
-| Its agent answers without waiting for it    | never: the agent waits   | Shepod stops it, and the answer says so             |
-| Shown on the screen                         | the tool that started it | one line per task, with the name given by the agent |
+|                                                      | `claude-code`            | `codex`                                             |
+| ---------------------------------------------------- | ------------------------ | --------------------------------------------------- |
+| Fields applied                                       | all                      | `name`, `description`, `model`, `effort`            |
+| Its steps count in the profile's `maxTurns`          | no: give it its own      | yes, with those of its agent                        |
+| Its agent answers without waiting for it             | never: the agent waits   | Shepod stops it, and the answer says so             |
+| Shown on the screen                                  | the tool that started it | one line per task, with the name given by the agent |
+| [Its work](interface.md#follow-the-work), on a click | its task and its steps   | its steps                                           |
 
 With `codex`, also:
 

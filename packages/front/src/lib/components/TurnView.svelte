@@ -1,22 +1,15 @@
 <script lang="ts">
-  import { type AgentProviderValue, isCommandTool } from "@jbwittner/shepod-common";
+  import type { AgentProviderValue } from "@jbwittner/shepod-common";
 
   import AgentMarkdown from "#lib/components/AgentMarkdown.svelte";
-  import CommandBlock from "#lib/components/CommandBlock.svelte";
-  import {
-    BlockKind,
-    QuestionState,
-    ToolState,
-    type ToolStateValue,
-    TurnState,
-    type TurnView,
-  } from "#lib/conversation-view.ts";
+  import ToolBlockView from "#lib/components/ToolBlockView.svelte";
+  import { BlockKind, QuestionState, TurnState, type TurnView } from "#lib/conversation-view.ts";
   import { replyText } from "#lib/question-form.ts";
   import { turnStatus } from "#lib/turn-status.ts";
 
   type Props = {
     conversationId: string;
-    /** Called when the user opens or closes a command, before the page changes. */
+    /** Called when the user opens or closes a command or a sub-agent, before the page changes. */
     oncommandtoggle: (isOpen: boolean) => void;
     turn: TurnView;
     /** True while the message waits for the end of another turn. */
@@ -31,13 +24,6 @@
 
   let { conversationId, oncommandtoggle, turn, isQueued, isAsking, agent, provider }: Props =
     $props();
-
-  /** How each state of a tool shows: a mark for the eye, a word for a screen reader. */
-  const TOOL_MARKS: Record<ToolStateValue, { mark: string; word: string; color: string }> = {
-    [ToolState.running]: { mark: "…", word: "running", color: "text-warning" },
-    [ToolState.done]: { mark: "✓", word: "done", color: "text-online" },
-    [ToolState.failed]: { mark: "✗", word: "failed", color: "text-danger" },
-  };
 
   const isRunning = $derived(turn.state === TurnState.running);
 </script>
@@ -71,21 +57,7 @@
         isWritten={!isRunning || index < turn.blocks.length - 1}
       />
     {:else if block.kind === BlockKind.tool}
-      {@const { mark, word, color } = TOOL_MARKS[block.state]}
-      {#if isCommandTool(block.name)}
-        <CommandBlock {conversationId} {block} {mark} {word} {color} ontoggle={oncommandtoggle} />
-      {:else}
-        <p
-          class="m-0 flex gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 font-mono text-xs text-muted"
-        >
-          <span class={color} aria-hidden="true">{mark}</span>
-          <span class="sr-only">Tool {word}:</span>
-          <span class="min-w-0 wrap-anywhere">
-            <span class="text-ink">{block.name}</span>
-            {block.summary}
-          </span>
-        </p>
-      {/if}
+      <ToolBlockView {conversationId} {block} ontoggle={oncommandtoggle} />
     {:else if block.kind === BlockKind.question}
       <div class="flex flex-col gap-2 border-l-[3px] border-warning py-1 pl-3.5">
         <span class="sr-only">Question:</span>
