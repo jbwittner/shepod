@@ -1,5 +1,4 @@
 import {
-  areDraftsCleared,
   clearDraft,
   type DraftChoice,
   type DraftContent,
@@ -12,6 +11,7 @@ import {
   type StoredDraft,
 } from "./draft-store.ts";
 import { type Draft, settleDraft } from "./message-draft.ts";
+import type { SignOutState } from "./sign-out-state.ts";
 
 /** How long after the last change the draft is saved. */
 const SAVE_DELAY_MS = 300;
@@ -20,6 +20,8 @@ const SAVE_DELAY_MS = 300;
 export type DraftKeeperOptions = {
   id: string;
   storage: DraftStorage;
+  /** Says when the page is being left after a sign-out: nothing is saved then. */
+  signOut: SignOutState;
   /** Another tab changed the draft that this one shows unchanged. */
   onFollow: (text: string) => void;
   /** Whether the last save was refused. */
@@ -49,13 +51,15 @@ export class DraftKeeper {
     return draft;
   }
 
-  /** Takes what the input shows now, and saves it 300 ms after the last change. */
+  /** Takes what the input shows now, and saves it 300 ms after the last change; not after a sign-out. */
   write(content: DraftContent): void {
     this.forgetUnsaved();
-    this.unsaved = content;
-    this.timer = setTimeout(() => {
-      this.flush();
-    }, SAVE_DELAY_MS);
+    if (!this.options.signOut.isLeaving) {
+      this.unsaved = content;
+      this.timer = setTimeout(() => {
+        this.flush();
+      }, SAVE_DELAY_MS);
+    }
   }
 
   /** Saves now what is not saved yet; a refused save is tried again at the next call. */
@@ -142,17 +146,15 @@ export class DraftKeeper {
     }
   }
 
-  /** Forgets what was typed here before another tab signed out; what is typed next is kept as a new text. */
-  forgetAfterSignOut(event: Pick<StorageEvent, "key" | "newValue">): void {
-    if (areDraftsCleared(event)) {
-      this.forgetUnsaved();
-      // This tab may have saved its text again in the instant before it learned of the sign-out.
-      const stored = readDraft(this.options.storage, this.options.id);
-      if (stored?.text === this.knownText) {
-        clearDraft(this.options.storage, this.options.id);
-      }
-      this.knownText = "";
+  /** Forgets what was typed here before a sign-out, in this tab or in another one. */
+  forgetAfterSignOut(): void {
+    this.forgetUnsaved();
+    // This tab may have saved its text again in the instant before it learned of the sign-out.
+    const stored = readDraft(this.options.storage, this.options.id);
+    if (stored?.text === this.knownText) {
+      clearDraft(this.options.storage, this.options.id);
     }
+    this.knownText = "";
   }
 
   /** Whether the storage holds this content already; an empty text needs no save when none was known. */

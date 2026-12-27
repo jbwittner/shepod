@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearEveryDraft, readDraft } from "../../src/lib/draft-store.ts";
+import { SignOutState } from "../../src/lib/sign-out-state.ts";
 import { CONVERSATION_ID, DRAFT_KEY, draftKeeperOf, FakeStorage, savedDraft } from "../helpers.ts";
 
 describe("DraftKeeper.forgetAfterSignOut", () => {
@@ -23,11 +24,8 @@ describe("DraftKeeper.forgetAfterSignOut", () => {
       keeper.flush();
     }
     keeper.write({ text: "One two" });
-    storage.changes.length = 0;
     clearEveryDraft(storage);
-    for (const change of storage.changes) {
-      keeper.forgetAfterSignOut(change);
-    }
+    keeper.forgetAfterSignOut();
     vi.advanceTimersByTime(300);
     keeper.flush();
     expect(storage.length).toBe(0);
@@ -38,12 +36,9 @@ describe("DraftKeeper.forgetAfterSignOut", () => {
     const storage = new FakeStorage();
     const { keeper } = draftKeeperOf(storage);
     clearEveryDraft(storage);
-    const changes = [...storage.changes];
     keeper.write({ text: "One" });
     keeper.flush();
-    for (const change of changes) {
-      keeper.forgetAfterSignOut(change);
-    }
+    keeper.forgetAfterSignOut();
     expect(storage.length).toBe(0);
   });
 
@@ -53,32 +48,29 @@ describe("DraftKeeper.forgetAfterSignOut", () => {
     keeper.write({ text: "One" });
     keeper.flush();
     clearEveryDraft(storage);
-    const changes = [...storage.changes];
     storage.setItem(DRAFT_KEY, savedDraft("Two"));
-    for (const change of changes) {
-      keeper.forgetAfterSignOut(change);
-    }
+    keeper.forgetAfterSignOut();
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Two");
   });
 
-  it("saves a text typed after the sign-out", () => {
+  it("saves nothing typed while the page is left, by any way, then keeps the texts of the next one", () => {
     const storage = new FakeStorage();
-    const { keeper } = draftKeeperOf(storage);
-    clearEveryDraft(storage);
-    for (const change of storage.changes) {
-      keeper.forgetAfterSignOut(change);
-    }
+    const signOut = new SignOutState();
+    const { keeper } = draftKeeperOf(storage, signOut);
+    signOut.begin();
+    keeper.forgetAfterSignOut();
     keeper.write({ text: "New" });
     vi.advanceTimersByTime(300);
-    expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("New");
-  });
-
-  it("still saves the text that waits when its entry was only removed to make room", () => {
-    const storage = new FakeStorage();
-    const { keeper } = draftKeeperOf(storage);
-    keeper.write({ text: "One" });
-    keeper.forgetAfterSignOut({ key: DRAFT_KEY, newValue: null });
+    keeper.write({ text: "New one" });
+    keeper.flush();
+    keeper.saveNow({ text: "Old\n\nNew one" });
+    keeper.write({ text: "New one again" });
+    keeper.close();
+    expect(storage.length).toBe(0);
+    signOut.end();
+    const next = draftKeeperOf(storage, signOut).keeper;
+    next.write({ text: "New" });
     vi.advanceTimersByTime(300);
-    expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("One");
+    expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("New");
   });
 });

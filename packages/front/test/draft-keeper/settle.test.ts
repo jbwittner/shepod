@@ -57,11 +57,8 @@ describe("DraftKeeper.settle", () => {
     const storage = new FakeStorage();
     const { keeper } = draftKeeperOf(storage);
     keeper.saveNow({ text: "Old\n\nNew" });
-    storage.changes.length = 0;
     clearEveryDraft(storage);
-    for (const change of storage.changes) {
-      keeper.forgetAfterSignOut(change);
-    }
+    keeper.forgetAfterSignOut();
     expect(keeper.settle(WITH_OLD, undefined, {}).text).toBe("Old");
     expect(storage.length).toBe(0);
   });

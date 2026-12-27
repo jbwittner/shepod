@@ -1,6 +1,6 @@
 <script lang="ts">
   import { MESSAGE_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
 
   import { openStorage } from "#lib/browser-storage.ts";
   import { characterCount, messageProblem } from "#lib/conversations.ts";
@@ -17,6 +17,7 @@
   } from "#lib/message-draft.ts";
   import type { ModelOption } from "#lib/model-choice.ts";
   import { isSendKey } from "#lib/send-key.ts";
+  import { signOutState } from "#lib/sign-out-state.ts";
 
   type Props = {
     /** Under which its draft is kept: the id of the conversation, or NEW_CONVERSATION_DRAFT. */
@@ -70,6 +71,7 @@
     // svelte-ignore state_referenced_locally
     id: draftId,
     storage: openStorage(() => localStorage),
+    signOut: signOutState,
     onFollow: (text) => {
       draft = writeDraft(draft, text);
     },
@@ -95,6 +97,14 @@
       keeper.write({ ...draftChoice, text });
     }
   });
+
+  // The text also leaves the screen, which may show it until the sign-in page is there.
+  onMount(() =>
+    signOutState.follow(() => {
+      keeper.forgetAfterSignOut();
+      draft = EMPTY_DRAFT;
+    }),
+  );
 
   onDestroy(() => {
     keeper.close();
@@ -123,7 +133,6 @@
     keeper.flush();
   }}
   onstorage={(event: StorageEvent) => {
-    keeper.forgetAfterSignOut(event);
     if (!draft.isSending) {
       keeper.follow(event);
     }

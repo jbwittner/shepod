@@ -37,6 +37,7 @@ import {
 } from "../src/lib/open-conversation.ts";
 import { PendingCancels } from "../src/lib/pending-cancels.ts";
 import type { Fetcher } from "../src/lib/session.ts";
+import { SignOutState } from "../src/lib/sign-out-state.ts";
 import { VisiblePoller } from "../src/lib/visible-poller.ts";
 import type { Workspace } from "../src/lib/workspace.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../src/lib/workspace-reader.ts";
@@ -688,8 +689,11 @@ export function savedDraft(text: string, savedAt = 1): string {
   return JSON.stringify({ text, savedAt });
 }
 
-/** The keeper of the draft of CONVERSATION_ID in this storage, and what it told the input. */
-export function draftKeeperOf(storage: FakeStorage): {
+/** The keeper of the draft of CONVERSATION_ID in this storage and this page, and what it told the input. */
+export function draftKeeperOf(
+  storage: FakeStorage,
+  signOut = new SignOutState(),
+): {
   keeper: DraftKeeper;
   followed: string[];
   refusals: boolean[];
@@ -699,6 +703,7 @@ export function draftKeeperOf(storage: FakeStorage): {
   const keeper = new DraftKeeper({
     id: CONVERSATION_ID,
     storage,
+    signOut,
     onFollow: (text) => {
       followed.push(text);
     },
