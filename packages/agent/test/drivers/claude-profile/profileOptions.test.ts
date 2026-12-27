@@ -26,7 +26,12 @@ describe("profileOptions", () => {
       maxTurns: 12,
       description: "Java",
     };
-    const profile = { settings, soul: "Be kind.", folder: "/home/node/.shepod/profile" };
+    const profile = {
+      settings,
+      soul: "Be kind.",
+      subagents: [],
+      folder: "/home/node/.shepod/profile",
+    };
 
     expect(profileOptions(profile, MODEL, FOLDER, false)).toStrictEqual({
       settingSources: ["project"],
@@ -47,6 +52,7 @@ describe("profileOptions", () => {
     const profile = {
       settings: { ...SETTINGS, permissions: "all" as const },
       soul: undefined,
+      subagents: [],
       folder: "/p",
     };
 
@@ -63,6 +69,7 @@ describe("profileOptions", () => {
     const profile = {
       settings: { ...SETTINGS, permissions: "read-only" as const },
       soul: undefined,
+      subagents: [],
       folder: "/p",
     };
 
@@ -80,7 +87,7 @@ describe("profileOptions", () => {
 
   it("gives a read-only agent the questions, and nothing more, when it can ask", () => {
     const settings = { ...SETTINGS, permissions: "read-only" as const };
-    const profile = { settings, soul: undefined, folder: "/p" };
+    const profile = { settings, soul: undefined, subagents: [], folder: "/p" };
     const silent = profileOptions(profile, MODEL, FOLDER, false);
 
     expect(profileOptions(profile, MODEL, FOLDER, true)).toStrictEqual({
@@ -94,7 +101,7 @@ describe("profileOptions", () => {
   it.each([true, false])(
     "leaves every tool to an agent with every permission, whether it can ask or not (%s)",
     (canAsk) => {
-      const profile = { settings: SETTINGS, soul: undefined, folder: "/p" };
+      const profile = { settings: SETTINGS, soul: undefined, subagents: [], folder: "/p" };
 
       expect(profileOptions(profile, MODEL, FOLDER, canAsk)).not.toHaveProperty("tools");
     },
@@ -106,12 +113,22 @@ describe("profileOptions", () => {
     const settings = { ...SETTINGS, permissions: "read-only" as const };
 
     expect(
-      profileOptions({ settings, soul: "Be kind.", folder: "/p" }, MODEL, folder, false),
+      profileOptions(
+        { settings, soul: "Be kind.", subagents: [], folder: "/p" },
+        MODEL,
+        folder,
+        false,
+      ),
     ).toMatchObject({
       systemPrompt: { append: "Be kind.\n\nUse tabs." },
     });
     expect(
-      profileOptions({ settings, soul: undefined, folder: "/p" }, MODEL, folder, false),
+      profileOptions(
+        { settings, soul: undefined, subagents: [], folder: "/p" },
+        MODEL,
+        folder,
+        false,
+      ),
     ).toMatchObject({
       systemPrompt: { append: "Use tabs." },
     });
@@ -125,8 +142,12 @@ describe("profileOptions", () => {
     const settings = { ...SETTINGS, permissions: "read-only" as const };
 
     expect(
-      profileOptions({ settings, soul: undefined, folder: "/p" }, MODEL, folder, false)
-        .systemPrompt,
+      profileOptions(
+        { settings, soul: undefined, subagents: [], folder: "/p" },
+        MODEL,
+        folder,
+        false,
+      ).systemPrompt,
     ).not.toHaveProperty("append");
   });
 
@@ -136,8 +157,12 @@ describe("profileOptions", () => {
     const settings = { ...SETTINGS, permissions: "read-only" as const };
 
     expect(
-      profileOptions({ settings, soul: undefined, folder: "/p" }, MODEL, folder, false)
-        .systemPrompt,
+      profileOptions(
+        { settings, soul: undefined, subagents: [], folder: "/p" },
+        MODEL,
+        folder,
+        false,
+      ).systemPrompt,
     ).not.toHaveProperty("append");
   });
 });

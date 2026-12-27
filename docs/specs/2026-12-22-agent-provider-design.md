@@ -196,7 +196,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 
 - **One `codex app-server` serves the whole agent.** `@openai/codex` is a dependency of the agent at an exact version, started by its resolved path _(my call)_. The scenarios of the prototype that need no account are a script, `check:codex`, to run at each new version _(my call)_.
 - **A lock on the agent's disk comes first** _(my call)_: without it, the agent does not start Codex and is not ready. The core already refuses a second instance, but too late: two Codex on one disk would use the same refresh token. On Kubernetes, `Recreate`, and never two pods on one volume.
-- **Settings forced at every start** _(my call)_, against those of the disk or of a repository. Off: goals, apps, plugins, image generation, the installation of the MCP servers that a skill asks for, and the sub-agents until they are delivered. Fixed: no `notify` program, `forced_login_method`, the provider (`model_provider`) and the addresses of ChatGPT and of the model (`chatgpt_base_url`, `openai_base_url`).
+- **Settings forced at every start** _(my call)_, against those of the disk or of a repository. Off: goals, apps, plugins, image generation, the installation of the MCP servers that a skill asks for, and the sub-agents, except in a thread whose profile has some. Fixed: no `notify` program, `forced_login_method`, the provider (`model_provider`) and the addresses of ChatGPT and of the model (`chatgpt_base_url`, `openai_base_url`).
   - **What is not forced comes from `~/.codex/config.toml`,** which Codex reads at its start, and again each time it starts or resumes a thread _(trial)_. So Shepod writes this file again at each start and before each message, if it changed. Codex reads `~/.codex/.env` at its start only _(trial)_: it is set aside then.
   - **Its limit:** a command of the agent can change the file in between. A new thread may then start an MCP server _(trial)_. It does not redirect the requests: `openai_base_url`, `chatgpt_base_url` and `model_provider` in the file change nothing against the forced ones _(trial)_. No other setting was tried, and a command can always read the login itself.
   - **Not tried:** the forced address with a ChatGPT workspace that has its own routing, such as a region.
@@ -210,6 +210,13 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
   - **The skills** stay in `~/.shepod/profile/skills`, given by `skills/extraRoots/set` before each turn. `skills/list` then says which ones Codex loaded, compared by path: a missing one fails the turn, and is named.
   - **What it costs:** a changed `SOUL.md` also reaches the turns in progress, at their next step. The former text stays in the history: Codex adds the new one after it, or says that it no longer applies.
   - **`disable-model-invocation`** is refused: Codex offers such a skill to the model all the same.
+- **The sub-agents of Codex** _(approved by the owner on December 27, 2026; seen with Codex 0.179.0 and a fake ChatGPT)_:
+  - they are declared in the `config` of the thread, one TOML file each, with `multi_agent_v2` forced so that every model offers them alike. This wins over `agents.enabled=false`, which stays for the other threads;
+  - Codex ignores the `config` of a `thread/resume` while the thread is loaded: when the sub-agents changed, `thread/unsubscribe` comes first, and the thread is loaded again with its history;
+  - **a stop does not reach them:** Codex interrupts neither the sub-agents of a turn, nor their commands. The driver follows each one from the item `subAgentActivity`, which names it before it works, then interrupts its turn and removes its commands, at any depth, within the time limit of the turn's own interruption;
+  - **one that outlives the answer is stopped in the same way,** and the answer says so: it would work, and spend, with nobody to read it;
+  - **their steps count in `maxTurns`,** since Codex has no limit for them. Claude Code does not count them, but applies the `maxTurns` of each sub-agent;
+  - the screen shows one tool per task, `sub_agent`, with the name of the task: Codex does not say which sub-agent of the profile does it.
 - **`maxTurns` is counted by the driver** _(December 26, 2026)_: one `thread/tokenUsage/updated` ends each step, after its tools. Those of a summary of the history, and those that repeat the same total, are not steps. The turn is interrupted once the last step allowed ended without an answer, or once another step starts: an answer that takes exactly that many steps is kept. While a question waits, the model sleeps one minute or two at a time, and each time is a step.
 - **Stopping a turn** takes two calls: the interruption, then the removal of the command left. If Codex refuses the second one, the turn fails and says that a command may still run _(my call)_.
 - **A question of the model** (owner's decision of 2026-12-23): Codex keeps its own behavior while it waits, `sleep` tool included. The user answers it in the conversation, for a time that `SHEPOD_QUESTION_TIMEOUT` sets on the agent ([questions design](2026-12-23-questions-design.md)).
@@ -241,7 +248,7 @@ Facts marked _(trial)_ were seen only with made-up tokens and fake servers, neve
 3. **The Codex driver,** with the login in the agent, in three parts _(my call)_. Until its part is delivered, a setting is refused, like one that Codex cannot apply:
    - **done:** the smallest usable agent ([plan](../plans/2026-12-24-codex-agent.md)): lock, login, renewal and shutdown, `untrusted` folder and its `AGENTS.md`, text, tools, stop, resume, the questions with their card, `permissions: all`. The image gains the `codex` command, and `compose.yaml` no longer calls the agent's disk disposable. With a configuration repository, a profile that holds more is refused;
    - **done:** `SOUL.md` and its changes, the skills, `maxTurns`;
-   - the sub-agents. The sub-agents were never run on a real account: they stay out of the first delivery, like the deletion of a session.
+   - **done:** the sub-agents (see "The sub-agents of Codex"). They were never run on a real account. The deletion of a session stays out of the first delivery.
 4. **`openai`,** in a later design.
 
 ## Later: continue with another agent

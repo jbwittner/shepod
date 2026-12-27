@@ -60,8 +60,8 @@ export class ProfileStore {
   get rules(): DriverRules | undefined {
     let rules: DriverRules | undefined;
     if (this.#installed !== undefined) {
-      const { settings, soul } = this.#installed;
-      rules = { settings, soul };
+      const { settings, soul, subagents } = this.#installed;
+      rules = { settings, soul, subagents };
     }
     return rules;
   }

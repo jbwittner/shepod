@@ -34,6 +34,7 @@ import { subagentFiles } from "./drivers/claude-subagents.ts";
 import { CodexDriver } from "./drivers/codex.ts";
 import { createStartCodex } from "./drivers/codex-process.ts";
 import { CodexSession } from "./drivers/codex-session.ts";
+import { codexSubagentFiles } from "./drivers/codex-subagent-files.ts";
 import { Shutdown } from "./lifecycle/shutdown.ts";
 import { clearRemovedFolders } from "./profile/profile-folder.ts";
 import { ProfileStore } from "./profile/profile-store.ts";
@@ -73,7 +74,12 @@ function currentMissing(): string[] {
 }
 
 clearRemovedFolders(homedir());
-const profiles = new ProfileStore(homedir(), subagentFiles, config.provider);
+/** Writes the sub-agents of a profile as the provider reads them. */
+let writeSubagents = subagentFiles;
+if (config.provider === AgentProvider.codex) {
+  writeSubagents = codexSubagentFiles;
+}
+const profiles = new ProfileStore(homedir(), writeSubagents, config.provider);
 
 /** What no event may show, beside the credential of the provider. */
 const otherTokens: string[] = [];

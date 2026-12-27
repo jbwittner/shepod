@@ -100,7 +100,7 @@ You research technical questions and help the user decide.
 - Say what you could not verify. Never fill a gap with a guess.
 ```
 
-Copy [the example repository](examples/agents-config/) to start: three agents, a sub-agent and four skills.
+Copy [the example repository](examples/agents-config/) to start: three agents, two sub-agents and four skills.
 
 The "Configuration" page shows what each agent receives:
 
@@ -113,8 +113,8 @@ Shepod is young, and has no released version yet. One installation serves one pe
 | Works today                                                                            | Planned                                      |
 | -------------------------------------------------------------------------------------- | -------------------------------------------- |
 | Conversations with Claude or Codex, streamed, in parallel                              | Changes of an agent, shown in the web screen |
-| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account          | Sub-agents and read-only agents for Codex    |
-| Roles, skills and limits from Git; sub-agents for Claude only                          | Projects, whose tasks go to the right agent  |
+| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account          | Read-only agents for Codex                   |
+| Roles, skills, sub-agents and limits from Git                                          | Projects, whose tasks go to the right agent  |
 | [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh` | GitHub App                                   |
 | Docker Compose; your own image based on the agent                                      | Kubernetes manifests                         |
 

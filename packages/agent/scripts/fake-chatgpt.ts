@@ -99,9 +99,10 @@ export type ModelRequest = {
   login: number | undefined;
 };
 
-/** A tool that the fake model asks for: a function, or a program for the tool `exec`. */
+/** A tool that the fake model asks for: a function, maybe of a group, or a program for `exec`. */
 export type ToolCall =
-  { name: string; arguments: Record<string, unknown> } | { name: string; input: string };
+  | { name: string; arguments: Record<string, unknown>; namespace?: string }
+  | { name: string; input: string };
 
 /** What the fake model answers: these pieces of text, then a tool or the end of its turn. */
 export type ModelReply = {
@@ -297,7 +298,9 @@ async function streamReply(
     if ("input" in call) {
       item = { type: "custom_tool_call", ...place, input: call.input };
     } else {
-      item = { type: "function_call", ...place, arguments: JSON.stringify(call.arguments) };
+      const { namespace } = call;
+      const parameters = JSON.stringify(call.arguments);
+      item = { type: "function_call", ...place, namespace, arguments: parameters };
     }
     send({ type: "response.output_item.done", output_index: 1, item });
   }

@@ -11,10 +11,12 @@ import { z } from "zod";
 import type { DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { waitAtMost } from "../turns/wait-at-most.ts";
-import { type CodexEvents, CodexNotification, type CodexOutput } from "./codex-events.ts";
+import type { CodexEvents, CodexOutput } from "./codex-events.ts";
+import { CodexNotification } from "./codex-notification.ts";
 import { CODEX_QUESTION } from "./codex-questions.ts";
 import { CodexMethod, CodexRequestError, REQUEST_TIMEOUT_MS, waitForEnd } from "./codex-rpc.ts";
 import type { CodexPass, CodexSession } from "./codex-session.ts";
+import { CodexSubagents } from "./codex-subagents.ts";
 import { CodexTurnQuestions } from "./codex-turn-questions.ts";
 import type { EventQueue, QueueEntry } from "./event-queue.ts";
 import { STEPS_LIMIT_MESSAGE } from "./steps-limit-message.ts";
@@ -24,6 +26,13 @@ import { whenAborted } from "./when-aborted.ts";
 const INTERRUPTION_TIMEOUT_MS = 6_000;
 const CLEAN_TIMEOUT_MS = 3_000;
 
+/** The time between two looks at the sub-agents that are to stop, and at those that did not in time. */
+const SUBAGENT_LOOK_MS = 50;
+const LATE_SUBAGENT_LOOK_MS = 1_000;
+
+/** How Codex refuses what is about a thread that it unloaded, whose commands ended with it. */
+const UNLOADED_THREAD_WORDS = "thread not found";
+
 /** How long Codex may only say that it tries again: it never ends such a turn by itself. */
 const NETWORK_TIMEOUT_MS = 120_000;
 
@@ -31,6 +40,9 @@ const NETWORK_TIMEOUT_MS = 120_000;
 const NETWORK_LOST_MESSAGE = "Codex lost the network.";
 const CODEX_ENDED_MESSAGE = "Codex stopped, turn lost.";
 const COMMAND_LEFT_MESSAGE = "A command of this turn may still run in the agent.";
+
+/** What the user reads, as a paragraph of the answer, when the agent did not wait for a sub-agent. */
+const SUBAGENT_STOPPED_TEXT = "\n\nA sub-agent was still working: Shepod stopped it with the turn.";
 
 /** Longest reason given before COMMAND_LEFT_MESSAGE, with a period and a space between the two. */
 const REASON_MAX_LENGTH = FAILURE_MESSAGE_MAX_LENGTH - COMMAND_LEFT_MESSAGE.length - 2;
@@ -78,6 +90,10 @@ export class RunningTurn {
   /** Resolves once the turn needs more steps than its profile allows. */
   readonly #stepLimit = Promise.withResolvers<undefined>();
   #over: Promise<void> = Promise.resolve();
+  /** Codex stops no sub-agent with its agent, nor the commands that it left. */
+  readonly #subagents = new CodexSubagents();
+  /** The turns of sub-agents that Codex was asked to interrupt. */
+  readonly #interruptedSubagents = new Set<string>();
 
   /** A turn of which Codex knows nothing yet. */
   constructor(
@@ -137,6 +153,7 @@ export class RunningTurn {
     // Before the request: the first events may come before its answer.
     const unsubscribe = this.#pass.client.onNotification((method, notified) => {
       this.#watch(threadId, method, notified);
+      this.#subagents.receive(method, notified);
       this.#receive(this.#events.receive(method, notified));
     });
     let lastEvents: AgentEvent[];
@@ -157,7 +174,10 @@ export class RunningTurn {
         ]);
         // At the same time as the rest, which must not wait for the verdict of Codex on a reply.
         const closing = this.#questions.close();
-        await this.#interrupt(threadId);
+        const deadline = Date.now() + INTERRUPTION_TIMEOUT_MS;
+        await Promise.all([this.#interrupt(threadId), this.#stopSubagents(threadId, deadline)]);
+        // Again: the agent may have started one until its own end.
+        await this.#stopSubagents(threadId, deadline);
         lastEvents = await this.#finish(threadId);
         await closing;
       }
@@ -252,8 +272,45 @@ export class RunningTurn {
     this.#turnEnd.resolve(undefined);
   }
 
+  /** Tells whether a sub-agent works or is about to, as far as Codex said. */
+  #isSubagentLeft(threadId: string): boolean {
+    const isAtWork =
+      this.#subagents.runningUnder(threadId).length > 0 ||
+      this.#subagents.isStartExpected(threadId);
+    return isAtWork && !this.#hasCodexEnded;
+  }
+
+  /** Interrupts every sub-agent of the turn, once each, and waits for their end until this time. */
+  async #stopSubagents(threadId: string, deadline: number): Promise<void> {
+    while (this.#isSubagentLeft(threadId) && Date.now() < deadline) {
+      await this.#session.settled();
+      // Nothing between the two, as for the turn itself.
+      for (const subagent of this.#subagents.runningUnder(threadId)) {
+        if (!this.#interruptedSubagents.has(subagent.turnId)) {
+          this.#interruptedSubagents.add(subagent.turnId);
+          void this.#sendInterruption(subagent.threadId, subagent.turnId);
+        }
+      }
+      await waitAtMost(this.#pass.ended, SUBAGENT_LOOK_MS);
+    }
+  }
+
   /** Waits for the end of a turn whose final event was given too early, and removes its commands. */
   async #followToEnd(threadId: string): Promise<void> {
+    await this.#followTurn(threadId);
+    if (this.#isSubagentLeft(threadId)) {
+      // Only once more, as for the turn itself.
+      this.#interruptedSubagents.clear();
+      await this.#stopSubagents(threadId, Date.now() + INTERRUPTION_TIMEOUT_MS);
+      while (this.#isSubagentLeft(threadId)) {
+        await waitAtMost(this.#pass.ended, LATE_SUBAGENT_LOOK_MS);
+      }
+      await this.#cleanSubagents(threadId);
+    }
+  }
+
+  /** Waits for the end of the turn itself, without its sub-agents, and removes its commands. */
+  async #followTurn(threadId: string): Promise<void> {
     if (this.#isRunning()) {
       const end = Promise.race([this.#turnEnd.promise, this.#pass.ended]);
       if (this.#interruption === undefined) {
@@ -291,15 +348,15 @@ export class RunningTurn {
       await this.#session.settled();
       // Nothing between the two: Codex may start another renewal, which the interruption would cut.
       if (this.#isRunning()) {
-        this.#interruption = this.#sendInterruption(threadId);
+        this.#interruption = this.#sendInterruption(threadId, this.#turnId);
         await waitAtMost(Promise.race([this.#turnEnd.promise, this.#pass.ended]), leftMs);
       }
     }
   }
 
-  /** Asks Codex to interrupt the turn; false when it refuses or does not answer. Never rejects. */
-  async #sendInterruption(threadId: string): Promise<boolean> {
-    const params = { threadId, turnId: this.#turnId };
+  /** Asks Codex to interrupt this turn; false when it refuses or does not answer. Never rejects. */
+  async #sendInterruption(threadId: string, turnId: string | undefined): Promise<boolean> {
+    const params = { threadId, turnId };
     let isAccepted = false;
     try {
       const { client } = this.#pass;
@@ -326,17 +383,30 @@ export class RunningTurn {
       try {
         await this.#request(CodexMethod.cleanTerminals, { threadId }, CLEAN_TIMEOUT_MS);
         isClean = true;
-      } catch {
-        // Left false, unless Codex ended.
+      } catch (error: unknown) {
+        // Otherwise left false, unless Codex ended.
+        isClean =
+          error instanceof CodexRequestError && error.message.includes(UNLOADED_THREAD_WORDS);
       }
     }
     // The commands end with Codex.
     return isClean || this.#hasCodexEnded;
   }
 
+  /** Removes the commands that the sub-agents left, even those that ended; false when some may run. */
+  async #cleanSubagents(threadId: string): Promise<boolean> {
+    const threads = this.#subagents.threadsUnder(threadId);
+    const areClean = await Promise.all(threads.map((thread) => this.#clean(thread)));
+    return !areClean.includes(false);
+  }
+
   /** Removes the commands left, then gives the last events, with the final one that the user must read. */
   async #finish(threadId: string): Promise<AgentEvent[]> {
-    const isClean = await this.#clean(threadId);
+    const [isTurnClean, areSubagentsClean] = await Promise.all([
+      this.#clean(threadId),
+      this.#cleanSubagents(threadId),
+    ]);
+    const isClean = isTurnClean && areSubagentsClean;
     const lastEvents = this.#lastEvents;
     const codexFinal = lastEvents?.at(-1);
     const isInterrupted = codexFinal === undefined || codexFinal.kind === AgentEventKind.stopped;
@@ -352,7 +422,9 @@ export class RunningTurn {
     } else {
       final = codexFinal ?? { kind: AgentEventKind.stopped };
     }
-    const mayCommandRun = !isClean || this.#isRunning();
+    const hasLeftSubagent =
+      final.kind === AgentEventKind.completed && this.#interruptedSubagents.size > 0;
+    const mayCommandRun = !isClean || this.#isRunning() || this.#isSubagentLeft(threadId);
     if (mayCommandRun) {
       // Also after a stop: the user must know it.
       final = tellCommandLeft(final);
@@ -361,7 +433,11 @@ export class RunningTurn {
     if (lastEvents === undefined) {
       events = this.#events.end(final);
     } else {
-      events = [...lastEvents.slice(0, -1), final];
+      events = lastEvents.slice(0, -1);
+      if (hasLeftSubagent) {
+        events.push({ kind: AgentEventKind.textDelta, text: SUBAGENT_STOPPED_TEXT });
+      }
+      events.push(final);
     }
     return events;
   }

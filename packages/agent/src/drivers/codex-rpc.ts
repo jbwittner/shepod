@@ -14,6 +14,7 @@ export const CodexMethod = {
   listSkills: "skills/list",
   startThread: "thread/start",
   resumeThread: "thread/resume",
+  unsubscribeThread: "thread/unsubscribe",
   injectItems: "thread/inject_items",
   startTurn: "turn/start",
   steerTurn: "turn/steer",

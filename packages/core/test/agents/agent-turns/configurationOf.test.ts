@@ -31,7 +31,7 @@ const CODEX_REFUSALS: [string, Record<string, TestFile>][] = [
       "p/skills/java/SKILL.md": skillDocument("java", "Java\ndisable-model-invocation: true"),
     },
   ],
-  ["the sub-agents", profileWithSubagent("effort: low")],
+  ["maxTurns of the sub-agent code-reviewer", profileWithSubagent("maxTurns: 3")],
 ];
 
 /** The configuration of the agent "demo", already read, whose profile "p" holds these files. */
@@ -98,10 +98,7 @@ describe("AgentTurns.configurationOf", () => {
     expect(turns.configurationOf("demo")).toEqual(WRONG_MODEL);
 
     registry.accept("demo", fakeConnection("i2", { provider: "codex" }));
-    expect(turns.configurationOf("demo")).toEqual({
-      kind: "refused",
-      message: "Codex agents cannot apply the sub-agents yet.",
-    });
+    expect(turns.configurationOf("demo")).toMatchObject({ kind: "ready" });
   });
 
   it("accepts for a Codex agent a SOUL.md, skills and a limit of steps", async () => {

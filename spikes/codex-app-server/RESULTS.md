@@ -82,7 +82,7 @@ All from [profile](results/profile.json), on the fake API.
   - Not tried: the same change without a restart, or during a turn. This file serves every conversation of the agent.
 - **Sub-agents were never run on the real account:** the real turns had `agents.enabled=false`. On the fake API, they start on `gpt-6.3-astra`; how they are offered depends on the model. A sub-agent may still work after the parent's turn has ended _(trial)_. `sandbox_mode` in its file is not reliable: its request still announced `danger-full-access`.
 - **The example profiles do not suit Codex:** the `code-reviewer` sub-agent of `developer` uses `tools` and `maxTurns`, and `researcher` is `read-only`.
-- **Not tried:** a changed skill or sub-agent in an existing conversation; skills of `~/.agents/skills`.
+- **Not tried here:** a changed skill or sub-agent in an existing conversation (since checked by `check:codex`); skills of `~/.agents/skills`.
 
 **Secrets.** `shell_environment_policy.exclude` hides a variable from the environment of the commands, but they still read it in `/proc/$PPID/environ`, which is Codex's process. Never put a secret in the environment of Codex's process. This is hygiene, not a boundary: `/proc/<pid>/environ` of the agent itself still shows a variable that the agent has deleted, seen in the agent's image _(trial)_.
 
@@ -250,7 +250,7 @@ Which Codex event gives each event of `packages/common/src/agent-protocol/turns.
 | Setting                                                                          | Why                                                                             |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `features.goals=false`                                                           | a goal starts turns by itself                                                   |
-| `agents.enabled=false`, until the driver handles the sub-agents                  | they were never run on a real account, and go on after the turn                 |
+| `agents.enabled=false`, except in a thread whose profile has some                | they were never run on a real account, and go on after the turn                 |
 | `features.apps=false`, `features.plugins=false`                                  | the account's apps and plugins, without the owner's decision                    |
 | `features.sleep_tool=false`                                                      | no waiting loop after a question                                                |
 | `features.image_generation=false`, `features.skill_mcp_dependency_install=false` | never tried; both are on by default                                             |

@@ -66,6 +66,30 @@ describe("CodexStepLimit.isReached", () => {
     expect(reached).not.toContain(true);
   });
 
+  it("counts the steps of the sub-agents, each with its own tokens and summaries", () => {
+    const limit = new CodexStepLimit(4);
+    limit.endStep(10);
+    limit.endStep(10, "first");
+    limit.endStep(10, "first");
+    limit.startItem("contextCompaction", "second");
+    limit.endStep(10, "second");
+    limit.completeItem("contextCompaction", "second");
+    limit.endStep(20, "second");
+    expect(limit.isReached).toBe(false);
+    limit.endStep(20);
+    expect(limit.isReached).toBe(true);
+  });
+
+  it("is true when a sub-agent answers in the last step: its agent needs another one", () => {
+    const limit = new CodexStepLimit(2);
+    limit.endStep(10);
+    limit.startItem("agentMessage", "child");
+    limit.completeItem("agentMessage", "child");
+    expect(limit.isReached).toBe(false);
+    limit.endStep(10, "child");
+    expect(limit.isReached).toBe(true);
+  });
+
   it("stays true", () => {
     expect(reachedAfter([10, 20, ...ANSWER]).slice(1)).toEqual([true, true, true]);
   });

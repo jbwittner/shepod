@@ -1572,6 +1572,26 @@ export function codexParams(fields: Record<string, unknown> = {}): Record<string
   return { threadId, turnId, ...fields };
 }
 
+/** The parameters of an item by which a thread names a sub-agent: to start it, by default. */
+export function codexNaming(
+  threadId: string,
+  agentThreadId: string,
+  agentPath: string,
+  kind = "started",
+): Record<string, unknown> {
+  const item = { type: "subAgentActivity", id: `item-${agentThreadId}`, kind, agentThreadId };
+  return { threadId, turnId: CODEX_TURN.turnId, item: { ...item, agentPath } };
+}
+
+/** The parameters of the start or the end of a turn of any thread, with this status. */
+export function codexTurnOf(
+  threadId: string,
+  turnId: string,
+  status = "inProgress",
+): Record<string, unknown> {
+  return { threadId, turn: { id: turnId, status, error: null, items: [] } };
+}
+
 /** The parameters of a piece of this message of the agent, in CODEX_TURN. */
 export function codexDelta(itemId: string, delta: string): Record<string, unknown> {
   return codexParams({ itemId, delta });
@@ -1645,6 +1665,7 @@ export async function benchCodexDriver(
         thread: { id: (params as { threadId: string }).threadId },
         model,
       }),
+      "thread/unsubscribe": () => ({}),
       "thread/inject_items": () => ({}),
       "turn/start": () => ({ turn: { id: "turn-1" } }),
       "turn/interrupt": (params) => {
