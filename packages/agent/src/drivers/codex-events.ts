@@ -1,7 +1,7 @@
 import { type AgentEvent, AgentEventKind, CommandTool } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
-import { CodexNotification } from "./codex-notification.ts";
+import { CodexNotification, CodexStatus } from "./codex-notification.ts";
 import {
   CODEX_QUESTION,
   type CodexQuestion,
@@ -10,7 +10,12 @@ import {
   readQuestions,
 } from "./codex-questions.ts";
 import { CodexStepLimit } from "./codex-step-limit.ts";
-import { CodexSubagents, type RunningSubagent } from "./codex-subagents.ts";
+import {
+  CodexSubagents,
+  type RunningSubagent,
+  SUBAGENT_ITEM,
+  SubagentActivity,
+} from "./codex-subagents.ts";
 import { endDetails, type RawCommandEnd, startDetails } from "./command-details.ts";
 import { oneLine } from "./one-line.ts";
 import { TokenRedactor } from "./token-redactor.ts";
@@ -32,9 +37,6 @@ const ToolName = {
   webSearch: "web_search",
   subagent: "sub_agent",
 } as const;
-
-/** How Codex says that a turn or an item ended; any other status is a failure. */
-const CodexStatus = { completed: "completed", interrupted: "interrupted" } as const;
 
 /** The reason that Codex gives when ChatGPT refuses its login. */
 const UNAUTHORIZED = "unauthorized";
@@ -84,6 +86,7 @@ const QuestionsSchema = z
 const ItemSchema = z.object({
   type: z.string(),
   id: z.string(),
+  kind: z.string().nullish().catch(undefined),
   text: z.string().nullish(),
   questions: QuestionsSchema,
   command: z.string().nullish(),
@@ -229,7 +232,11 @@ export class CodexEvents {
     } else if (method === CodexNotification.itemStarted) {
       const item = ItemParamsSchema.safeParse(params).data?.item;
       if (item !== undefined) {
-        this.#stepLimit?.startItem(item.type);
+        // This news comes at any time, and is no part of a step.
+        const isNews = item.type === SUBAGENT_ITEM && item.kind === SubagentActivity.completed;
+        if (!isNews) {
+          this.#stepLimit?.startItem(item.type);
+        }
         events = this.#startItem(item);
       }
     } else if (method === CodexNotification.itemCompleted) {

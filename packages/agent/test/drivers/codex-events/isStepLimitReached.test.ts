@@ -58,6 +58,22 @@ describe("CodexEvents.isStepLimitReached", () => {
     expect(events.isStepLimitReached).toBe(true);
   });
 
+  it("does not take the news that a sub-agent has ended for a step of the agent", () => {
+    const events = followedEvents([], 1);
+    const answer = codexParams({ item: { type: "agentMessage", id: "a", text: "Done" } });
+    events.receive("item/started", answer);
+    events.receive("item/completed", answer);
+    const news = {
+      ...codexNaming(CODEX_TURN.threadId, "child", "/root/review", "completed"),
+      turnId: CODEX_TURN.turnId,
+    };
+    events.receive("item/started", news);
+    events.receive("item/completed", news);
+    events.receive(USAGE, codexUsage(5));
+    events.receive("item/started", news);
+    expect(events.isStepLimitReached).toBe(false);
+  });
+
   it("stays false without a limit", () => {
     const events = followedEvents();
     for (const total of [1, 2, 3]) {

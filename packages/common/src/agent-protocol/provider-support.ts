@@ -16,8 +16,17 @@ const USER_ONLY = /disable-model-invocation["']?\s*:(?![ \t]*["']?false\b)/i;
 /** The limits of a sub-agent that Codex has no way to impose. */
 const SUBAGENT_LIMITS = ["tools", "disallowedTools", "maxTurns", "skills"] as const;
 
-/** The name that Codex takes for its own setting, among those of the sub-agents. */
-const RESERVED_SUBAGENT_NAME = "enabled";
+/** The names that Codex takes for settings of its own, among those of the sub-agents. */
+const RESERVED_SUBAGENT_NAMES: readonly string[] = [
+  "enabled",
+  "max_threads",
+  "max_concurrent_threads_per_session",
+  "max_depth",
+  "default_subagent_model",
+  "default_subagent_reasoning_effort",
+  "job_max_runtime_seconds",
+  "interrupt_message",
+];
 
 /** What the user reads for a setting of unsupportedSetting(): only Codex lacks some today. */
 export function unsupportedSettingMessage(setting: string): string {
@@ -54,8 +63,8 @@ function findSubagentSetting(subagents: readonly Subagent[]): string | undefined
   let setting: string | undefined;
   for (const subagent of subagents) {
     const limit = SUBAGENT_LIMITS.find((name) => subagent[name] !== undefined);
-    if (setting === undefined && subagent.name === RESERVED_SUBAGENT_NAME) {
-      setting = `a sub-agent named ${RESERVED_SUBAGENT_NAME}`;
+    if (setting === undefined && RESERVED_SUBAGENT_NAMES.includes(subagent.name)) {
+      setting = `a sub-agent named ${subagent.name}`;
     } else if (setting === undefined && limit !== undefined) {
       setting = `${limit} of the sub-agent ${subagent.name}`;
     }

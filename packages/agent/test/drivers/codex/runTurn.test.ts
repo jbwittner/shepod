@@ -648,7 +648,10 @@ describe("CodexDriver.runTurn", () => {
     }
 
     const OFFERED = {
-      features: { multi_agent_v2: true },
+      "features.multi_agent_v2": {
+        enabled: true,
+        expose_spawn_agent_model_overrides: false,
+      },
       agents: { enabled: true, reviewer: { config_file: "/unused/agents/reviewer.toml" } },
     };
 
@@ -681,6 +684,41 @@ describe("CodexDriver.runTurn", () => {
       // Nothing changed since: the thread stays.
       await runToEnd(bench);
       expect(bench.paramsOf(UNSUBSCRIBE)).toHaveLength(3);
+    });
+
+    it("waits until Codex no longer has the thread, then loads it again", async () => {
+      const bench = await benchCodexDriver();
+      await runToEnd(bench);
+      bench.codex.answer(UNSUBSCRIBE, () => ({ status: "unsubscribed" }));
+      const turn = await startTurn(bench, { profile: profileWithSubagents(REVIEWER) });
+      expect(bench.methods().at(-1)).toBe(UNSUBSCRIBE);
+      bench.codex.notify("thread/closed", { threadId: "another" });
+      await settle();
+      expect(bench.paramsOf(RESUME)).toEqual([]);
+      bench.codex.notify("thread/closed", { threadId: "thread-1" });
+      await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+      expect(settingsOf(bench, RESUME)).toEqual(OFFERED);
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      expect(turn.events).toEqual([MODEL_USED, COMPLETED]);
+    });
+
+    it("fails when Codex keeps the thread, and tries again at the next message", async () => {
+      const bench = await benchCodexDriver();
+      await runToEnd(bench);
+      bench.codex.answer(UNSUBSCRIBE, () => ({ status: "unsubscribed" }));
+      const profile = profileWithSubagents(REVIEWER);
+      const turn = await startTurn(bench, { profile });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(turn.events).toEqual([
+        failed(
+          "Codex still has the former sub-agents of this conversation. Try again in a moment.",
+        ),
+      ]);
+      expect(bench.paramsOf(RESUME)).toEqual([]);
+      bench.codex.answer(UNSUBSCRIBE, () => ({ status: "notLoaded" }));
+      expect(await runToEnd(bench, { profile })).toEqual([MODEL_USED, COMPLETED]);
+      expect(bench.paramsOf(UNSUBSCRIBE)).toHaveLength(2);
     });
 
     it("refuses a limit that Codex would lose, before any request", async () => {

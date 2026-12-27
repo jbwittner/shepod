@@ -56,6 +56,7 @@ const ADDRESS_VARIABLES = [
 ];
 
 const STATUS_OK = 200;
+const STATUS_BAD_REQUEST = 400;
 const STATUS_UNAUTHORIZED = 401;
 const STATUS_NOT_FOUND = 404;
 
@@ -110,6 +111,8 @@ export type ModelReply = {
   /** Waited for between the first piece of text and the others. */
   hold?: Promise<unknown>;
   call?: ToolCall;
+  /** Refuses the request instead, which fails the turn. */
+  isRefused?: boolean;
 };
 
 export type FakeChatgptOptions = {
@@ -400,6 +403,8 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
       const reply = await options.reply(received, index);
       if (reply === undefined) {
         sendJson(response, STATUS_UNAUTHORIZED, { error: { message: "refused" } });
+      } else if (reply.isRefused === true) {
+        sendJson(response, STATUS_BAD_REQUEST, { error: { message: "wrong request" } });
       } else {
         await streamReply(response, reply, index);
       }

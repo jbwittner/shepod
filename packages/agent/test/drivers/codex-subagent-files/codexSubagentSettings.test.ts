@@ -8,7 +8,11 @@ describe("codexSubagentSettings", () => {
     const subagents = [subagentOf({ name: "code-reviewer" }), subagentOf({ name: "tester" })];
 
     expect(codexSubagentSettings("/profile", subagents)).toEqual({
-      features: { multi_agent_v2: true },
+      // By its full name: a "features" object would replace every feature that Shepod forces.
+      "features.multi_agent_v2": {
+        enabled: true,
+        expose_spawn_agent_model_overrides: false,
+      },
       agents: {
         enabled: true,
         "code-reviewer": { config_file: "/profile/agents/code-reviewer.toml" },

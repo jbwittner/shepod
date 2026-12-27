@@ -3,13 +3,20 @@ import { z } from "zod";
 import { CodexNotification } from "./codex-notification.ts";
 
 /** The item by which a thread says what it does with a sub-agent. */
-const SUBAGENT_ITEM = "subAgentActivity";
+export const SUBAGENT_ITEM = "subAgentActivity";
 
-/** What a thread does with a sub-agent when it gives it work, or maybe only a message. */
-const WORK_KINDS: readonly string[] = ["started", "interacted"];
+/** What a thread did with a sub-agent; "interacted" is for more work, or for a message alone. */
+export const SubagentActivity = {
+  started: "started",
+  interacted: "interacted",
+  completed: "completed",
+} as const;
 
-/** How long the turn of a sub-agent may take to start; after it, it was only given a message. */
-const START_TIMEOUT_MS = 2_000;
+/** How long the turn of a new sub-agent may take to start. */
+const FIRST_START_TIMEOUT_MS = 5_000;
+
+/** The same for one that was given more work; after it, it was only given a message. */
+const NEXT_START_TIMEOUT_MS = 2_000;
 
 /** Between the names of a sub-agent's path, such as /root/review/look. */
 const PATH_SEPARATOR = "/";
@@ -48,8 +55,10 @@ export class CodexSubagents {
   readonly #tasks = new Map<string, string>();
   /** The turn in progress of each thread, whoever owns it. */
   readonly #turns = new Map<string, string>();
-  /** When each sub-agent was given work, until its turn starts. */
-  readonly #expectedSince = new Map<string, number>();
+  /** Until when the turn of each sub-agent that was given work is expected; none once it starts. */
+  readonly #expectedUntil = new Map<string, number>();
+  /** The sub-agents given more work during a turn: Codex may start another one right after it. */
+  readonly #busyWithMore = new Set<string>();
 
   /** Notes what a notification says of any thread; most say nothing here. */
   receive(method: string, params: unknown): void {
@@ -57,12 +66,16 @@ export class CodexSubagents {
       const notified = TurnSchema.safeParse(params).data;
       if (notified !== undefined) {
         this.#turns.set(notified.threadId, notified.turn.id);
-        this.#expectedSince.delete(notified.threadId);
+        this.#expectedUntil.delete(notified.threadId);
       }
     } else if (method === CodexNotification.turnCompleted) {
       const notified = TurnSchema.safeParse(params).data;
       if (notified !== undefined && this.#turns.get(notified.threadId) === notified.turn.id) {
         this.#turns.delete(notified.threadId);
+        const hasMore = this.#busyWithMore.delete(notified.threadId);
+        if (hasMore) {
+          this.#expectedUntil.set(notified.threadId, Date.now() + NEXT_START_TIMEOUT_MS);
+        }
       }
     } else if (method === CodexNotification.itemStarted) {
       this.#name(params, true);
@@ -102,10 +115,9 @@ export class CodexSubagents {
   /** True while a sub-agent of this thread was just given work that it has not started. */
   isStartExpected(threadId: string): boolean {
     const now = Date.now();
-    return this.threadsUnder(threadId).some((subagent) => {
-      const since = this.#expectedSince.get(subagent);
-      return since !== undefined && now - since < START_TIMEOUT_MS;
-    });
+    return this.threadsUnder(threadId).some(
+      (subagent) => now < (this.#expectedUntil.get(subagent) ?? 0),
+    );
   }
 
   /** Notes the sub-agent that this item names, if it is one, and that its turn is expected. */
@@ -118,8 +130,13 @@ export class CodexSubagents {
       named.add(agentThreadId);
       this.#named.set(threadId, named);
       this.#tasks.set(agentThreadId, agentPath?.split(PATH_SEPARATOR).at(-1) ?? "");
-      if (isStart && WORK_KINDS.includes(kind) && !this.#turns.has(agentThreadId)) {
-        this.#expectedSince.set(agentThreadId, Date.now());
+      const isAtWork = this.#turns.has(agentThreadId);
+      if (isStart && kind === SubagentActivity.started && !isAtWork) {
+        this.#expectedUntil.set(agentThreadId, Date.now() + FIRST_START_TIMEOUT_MS);
+      } else if (isStart && kind === SubagentActivity.interacted && !isAtWork) {
+        this.#expectedUntil.set(agentThreadId, Date.now() + NEXT_START_TIMEOUT_MS);
+      } else if (isStart && kind === SubagentActivity.interacted) {
+        this.#busyWithMore.add(agentThreadId);
       }
     }
   }

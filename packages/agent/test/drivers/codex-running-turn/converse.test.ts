@@ -180,4 +180,40 @@ describe("RunningTurn.converse", () => {
     expect(threadsOf(bench, CLEAN)).toContain("child");
     expect(last.value).toEqual([{ kind: "completed" }]);
   });
+
+  it("does not say that it stopped a sub-agent that had just ended by itself", async () => {
+    const bench = await benchRunningTurn();
+    bench.codex.answer(INTERRUPT, () => {
+      bench.codex.notify(END, codexTurnOf("child", "turn-child", "completed"));
+      return {};
+    });
+    const last = outcomeOf(bench.running.converse(threadId));
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+    startSubagent(bench.codex, "child");
+    bench.codex.notify(END, codexEnd("completed"));
+    await vi.advanceTimersByTimeAsync(2 * LOOK_MS);
+    expect(threadsOf(bench, INTERRUPT)).toEqual(["child"]);
+    expect(last.value?.at(-1)).toEqual({ kind: "completed" });
+    expect(last.value).not.toContainEqual(STOPPED_SUBAGENT);
+  });
+
+  it("waits once for the login before it stops a sub-agent, without counting this time", async () => {
+    const bench = await benchRunningTurn();
+    const renewal = Promise.withResolvers<undefined>();
+    const settled = vi.spyOn(bench.session, "settled").mockReturnValue(renewal.promise);
+    const last = outcomeOf(bench.running.converse(threadId));
+    await vi.advanceTimersByTimeAsync(TURN_START_DELAY_MS);
+    startSubagent(bench.codex, "child");
+    bench.codex.notify(END, codexEnd("completed"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(threadsOf(bench, INTERRUPT)).toEqual([]);
+    bench.codex.answer(INTERRUPT, () => ({}));
+    renewal.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(settled).toHaveBeenCalledTimes(1);
+    expect(last).toEqual({});
+    bench.codex.notify(END, codexTurnOf("child", "turn-child", "interrupted"));
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    expect(last.value?.at(-1)).toEqual({ kind: "completed" });
+  });
 });

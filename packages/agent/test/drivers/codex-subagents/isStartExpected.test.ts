@@ -33,6 +33,29 @@ describe("CodexSubagents.isStartExpected", () => {
     expect(subagents.isStartExpected("main")).toBe(true);
   });
 
+  it("is true again at the end of a turn during which it was given more work", () => {
+    const subagents = new CodexSubagents();
+    subagents.receive("item/started", codexNaming("main", "child", "/root/a"));
+    subagents.receive("turn/started", codexTurnOf("child", "turn-c"));
+    subagents.receive("item/started", codexNaming("main", "child", "/root/a", "interacted"));
+    expect(subagents.isStartExpected("main")).toBe(false);
+    vi.advanceTimersByTime(60_000);
+    subagents.receive("turn/completed", codexTurnOf("child", "turn-c", "interrupted"));
+    expect(subagents.isStartExpected("main")).toBe(true);
+    subagents.receive("turn/started", codexTurnOf("child", "turn-d"));
+    subagents.receive("turn/completed", codexTurnOf("child", "turn-d", "completed"));
+    expect(subagents.isStartExpected("main")).toBe(false);
+  });
+
+  it("is true for five seconds after a sub-agent was created: its turn always comes", () => {
+    const subagents = new CodexSubagents();
+    subagents.receive("item/started", codexNaming("main", "child", "/root/a"));
+    vi.advanceTimersByTime(4_999);
+    expect(subagents.isStartExpected("main")).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(subagents.isStartExpected("main")).toBe(false);
+  });
+
   it("is false after two seconds: a message alone starts no turn", () => {
     const subagents = new CodexSubagents();
     subagents.receive("item/started", codexNaming("main", "child", "/root/a", "interacted"));

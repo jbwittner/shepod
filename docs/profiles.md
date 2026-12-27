@@ -153,8 +153,10 @@ With `codex`, also:
 
 - **Three sub-agents at most** work at once. Codex refuses another one, and tells its agent.
 - **Codex brings sub-agents of its own,** which the agent may use as soon as its profile has one. Without a sub-agent in the profile, it can use none.
-- **A sub-agent cannot ask you a question,** and may not know the `AGENTS.md` of the folder: tell it to read this file.
-- **The name `enabled`** is refused: Codex keeps it for a setting.
+- **A sub-agent cannot ask you a question,** and may not know the `AGENTS.md` of the folder: tell it to read this file. It does read the `SOUL.md` of its agent.
+- **The model and the effort** of a sub-agent are those of its file, or else those of the message: its agent cannot choose others.
+- **If the network is lost while the agent waits for a sub-agent,** the message may fail later than the usual two minutes.
+- **A few names are refused,** such as `enabled` or `max_depth`: Codex keeps them for its settings.
 
 ## A skill
 

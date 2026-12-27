@@ -123,6 +123,12 @@ const SUBAGENT_TOOLS = "collaboration";
 const SUBAGENT_MODEL = "gpt-6-sol";
 const SUBAGENT_WORDS = "YOU-ARE-THE-REVIEWER";
 
+/** A tool that Codex offers when one of the features forced by Shepod is lost. */
+const FORBIDDEN_TOOL = "image_gen";
+
+/** What Codex tells the model once its thread has no sub-agent any more. */
+const NO_MORE_TOOLS = `no longer available. Do not call tools in them unless those tools are declared in a later update:\\n- ${SUBAGENT_TOOLS}`;
+
 /** What the request of a sub-agent says of its settings. */
 const SubagentRequestSchema = z.object({
   model: z.string(),
@@ -1304,6 +1310,43 @@ async function checkSubagents(home: string): Promise<string[]> {
   if (bench.api.requests.filter(isFromSubagent).length !== count) {
     problems.push("a sub-agent that is gone still ran");
   }
+  if (JSON.stringify(bench.api.requests.map(({ body }) => body)).includes(FORBIDDEN_TOOL)) {
+    problems.push(`the model was offered ${FORBIDDEN_TOOL}, which Shepod turns off`);
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** The last tools that this request offers: the history keeps the former ones, which it replaces. */
+function lastToolsOf(request: ModelRequest | undefined): string {
+  const offers = (request?.body.input ?? []).filter((item) =>
+    JSON.stringify(item).startsWith('{"type":"additional_tools"'),
+  );
+  return JSON.stringify(offers.at(-1) ?? "");
+}
+
+/** Sub-agents changed after a message that failed: Codex keeps such a thread apart, and must follow too. */
+async function checkSubagentsAfterFailure(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home, {
+    replies: [{ isRefused: true }, { text: ["Ok"] }, { isRefused: true }, { text: ["Ok"] }],
+  });
+  bench.install({ subagents: [reviewer("ONE")] });
+  let turn = bench.send("go");
+  const problems = await findEndProblems(turn, AgentEventKind.failed);
+  bench.install({ subagents: [reviewer("TWO")] });
+  turn = bench.send("go", turn);
+  problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+  const changed = lastToolsOf(bench.api.requests.at(-1));
+  if (changed.includes("DESCRIPTION-ONE") || !changed.includes("DESCRIPTION-TWO")) {
+    problems.push("the model was not offered the new sub-agent alone");
+  }
+  turn = bench.send("go", turn);
+  problems.push(...(await findEndProblems(turn, AgentEventKind.failed)));
+  bench.install({});
+  turn = bench.send("go", turn);
+  problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+  if (!inputOf(bench.api.requests.at(-1)).includes(NO_MORE_TOOLS)) {
+    problems.push("the model was not told that the sub-agents are gone");
+  }
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
@@ -1420,6 +1463,10 @@ const CASES: Case[] = [
   { name: "answer in the last step allowed", findProblems: checkLastStep },
   { name: "turn past its limit of steps", findProblems: checkStepLimit },
   { name: "sub-agents added, changed after a restart, then removed", findProblems: checkSubagents },
+  {
+    name: "sub-agents changed after a message that failed",
+    findProblems: checkSubagentsAfterFailure,
+  },
   {
     name: "stop during a command of a sub-agent",
     findProblems: (home) => checkSubagentLeft(home, true),

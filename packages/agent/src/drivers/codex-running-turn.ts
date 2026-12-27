@@ -12,11 +12,11 @@ import type { DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { waitAtMost } from "../turns/wait-at-most.ts";
 import type { CodexEvents, CodexOutput } from "./codex-events.ts";
-import { CodexNotification } from "./codex-notification.ts";
+import { CodexNotification, CodexStatus } from "./codex-notification.ts";
 import { CODEX_QUESTION } from "./codex-questions.ts";
 import { CodexMethod, CodexRequestError, REQUEST_TIMEOUT_MS, waitForEnd } from "./codex-rpc.ts";
 import type { CodexPass, CodexSession } from "./codex-session.ts";
-import { CodexSubagents } from "./codex-subagents.ts";
+import { CodexSubagents, type RunningSubagent } from "./codex-subagents.ts";
 import { CodexTurnQuestions } from "./codex-turn-questions.ts";
 import type { EventQueue, QueueEntry } from "./event-queue.ts";
 import { STEPS_LIMIT_MESSAGE } from "./steps-limit-message.ts";
@@ -53,7 +53,7 @@ const TurnAnswerSchema = z.object({ turn: z.object({ id: z.string().min(1) }) })
 /** The start or the end of a turn, as Codex notifies them. */
 const TurnNotificationSchema = z.object({
   threadId: z.string(),
-  turn: z.object({ id: z.string().min(1) }),
+  turn: z.object({ id: z.string().min(1), status: z.string().nullish().catch(undefined) }),
 });
 
 /** What ends a sentence: the words of Codex may have none of these. */
@@ -92,8 +92,10 @@ export class RunningTurn {
   #over: Promise<void> = Promise.resolve();
   /** Codex stops no sub-agent with its agent, nor the commands that it left. */
   readonly #subagents = new CodexSubagents();
-  /** The turns of sub-agents that Codex was asked to interrupt. */
+  /** The turns of sub-agents that Codex was asked to interrupt, but those that ended by themselves. */
   readonly #interruptedSubagents = new Set<string>();
+  /** When the wait for the end of the sub-agents ends. */
+  #subagentsDeadline = 0;
 
   /** A turn of which Codex knows nothing yet. */
   constructor(
@@ -174,10 +176,10 @@ export class RunningTurn {
         ]);
         // At the same time as the rest, which must not wait for the verdict of Codex on a reply.
         const closing = this.#questions.close();
-        const deadline = Date.now() + INTERRUPTION_TIMEOUT_MS;
-        await Promise.all([this.#interrupt(threadId), this.#stopSubagents(threadId, deadline)]);
+        this.#subagentsDeadline = Date.now() + INTERRUPTION_TIMEOUT_MS;
+        await Promise.all([this.#interrupt(threadId), this.#stopSubagents(threadId)]);
         // Again: the agent may have started one until its own end.
-        await this.#stopSubagents(threadId, deadline);
+        await this.#stopSubagents(threadId);
         lastEvents = await this.#finish(threadId);
         await closing;
       }
@@ -256,6 +258,11 @@ export class RunningTurn {
         this.#nameTurn(notified.turn.id);
         this.#endTurn();
       }
+    } else if (
+      method === CodexNotification.turnCompleted &&
+      notified?.turn.status === CodexStatus.completed
+    ) {
+      this.#interruptedSubagents.delete(notified.turn.id);
     }
   }
 
@@ -280,13 +287,22 @@ export class RunningTurn {
     return isAtWork && !this.#hasCodexEnded;
   }
 
-  /** Interrupts every sub-agent of the turn, once each, and waits for their end until this time. */
-  async #stopSubagents(threadId: string, deadline: number): Promise<void> {
-    while (this.#isSubagentLeft(threadId) && Date.now() < deadline) {
-      await this.#session.settled();
-      // Nothing between the two, as for the turn itself.
-      for (const subagent of this.#subagents.runningUnder(threadId)) {
-        if (!this.#interruptedSubagents.has(subagent.turnId)) {
+  /** The turns of the sub-agents that Codex was not asked to interrupt yet. */
+  #subagentsToInterrupt(threadId: string): RunningSubagent[] {
+    const running = this.#subagents.runningUnder(threadId);
+    return running.filter(({ turnId }) => !this.#interruptedSubagents.has(turnId));
+  }
+
+  /** Interrupts every sub-agent of the turn, once each, and waits for their end until the deadline. */
+  async #stopSubagents(threadId: string): Promise<void> {
+    while (this.#isSubagentLeft(threadId) && Date.now() < this.#subagentsDeadline) {
+      if (this.#subagentsToInterrupt(threadId).length > 0) {
+        const askedAt = Date.now();
+        await this.#session.settled();
+        // The time of a renewal is not that of the sub-agents.
+        this.#subagentsDeadline += Date.now() - askedAt;
+        // Nothing between the two, as for the turn itself.
+        for (const subagent of this.#subagentsToInterrupt(threadId)) {
           this.#interruptedSubagents.add(subagent.turnId);
           void this.#sendInterruption(subagent.threadId, subagent.turnId);
         }
@@ -301,7 +317,8 @@ export class RunningTurn {
     if (this.#isSubagentLeft(threadId)) {
       // Only once more, as for the turn itself.
       this.#interruptedSubagents.clear();
-      await this.#stopSubagents(threadId, Date.now() + INTERRUPTION_TIMEOUT_MS);
+      this.#subagentsDeadline = Date.now() + INTERRUPTION_TIMEOUT_MS;
+      await this.#stopSubagents(threadId);
       while (this.#isSubagentLeft(threadId)) {
         await waitAtMost(this.#pass.ended, LATE_SUBAGENT_LOOK_MS);
       }

@@ -44,6 +44,12 @@ export function codexSubagentFiles(subagents: readonly Subagent[]): ProfileFile[
   });
 }
 
+/** By its full name: a "features" object would replace all those that codex-settings.ts forces. */
+const MULTI_AGENT_FEATURE = "features.multi_agent_v2";
+
+/** The model must not choose the model nor the effort of a sub-agent: the profile and the turn do. */
+const MULTI_AGENT_SETTINGS = { enabled: true, expose_spawn_agent_model_overrides: false };
+
 /**
  * The settings of a thread that offer these sub-agents, whose files are in this profile's folder; none
  * without any. The second version of Codex's tools works alike with every model.
@@ -58,7 +64,7 @@ export function codexSubagentSettings(
     for (const { name } of subagents) {
       agents[name] = { config_file: join(folder, subagentPath(name)) };
     }
-    settings = { features: { multi_agent_v2: true }, agents };
+    settings = { [MULTI_AGENT_FEATURE]: MULTI_AGENT_SETTINGS, agents };
   }
   return settings;
 }

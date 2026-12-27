@@ -36,7 +36,19 @@ const refusals: [string, Partial<ProviderSettings>][] = [
   ["disallowedTools of the sub-agent reviewer", withSubagent({ disallowedTools: ["Bash"] })],
   ["maxTurns of the sub-agent reviewer", withSubagent({ maxTurns: 3 })],
   ["skills of the sub-agent reviewer", withSubagent({ skills: "java" })],
-  ["a sub-agent named enabled", withSubagent({ name: "enabled" })],
+  ...[
+    "enabled",
+    "max_threads",
+    "max_concurrent_threads_per_session",
+    "max_depth",
+    "default_subagent_model",
+    "default_subagent_reasoning_effort",
+    "job_max_runtime_seconds",
+    "interrupt_message",
+  ].map((name): [string, Partial<ProviderSettings>] => [
+    `a sub-agent named ${name}`,
+    withSubagent({ name }),
+  ]),
 ];
 
 describe("unsupportedSetting", () => {

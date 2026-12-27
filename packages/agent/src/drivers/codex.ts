@@ -21,6 +21,7 @@ import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { waitAtMost } from "../turns/wait-at-most.ts";
 import { CodexEvents } from "./codex-events.ts";
+import { CodexNotification } from "./codex-notification.ts";
 import { CodexMethod, CodexRequestError } from "./codex-rpc.ts";
 import { RunningTurn } from "./codex-running-turn.ts";
 import { CLOSING_MESSAGE, type CodexPass, type CodexSession } from "./codex-session.ts";
@@ -53,6 +54,20 @@ const LOST_THREAD_WORDS = "no rollout found for thread id";
 
 /** The instructions that a repository gives to Codex, which does not read them in an untrusted folder. */
 const INSTRUCTIONS_FILE = "AGENTS.md";
+
+/** What Codex says of a thread to leave that it does not have loaded. */
+const NOT_LOADED_STATUS = "notLoaded";
+
+/** How long Codex may take to unload a thread: it gives its programs 10 s to end. */
+const UNLOAD_TIMEOUT_MS = 12_000;
+
+/** What the user reads when Codex keeps a thread, whose new settings it would ignore. */
+const STILL_LOADED_MESSAGE =
+  "Codex still has the former sub-agents of this conversation. Try again in a moment.";
+
+/** The answer to the request to leave a thread, and the notification that Codex unloaded one. */
+const UnsubscribeAnswerSchema = z.object({ status: z.string() });
+const ClosedThreadSchema = z.object({ threadId: z.string() });
 
 /** The answer to the start of a thread, or to its resumption. */
 const ThreadAnswerSchema = z.object({ thread: z.object({ id: z.string().min(1) }) });
@@ -191,7 +206,7 @@ export class CodexDriver implements AgentDriver {
       refuseWrongEffort(turn, session.models());
       running = new RunningTurn(turn, session, pass, events, stop, queue);
       await loadSkills(turn, running);
-      const threadId = await this.#openThread(turn, pass, running);
+      const threadId = await this.#openThread(turn, stop, pass, running);
       lastEvents = await running.converse(threadId);
     } catch (error: unknown) {
       let final: AgentEvent = { kind: AgentEventKind.stopped };
@@ -230,7 +245,12 @@ export class CodexDriver implements AgentDriver {
    * Resumes the thread of the conversation, or starts one, and gives it the instructions of the folder
    * that it does not have yet. Gives its id; throws when Codex refuses, which keeps the known thread.
    */
-  async #openThread(turn: DriverTurn, pass: CodexPass, running: RunningTurn): Promise<string> {
+  async #openThread(
+    turn: DriverTurn,
+    stop: AbortSignal,
+    pass: CodexPass,
+    running: RunningTurn,
+  ): Promise<string> {
     const { conversationId, folder, model, hasHistory, profile } = turn;
     const subagents = profile?.subagents ?? [];
     const offeredSubagents = JSON.stringify(subagents);
@@ -252,8 +272,7 @@ export class CodexDriver implements AgentDriver {
       const params = { threadId, excludeTurns: true, ...settings };
       const formerSubagents = this.#offeredSubagents.get(threadId);
       if (formerSubagents !== undefined && formerSubagents !== offeredSubagents) {
-        // Codex ignores the settings of a resumption while it has the thread loaded for this client.
-        await running.ask(CodexMethod.unsubscribeThread, { threadId }, z.unknown());
+        await unloadThread(threadId, stop, pass, running);
       }
       // Outside the try: this failure says nothing of the thread.
       pass.restoreSettings(profile);
@@ -326,6 +345,45 @@ async function loadSkills({ folder, profile }: DriverTurn, running: RunningTurn)
       const names = missing.map((name) => `skill ${name}`).join(", ");
       throw new Error(`${NOT_LOADED_MESSAGE}: ${names}.`);
     }
+  }
+}
+
+/**
+ * Waits until Codex no longer has this thread loaded: until then, it would resume it with its former
+ * settings, with only a warning in its own log. Throws when Codex keeps it; a stop ends the wait.
+ */
+async function unloadThread(
+  threadId: string,
+  stop: AbortSignal,
+  pass: CodexPass,
+  running: RunningTurn,
+): Promise<void> {
+  const closed = Promise.withResolvers<undefined>();
+  // Before the request: the thread may be closed before its answer.
+  const stopListening = pass.client.onNotification((method, params) => {
+    const isClosed =
+      method === CodexNotification.threadClosed &&
+      ClosedThreadSchema.safeParse(params).data?.threadId === threadId;
+    if (isClosed) {
+      closed.resolve(undefined);
+    }
+  });
+  try {
+    const params = { threadId };
+    const answer = await running.ask(
+      CodexMethod.unsubscribeThread,
+      params,
+      UnsubscribeAnswerSchema,
+    );
+    if (answer.status !== NOT_LOADED_STATUS) {
+      const end = Promise.race([closed.promise, pass.ended, whenAborted(stop)]);
+      const isUnloaded = await waitAtMost(end, UNLOAD_TIMEOUT_MS);
+      if (!isUnloaded) {
+        throw new Error(STILL_LOADED_MESSAGE);
+      }
+    }
+  } finally {
+    stopListening();
   }
 }
 

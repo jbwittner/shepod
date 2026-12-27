@@ -72,6 +72,8 @@ const FORCED_SETTINGS: Record<string, string> = {
   "features.skill_mcp_dependency_install": "false",
   "skills.bundled.enabled": "false",
   "features.omit_skill_descriptions": "false",
+  // So that a thread left by the driver is unloaded at once, then loaded with its new settings.
+  thread_unload_delay_secs: "0",
 };
 
 /** The command of Codex that serves a client on its standard input and output. */

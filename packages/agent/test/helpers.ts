@@ -1665,7 +1665,7 @@ export async function benchCodexDriver(
         thread: { id: (params as { threadId: string }).threadId },
         model,
       }),
-      "thread/unsubscribe": () => ({}),
+      "thread/unsubscribe": () => ({ status: "notLoaded" }),
       "thread/inject_items": () => ({}),
       "turn/start": () => ({ turn: { id: "turn-1" } }),
       "turn/interrupt": (params) => {

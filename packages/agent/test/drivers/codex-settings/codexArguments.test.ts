@@ -19,6 +19,7 @@ const FORCED = [
   ...["-c", "features.skill_mcp_dependency_install=false"],
   ...["-c", "skills.bundled.enabled=false"],
   ...["-c", "features.omit_skill_descriptions=false"],
+  ...["-c", "thread_unload_delay_secs=0"],
 ];
 
 describe("codexArguments", () => {
