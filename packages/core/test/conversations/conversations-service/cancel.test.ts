@@ -13,6 +13,12 @@ const WAIT_TIMEOUT_MS = 15 * 60_000;
 /** Delay before the core tries again to record a failure. */
 const FAILURE_RETRY_DELAY_MS = 5000;
 
+/** How long a write that was certainly not stored is tried again. */
+const WRITE_RETRY_PERIOD_MS = 30_000;
+
+/** A cut of the database that is shorter than this period. */
+const CUT_MS = 3000;
+
 /** What a refused cancel rejects with. */
 const NOT_WAITING = {
   name: "TurnRefusedError",
@@ -51,6 +57,35 @@ function kindsOf(events: ConversationEvent[]): string[] {
 /** The texts of the turns that the agent received, in order. */
 function givenTexts(service: ServiceUnderTest): string[] {
   return service.gateway.given.map(({ turn }) => turn.text);
+}
+
+/** Creates a conversation whose agent runs "One", while "Two" and "Three" wait; gives its id. */
+async function startWithTwoWaiting(): Promise<string> {
+  const { id } = await tested.service.create("demo", "One");
+  await tested.service.addTurn(id, "Two");
+  await tested.service.addTurn(id, "Three");
+  await settle();
+  return id;
+}
+
+/** Takes the database down during the next cancel, stored or not, which cannot tell which. */
+function loseAnswerOfCancel(isStored: boolean): void {
+  const cancelQueued = tested.store.cancelQueued.bind(tested.store);
+  vi.spyOn(tested.store, "cancelQueued").mockImplementationOnce(async (...call) => {
+    if (isStored) {
+      await cancelQueued(...call);
+    }
+    tested.store.failure = "before";
+    throw new StoreUnavailableError("ECONNRESET", true);
+  });
+}
+
+/** Ends the running turn, and expects that it was never stopped and that the agent got these texts. */
+async function expectOthersGoOn(texts: string[]): Promise<void> {
+  expect(tested.gateway.stops).toEqual([]);
+  tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+  await settle();
+  expect(givenTexts(tested)).toEqual(texts);
 }
 
 describe("ConversationsService.cancel", () => {
@@ -154,6 +189,21 @@ describe("ConversationsService.cancel", () => {
     expect(givenTexts(tested)).toEqual(["Two"]);
   });
 
+  it("does not extend the wait of the other message: it fails 15 minutes after its beginning", async () => {
+    tested.gateway.waiting = "The agent is offline.";
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two");
+    await vi.advanceTimersByTimeAsync(WAIT_TIMEOUT_MS - 1);
+    await tested.service.cancel(id, turnIdOf(id, "One"));
+    await settle();
+    expect(kindsOf(tested.store.storedEvents(id)).at(-1)).toBe("turn_cancelled");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tested.store.storedEvents(id).at(-1)).toMatchObject({
+      kind: "turn_failed",
+      turnId: turnIdOf(id, "Two"),
+    });
+  });
+
   it("fails at once while the database is down, and the message still starts later", async () => {
     const { id } = await tested.service.create("demo", "One");
     await tested.service.addTurn(id, "Two");
@@ -168,20 +218,79 @@ describe("ConversationsService.cancel", () => {
     expect(givenTexts(tested)).toEqual(["One", "Two"]);
   });
 
-  it("publishes once a cancel that was stored although the database reported a failure", async () => {
-    tested.gateway.waiting = "The agent is offline.";
-    const { id } = await tested.service.create("demo", "One");
-    await settle();
+  it("confirms a cancel that was stored although its answer was lost, and publishes it once", async () => {
+    const id = await startWithTwoWaiting();
     const received = followed(tested.events, id);
-    tested.store.failure = "after_commit";
-    await expect(tested.service.cancel(id, turnIdOf(id, "One"))).rejects.toThrow(
+    loseAnswerOfCancel(true);
+    let isConfirmed = false;
+    const cancelled = tested.service.cancel(id, turnIdOf(id, "Two")).then(() => {
+      isConfirmed = true;
+    });
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    expect(isConfirmed).toBe(false);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    await cancelled;
+    expect(kindsOf(received)).toEqual(["turn_cancelled"]);
+    await expectOthersGoOn(["One", "Three"]);
+    expect(received).toEqual(tested.store.storedEvents(id).slice(-received.length));
+  });
+
+  it("cancels again when the database cut before it stored the cancel", async () => {
+    const id = await startWithTwoWaiting();
+    const received = followed(tested.events, id);
+    loseAnswerOfCancel(false);
+    const cancelled = tested.service.cancel(id, turnIdOf(id, "Two"));
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    await cancelled;
+    expect(kindsOf(received)).toEqual(["turn_cancelled"]);
+    await expectOthersGoOn(["One", "Three"]);
+  });
+
+  it("refuses a message that has started, whose turn goes on, although the database cut", async () => {
+    const id = await startWithTwoWaiting();
+    const received = followed(tested.events, id);
+    loseAnswerOfCancel(true);
+    const refused = expect(tested.service.cancel(id, turnIdOf(id, "One"))).rejects.toMatchObject(
+      NOT_WAITING,
+    );
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    await refused;
+    expect(received).toEqual([]);
+    await expectOthersGoOn(["One", "Two"]);
+  });
+
+  it("fails every turn when the database stays down, as nobody knows if the cancel is stored", async () => {
+    const id = await startWithTwoWaiting();
+    const received = followed(tested.events, id);
+    loseAnswerOfCancel(true);
+    const refused = expect(tested.service.cancel(id, turnIdOf(id, "Two"))).rejects.toThrow(
       StoreUnavailableError,
     );
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_PERIOD_MS + CUT_MS);
+    await refused;
+    expect(tested.gateway.abandoned).toEqual([turnIdOf(id, "One")]);
     tested.store.failure = "none";
     await vi.advanceTimersByTimeAsync(FAILURE_RETRY_DELAY_MS);
-    expect(kindsOf(received)).toEqual(["turn_cancelled"]);
+    expect(kindsOf(received)).toEqual(["turn_cancelled", "turn_failed", "turn_failed"]);
+    expect(givenTexts(tested)).toEqual(["One"]);
+  });
+
+  it("answers at once when the service closes while the cancel is tried again", async () => {
+    const id = await startWithTwoWaiting();
+    loseAnswerOfCancel(false);
+    const refused = expect(tested.service.cancel(id, turnIdOf(id, "Two"))).rejects.toThrow(
+      StoreUnavailableError,
+    );
+    await settle();
+    tested.service.close();
+    await refused;
     expect(vi.getTimerCount()).toBe(0);
-    expect(tested.gateway.given).toEqual([]);
+    expect(tested.gateway.abandoned).toEqual([]);
   });
 
   it("publishes first what a failure of the database kept from being published", async () => {

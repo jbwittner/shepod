@@ -9,6 +9,7 @@ import {
   type CommandDetails,
   type Conversation,
   type ConversationEvent,
+  ConversationEventKind,
   ConversationState,
   cutText,
   FAILURE_MESSAGE_MAX_LENGTH,
@@ -376,7 +377,7 @@ export class ConversationsService {
 
   /**
    * Cancels a message that waits: its agent never gets it. Throws UnknownConversationError, or
-   * TurnRefusedError when it no longer waits; when the store fails, tries only once.
+   * TurnRefusedError when it no longer waits, or the store's error when it could not be stored.
    */
   async cancel(id: string, turnId: string): Promise<void> {
     let work = this.#works.get(id);
@@ -629,21 +630,42 @@ export class ConversationsService {
       let event: ConversationEvent | undefined;
       try {
         event = await this.#store.cancelQueued(work.id, turnId);
+        if (event !== undefined) {
+          this.#publish(work, event);
+        }
       } catch (error: unknown) {
         // Not tried again: the user is told at once, and can ask again.
-        if (!isCertainlyNotStored(error)) {
-          // The cancel may be stored: this publishes it, and fails the message otherwise.
-          this.#abandonTurns(work);
+        if (isCertainlyNotStored(error)) {
+          throw error;
         }
-        throw error;
-      }
-      if (event !== undefined) {
-        this.#publish(work, event);
+        event = await this.#cancelAgain(work, turnId);
       }
       // Also ends the wait for the agent when no message is left.
       this.#askForNextTurn(work);
       return event;
     });
+  }
+
+  /**
+   * After a cancel that may have been stored: cancels again, which is harmless, and publishes what either
+   * attempt stored. Undefined when none did: the message no longer waited.
+   */
+  async #cancelAgain(
+    work: ConversationWork,
+    turnId: string,
+  ): Promise<ConversationEvent | undefined> {
+    let published: ConversationEvent[];
+    try {
+      await this.#writeWithRetries(work, () => this.#store.cancelQueued(work.id, turnId));
+      published = await this.#writeWithRetries(work, () => this.#publishMissed(work));
+    } catch (error: unknown) {
+      // Last resort, as nobody knows if it is stored: the running turn and all those that wait fail.
+      this.#abandonTurns(work);
+      throw error;
+    }
+    return published.find(
+      (event) => event.kind === ConversationEventKind.turnCancelled && event.turnId === turnId,
+    );
   }
 
   /** Queues the start of the next turn, which also records a failure that waits. */
@@ -1031,16 +1053,19 @@ export class ConversationsService {
     this.#events.publish(work.id, event);
   }
 
-  /** Publishes the stored events that were not, read again since a failed write may have been committed. */
-  async #publishMissed(work: ConversationWork): Promise<void> {
+  /** Publishes the stored events that were not, since a failed write may have been committed; gives them. */
+  async #publishMissed(work: ConversationWork): Promise<ConversationEvent[]> {
+    const published: ConversationEvent[] = [];
     let isUpToDate = false;
     while (!isUpToDate) {
       const events = await this.#store.eventsAfter(work.id, work.lastNumber, EVENTS_PAGE_SIZE);
       for (const event of events) {
         this.#publish(work, event);
       }
+      published.push(...events);
       isUpToDate = events.length < EVENTS_PAGE_SIZE;
     }
+    return published;
   }
 }
 
