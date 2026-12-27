@@ -41,6 +41,13 @@ const TOKEN_BYTES = 12;
 const RENEWAL_PATH = "/oauth/token";
 const ACCOUNT_PATH = "/accounts/check";
 const MODEL_PATH = "/v1/responses";
+const USAGE_PATH = "/wham/usage";
+
+/** What the fake ChatGPT says of the quotas: the share used, the length and when each starts again. */
+export const USED_QUOTAS = {
+  fiveHours: { percent: 7, minutes: 300, resetAfterS: 7_200 },
+  week: { percent: 11, minutes: 10_080, resetAfterS: 400_000 },
+} as const;
 
 /** What starts an address, and one setting in the arguments of Codex: its name, then its value. */
 const ADDRESS = /\w+:\/\/[^"\s]*/g;
@@ -66,6 +73,29 @@ const DECODERS: Record<string, (body: Buffer) => Buffer> = {
   gzip: gunzipSync,
   zstd: zstdDecompressSync,
 };
+
+/** A window of the quotas, as the real server describes it. */
+function describeWindow(quota: (typeof USED_QUOTAS)[keyof typeof USED_QUOTAS]): unknown {
+  return {
+    used_percent: quota.percent,
+    limit_window_seconds: quota.minutes * 60,
+    reset_after_seconds: quota.resetAfterS,
+    reset_at: Math.floor(Date.now() / 1000) + quota.resetAfterS,
+  };
+}
+
+/** What the real server says of the quotas, reduced to what Codex needs. */
+function describeUsage(): Record<string, unknown> {
+  return {
+    plan_type: "plus",
+    rate_limit: {
+      allowed: true,
+      limit_reached: false,
+      primary_window: describeWindow(USED_QUOTAS.fiveHours),
+      secondary_window: describeWindow(USED_QUOTAS.week),
+    },
+  };
+}
 
 /** What is read of a request to the model. */
 const ModelBodySchema = z.looseObject({
@@ -396,6 +426,8 @@ export async function startFakeChatgpt(options: FakeChatgptOptions): Promise<Fak
       await renew(body, response);
     } else if (url.includes(ACCOUNT_PATH)) {
       sendJson(response, STATUS_OK, describeAccount(login?.account ?? ACCOUNT));
+    } else if (url.endsWith(USAGE_PATH)) {
+      sendJson(response, STATUS_OK, describeUsage());
     } else if (request.method === "POST" && url.startsWith(MODEL_PATH)) {
       const index = requests.length;
       const received = { body: ModelBodySchema.parse(JSON.parse(body)), login: login?.number };

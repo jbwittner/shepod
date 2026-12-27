@@ -139,7 +139,7 @@ async function startTurn(
   return turn;
 }
 
-/** A bench that also counts who listens to the notifications of Codex. */
+/** A bench that also counts who listens to the notifications of Codex, besides the session. */
 async function benchWithListeners(): Promise<{
   bench: CodexDriverBench;
   listenerCount: () => number;
@@ -149,6 +149,8 @@ async function benchWithListeners(): Promise<{
     wrapStart: (startCodex) => async (home) => {
       const codex = await startCodex(home);
       const listen = codex.client.onNotification.bind(codex.client);
+      // The session listens first, and as long as its Codex runs.
+      count -= 1;
       vi.spyOn(codex.client, "onNotification").mockImplementation((listener) => {
         const stopListening = listen(listener);
         count += 1;

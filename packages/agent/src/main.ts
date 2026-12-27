@@ -96,6 +96,7 @@ if (config.provider === AgentProvider.codex) {
     home: homedir(),
     lock: new DiskLock(homedir()),
     startCodex: createStartCodex({ environment: process.env }),
+    onQuota: () => false,
   });
   driver = new CodexDriver({ session, home: homedir(), otherTokens });
 } else if (config.provider === AgentProvider.claudeCode) {

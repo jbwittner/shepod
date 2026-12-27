@@ -14,6 +14,7 @@ import {
   isFinalEvent,
   MessageType,
   type QuestionReply,
+  type QuotaReading,
   type Subagent,
 } from "@jbwittner/shepod-common";
 
@@ -144,6 +145,8 @@ export class CodexBench {
   readonly turns: ObservedTurn[] = [];
   /** The notifications of every Codex, in order. */
   readonly notifications: { method: string; params: unknown }[] = [];
+  /** The readings of the quotas, in order. */
+  readonly quotas: QuotaReading[] = [];
   /** How many times Codex was started. */
   starts = 0;
   readonly #options: BenchOptions;
@@ -334,6 +337,10 @@ export class CodexBench {
       home: this.home,
       lock: new DiskLock(this.home),
       startCodex: this.#watch(startCodex),
+      onQuota: (reading) => {
+        this.quotas.push(reading);
+        return true;
+      },
     });
   }
 

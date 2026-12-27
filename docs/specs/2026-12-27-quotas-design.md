@@ -63,7 +63,7 @@ Nothing is to be set or named (owner's wish). Each agent sends the core a **fing
 - **A quota is not an event of a turn:** it belongs to the account, not to the conversation. The driver gives it apart, and the connection sends it in a message of its own.
 - **One form for both providers,** made by the drivers: a list of windows, each with its length in minutes, the percentage used from 0 to 100, and the reset time when it is known.
 - A reading that cannot be understood is ignored and logged once, without its content. It never fails a turn, and never makes the agent not ready.
-- A reading that finds no open connection is dropped. Claude's next one comes with the next turn; Codex is asked again 30 seconds later.
+- A reading that finds no open connection is dropped. Claude's next one comes with the next turn; Codex is asked again a minute later.
 
 **Claude Code:** the driver reads the `rate_limit_event` messages, including those that come after the final event of the turn.
 
