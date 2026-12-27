@@ -100,13 +100,12 @@ test/agents/registry/accept.test.ts     ← its method accept()
 
 No test calls Claude nor Codex: they replay the exchanges of `packages/agent/test/recordings/`, or use a fake Codex.
 
-Three checks run the real programs against a fake API, without any account. `pnpm check` leaves them out, and the CI runs them on every pull request: run each one yourself after a new version of its program, or a change of its files.
+Two checks run the real programs against a fake API, without any account. `pnpm check` leaves them out, and the CI runs them on every pull request: run each one yourself after a new version of its program, or a change of its files.
 
-| Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                        | Its files                                                                            |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories | `drivers/` except `claude*.ts`, `disk-lock.ts`, `question-desk.ts`, `turn-runner.ts` |
-| `check:questions`                                      | the questions of Claude Code, and what its commands print                     | `claude-questions.ts`, `claude-commands.ts`, `question-desk.ts`                      |
-| `check:read-only`                                      | a `read-only` Claude Code agent writes no file and runs no command            | `claude-options.ts`, `claude-profile.ts`                                             |
+| Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                        | Its files                                                                                                 |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories | `drivers/` except `claude*.ts`, `disk-lock.ts`, `question-desk.ts`, `turn-runner.ts`                      |
+| `check:questions`                                      | the questions of Claude Code, and what its commands print                     | `claude-options.ts`, `claude-profile.ts`, `claude-questions.ts`, `claude-commands.ts`, `question-desk.ts` |
 
 `check:codex renewal` runs only the cases whose name holds "renewal".
 
@@ -125,7 +124,7 @@ The CI then runs:
 | Job          | On a pull request                                                  | On `main`                                                                          |
 | ------------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | `verify`     | `pnpm check`, a scan for secrets, and a start of the packed agent  | the same                                                                           |
-| `providers`  | the three checks with the real Claude Code and the real Codex      | the same                                                                           |
+| `providers`  | the two checks with the real Claude Code and the real Codex        | the same                                                                           |
 | `deployment` | builds the images, starts them with Docker Compose, and scans them | the same                                                                           |
 | `publish`    | packs the packages, no push                                        | [publishes the images and packages](installation.md#published-images-and-packages) |
 

@@ -2,11 +2,13 @@
 
 Who my agents are, and what they know how to do. [Shepod](https://github.com/jbwittner/shepod) reads this repository and gives each agent its part.
 
-| Agent        | Role                                | Rights            |
-| ------------ | ----------------------------------- | ----------------- |
-| `demo`       | writes code, tests it, commits it   | everything        |
-| `researcher` | compares options, cites its sources | reads files + web |
-| `codex`      | writes code, with Codex             | everything        |
+| Agent        | Role                                |
+| ------------ | ----------------------------------- |
+| `demo`       | writes code, tests it, commits it   |
+| `researcher` | compares options, cites its sources |
+| `codex`      | writes code, with Codex             |
+
+Each one can do everything in its own container: its secrets and its network limit it, not its profile.
 
 ## Layout
 
@@ -14,7 +16,7 @@ Who my agents are, and what they know how to do. [Shepod](https://github.com/jbw
 ├── shepod.yaml                 # which agent uses which folders
 ├── profiles/
 │   ├── developer/
-│   │   ├── profile.yaml        # effort, permissions
+│   │   ├── profile.yaml        # effort, limit of steps
 │   │   ├── SOUL.md             # who the agent is
 │   │   ├── agents/             # its sub-agents
 │   │   └── skills/             # skills of this profile only

@@ -69,9 +69,6 @@ export const Effort = {
   max: "max",
 } as const;
 
-/** What an agent may do: everything, or neither run a command nor write a file. */
-export const Permissions = { all: "all", readOnly: "read-only" } as const;
-
 /** The full identifier of a commit. */
 export const CommitSchema = z.string().regex(COMMIT_PATTERN);
 
@@ -89,12 +86,6 @@ export const ProfileSettingsSchema = z.strictObject({
   description: z.string().max(PROFILE_DESCRIPTION_MAX_LENGTH).optional(),
   effort: z.enum(Effort),
   maxTurns: MaxTurnsSchema.optional(),
-  permissions: z.enum(Permissions).default(Permissions.all),
-});
-
-/** The same settings for an agent, which must be told its permissions. */
-export const AgentSettingsSchema = ProfileSettingsSchema.extend({
-  permissions: z.enum(Permissions),
 });
 
 /** True for a file inside the skills/ or agents/ folder of a profile, and nowhere else. */
@@ -144,7 +135,7 @@ export const SubagentSchema = z.strictObject({
 /** What an agent uses for one turn: its profile and its skills, all from one commit. */
 export const TurnConfigurationSchema = z.strictObject({
   commit: CommitSchema,
-  settings: AgentSettingsSchema,
+  settings: ProfileSettingsSchema,
   /** Added to the SDK's own instructions; absent when the profile has none. */
   soul: z.string().max(SOUL_MAX_LENGTH).optional(),
   subagents: z.array(SubagentSchema).max(PROFILE_FILES_MAX),
@@ -177,7 +168,7 @@ export const ConfigurationMessageSchema = TurnConfigurationSchema.omit({ commit:
 
 export type ConfigurationMessage = z.infer<typeof ConfigurationMessageSchema>;
 export type EffortValue = (typeof Effort)[keyof typeof Effort];
-export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
+export type AgentSettings = z.infer<typeof ProfileSettingsSchema>;
 export type ProfileFile = z.infer<typeof ProfileFileSchema>;
 export type Subagent = z.infer<typeof SubagentSchema>;
 export type TurnConfiguration = z.infer<typeof TurnConfigurationSchema>;

@@ -19,7 +19,7 @@ describe("readYaml", () => {
   });
 
   it("refuses a setting given twice", () => {
-    expect(() => readYaml("profile.yaml", "permissions: read-only\npermissions: all\n")).toThrow(
+    expect(() => readYaml("profile.yaml", "maxTurns: 1\nmaxTurns: 2\n")).toThrow(
       "`profile.yaml`: invalid YAML at line 2",
     );
   });

@@ -13,7 +13,6 @@ import {
   DIGEST_ALGORITHM,
   isFinalEvent,
   MessageType,
-  Permissions,
   type QuestionReply,
   type Subagent,
 } from "@jbwittner/shepod-common";
@@ -214,7 +213,7 @@ export class CodexBench {
 
   /** Gives this profile to the agent, as the core does; the next messages follow it. */
   install({ soul, skills = {}, maxTurns, subagents = [] }: BenchProfile): void {
-    const settings: AgentSettings = { effort: "medium", permissions: Permissions.all };
+    const settings: AgentSettings = { effort: "medium" };
     if (maxTurns !== undefined) {
       settings.maxTurns = maxTurns;
     }

@@ -23,7 +23,6 @@ const WRONG_MODEL = {
 
 /** A repository of each setting that Codex cannot apply yet, alone in the profile "p". */
 const CODEX_REFUSALS: [string, Record<string, TestFile>][] = [
-  ["permissions: read-only", { "p/profile.yaml": `${PROFILE_TEXT}permissions: read-only\n` }],
   [
     "disable-model-invocation of the skill java",
     {
@@ -128,8 +127,8 @@ describe("AgentTurns.configurationOf", () => {
     },
   );
 
-  it("accepts a description, an effort and every right for a Codex agent", async () => {
-    const profile = `${PROFILE_TEXT}description: Develops\npermissions: all\n`;
+  it("accepts a description and an effort for a Codex agent", async () => {
+    const profile = `${PROFILE_TEXT}description: Develops\n`;
     const service = await configurationOfFiles({ "p/profile.yaml": profile });
     const { turns } = turnsUnderTest({ provider: "codex" }, service);
 

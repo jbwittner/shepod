@@ -1,9 +1,9 @@
 import {
-  AgentSettingsSchema,
   API_ERROR_MESSAGE_MAX_LENGTH,
   CommitSchema,
   PROFILE_FILES_MAX,
   ProfileFileSchema,
+  ProfileSettingsSchema,
   SOUL_MAX_LENGTH,
   SubagentSchema,
 } from "@jbwittner/shepod-common";
@@ -17,7 +17,7 @@ const MessageSchema = z.string().max(API_ERROR_MESSAGE_MAX_LENGTH);
 
 /** What an agent receives, and what the front end shows of it. */
 const AgentContentSchema = z.strictObject({
-  settings: AgentSettingsSchema,
+  settings: ProfileSettingsSchema,
   soul: z.string().max(SOUL_MAX_LENGTH).optional(),
   skills: z.array(
     z.strictObject({ name: z.string(), description: z.string(), folder: z.string() }),

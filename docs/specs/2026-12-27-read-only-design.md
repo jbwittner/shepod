@@ -12,6 +12,12 @@ December 27, 2026 · design · **removed** by decision of the project owner. Thi
 
 **What it protected, and the container does not:** what is inside the container. An agent with every right can read its own secrets, send them away, and act with them, for example after reading a page or a repository that gives it orders. What limits this now: the smallest rights for each secret, a network policy, and an agent of its own, without other secrets, for a repository that is not trusted.
 
+## What replaces it
+
+- **A profile that still has `permissions` is refused,** whatever its value, and its agent takes no message. Ignoring `read-only` would give every right to an agent that its owner believes limited; accepting `all` would let one think that the setting still does something.
+- **A version stored by an earlier core is not used:** it always holds `permissions`. The core reads the repository again at its start, as it always does; until then, the agents take no message.
+- **An agent of the previous contract** requires the setting: the core sends it `all`.
+
 ## Claude Code: what was in place
 
 The code is in the history, at commit `5d707c3`: `packages/agent/src/drivers/claude-profile.ts`, and `packages/agent/scripts/check-read-only.ts`, which tried each route with the real Claude Code and a fake API.

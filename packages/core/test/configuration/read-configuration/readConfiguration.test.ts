@@ -66,6 +66,10 @@ async function readExample(): Promise<Record<string, TestFile>> {
   return files;
 }
 
+/** What a profile that still limits an agent, or gives it every right, is told. */
+const NO_PERMISSIONS_ERROR =
+  "`permissions` no longer exists: remove it. Every agent has every right in its container";
+
 describe("readConfiguration", () => {
   it("accepts every agent of the example repository", async () => {
     const configuration = await readConfiguration(treeOf(await readExample()), COMMIT);
@@ -75,10 +79,9 @@ describe("readConfiguration", () => {
       if (result.kind !== "ready") {
         throw new Error(`${name}: ${result.message}`);
       }
-      const { settings, skills, subagents } = result.content;
+      const { skills, subagents } = result.content;
       return {
         name,
-        permissions: settings.permissions,
         skills: skills.map((skill) => skill.name).sort(),
         subagents: subagents.map((subagent) => subagent.name),
       };
@@ -86,19 +89,16 @@ describe("readConfiguration", () => {
     expect(summaries).toEqual([
       {
         name: "demo",
-        permissions: "all",
         skills: ["bug-fixing", "commit-messages", "new-project"],
         subagents: ["code-reviewer"],
       },
       {
         name: "researcher",
-        permissions: "read-only",
         skills: ["decision-note"],
         subagents: [],
       },
       {
         name: "codex",
-        permissions: "all",
         skills: ["bug-fixing", "commit-messages"],
         subagents: ["code-reviewer"],
       },
@@ -117,7 +117,6 @@ describe("readConfiguration", () => {
     expect(codex.result.content.settings).toEqual({
       description: "Writes code with Codex",
       effort: "medium",
-      permissions: "all",
     });
   });
 
@@ -268,6 +267,9 @@ describe("readConfiguration", () => {
       "model: x\nprovider: claude\n",
       "`provider` is now the variable `SHEPOD_PROVIDER` of the agent",
     ],
+    ["permissions: all\n", NO_PERMISSIONS_ERROR],
+    ["permissions: read-only\n", NO_PERMISSIONS_ERROR],
+    ["modle: x\npermissions:\n", NO_PERMISSIONS_ERROR],
     ["modle: x\nmodel: x\n", "`model` is now the variable `SHEPOD_MODEL` of the agent"],
   ])("refuses the agents of a profile that holds %j, and only them", async (settings, error) => {
     const agents = await agentsOf({

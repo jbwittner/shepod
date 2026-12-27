@@ -164,9 +164,9 @@ describe("ClaudeDriver.runTurn", () => {
     expect(JSON.stringify(claude.calls[0]?.options.env)).not.toContain(CORE_TOKEN);
   });
 
-  it("lets Claude ask when the turn can, even with a read-only profile", async () => {
+  it("lets Claude ask when the turn can", async () => {
     const profile = {
-      settings: { ...SETTINGS, permissions: "read-only" as const },
+      settings: SETTINGS,
       soul: undefined,
       subagents: [],
       folder: "/home/node/.shepod/profile",
@@ -178,7 +178,6 @@ describe("ClaudeDriver.runTurn", () => {
     const options = claude.calls[0]?.options;
     expect(options?.canUseTool).toBeTypeOf("function");
     expect(options?.disallowedTools).not.toContain("AskUserQuestion");
-    expect(options?.tools).toContain("AskUserQuestion");
   });
 
   it("gives the text that comes before a question before asking it, then the answer to Claude", async () => {
@@ -222,7 +221,7 @@ describe("ClaudeDriver.runTurn", () => {
 
   it("applies the profile of the turn", async () => {
     const profile = {
-      settings: { ...SETTINGS, permissions: "read-only" as const },
+      settings: SETTINGS,
       soul: "Be kind.",
       subagents: [],
       folder: "/home/node/.shepod/profile",
@@ -231,7 +230,7 @@ describe("ClaudeDriver.runTurn", () => {
     await settle();
     expect(claude.calls[0]?.options).toMatchObject({
       model: TURN.model,
-      settingSources: [],
+      settingSources: ["project"],
       systemPrompt: { append: "Be kind." },
       plugins: [{ type: "local", path: profile.folder }],
       cwd: TURN.folder,
@@ -245,7 +244,7 @@ describe("ClaudeDriver.runTurn", () => {
       profileFile("agents/reviewer.md", "---\nname: reviewer\n---\n"),
     ]);
     const profile = {
-      settings: { ...SETTINGS, permissions: "all" as const },
+      settings: SETTINGS,
       soul: undefined,
       subagents: [],
       folder,
@@ -272,7 +271,7 @@ describe("ClaudeDriver.runTurn", () => {
       profileFile("skills/java/SKILL.md", "---\nname: java\n---\n"),
     ]);
     const profile = {
-      settings: { ...SETTINGS, permissions: "all" as const },
+      settings: SETTINGS,
       soul: undefined,
       subagents: [],
       folder,

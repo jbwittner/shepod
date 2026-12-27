@@ -104,7 +104,6 @@ describe("TurnRunner.start", () => {
     expect(driver.runs[0]?.turn.profile).toEqual({
       settings: {
         effort: "high",
-        permissions: "all",
       },
       soul: "Be kind.",
       subagents: [],
@@ -120,7 +119,7 @@ describe("TurnRunner.start", () => {
     const { runner, driver, profiles } = createRunner();
     const restricted = {
       ...configurationMessage({ java: "old" }),
-      settings: { ...SETTINGS, permissions: "read-only" as const },
+      settings: { ...SETTINGS, maxTurns: 3 },
       soul: "Be careful.",
     };
     profiles.install(restricted);
@@ -132,7 +131,7 @@ describe("TurnRunner.start", () => {
     await settle();
 
     expect(driver.runs[1]?.turn.profile).toMatchObject({
-      settings: { permissions: "read-only" },
+      settings: { maxTurns: 3 },
       soul: "Be careful.",
     });
   });

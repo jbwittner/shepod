@@ -3,13 +3,9 @@ import { describe, expect, it } from "vitest";
 import { type ProviderSettings, type Subagent, unsupportedSetting } from "../../../src/index.ts";
 
 const PLAIN: ProviderSettings = {
-  settings: { effort: "max", permissions: "all", description: "Develops" },
+  settings: { effort: "max", description: "Develops" },
   subagents: [],
   files: [],
-};
-
-const READ_ONLY: Partial<ProviderSettings> = {
-  settings: { effort: "low", permissions: "read-only" },
 };
 
 /** A profile whose second sub-agent has these fields. */
@@ -29,7 +25,6 @@ const USER_ONLY = withSkill("---\nname: java\ndisable-model-invocation: true\n--
 const USER_ONLY_NAME = "disable-model-invocation of the skill java";
 
 const refusals: [string, Partial<ProviderSettings>][] = [
-  ["permissions: read-only", READ_ONLY],
   [USER_ONLY_NAME, USER_ONLY],
   ["tools of the sub-agent reviewer", LIMITED],
   ["tools of the sub-agent reviewer", withSubagent({ tools: [] })],
@@ -58,12 +53,12 @@ describe("unsupportedSetting", () => {
     expect(unsupportedSetting("claude-code", configuration)).toBeUndefined();
   });
 
-  it("finds nothing in a profile with a SOUL.md, skills, a limit of steps, sub-agents and every right", () => {
+  it("finds nothing in a profile with a SOUL.md, skills, a limit of steps and sub-agents", () => {
     const configuration: ProviderSettings = {
       ...PLAIN,
       ...withSkill("---\nname: java\ndescription: Writes Java\n---"),
       ...withSubagent({ model: "gpt-6-sol", effort: "low" }),
-      settings: { effort: "max", permissions: "all", maxTurns: 3 },
+      settings: { effort: "max", maxTurns: 3 },
       soul: "You are kind.",
     };
     expect(unsupportedSetting("codex", configuration)).toBeUndefined();
@@ -89,7 +84,6 @@ describe("unsupportedSetting", () => {
 
   it("gives the first of several settings, in a fixed order", () => {
     const all = { ...PLAIN, ...LIMITED, ...USER_ONLY };
-    expect(unsupportedSetting("codex", { ...all, ...READ_ONLY })).toBe("permissions: read-only");
     expect(unsupportedSetting("codex", all)).toBe(USER_ONLY_NAME);
   });
 });

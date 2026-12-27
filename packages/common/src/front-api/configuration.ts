@@ -1,11 +1,11 @@
 import { z } from "zod";
 
 import {
-  AgentSettingsSchema,
   CommitSchema,
   PROFILE_BYTES_MAX,
   PROFILE_FILES_MAX,
   PROFILE_PATH_MAX_LENGTH,
+  ProfileSettingsSchema,
   SKILL_DESCRIPTION_MAX_LENGTH,
   SKILL_NAME_MAX_LENGTH,
   SOUL_MAX_LENGTH,
@@ -121,7 +121,7 @@ export const ConfigurationCheckSchema = z.strictObject({
 export const AgentProfileSchema = z.strictObject({
   /** Any text, as in ConfiguredAgentSchema. */
   name: z.string().max(CONFIGURED_NAME_MAX_LENGTH),
-  settings: AgentSettingsSchema,
+  settings: ProfileSettingsSchema,
   soul: z.string().max(SOUL_MAX_LENGTH).optional(),
   skills: z
     .array(

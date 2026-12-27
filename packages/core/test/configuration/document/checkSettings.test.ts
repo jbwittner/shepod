@@ -13,15 +13,15 @@ function check(value: unknown): unknown {
 }
 
 describe("checkSettings", () => {
-  it("gives the settings, with their defaults", () => {
-    expect(check(REQUIRED)).toEqual({ ...REQUIRED, permissions: "all" });
+  it("gives the settings", () => {
+    expect(check(REQUIRED)).toEqual(REQUIRED);
   });
 
   it.each([
     [{ effrot: "high" }, "unknown setting `effrot`"],
     [{}, "`effort` is missing"],
     [{ ...REQUIRED, effort: "SECRET" }, "`effort` must be low, medium, high, xhigh or max"],
-    [{ ...REQUIRED, permission: "read-only" }, "unknown setting `permission`"],
+    [{ ...REQUIRED, maxTurn: 3 }, "unknown setting `maxTurn`"],
     [{ ...REQUIRED, maxTurns: 5000 }, "`maxTurns` must be at most 1000"],
     [{ ...REQUIRED, maxTurns: 0 }, "`maxTurns` must be at least 1"],
     [{ ...REQUIRED, maxTurns: "SECRET" }, "`maxTurns` must be a number"],

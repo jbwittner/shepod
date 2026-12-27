@@ -124,6 +124,8 @@ agents:
 - **A model name** is only checked for its format: a wrong name fails the turn, with the SDK's message.
 - **When `maxTurns` is reached,** the turn fails with a message that says so; the conversation can go on.
 
+_Removed on December 27, 2026: `permissions` no longer exists, and a profile that still has it is refused ([why](2026-12-27-read-only-design.md)). What this page says of it is kept as it was designed._
+
 **`read-only`** means that the agent can run no command and write no file, **by any route**: tools, sub-agents, the hooks of a repository's settings, or commands embedded in a skill. It reads files and the web. A skill that needs a script does not work with it. An SRE agent is therefore not `read-only`, since it needs `kubectl`: its Kubernetes role is what limits it. A `read-only` agent can still propose a change: the core writes it, in a pull request.
 
 ### Fetching

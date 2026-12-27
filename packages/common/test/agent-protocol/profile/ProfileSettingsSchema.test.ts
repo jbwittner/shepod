@@ -11,8 +11,8 @@ function isAccepted(settings: Record<string, unknown>): boolean {
 }
 
 describe("ProfileSettingsSchema", () => {
-  it("gives every right to a profile that sets no permissions", () => {
-    expect(ProfileSettingsSchema.parse(REQUIRED)).toEqual({ ...REQUIRED, permissions: "all" });
+  it("adds nothing to a profile that only sets its effort", () => {
+    expect(ProfileSettingsSchema.parse(REQUIRED)).toEqual(REQUIRED);
   });
 
   it("refuses a profile without effort", () => {
@@ -31,15 +31,17 @@ describe("ProfileSettingsSchema", () => {
       description: "Java developer",
       effort: "xhigh",
       maxTurns: 40,
-      permissions: "read-only",
     };
 
     expect(ProfileSettingsSchema.parse(settings)).toEqual(settings);
   });
 
-  it.each(["permission", "sdk", "github"])("refuses the unknown setting %s", (name) => {
-    expect(isAccepted({ [name]: "read-only" })).toBe(false);
-  });
+  it.each(["permission", "permissions", "sdk", "github"])(
+    "refuses the unknown setting %s",
+    (name) => {
+      expect(isAccepted({ [name]: "read-only" })).toBe(false);
+    },
+  );
 
   it("bounds the description", () => {
     expect(isAccepted({ description: "a".repeat(200) })).toBe(true);
@@ -58,10 +60,7 @@ describe("ProfileSettingsSchema", () => {
     expect(isAccepted({ effort })).toBe(true);
   });
 
-  it.each([{ effort: "highest" }, { permissions: "readonly" }, { permissions: null }])(
-    "refuses %j",
-    (settings) => {
-      expect(isAccepted(settings)).toBe(false);
-    },
-  );
+  it.each([{ effort: "highest" }, { effort: null }])("refuses %j", (settings) => {
+    expect(isAccepted(settings)).toBe(false);
+  });
 });

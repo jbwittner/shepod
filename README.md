@@ -88,7 +88,7 @@ Two short files in a Git repository turn an agent into a specialist:
 # profiles/researcher/profile.yaml
 description: Compares options and cites its sources
 effort: medium
-permissions: read-only # no command, no written file
+maxTurns: 60
 ```
 
 ```markdown
@@ -113,10 +113,10 @@ Shepod is young, and has no released version yet. One installation serves one pe
 | Works today                                                                            | Planned                                      |
 | -------------------------------------------------------------------------------------- | -------------------------------------------- |
 | Conversations with Claude or Codex, streamed, in parallel                              | Changes of an agent, shown in the web screen |
-| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account          | Read-only agents for Codex                   |
-| Roles, skills, sub-agents and limits from Git                                          | Projects, whose tasks go to the right agent  |
-| [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh` | GitHub App                                   |
-| Docker Compose; your own image based on the agent                                      | Kubernetes manifests                         |
+| [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account          | Projects, whose tasks go to the right agent  |
+| Roles, skills, sub-agents and limits from Git                                          | GitHub App                                   |
+| [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh` | Kubernetes manifests                         |
+| Docker Compose; your own image based on the agent                                      |                                              |
 
 ## Documentation
 

@@ -1,4 +1,4 @@
-import { Effort, Permissions, QuestionOutcome } from "@jbwittner/shepod-common";
+import { Effort, QuestionOutcome } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { claudeOptions } from "../../../src/drivers/claude-options.ts";
@@ -41,14 +41,17 @@ describe("claudeOptions", () => {
     expect(options.canUseTool).toBeTypeOf("function");
   });
 
-  it("applies the limits of a read-only profile", () => {
-    const settings = { effort: Effort.low, permissions: Permissions.readOnly };
-    const profile = { settings, soul: undefined, subagents: [], folder: "/p" };
+  it("applies the profile", () => {
+    const profile = {
+      settings: { effort: Effort.low },
+      soul: undefined,
+      subagents: [],
+      folder: "/p",
+    };
 
     expect(claudeOptions({ ...TURN, profile }, {}, TOKEN, [TOKEN])).toMatchObject({
-      settingSources: [],
-      strictMcpConfig: true,
-      settings: { disableAllHooks: true },
+      effort: "low",
+      plugins: [{ type: "local", path: "/p" }],
     });
   });
 });

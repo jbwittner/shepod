@@ -5,7 +5,7 @@ import { answering, unreachable } from "../helpers.ts";
 
 const PROFILE = {
   name: "demo",
-  settings: { effort: "high", permissions: "all" },
+  settings: { effort: "high" },
   skills: [],
   subagents: [],
 };

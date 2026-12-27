@@ -6,8 +6,8 @@ import { profileOptions } from "./claude-profile.ts";
 import { askUser, disallowedTools } from "./claude-questions.ts";
 
 /**
- * Every option of a Claude turn but its session and its end, also for scripts/check-read-only.ts, which
- * proves what the driver runs. Claude gets the token; its questions show none of the hidden ones.
+ * Every option of a Claude turn but its session and its end. Claude gets the token; its questions
+ * show none of the hidden ones.
  */
 export function claudeOptions(
   turn: Pick<DriverTurn, "profile" | "model" | "folder" | "ask">,
@@ -18,7 +18,7 @@ export function claudeOptions(
   const { profile, model, folder, ask } = turn;
   const canAsk = ask !== undefined;
   const options: Options = {
-    ...profileOptions(profile, model, folder, canAsk),
+    ...profileOptions(profile, model),
     // The agent's container is the boundary: nobody could answer a permission request.
     permissionMode: "bypassPermissions",
     allowDangerouslySkipPermissions: true,

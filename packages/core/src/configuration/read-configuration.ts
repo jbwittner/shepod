@@ -61,6 +61,12 @@ const MOVED_SETTINGS: MovedSetting[] = [
   { setting: "model", variable: AgentProviderEnv.model },
 ];
 
+/** The former setting that limited an agent: refused rather than ignored, since it was a protection. */
+const FORMER_PERMISSIONS_SETTING = "permissions";
+
+/** What the user does with a profile that still has it, whatever its value. */
+const NO_PERMISSIONS_MESSAGE = `\`${FORMER_PERMISSIONS_SETTING}\` no longer exists: remove it. Every agent has every right in its container`;
+
 /** The root of the repository, as normalize() writes it. */
 const ROOT_FOLDER = ".";
 
@@ -391,12 +397,12 @@ function sizeOf({ instructions, ...settings }: Subagent): number {
 async function readSettings(tree: RepositoryTree, file: TreeFile): Promise<AgentSettings> {
   // An empty file has no value: the first missing setting is then named.
   const value = readYaml(file.path, await readFileText(tree, file)) ?? {};
-  checkMovedSettings(file.path, value);
+  checkFormerSettings(file.path, value);
   return checkSettings(file.path, ProfileSettingsSchema, value);
 }
 
-/** Throws ConfigurationError for a setting that is now a variable of the agent, to say where it goes. */
-function checkMovedSettings(path: string, value: unknown): void {
+/** Throws ConfigurationError for a setting that left the profiles, to say what replaces it. */
+function checkFormerSettings(path: string, value: unknown): void {
   const isGroup = typeof value === "object" && value !== null;
   if (isGroup) {
     const moved = MOVED_SETTINGS.find(({ setting }) => Object.hasOwn(value, setting));
@@ -404,6 +410,9 @@ function checkMovedSettings(path: string, value: unknown): void {
       throw new ConfigurationError(
         `\`${path}\`: \`${moved.setting}\` is now the variable \`${moved.variable}\` of the agent`,
       );
+    }
+    if (Object.hasOwn(value, FORMER_PERMISSIONS_SETTING)) {
+      throw new ConfigurationError(`\`${path}\`: ${NO_PERMISSIONS_MESSAGE}`);
     }
   }
 }
