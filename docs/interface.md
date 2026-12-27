@@ -38,7 +38,7 @@ What you write is kept as you type, in each conversation and on the "New convers
 - **The drafts are in the storage of this browser,** never in the core: another browser or another device does not have them.
 - **Anyone who uses this browser profile can read them.**
 - **A draft goes away once its message is sent.** Drafts older than 30 days are removed too, and so are the oldest ones beyond 50.
-- **Two tabs on the same conversation follow each other.** A tab never replaces what you are typing in it, nor a text that ["Edit" or "Stop the turn"](#messages-that-wait) put back there, until you send or erase it. The last text written is the one kept.
+- **Two tabs on the same conversation follow each other.** A tab never replaces what you are typing in it, nor a text that ["Edit" or "Stop the turn"](#messages-that-wait) put back there, until you send or erase it. The last text written is the one kept: the text of the other tab is then on its screen only, and a reload there loses it.
 - **When the browser refuses to keep drafts,** a line under the message says so: the text is then lost if you leave the page.
 
 ## Messages that wait

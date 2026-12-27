@@ -61,9 +61,9 @@ A text being written lives in the message input only (`MessageInput.svelte`): an
 - the line becomes "Your session has ended. Sign in again.": it does not say that the message is kept, which a browser that refuses to store would make false;
 - before going to `/login`, the page keeps its path in `sessionStorage` (`shepod.return-path`) _(my call: not in the address)_; after signing in, the page goes there once, if it is a path of the application, and to `/` otherwise.
 
-**Sign out.** "Sign out" removes every draft and the return path of this browser, once the core has confirmed it _(my call)_. An expired session removes nothing: this is the case to protect.
+**Sign out.** "Sign out" removes every draft and the return path of this browser, once the core has confirmed it _(my call)_. The other tabs of this browser go to the sign-in page at once and save nothing on the way. An expired session removes nothing: this is the case to protect.
 
-**Two tabs.** A tab listens to the `storage` event of its own entry. While its text is the one it last read or saved, it follows the change of the other tab, a removal after a send included; once the user has typed something else in it, it keeps its own text, and the last save wins.
+**Two tabs.** A tab listens to the `storage` event of its own entry. While its text is the one it last read or saved, it follows the change of the other tab, a removal after a send included; once the user has typed something else in it, it keeps its own text, and the last save wins. A text put back by "Edit" or by a stop counts as typed, until it is sent or erased.
 
 **Drafts that no longer matter.** A draft is removed when the core answers that its conversation does not exist. The list of conversations cannot tell, since it holds the latest 500 only. When the application opens, the drafts older than 30 days are removed, and the oldest ones beyond 50 _(my call)_.
 
