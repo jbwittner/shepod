@@ -15,7 +15,7 @@
 - The rules of `AGENTS.md`: a failing test first, one test file per method, one `return`, `/** … */` comments of two lines at most, no magic value, no complicated ternary, everything in English.
 - The front end imports nothing but `@jbwittner/shepod-common`: it has no zod of its own, so a stored value is checked by hand.
 - Values: save 300 ms after the last change; drafts of 30 days and 50 entries at most; keys `shepod.draft.<conversation id>` and `shepod.draft.new` (`localStorage`), `shepod.return-path` (`sessionStorage`).
-- `PROTOCOL_VERSION` stays as it is. The migration takes the next free number at the time of the merge: 5 here.
+- `PROTOCOL_VERSION` stays as it is. The migration takes the next free number at the time of the merge: 6 here, after the quotas.
 - `pnpm check` passes before each commit that ends a task (it needs Docker). One pull request per part, to `main`, opened only when the owner asks.
 
 ## What the plan settles, which the design left open
@@ -148,7 +148,7 @@ export function forgetReturnPath(storage: Pick<Storage, "removeItem">): void;
 
 ### Task 5: the contract and the store
 
-**Files:** modify `packages/common/src/front-api/conversations.ts`, `paths.ts`, `src/index.ts`; `packages/core/src/database/entities.ts`, `database-options.ts`, `typeorm-conversation-store.ts`, `packages/core/src/conversations/conversation-store.ts`; `InMemoryConversationStore` in `packages/core/test/helpers.ts`. Create `packages/core/src/database/migrations/5-add-cancelled-turns.ts`. Tests beside those of the same names.
+**Files:** modify `packages/common/src/front-api/conversations.ts`, `paths.ts`, `src/index.ts`; `packages/core/src/database/entities.ts`, `database-options.ts`, `typeorm-conversation-store.ts`, `packages/core/src/conversations/conversation-store.ts`; `InMemoryConversationStore` in `packages/core/test/helpers.ts`. Create `packages/core/src/database/migrations/6-add-cancelled-turns.ts`. Tests beside those of the same names.
 
 **Produces:**
 
@@ -168,7 +168,7 @@ abstract cancelQueued(conversationId: string, turnId: string): Promise<Conversat
   - `open`: a conversation whose only unfinished turn was cancelled is not given to the listeners.
   - `AddCancelledTurns.up`: an existing turn stays, and `cancelled` is accepted. `down`: a cancelled turn becomes `stopped`, its event becomes `{"kind":"turn_stopped"}`, and `cancelled` is refused.
 - [ ] **Step 2: see them fail.** `pnpm --filter @jbwittner/shepod-core exec vitest run test/database`.
-- [ ] **Step 3: implement.** Migration `AddCancelledTurns1798329600000`: drop `turns_state_check`, add it with `'cancelled'`; the `@Check` of `entities.ts` says the same. `cancelQueued` locks the conversation, reads the turn with `state: TurnState.queued`, then uses `changeTurn`. The tests of migrations 1 to 4 undo one migration more.
+- [ ] **Step 3: implement.** Migration `AddCancelledTurns1798416000000`: drop `turns_state_check`, add it with `'cancelled'`; the `@Check` of `entities.ts` says the same. `cancelQueued` locks the conversation, reads the turn with `state: TurnState.queued`, then uses `changeTurn`. The tests of migrations 1 to 5 undo one migration more.
 - [ ] **Step 4: see them pass,** `pnpm check`, commit: `feat: record a message cancelled before it starts`.
 
 ### Task 6: the service and the route
