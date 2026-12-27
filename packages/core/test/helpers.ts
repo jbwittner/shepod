@@ -644,6 +644,9 @@ export class InMemoryConversationStore extends ConversationStore {
     }
   }
 
+  /** Does nothing: this store never closes. */
+  override onClosing(): void {}
+
   /** Opens the store, as after a restart of the core: the listeners get what is unfinished. */
   open(): void {
     this.isOpen = true;

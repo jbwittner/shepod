@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 
 import {
   type AgentEvent,
@@ -42,6 +43,9 @@ const TEST_TIMEOUT_MS = 30_000;
 
 /** Longest wait for something to cross the WebSocket and Postgres. */
 const ARRIVAL_LIMIT = { timeout: 10_000 };
+
+/** A write that lasts longer than a shutdown that waits for none. */
+const SLOW_WRITE_MS = 300;
 
 /** The process of the agent, which outlives the core's. */
 const INSTANCE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -406,6 +410,27 @@ describe(
       }, ARRIVAL_LIMIT);
       agent.report(turnId, { kind: "stopped" });
       await eventsOnce(next, id, "turn_stopped");
+    });
+
+    it("starts nothing after a stop accepted just before the core stops", async () => {
+      const { running, id, turnId } = await startTurn();
+      await conversationsOf(running).addTurn(id, "Two");
+      const store = running.app.get(ConversationStore);
+      const cancelWaiting = store.cancelWaiting.bind(store);
+      vi.spyOn(store, "cancelWaiting").mockImplementationOnce(async (...call) => {
+        await setTimeout(SLOW_WRITE_MS);
+        return cancelWaiting(...call);
+      });
+      await conversationsOf(running).stop(id, turnId);
+      const next = await startNextCore();
+      await agent.connect(next);
+      agent.report(turnId, { kind: "stopped" });
+      const events = await eventsOnce(next, id, "turn_stopped");
+      expect(events.slice(-2)).toMatchObject([
+        { kind: "turn_cancelled", stopOf: turnId },
+        { kind: "turn_stopped", turnId },
+      ]);
+      expect(agent.starts()).toHaveLength(1);
     });
 
     it("starts a message that waited once the repository is read and the models of Codex are known", async () => {

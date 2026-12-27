@@ -192,6 +192,21 @@ describe("ConversationsService.stop", () => {
     );
   });
 
+  it("still cancels what waits once the database is back, although the stop itself was refused", async () => {
+    const id = await startWithTwoWaiting();
+    tested.gateway.isTakingStops = false;
+    tested.store.failure = "before";
+    await expect(tested.service.stop(id, tested.gateway.turnAt(0).turn.turnId)).rejects.toThrow(
+      StoreUnavailableError,
+    );
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    expect(kindsOf(id)).not.toContain("turn_cancelled");
+    tested.store.failure = "none";
+    await vi.advanceTimersByTimeAsync(CUT_MS);
+    expect(kindsOf(id).slice(-2)).toEqual(["turn_cancelled", "turn_cancelled"]);
+    expect(tested.gateway.abandoned).toEqual([]);
+  });
+
   it("refuses an unknown conversation", async () => {
     await expect(tested.service.stop(randomUUID(), randomUUID())).rejects.toThrow(
       UnknownConversationError,

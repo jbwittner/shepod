@@ -184,6 +184,12 @@ const WRITE_RETRY_DELAY_MS = 1000;
 /** How long such a write is tried again: a restart of Postgres fits in it, and the turn goes on. */
 const WRITE_RETRY_PERIOD_MS = 30_000;
 
+/**
+ * Longest wait, at the shutdown, for the cancels already asked: time for a last answer of the database, in
+ * the 10 seconds of the whole shutdown.
+ */
+const CLOSING_WRITES_TIMEOUT_MS = 5000;
+
 /** Events read at once when those published are caught up with those stored. */
 const EVENTS_PAGE_SIZE = 500;
 
@@ -257,6 +263,8 @@ export class ConversationsService {
   readonly #works = new Map<string, ConversationWork>();
   /** What ends at once each wait before a write is tried again. */
   readonly #retryWaits = new Set<() => void>();
+  /** The writes of the stops and of the cancels that have not ended: the shutdown waits for them. */
+  readonly #cancelWrites = new Set<Promise<void>>();
   #isClosed = false;
 
   /** A service on this store, giving the turns to this gateway and the stored events to this stream. */
@@ -274,6 +282,7 @@ export class ConversationsService {
     store.onOpen((unfinished) => {
       this.resume(unfinished);
     });
+    store.onClosing(() => this.finishCancels());
   }
 
   /**
@@ -352,11 +361,11 @@ export class ConversationsService {
     if (work !== undefined && isRunning) {
       running.isStopRequested = true;
       // First, so that the messages are cancelled before the end of the turn is stored.
-      void this.#cancelWaiting(work, turnId);
+      void this.#finishBeforeClosing(this.#cancelWaiting(work, turnId));
       const isSent = this.#gateway.stop(work.agent, turnId);
       try {
         // Not behind the writes that wait: the user gets an answer at once.
-        await this.#store.requestStop(id, turnId);
+        await this.#finishBeforeClosing(this.#store.requestStop(id, turnId));
       } catch (error: unknown) {
         logStoreFailure(work, error, "stop not stored");
         if (!isSent) {
@@ -366,7 +375,7 @@ export class ConversationsService {
     } else if (work?.isStarting === true && !this.#isClosed) {
       work.stopsWhileStarting.add(turnId);
       // Now, and not once the turn has started: a message sent meanwhile must not be cancelled.
-      void this.#cancelWaiting(work, turnId);
+      void this.#finishBeforeClosing(this.#cancelWaiting(work, turnId));
     } else {
       const conversation = await this.#store.find(id);
       if (conversation === undefined) {
@@ -375,9 +384,9 @@ export class ConversationsService {
       if (this.#isClosed) {
         // The turn may go on in the next core, which then stops it, and must start no message after it.
         if (work !== undefined) {
-          void this.#cancelWaiting(work, turnId);
+          void this.#finishBeforeClosing(this.#cancelWaiting(work, turnId));
         }
-        await this.#store.requestStop(id, turnId);
+        await this.#finishBeforeClosing(this.#store.requestStop(id, turnId));
       }
     }
   }
@@ -401,7 +410,7 @@ export class ConversationsService {
     }
     let event: ConversationEvent | undefined;
     if (work !== undefined) {
-      event = await this.#cancelQueued(work, turnId);
+      event = await this.#finishBeforeClosing(this.#cancelQueued(work, turnId));
     }
     if (event === undefined) {
       throw new TurnRefusedError(TURN_NOT_WAITING);
@@ -484,6 +493,35 @@ export class ConversationsService {
     for (const endRetryWait of this.#retryWaits) {
       endRetryWait();
     }
+  }
+
+  /**
+   * Waits, once closed, for the writes of the stops and of the cancels already asked: the next core must
+   * start none of their messages. Ends in time, even when the database never answers; never rejects.
+   */
+  async finishCancels(): Promise<void> {
+    const timeUp: PromiseWithResolvers<boolean> = Promise.withResolvers();
+    const timer = setTimeout(() => {
+      timeUp.resolve(false);
+    }, CLOSING_WRITES_TIMEOUT_MS);
+    let isTimeLeft = true;
+    // Again after each wait: another stop may have been asked meanwhile.
+    while (this.#cancelWrites.size > 0 && isTimeLeft) {
+      const allWritten = Promise.all(this.#cancelWrites).then(() => true);
+      isTimeLeft = await Promise.race([allWritten, timeUp.promise]);
+    }
+    clearTimeout(timer);
+  }
+
+  /** Has the shutdown wait for this write of a stop or of a cancel; gives it back. */
+  #finishBeforeClosing<Result>(write: Promise<Result>): Promise<Result> {
+    const forget = (): void => {
+      this.#cancelWrites.delete(ended);
+    };
+    // Whoever asked for the write handles its failure.
+    const ended = write.then(forget, forget);
+    this.#cancelWrites.add(ended);
+    return write;
   }
 
   /** This conversation as stored, or waiting while its running turn has an open question. */
@@ -749,9 +787,17 @@ export class ConversationsService {
           );
           return { next: started, configuration: resolved };
         });
-        if (next !== undefined && !this.#isClosed) {
+        if (next !== undefined) {
           this.#publish(work, next.event);
-          this.#giveTurn(work, next, configuration);
+          if (!this.#isClosed) {
+            this.#giveTurn(work, next, configuration);
+          } else {
+            // Left to the next core, which must know of a stop asked meanwhile and start nothing after it.
+            this.#endTurn(this.#follow(work, next.turnId));
+            if (work.stopsWhileStarting.has(next.turnId)) {
+              await this.#store.requestStop(work.id, next.turnId);
+            }
+          }
         }
       }
     } catch (error: unknown) {
@@ -848,10 +894,12 @@ export class ConversationsService {
     if (work.stopsWhileStarting.has(turn.turnId) && !turn.hasEnded) {
       turn.isStopRequested = true;
       this.#gateway.stop(work.agent, turn.turnId);
-      this.#store.requestStop(work.id, turn.turnId).catch((error: unknown) => {
-        // The agent has it, or will: only a restart of the core would forget it.
-        logStoreFailure(work, error, "stop not stored");
-      });
+      this.#finishBeforeClosing(this.#store.requestStop(work.id, turn.turnId)).catch(
+        (error: unknown) => {
+          // The agent has it, or will: only a restart of the core would forget it.
+          logStoreFailure(work, error, "stop not stored");
+        },
+      );
     }
   }
 

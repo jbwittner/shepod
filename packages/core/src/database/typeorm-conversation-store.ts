@@ -74,6 +74,7 @@ export class TypeormConversationStore extends ConversationStore {
   readonly #dataSource: DataSource;
   #isOpen = false;
   readonly #listeners: ((unfinished: UnfinishedConversation[]) => void)[] = [];
+  readonly #closingListeners: (() => Promise<void>)[] = [];
 
   /** A store on this data source, closed until open(). */
   constructor(dataSource: DataSource) {
@@ -86,6 +87,11 @@ export class TypeormConversationStore extends ConversationStore {
     this.#listeners.push(listener);
   }
 
+  /** Calls this listener before the store closes, which waits for it: what it still writes is stored. */
+  onClosing(listener: () => Promise<void>): void {
+    this.#closingListeners.push(listener);
+  }
+
   /** Reads what a previous run left unfinished, then accepts calls; stays closed if that fails. */
   async open(): Promise<void> {
     const unfinished = await this.#transaction(findUnfinished, RECOVERY_TIMEOUT_MS);
@@ -96,8 +102,9 @@ export class TypeormConversationStore extends ConversationStore {
     }
   }
 
-  /** Refuses the calls that follow; to call before the data source closes. */
-  close(): void {
+  /** Waits for its listeners, then refuses the calls that follow; to call before the data source closes. */
+  async close(): Promise<void> {
+    await Promise.all(this.#closingListeners.map((listener) => listener()));
     this.#isOpen = false;
   }
 
@@ -324,7 +331,7 @@ export class TypeormConversationStore extends ConversationStore {
         take: limit,
       });
       return entities.map(toConversationEvent);
-    });
+    }, true);
   }
 
   /** What was kept of the command that starts with this event; undefined when it starts no tool. */

@@ -93,6 +93,9 @@ export abstract class ConversationStore {
    */
   abstract onOpen(listener: (unfinished: UnfinishedConversation[]) => void): void;
 
+  /** Calls this listener before the store closes, which waits for it: what it still writes is stored. */
+  abstract onClosing(listener: () => Promise<void>): void;
+
   /** Creates a conversation with its first message, as a turn that waits. */
   abstract create(input: NewConversation): Promise<CreatedConversation>;
 
