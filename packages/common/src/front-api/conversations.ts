@@ -171,6 +171,8 @@ export const ApiErrorCode = {
   questionClosed: "question_closed",
   /** The core follows no configuration repository: there is nothing to check. */
   noRepository: "no_repository",
+  /** The agent could not say what changed, or not in time. */
+  changesUnavailable: "changes_unavailable",
 } as const;
 
 /** Body of a 409 answer. */

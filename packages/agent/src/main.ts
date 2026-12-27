@@ -16,6 +16,7 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { AgentModule, prepareApp } from "./agent.module.ts";
+import { ChangesReader } from "./changes/changes-reader.ts";
 import { DEFAULT_QUESTION_TIMEOUT_SECONDS, readConfig } from "./config/config.ts";
 import { DiskLock } from "./config/disk-lock.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
@@ -131,6 +132,18 @@ const runner: TurnRunner = new TurnRunner({
   },
 });
 
+/** Says what changed in the folder of a conversation, without any token of now. */
+const changes = new ChangesReader({
+  home: homedir(),
+  tokens: () => {
+    const tokens = [...otherTokens, ...(session?.tokens() ?? [])];
+    if (secrets.claudeToken !== undefined) {
+      tokens.push(secrets.claudeToken);
+    }
+    return tokens;
+  },
+});
+
 const outbox: TurnOutbox = new TurnOutbox({
   send: (event) => connection.send(event),
   stopTurn: (turnId) => {
@@ -173,6 +186,7 @@ const connection: CoreConnection = new CoreConnection({
   onLost: () => {
     outbox.lose();
   },
+  answerChanges: (request) => changes.answer(request),
   profiles,
 });
 

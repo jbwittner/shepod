@@ -6,6 +6,8 @@ import {
   type AgentUpdate,
   AUTHORIZATION_HEADER,
   BEARER_PREFIX,
+  type ChangesAnswer,
+  type ChangesRequest,
   CloseCode,
   COMMAND_DETAILS_PROTOCOL_VERSION,
   type ConfigurationMessage,
@@ -87,6 +89,8 @@ export type CoreConnectionOptions = {
   onWelcome: (turns: ResumedTurn[]) => boolean;
   /** Called once when a welcomed connection closes, by either side. */
   onLost: () => void;
+  /** Says what changed in the folder of a conversation; never rejects. */
+  answerChanges: (request: ChangesRequest) => Promise<ChangesAnswer>;
   /** Installs the configurations received, and tells the core which contents it need not send. */
   profiles: ProfileStore;
   /** For the unit tests: a shorter wait for the opening of the WebSocket. */
@@ -334,8 +338,11 @@ export class CoreConnection {
     }
   }
 
-  /** Installs a configuration or passes a turn's message on; closes the connection if something lacks. */
-  #handle(ws: WebSocket, message: ConfigurationMessage | TurnMessage): void {
+  /**
+   * Installs a configuration, answers what changed or passes a turn's message on; closes the connection
+   * if something lacks.
+   */
+  #handle(ws: WebSocket, message: ConfigurationMessage | ChangesRequest | TurnMessage): void {
     const { profiles, onMessage } = this.#options;
     if (message.type === MessageType.configuration) {
       try {
@@ -343,6 +350,8 @@ export class CoreConnection {
       } catch (error: unknown) {
         ws.close(MISSING_CONFIGURATION_CLOSE_CODE, closeReason(String(error)));
       }
+    } else if (message.type === MessageType.changesRequest) {
+      void this.#answerChanges(ws, message);
     } else {
       let configurationId: string | undefined;
       if (message.type === MessageType.turnStart) {
@@ -355,6 +364,14 @@ export class CoreConnection {
       } else {
         ws.close(MISSING_CONFIGURATION_CLOSE_CODE, NO_CONFIGURATION_REASON);
       }
+    }
+  }
+
+  /** Answers on the connection that asked, if it is still open: the core forgets a request with it. */
+  async #answerChanges(ws: WebSocket, request: ChangesRequest): Promise<void> {
+    const answer = await this.#options.answerChanges(request);
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(answer));
     }
   }
 

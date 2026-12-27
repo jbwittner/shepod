@@ -729,7 +729,7 @@ describe("createAgentServer", () => {
     });
     await service.check();
     running = await startAgentServer(service);
-    const { message } = new ConfigurationSender([], PROTOCOL_VERSION).prepare(
+    const { message } = new ConfigurationSender([]).prepare(
       readyConfiguration(service).configuration,
     );
     const knownContents = message?.files.map((file) => file.digest) ?? [];

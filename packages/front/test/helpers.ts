@@ -1,14 +1,20 @@
 import {
   type AgentProfile,
   type AgentSummary,
+  type ApiError,
+  type ChangedFileName,
+  type Changes,
   type CommandDetails,
   type Configuration,
   type Conversation,
   type ConversationEvent,
   ConversationEventSchema,
+  ConversationPath,
+  type FileDiff,
   type Question,
 } from "@jbwittner/shepod-common";
 
+import { ChangesReader, type ChangesView, UNREAD_CHANGES } from "../src/lib/changes-reader.ts";
 import { ChoiceForm, type ChoiceView, emptyChoice } from "../src/lib/choice-form.ts";
 import { CLOSED_COMMAND, CommandReader, type CommandView } from "../src/lib/command-reader.ts";
 import {
@@ -20,6 +26,7 @@ import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
 import type { AgentGroup } from "../src/lib/conversations.ts";
 import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
+import { CLOSED_DIFF, DiffReader, type DiffView } from "../src/lib/diff-reader.ts";
 import {
   type ConversationPage,
   OpenConversation,
@@ -489,4 +496,76 @@ export class FakePolledPage {
     this.readCount += 1;
     return Promise.resolve();
   });
+}
+
+/** What the core answers about the folder of a conversation: one repository, with one changed file. */
+export const CHANGES: Changes = {
+  repositories: [
+    {
+      path: "shop",
+      branch: "fix",
+      base: "origin/main",
+      comparedWith: "origin",
+      files: [
+        {
+          path: "a.ts",
+          kind: "modified",
+          isUncommitted: true,
+          lines: { added: 1, deleted: 1 },
+        },
+      ],
+      omittedFiles: 0,
+    },
+  ],
+  omittedRepositories: 0,
+  looseFiles: [],
+  omittedLooseFiles: 0,
+  isSearchCut: false,
+};
+
+/** A file of these changes, and the diff that the core answers for it. */
+export const CHANGED_FILE: ChangedFileName = { repository: "shop", path: "a.ts" };
+export const FILE_DIFF: FileDiff = { text: "@@ -1 +1 @@\n-a\n+b\n", isCut: false };
+
+/** Where the page reads them. */
+export const CHANGES_PATH: string = ConversationPath.changes(CONVERSATION_ID);
+export const DIFF_PATH: string = ConversationPath.fileDiff(CONVERSATION_ID, CHANGED_FILE);
+
+/** Why the core refuses while the agent is offline. */
+export const OFFLINE_REFUSAL: ApiError = {
+  code: "agent_offline",
+  message: "The agent is offline: its files can be read once it is back.",
+};
+
+/** A reader of the changes, and what the page shows of them now. */
+export function changesReaderOf(fetcher: Fetcher): {
+  reader: ChangesReader;
+  page: { view: ChangesView };
+} {
+  const page = { view: UNREAD_CHANGES };
+  const reader = new ChangesReader({
+    conversationId: CONVERSATION_ID,
+    fetcher,
+    onChange: (view) => {
+      page.view = view;
+    },
+  });
+  return { reader, page };
+}
+
+/** A reader of the diff of one file, and what the page shows of it now. */
+export function diffReaderOf(fetcher: Fetcher): {
+  reader: DiffReader;
+  page: { view: DiffView };
+} {
+  const page = { view: CLOSED_DIFF };
+  const reader = new DiffReader({
+    conversationId: CONVERSATION_ID,
+    file: CHANGED_FILE,
+    fetcher,
+    onChange: (view) => {
+      page.view = view;
+    },
+  });
+  return { reader, page };
 }

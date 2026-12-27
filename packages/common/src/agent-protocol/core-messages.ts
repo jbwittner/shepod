@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ChangesRequestSchema } from "./changes.ts";
 import { MessageType } from "./message-type.ts";
 import { ConfigurationMessageSchema } from "./profile.ts";
 import { QuestionAnswerSchema } from "./questions.ts";
@@ -24,6 +25,7 @@ export const CoreMessageSchema = z.discriminatedUnion("type", [
   TurnStopSchema,
   TurnAckSchema,
   QuestionAnswerSchema,
+  ChangesRequestSchema,
 ]);
 
 export type CoreMessage = z.infer<typeof CoreMessageSchema>;
