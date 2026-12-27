@@ -105,7 +105,7 @@ Three checks run the real programs against a fake API, without any account. `pnp
 | Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                        | Its files                                                                            |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories | `drivers/` except `claude*.ts`, `disk-lock.ts`, `question-desk.ts`, `turn-runner.ts` |
-| `check:questions`                                      | the questions of Claude Code                                                  | `claude-questions.ts`, `question-desk.ts`                                            |
+| `check:questions`                                      | the questions of Claude Code, and what its commands print                     | `claude-questions.ts`, `claude-commands.ts`, `question-desk.ts`                      |
 | `check:read-only`                                      | a `read-only` Claude Code agent writes no file and runs no command            | `claude-options.ts`, `claude-profile.ts`                                             |
 
 `check:codex renewal` runs only the cases whose name holds "renewal".

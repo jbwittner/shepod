@@ -80,7 +80,9 @@ Without it, the agent shows "not ready" and takes no message. API keys are not s
 >
 > **With Claude, one file can be enough.** An agent whose permissions are `all` loads the `.claude/` folder at the root of the conversation's folder, `~/sessions/<conversation>/`. A `settings.json` there can send the Claude token and your messages to someone else, or run a command, from the next message, without the model doing anything wrong.
 
-This was tried with the real Claude Code. The file gets there when a repository is cloned directly into the conversation's folder, or when a command writes it. In a repository cloned into a subfolder, as `git clone` does by default, the same file had no effect, but the code that the agent runs there can still steal its secrets.
+**What the commands print leaves the container:** the core stores it in its database and shows it in the conversation. Shepod masks only [the tokens it knows](interface.md#follow-the-work), not your other secrets.
+
+The risk of the `.claude/` folder was tried with the real Claude Code. The file gets there when a repository is cloned directly into the conversation's folder, or when a command writes it. In a repository cloned into a subfolder, as `git clone` does by default, the same file had no effect, but the code that the agent runs there can still steal its secrets.
 
 Shepod keeps loading this folder on purpose: it also brings the skills, sub-agents, commands and hooks found there. So:
 

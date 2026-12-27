@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@jbwittner/shepod-common";
+import { TURNS_PROTOCOL_VERSION } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -35,7 +35,7 @@ describe("AgentTurns.configure", () => {
     const wrong = turnsUnderTest({}, service);
     await service.check();
     const good = configurationUnderTest("{ demo: { profile: base } }");
-    const old = turnsUnderTest({ protocolVersion: PROTOCOL_VERSION - 1 }, good.service);
+    const old = turnsUnderTest({ protocolVersion: TURNS_PROTOCOL_VERSION - 1 }, good.service);
     await good.service.check();
     old.turns.configure("other");
 

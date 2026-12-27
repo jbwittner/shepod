@@ -45,6 +45,8 @@ export type TurnBlock =
   | { kind: typeof BlockKind.text; text: string }
   | {
       kind: typeof BlockKind.tool;
+      /** The number of the event that starts the tool: the core knows a command by it. */
+      number: number;
       toolUseId: string;
       name: string;
       summary: string;
@@ -60,6 +62,9 @@ export type TurnBlock =
       state: QuestionStateValue;
       reply?: QuestionReply;
     };
+
+/** The block of a tool the agent uses. */
+export type ToolBlock = Extract<TurnBlock, { kind: typeof BlockKind.tool }>;
 
 /** The block of a question the agent asked. */
 export type QuestionBlock = Extract<TurnBlock, { kind: typeof BlockKind.question }>;
@@ -126,6 +131,7 @@ function updateTurn(turn: TurnView, event: ConversationEvent): TurnView {
   } else if (event.kind === ConversationEventKind.toolStarted) {
     const tool: TurnBlock = {
       kind: BlockKind.tool,
+      number: event.number,
       toolUseId: event.toolUseId,
       name: event.name,
       summary: event.summary,

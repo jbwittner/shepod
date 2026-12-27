@@ -22,6 +22,8 @@ const NOT_LOADED_MESSAGE = "Claude Code did not load a part of the profile";
 /** What the driver needs: the owner's token, the environment to pass on, and the SDK. */
 export type ClaudeDriverOptions = {
   token: string;
+  /** The other tokens of the agent, which Claude does not get and which no event may show. */
+  otherTokens: readonly string[];
   /** The agent's own process.env: getSessionInfo() finds the sessions with it, and Claude's process must agree. */
   environment: NodeJS.ProcessEnv;
   /** Only what the driver uses, so that tests replace it. */
@@ -42,9 +44,10 @@ export class ClaudeDriver implements AgentDriver {
    * with Claude's result; the turn is over a little later, once Claude's process has ended.
    */
   async *runTurn(turn: DriverTurn, signal: AbortSignal): AsyncGenerator<AgentEvent> {
-    const { token, environment, sdk } = this.#options;
+    const { token, otherTokens, environment, sdk } = this.#options;
+    const hiddenTokens = [token, ...otherTokens];
     const { profile } = turn;
-    const answer = new ClaudeAnswer(token);
+    const answer = new ClaudeAnswer(hiddenTokens);
     const abortController = new AbortController();
     const input = Promise.withResolvers<undefined>();
     let query: ClaudeSdk.Query | undefined;
@@ -79,7 +82,7 @@ export class ClaudeDriver implements AgentDriver {
       }
       if (!signal.aborted) {
         const options: ClaudeSdk.Options = {
-          ...claudeOptions(turn, environment, token),
+          ...claudeOptions(turn, environment, token, hiddenTokens),
           abortController,
         };
         // A session exists even after a first turn that was stopped: its id is then refused as new.

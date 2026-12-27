@@ -644,6 +644,9 @@ export async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
+/** A made-up token of the agent for the core. */
+export const CORE_TOKEN = "made-up-core-Zq7Xw2Vt9Rp4Lm8Kj3Hs6";
+
 /** A made-up token, shaped like those of `claude setup-token`. */
 export const CLAUDE_TOKEN = "sk-ant-oat01-made-up-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGH";
 
@@ -1659,7 +1662,11 @@ export async function benchCodexDriver(
 
   /** A driver on this session. */
   function createDriver(): CodexDriver {
-    return new CodexDriver({ session: bench.session, home: bench.home });
+    return new CodexDriver({
+      session: bench.session,
+      home: bench.home,
+      otherTokens: [CORE_TOKEN],
+    });
   }
 
   /** The requests of the driver, in order. */

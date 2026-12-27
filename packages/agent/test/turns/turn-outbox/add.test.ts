@@ -1,3 +1,4 @@
+import type { AgentEvent } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createOutbox, FIRST, numbersOf, OTHER, sayText } from "../../helpers.ts";
@@ -98,6 +99,25 @@ describe("TurnOutbox.add", () => {
       message: "The connection to the core was lost for too long, turn stopped.",
     });
     expect(sent.at(-2)?.event).toEqual({ kind: "text_delta", text });
+  });
+
+  it("keeps an event without its details rather than let them fill the memory", () => {
+    const { outbox, sent, stopped } = createOutbox();
+    outbox.open(FIRST.turnId);
+    const part = "a".repeat(LONG_TEXT_LENGTH);
+    const output = { start: part, omitted: 1, end: part };
+    const finished: AgentEvent = { kind: "tool_finished", toolUseId: "t", isError: false };
+    for (let index = 0; index < LONG_EVENTS_KEPT; index += 1) {
+      outbox.add({ ...sayText(FIRST, ""), event: { ...finished, details: { output } } });
+    }
+    outbox.add(sayText(FIRST, "the end"));
+    expect(stopped).toEqual([]);
+    outbox.resume([]);
+    // Half of the 16 MiB, in events of a little more than 32,000 bytes.
+    const detailed = sent.filter(({ event }) => "details" in event).length;
+    expect(detailed).toBeGreaterThan(255);
+    expect(detailed).toBeLessThan(262);
+    expect(sent[detailed]?.event).toStrictEqual(finished);
   });
 
   it("frees the memory of what the core acknowledged", () => {

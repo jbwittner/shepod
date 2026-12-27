@@ -3,7 +3,7 @@ import type {
   SDKMessage,
   SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { type AgentEvent, AgentEventKind, HttpStatus } from "@jbwittner/shepod-common";
+import { type AgentEvent, AgentEventKind, CommandTool, HttpStatus } from "@jbwittner/shepod-common";
 
 import { AgentSecretEnv } from "../config/secrets.ts";
 import { QUESTION_TOOL } from "./claude-questions.ts";
@@ -27,7 +27,7 @@ const INTERRUPTED_REASONS: readonly (string | undefined)[] = ["aborted_streaming
 
 /** The field that tells best what each usual tool was asked to do; other tools have no summary. */
 const TELLING_FIELDS: ReadonlyMap<string, string> = new Map([
-  ["Bash", "command"],
+  [CommandTool.claude, "command"],
   ["Read", "file_path"],
   ["Edit", "file_path"],
   ["Write", "file_path"],
@@ -69,7 +69,8 @@ export function translate(message: SDKMessage): AgentEvent[] {
     if (Array.isArray(content)) {
       for (const block of content) {
         if (block.type === "tool_result") {
-          // Without its content: an interrupted tool's is a long text written for Claude.
+          // Without its content: an interrupted tool's is a long text written for Claude. ClaudeAnswer
+          // adds what a command printed.
           const isError = block.is_error === true;
           events.push({ kind: AgentEventKind.toolFinished, toolUseId: block.tool_use_id, isError });
         }

@@ -1,6 +1,6 @@
 import { Check, Column, Entity, ForeignKey, Index, PrimaryColumn } from "typeorm";
 
-import type { EventContent } from "../conversations/event-content.ts";
+import type { StoredContent } from "../conversations/event-content.ts";
 import type { PackedConfiguration } from "./configuration-content.ts";
 
 /** States of a turn, as the database stores them. */
@@ -106,7 +106,7 @@ export class EventEntity {
 
   /** json and not jsonb, which refuses the NUL characters and lone surrogates a text may hold. */
   @Column("json")
-  content!: EventContent;
+  content!: StoredContent;
 }
 
 /** The identifier of the only row of the configuration. */

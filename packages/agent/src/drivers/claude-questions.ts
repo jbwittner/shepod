@@ -72,10 +72,13 @@ export function disallowedTools(canAsk: boolean): string[] {
 
 /**
  * What the SDK calls when Claude wants to be allowed something: asks the user the questions of
- * Claude, without this token, and refuses everything else. Never rejects.
+ * Claude, without these tokens, and refuses everything else. Never rejects.
  */
-export function askUser(ask: NonNullable<DriverTurn["ask"]>, token: string): CanUseTool {
-  const redactor = new TokenRedactor(() => [token]);
+export function askUser(
+  ask: NonNullable<DriverTurn["ask"]>,
+  hiddenTokens: readonly string[],
+): CanUseTool {
+  const redactor = new TokenRedactor(() => hiddenTokens);
   return async (tool, input, { signal }): Promise<PermissionResult> => {
     let permission: PermissionResult = { behavior: "deny", message: NOT_APPROVED_MESSAGE };
     if (tool === QUESTION_TOOL) {

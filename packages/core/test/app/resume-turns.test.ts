@@ -6,6 +6,7 @@ import {
   type CoreMessage,
   CoreMessageSchema,
   type Hello,
+  PROTOCOL_VERSION,
   type TurnEvent,
 } from "@jbwittner/shepod-common";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -457,14 +458,13 @@ describe(
       expect(agent.starts()).toEqual([]);
     });
 
-    it("fails the turn of an agent that comes back with the former contract", async () => {
-      const { id } = await startTurn();
+    it("goes on with the turn of an agent that has the former contract", async () => {
+      const { id, turnId } = await startTurn();
       const next = await startNextCore();
-      await agent.connect(next, { protocolVersion: 5, turns: undefined });
-      const events = await eventsOnce(next, id, "turn_failed");
-      expect(events.at(-1)).toMatchObject({
-        message: "The agent no longer runs this turn, turn lost.",
-      });
+      await agent.connect(next, { protocolVersion: PROTOCOL_VERSION - 1 });
+      agent.report(turnId, { kind: "completed" });
+      const events = await eventsOnce(next, id, "turn_completed");
+      expect(events.at(-1)).toMatchObject({ kind: "turn_completed", turnId });
     });
   },
 );

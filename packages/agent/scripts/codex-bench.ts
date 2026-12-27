@@ -39,6 +39,9 @@ import { keepRunning, listDescendants, type RunningProcess } from "./processes.t
 /** The model that is asked for: the real one offers the questions. */
 export const MODEL = "gpt-6.3-astra";
 
+/** A made-up token of the agent for the core, which no event may show. */
+export const CORE_TOKEN = "made-up-core-Zq7Xw2Vt9Rp4Lm8Kj3Hs6";
+
 /** The folder for the temporary files of Codex, in the home that is deleted. */
 export const TEMPORARY_FOLDER = "tmp";
 
@@ -159,7 +162,7 @@ export class CodexBench {
     this.#options = options;
     this.#profiles = this.#createProfiles();
     this.#session = this.#createSession();
-    this.#driver = new CodexDriver({ session: this.#session, home });
+    this.#driver = new CodexDriver({ session: this.#session, home, otherTokens: [CORE_TOKEN] });
     this.#runner = this.#createRunner();
   }
 
@@ -288,7 +291,11 @@ export class CodexBench {
     const left = await this.shutDown();
     this.#profiles = this.#createProfiles();
     this.#session = this.#createSession();
-    this.#driver = new CodexDriver({ session: this.#session, home: this.home });
+    this.#driver = new CodexDriver({
+      session: this.#session,
+      home: this.home,
+      otherTokens: [CORE_TOKEN],
+    });
     this.#runner = this.#createRunner();
     this.#session.start();
     return left;

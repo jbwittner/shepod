@@ -2,6 +2,8 @@ import {
   type AgentSummary,
   type AnswerRequest,
   ApiErrorSchema,
+  type CommandDetails,
+  CommandDetailsSchema,
   type Conversation,
   ConversationListSchema,
   ConversationPath,
@@ -264,6 +266,29 @@ export async function readConversation(id: string, fetcher: Fetcher): Promise<Co
     // The core could not be reached: the conversation stays unread.
   }
   return read;
+}
+
+/**
+ * What the core kept of the command that starts with the event of this number, empty when nothing was;
+ * undefined when it does not give it. Never throws.
+ */
+export async function readCommandDetails(
+  id: string,
+  number: number,
+  fetcher: Fetcher,
+): Promise<CommandDetails | undefined> {
+  let details: CommandDetails | undefined;
+  try {
+    const path = ConversationPath.command(encodeURIComponent(id), String(number));
+    const response = await fetcher(path);
+    const read = CommandDetailsSchema.safeParse(await readBody(response));
+    if (response.status === HttpStatus.ok && read.success) {
+      details = read.data;
+    }
+  } catch {
+    // The core could not be reached: the details stay unread.
+  }
+  return details;
 }
 
 /** The JSON body of this answer; undefined when it is not JSON. */

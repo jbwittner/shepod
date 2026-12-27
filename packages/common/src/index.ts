@@ -8,6 +8,14 @@ export {
 } from "./agent-protocol/agent-messages.ts";
 export { AUTHORIZATION_HEADER, BEARER_PREFIX, readBearerToken } from "./agent-protocol/auth.ts";
 export {
+  type CommandEnd,
+  type CommandStart,
+  CommandTool,
+  isCommandTool,
+  KEPT_PART_MAX_LENGTH,
+  type KeptText,
+} from "./agent-protocol/command-details.ts";
+export {
   AGENT_SHUTDOWN_REASON,
   CloseCode,
   type CoreMessage,
@@ -131,8 +139,10 @@ export {
   TurnStartSchema,
   type TurnStop,
   TurnStopSchema,
+  withoutDetails,
 } from "./agent-protocol/turns.ts";
 export {
+  COMMAND_DETAILS_PROTOCOL_VERSION,
   isSupportedProtocolVersion,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
@@ -174,6 +184,8 @@ export {
   type ApiError,
   ApiErrorCode,
   ApiErrorSchema,
+  type CommandDetails,
+  CommandDetailsSchema,
   type Conversation,
   CONVERSATION_LIST_MAX,
   type ConversationEvent,

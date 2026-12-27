@@ -2,7 +2,6 @@ import {
   API_ERROR_MESSAGE_MAX_LENGTH,
   MISSING_ITEM_MAX_LENGTH,
   MISSING_ITEMS_MAX,
-  PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
 } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
@@ -75,8 +74,8 @@ describe("AgentTurns.refusal", () => {
     });
   });
 
-  it("refuses an agent of the previous version, with and without a repository", async () => {
-    const connection = { protocolVersion: PROTOCOL_VERSION - 1 };
+  it("refuses an agent whose version takes no turn, with and without a repository", async () => {
+    const connection = { protocolVersion: TURNS_PROTOCOL_VERSION - 1 };
     const { service } = configurationUnderTest("{ demo: { profile: base } }");
     await service.check();
     for (const configuration of [defaultConfiguration(), service]) {

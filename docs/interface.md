@@ -24,6 +24,16 @@ The agents and their conversations stay in the sidebar:
 
 The answer appears as it is written, with one line per tool: `…` while it runs, `✓` when it is done, `✗` when it failed. "Stop the turn" interrupts the agent.
 
+**Click on a command** to read it whole, with what it printed. This also works in an old conversation, and while the agent is offline:
+
+- the output is read when you open the command; that of a command that runs comes when it ends;
+- a long output is marked "(cut)": its first and last 16,000 characters are kept, and a line between them says how much is missing. Claude Code also cuts long outputs by itself, and the end is then lost: the page says so;
+- an error message has its own block only when the provider gives it apart. Claude Code and Codex usually mix the errors of a command with its output;
+- the commands that ran before this feature have no details.
+
+> [!WARNING]
+> **An output can hold a secret.** Shepod masks the tokens it knows: those of Claude or ChatGPT, and the agent's `SHEPOD_CORE_TOKEN`. Any other secret that a command prints, such as the content of a `.env` file or a key of your project, is stored in the core's database and shown here as it is. So is a known token that the command encodes, or a piece of one under 16 characters.
+
 ![Turn in progress, with the tools used so far and the "Stop the turn" button](images/interface/running-turn.png)
 
 Answers are formatted: highlighted code with a copy button, tables, lists. The model that answered is written below.

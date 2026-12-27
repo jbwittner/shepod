@@ -1,6 +1,7 @@
 /**
  * Checks with the real Claude Code, and a fake API, that a question of Claude reaches the user, that
- * the model is not called during the wait, and what it reads after it. Run it after each update of
+ * the model is not called during the wait, and what it reads after it; and that the user can read what a
+ * command printed, whose format is not documented. Run it after each update of
  * the SDK, with `pnpm --filter @jbwittner/shepod-agent check:questions`; no token nor network is needed.
  */
 import { randomUUID } from "node:crypto";
@@ -14,6 +15,7 @@ import {
   type AgentEvent,
   AgentEventKind,
   type AgentSettings,
+  type CommandEnd,
   Effort,
   isFinalEvent,
   MessageType,
@@ -53,6 +55,9 @@ const ATTEMPTS = 5;
 
 /** Turns that run at once: each starts a Claude Code process. */
 const PARALLEL_TURNS = 4;
+
+/** A made-up token of the agent for the core, which no event may show. */
+const CORE_TOKEN = "made-up-core-Zq7Xw2Vt9Rp4Lm8Kj3Hs6";
 
 /** Text just before the question; its end looks like the token, so the driver holds it back. */
 const TEXT_BEFORE = "Let me ask you: sk-ant-oat01-mad";
@@ -122,6 +127,22 @@ type Observation = {
 
 /** A scenario where the fake model asks its question once, to nobody. */
 const QUESTION: Scenario = { tools: [ASK], permissions: Permissions.all, timeout: NO_TIME_LIMIT };
+
+/** The commands of the check of what they print, each with what the user must read of its end. */
+const COMMANDS: { command: string; end: CommandEnd }[] = [
+  {
+    command: `echo ${CORE_TOKEN}; echo careful >&2`,
+    end: { output: { start: "<token>\ncareful", omitted: 0, end: "" } },
+  },
+  {
+    command: "echo out; echo careful >&2; exit 3",
+    end: { output: { start: "out\ncareful", omitted: 0, end: "" }, exitCode: 3 },
+  },
+  { command: "true", end: { output: { start: "", omitted: 0, end: "" } } },
+];
+
+/** Long commands, that succeed and fail: Claude Code cuts what they print. */
+const LONG_COMMANDS = ["seq 1 20000", "seq 1 20000; exit 2"];
 
 /** One thing to check, which gives what is wrong; nothing when all is well. */
 type Check = { name: string; findProblems: () => Promise<string[]> };
@@ -224,6 +245,7 @@ async function observe(scenario: Scenario): Promise<Observation> {
   const runner = new TurnRunner({
     driver: new ClaudeDriver({
       token: FAKE_TOKEN,
+      otherTokens: [CORE_TOKEN],
       environment: {
         PATH: process.env["PATH"],
         HOME: home,
@@ -406,8 +428,38 @@ const MESSAGE: QuestionReply = { kind: ReplyKind.message, text: "Whatever is che
 /** How the model reads the choice above. */
 const CHOICE_WORDS = String.raw`\"Which color?\"=\"Red\"`;
 
+/** What is wrong with what the user can read of the commands and of what they printed. */
+async function checkCommandDetails(): Promise<string[]> {
+  const commands = [...COMMANDS.map(({ command }) => command), ...LONG_COMMANDS];
+  const { events } = await observe({
+    tools: commands.map((command) => ({ name: "Bash", input: { command, description: "check" } })),
+    permissions: Permissions.all,
+    timeout: NO_QUESTION,
+  });
+  const problems: string[] = [];
+  const started = events.filter((event) => event.kind === AgentEventKind.toolStarted);
+  const finished = events.filter((event) => event.kind === AgentEventKind.toolFinished);
+  for (const [index, command] of commands.entries()) {
+    const shown = started[index]?.details?.command?.start;
+    if (shown !== command.replace(CORE_TOKEN, "<token>")) {
+      problems.push(`the command "${command}" was ${JSON.stringify(shown)}`);
+    }
+    const given = finished[index]?.details;
+    const expected = COMMANDS[index]?.end;
+    let isRight = given?.isOutputCut === true;
+    if (expected !== undefined) {
+      isRight = isDeepStrictEqual(given, expected);
+    }
+    if (!isRight) {
+      problems.push(`the end of "${command}" was ${JSON.stringify(given).slice(0, 200)}`);
+    }
+  }
+  return problems;
+}
+
 /** Everything to check. */
 const CHECKS: Check[] = [
+  { name: "what the commands printed", findProblems: checkCommandDetails },
   {
     name: "choices, after a wait without a request",
     findProblems: () => checkReply(Permissions.all, CHOICES, CHOICE_WORDS),

@@ -23,20 +23,21 @@ curl -b cookies.txt http://localhost:8080/api/agents
 
 ## Routes
 
-| Route                                  | Does                                                                                            |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `POST`, `GET`, `DELETE /api/session`   | signs in with `token`, checks the session, signs out                                            |
-| `GET /api/agents`                      | the [agents](#agents): their state, their provider and their models                             |
-| `GET /api/conversations`               | the 500 most recently active                                                                    |
-| `POST /api/conversations`              | starts one: `agent`, `text`, optional `model` → 201                                             |
-| `GET /api/conversations/<id>`          | one conversation                                                                                |
-| `POST /api/conversations/<id>/turns`   | sends a message: `text`, optional `model` → 202; it waits for those before it                   |
-| `POST /api/conversations/<id>/stop`    | stops a turn: `turnId` → 202, even if it is not running                                         |
-| `POST /api/conversations/<id>/answer`  | answers the agent's open question: `turnId`, `questionId`, `reply` → 202 once the agent took it |
-| `GET /api/conversations/<id>/events`   | its events, as server-sent events                                                               |
-| `GET /api/configuration`               | the profiles' repository: version, last check, agents, errors                                   |
-| `POST /api/configuration/check`        | reads it now → `new_version`, `unchanged` or `failed`                                           |
-| `GET /api/configuration/agents/<name>` | an agent's settings, `SOUL.md`, skills and sub-agents                                           |
+| Route                                           | Does                                                                                                                                                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`, `GET`, `DELETE /api/session`            | signs in with `token`, checks the session, signs out                                                                                                                                                   |
+| `GET /api/agents`                               | the [agents](#agents): their state, their provider and their models                                                                                                                                    |
+| `GET /api/conversations`                        | the 500 most recently active                                                                                                                                                                           |
+| `POST /api/conversations`                       | starts one: `agent`, `text`, optional `model` → 201                                                                                                                                                    |
+| `GET /api/conversations/<id>`                   | one conversation                                                                                                                                                                                       |
+| `POST /api/conversations/<id>/turns`            | sends a message: `text`, optional `model` → 202; it waits for those before it                                                                                                                          |
+| `POST /api/conversations/<id>/stop`             | stops a turn: `turnId` → 202, even if it is not running                                                                                                                                                |
+| `POST /api/conversations/<id>/answer`           | answers the agent's open question: `turnId`, `questionId`, `reply` → 202 once the agent took it                                                                                                        |
+| `GET /api/conversations/<id>/events`            | its events, as server-sent events                                                                                                                                                                      |
+| `GET /api/conversations/<id>/commands/<number>` | a command and what it printed; `<number>` is the one of its `tool_started` event. `{}` when nothing was kept, 404 when this event starts no tool. [It may hold a secret](interface.md#follow-the-work) |
+| `GET /api/configuration`                        | the profiles' repository: version, last check, agents, errors                                                                                                                                          |
+| `POST /api/configuration/check`                 | reads it now → `new_version`, `unchanged` or `failed`                                                                                                                                                  |
+| `GET /api/configuration/agents/<name>`          | an agent's settings, `SOUL.md`, skills and sub-agents                                                                                                                                                  |
 
 ## Agents
 

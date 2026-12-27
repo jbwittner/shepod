@@ -117,15 +117,22 @@ describe("CodexEvents.receive", () => {
           "I created `hello.txt` and verified that it contains only the word `hello`.",
       );
       const toolUseId = "exec-922cc096-a36b-4c18-89be-906572d736bb";
+      const command = "/bin/bash -lc 'printf hello > hello.txt && printf hello | cmp - hello.txt'";
       expect(withoutText(given)).toEqual([
         { kind: "model_used", model: "gpt-6.3-astra" },
         {
           kind: "tool_started",
           toolUseId,
           name: "command",
-          summary: "/bin/bash -lc 'printf hello > hello.txt && printf hello | cmp - hello.txt'",
+          summary: command,
+          details: { command: { start: command, omitted: 0, end: "" } },
         },
-        { kind: "tool_finished", toolUseId, isError: false },
+        {
+          kind: "tool_finished",
+          toolUseId,
+          isError: false,
+          details: { output: { start: "", omitted: 0, end: "" }, exitCode: 0 },
+        },
         { kind: "completed" },
       ]);
     });
@@ -169,7 +176,7 @@ describe("CodexEvents.receive", () => {
 
   describe("on the tools", () => {
     it.each(tools)("names %s, and says what it was asked", (_kind, fields, name, summary) => {
-      expect(followedEvents().receive("item/started", item(fields))).toEqual([
+      expect(followedEvents().receive("item/started", item(fields))).toMatchObject([
         { kind: "tool_started", toolUseId: "item-1", name, summary },
       ]);
     });
@@ -177,9 +184,63 @@ describe("CodexEvents.receive", () => {
     it.each(ends)("reads from %j whether it failed", (fields, isError) => {
       const events = followedEvents();
       events.receive("item/started", item({ type: fields["type"], command: "", tool: "a" }));
-      expect(events.receive("item/completed", item(fields))).toEqual([
+      expect(events.receive("item/completed", item(fields))).toMatchObject([
         { kind: "tool_finished", toolUseId: "item-1", isError },
       ]);
+    });
+
+    it("gives the whole command, then its output and its exit code, without any token", () => {
+      const token = "secret-token-made-up-0123456789";
+      const events = followedEvents([token]);
+      const command = { type: "commandExecution", command: `cd /tmp\necho ${token}` };
+      const completed = {
+        ...command,
+        status: "failed",
+        aggregatedOutput: `\u001B[31mred ${token}\n`,
+        exitCode: 3,
+      };
+      expect(events.receive("item/started", item(command))).toMatchObject([
+        { details: { command: { start: "cd /tmp\necho <token>", omitted: 0, end: "" } } },
+      ]);
+      expect(events.receive("item/completed", item(completed))).toEqual([
+        {
+          kind: "tool_finished",
+          toolUseId: "item-1",
+          isError: true,
+          details: { output: { start: "red <token>\n", omitted: 0, end: "" }, exitCode: 3 },
+        },
+      ]);
+    });
+
+    it.each([
+      [{ status: "completed", aggregatedOutput: null, exitCode: 0 }, "nothing was printed", ""],
+      [
+        { status: "declined", aggregatedOutput: null, exitCode: null },
+        "it is not known",
+        undefined,
+      ],
+      [{ status: "completed", aggregatedOutput: 3, exitCode: null }, "it is not known", undefined],
+    ])("reads from %j that %s", (fields, _meaning, start) => {
+      const events = followedEvents();
+      events.receive("item/started", item({ type: "commandExecution", command: "ls" }));
+      const [finished] = events.receive(
+        "item/completed",
+        item({ type: "commandExecution", ...fields }),
+      );
+      expect(finished?.kind === "tool_finished" && finished.details?.output?.start).toBe(start);
+    });
+
+    it("gives no details for another tool", () => {
+      const events = followedEvents();
+      const search = { type: "webSearch", query: "shepod", aggregatedOutput: "a", exitCode: 0 };
+      const given = [
+        ...events.receive("item/started", item(search)),
+        ...events.receive("item/completed", item(search)),
+      ];
+      expect(given).toHaveLength(2);
+      for (const event of given) {
+        expect(event).not.toHaveProperty("details");
+      }
     });
 
     it("closes a tool once, and none that was not started", () => {

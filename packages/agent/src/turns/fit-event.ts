@@ -36,10 +36,19 @@ export function fitEvent(event: AgentEvent): AgentEvent[] {
     const toolUseId = fitName(event.toolUseId, TOOL_USE_ID_MAX_LENGTH);
     const name = fitName(event.name, TOOL_NAME_MAX_LENGTH);
     const summary = cutText(event.summary, TOOL_SUMMARY_MAX_LENGTH);
-    fitted = [{ kind: event.kind, toolUseId, name, summary }];
+    const started: AgentEvent = { kind: event.kind, toolUseId, name, summary };
+    // Cut by the driver, once its tokens are hidden.
+    if (event.details !== undefined) {
+      started.details = event.details;
+    }
+    fitted = [started];
   } else if (event.kind === AgentEventKind.toolFinished) {
     const toolUseId = fitName(event.toolUseId, TOOL_USE_ID_MAX_LENGTH);
-    fitted = [{ kind: event.kind, toolUseId, isError: event.isError }];
+    const finished: AgentEvent = { kind: event.kind, toolUseId, isError: event.isError };
+    if (event.details !== undefined) {
+      finished.details = event.details;
+    }
+    fitted = [finished];
   } else if (event.kind === AgentEventKind.modelUsed) {
     fitted = [{ kind: event.kind, model: fitName(event.model, MODEL_NAME_MAX_LENGTH) }];
   } else if (event.kind === AgentEventKind.questionAsked) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ReplyKind } from "@jbwittner/shepod-common";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
 
   import { isAgentAvailable } from "#lib/agent-label.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
@@ -89,6 +89,18 @@
   /** Shows the end of the conversation while the reader follows it. */
   function scrollToEnd(): void {
     followEnd(follows, scroller);
+  }
+
+  /** Leaves the end while the user reads a command, which would move; follows it again if closing gets there. */
+  async function keepCommandInPlace(isOpen: boolean): Promise<void> {
+    if (isOpen) {
+      follows = false;
+    } else {
+      await tick();
+      if (scroller !== null) {
+        follows = isFollowing(follows, lastTop, scroller);
+      }
+    }
   }
 
   /** Follows the answer as it grows, and when the room left to it changes. */
@@ -183,6 +195,8 @@
     <div {@attach followContent} class="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-6 py-5">
       {#each view.turns as turn (turn.turnId)}
         <TurnViewBlock
+          conversationId={id}
+          oncommandtoggle={keepCommandInPlace}
           {turn}
           isQueued={turn.state === TurnState.waiting && running !== undefined}
           isAsking={turn.turnId === asked?.turnId}

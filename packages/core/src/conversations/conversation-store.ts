@@ -1,5 +1,6 @@
 import type {
   AgentEvent,
+  CommandDetails,
   Conversation,
   ConversationEvent,
   Question,
@@ -148,6 +149,15 @@ export abstract class ConversationStore {
     number: number,
     limit: number,
   ): Promise<ConversationEvent[]>;
+
+  /**
+   * What was kept of the command that starts with the event of this number, empty when nothing was;
+   * undefined when this event starts no tool.
+   */
+  abstract commandDetails(
+    conversationId: string,
+    number: number,
+  ): Promise<CommandDetails | undefined>;
 
   /** The number of the conversation's last event; 0 when it has none. */
   abstract lastEventNumber(conversationId: string): Promise<number>;

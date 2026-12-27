@@ -11,6 +11,8 @@ December 18, 2026 · design · validated in the conversation. Rewritten after th
 > Amended on December 23, 2026 by the [provider design](2026-12-22-agent-provider-design.md), which prevails here on everything about Codex: the login is made in the agent and `SHEPOD_CODEX_AUTH_JSON` no longer exists, so no Secret holds or imports the session; the disk of a Codex agent holds this session and is no longer disposable; Shepod's tools need no server on `127.0.0.1`.
 >
 > Amended on December 26, 2026 by the [design of the turns' resumption](2026-12-26-turns-resume-design.md), which settles the sequence numbers, the acknowledgements and the resending.
+>
+> Amended on December 27, 2026 by the [design of the details of a command](2026-12-27-command-details-design.md): the core stores what a command printed, cut and without the tokens that Shepod knows, and gives it on a click.
 
 ## Intent
 

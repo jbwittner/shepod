@@ -6,6 +6,7 @@ import {
   type AnswerRequest,
   type ApiError,
   ApiErrorCode,
+  type CommandDetails,
   type Conversation,
   type ConversationEvent,
   ConversationState,
@@ -418,6 +419,11 @@ export class ConversationsService {
       conversation = this.#withWaiting(conversation);
     }
     return conversation;
+  }
+
+  /** What was kept of the command that starts with this event; undefined when it starts no tool. */
+  commandDetails(id: string, number: number): Promise<CommandDetails | undefined> {
+    return this.#store.commandDetails(id, number);
   }
 
   /** Nest's first shutdown step: closes before the agents' sockets and the database do, in any module. */

@@ -14,6 +14,7 @@ import {
   type AgentEvent,
   type AgentSettings,
   type ApiError,
+  type CommandDetails,
   type ConfigurationMessage,
   type Conversation,
   type ConversationEvent,
@@ -67,8 +68,10 @@ import {
   type TurnListener,
 } from "../src/conversations/conversations.service.ts";
 import {
-  type EventContent,
+  detailsOf,
   eventContentOf,
+  shownContentOf,
+  type StoredContent,
   turnStartedContent,
 } from "../src/conversations/event-content.ts";
 import { EventStream } from "../src/conversations/event-stream.ts";
@@ -583,6 +586,10 @@ export async function startSilentServer(): Promise<SilentServer> {
   return { port, close };
 }
 
+/** What an agent reports when a tool starts, and when it ends. */
+type CommandStarted = Extract<AgentEvent, { kind: "tool_started" }>;
+type CommandFinished = Extract<AgentEvent, { kind: "tool_finished" }>;
+
 /** A turn as InMemoryConversationStore keeps it. */
 type MemoryTurn = {
   id: string;
@@ -600,6 +607,8 @@ type MemoryConversation = {
   conversation: Conversation;
   turns: MemoryTurn[];
   events: ConversationEvent[];
+  /** What was stored for each event, with the details of the commands. */
+  contents: StoredContent[];
 };
 
 /** The conversations in memory, with the same rules as in Postgres, and failures on demand. */
@@ -668,6 +677,7 @@ export class InMemoryConversationStore extends ConversationStore {
         conversation: { id, agent, title, state: "idle", createdAt: now, updatedAt: now },
         turns: [queuedInMemory(turnId, text, model)],
         events: [],
+        contents: [],
       };
       this.#conversations.set(id, stored);
       const event = storeInMemory(stored, turnId, { kind: "user_message", text });
@@ -825,6 +835,27 @@ export class InMemoryConversationStore extends ConversationStore {
     return this.#read(() => this.storedEvents(id).slice(number, number + limit));
   }
 
+  /** What was kept of the command that starts with this event; undefined when it starts no tool. */
+  override commandDetails(id: string, number: number): Promise<CommandDetails | undefined> {
+    return this.#read(() => {
+      let details: CommandDetails | undefined;
+      const stored = this.#conversations.get(id);
+      const start = stored?.contents[number - 1];
+      if (stored !== undefined && start?.kind === "tool_started") {
+        const turnId = stored.events[number - 1]?.turnId;
+        const end = stored.contents.find(
+          (content, index) =>
+            index >= number &&
+            content.kind === "tool_finished" &&
+            content.toolUseId === start.toolUseId &&
+            stored.events[index]?.turnId === turnId,
+        );
+        details = detailsOf(start, end);
+      }
+      return details;
+    });
+  }
+
   /** The number of the conversation's last event; 0 when it has none. */
   override lastEventNumber(id: string): Promise<number> {
     return this.#read(() => this.storedEvents(id).length);
@@ -868,20 +899,33 @@ function queuedInMemory(id: string, text: string, model: string | undefined): Me
   return { id, text, model, state: "queued", lastSequence: 0, isStopRequested: false };
 }
 
+/** The start of a command, as its agent reports it. */
+export function commandStart(toolUseId: string, command: string): CommandStarted {
+  const details = { command: { start: command, omitted: 0, end: "" } };
+  return { kind: "tool_started", toolUseId, name: "Bash", summary: command, details };
+}
+
+/** The end of a command that succeeded and printed this, as its agent reports it. */
+export function commandEnd(toolUseId: string, output: string): CommandFinished {
+  const details = { output: { start: output, omitted: 0, end: "" }, exitCode: 0 };
+  return { kind: "tool_finished", toolUseId, isError: false, details };
+}
+
 /** Adds an event with the next number to a conversation in memory. */
 function storeInMemory(
   stored: MemoryConversation,
   turnId: string,
-  content: EventContent,
+  content: StoredContent,
 ): ConversationEvent {
   const at = new Date().toISOString();
   const event: ConversationEvent = {
     number: stored.events.length + 1,
     at,
     turnId,
-    ...content,
+    ...shownContentOf(content),
   };
   stored.events.push(event);
+  stored.contents.push(content);
   stored.conversation.updatedAt = at;
   return event;
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CommandEndSchema, CommandStartSchema } from "./command-details.ts";
 import { MessageTextSchema } from "./message-text.ts";
 import { MessageType } from "./message-type.ts";
 import { DigestSchema, MODEL_NAME_MAX_LENGTH, ModelNameSchema } from "./profile.ts";
@@ -72,8 +73,18 @@ export const AgentEventKind = {
 /** One thing that happened during a turn; a turn ends with exactly one final event. */
 export const AgentEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal(AgentEventKind.textDelta), text: EventTextSchema }),
-  z.strictObject({ kind: z.literal(AgentEventKind.toolStarted), ...TOOL_STARTED_FIELDS }),
-  z.strictObject({ kind: z.literal(AgentEventKind.toolFinished), ...TOOL_FINISHED_FIELDS }),
+  z.strictObject({
+    kind: z.literal(AgentEventKind.toolStarted),
+    ...TOOL_STARTED_FIELDS,
+    /** For a command only; a peer before version 7 refuses this field. */
+    details: CommandStartSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal(AgentEventKind.toolFinished),
+    ...TOOL_FINISHED_FIELDS,
+    /** For a command only; a peer before version 7 refuses this field. */
+    details: CommandEndSchema.optional(),
+  }),
   z.strictObject({ kind: z.literal(AgentEventKind.contextLost) }),
   z.strictObject({ kind: z.literal(AgentEventKind.modelUsed), ...MODEL_USED_FIELDS }),
   z.strictObject({ kind: z.literal(AgentEventKind.questionAsked), ...QUESTION_ASKED_FIELDS }),
@@ -91,6 +102,19 @@ export function isFinalEvent(event: AgentEvent): boolean {
   const isStopped = event.kind === AgentEventKind.stopped;
   const isFailed = event.kind === AgentEventKind.failed;
   return isCompleted || isStopped || isFailed;
+}
+
+/** The same event without the details of its command, if it had any. */
+export function withoutDetails(event: AgentEvent): AgentEvent {
+  let light = event;
+  if (event.kind === AgentEventKind.toolStarted) {
+    const { kind, toolUseId, name, summary } = event;
+    light = { kind, toolUseId, name, summary };
+  } else if (event.kind === AgentEventKind.toolFinished) {
+    const { kind, toolUseId, isError } = event;
+    light = { kind, toolUseId, isError };
+  }
+  return light;
 }
 
 /** The core asks an agent to run a turn. */

@@ -31,6 +31,7 @@ import {
   codexQuestion,
   codexUsage,
   collectTurn,
+  CORE_TOKEN,
   createRunner,
   type FakeAnswer,
   FIRST,
@@ -1266,6 +1267,20 @@ describe("CodexDriver.runTurn", () => {
       turn.controller.abort();
       await settle();
       expect(turn.events.at(-1)).toEqual(STOPPED);
+    });
+
+    it("masks the token for the core, in a command and in its output", async () => {
+      const bench = await benchCodexDriver();
+      const turn = await startTurn(bench);
+      const item = { type: "commandExecution", id: "tool", command: `echo ${CORE_TOKEN}` };
+      const completed = { ...item, status: "completed", aggregatedOutput: CORE_TOKEN, exitCode: 0 };
+      bench.codex.notify("item/started", codexParams({ item }));
+      bench.codex.notify(ITEM_END, codexParams({ item: completed }));
+      bench.codex.notify(END, codexEnd("completed"));
+      await settle();
+      const [finished] = turn.events.filter((event) => event.kind === "tool_finished");
+      expect(finished?.details?.output?.start).toBe("<token>");
+      expect(leaksOf(JSON.stringify(turn.events), [CORE_TOKEN])).toEqual([]);
     });
 
     it("masks a token of the login in the text, a tool and a refusal", async () => {

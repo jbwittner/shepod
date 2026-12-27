@@ -1,6 +1,7 @@
 import {
   type AgentEvent,
   AgentEventKind,
+  type CommandDetails,
   type Conversation,
   CONVERSATION_LIST_MAX,
   type ConversationEvent,
@@ -23,8 +24,11 @@ import {
   type UnfinishedConversation,
 } from "../conversations/conversation-store.ts";
 import {
+  detailsOf,
   type EventContent,
   eventContentOf,
+  shownContentOf,
+  type StoredContent,
   turnStartedContent,
 } from "../conversations/event-content.ts";
 import {
@@ -50,6 +54,9 @@ const RECOVERY_TIMEOUT_MS = 30_000;
 
 /** The states of a turn that still has to end. */
 const UNFINISHED_STATES = [TurnState.queued, TurnState.running];
+
+/** What LIKE does not read as itself. */
+const LIKE_SPECIAL_CHARACTER = /[\\%_]/g;
 
 /** The part of pg's client the store needs: end() breaks the connection, even during a query. */
 type DatabaseClient = { end(): Promise<void> };
@@ -283,6 +290,19 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
+  /** What was kept of the command that starts with this event; undefined when it starts no tool. */
+  commandDetails(conversationId: string, number: number): Promise<CommandDetails | undefined> {
+    return this.#whenOpen(async (manager) => {
+      let details: CommandDetails | undefined;
+      const start = await manager.findOneBy(EventEntity, { conversationId, number });
+      if (start?.content.kind === ConversationEventKind.toolStarted) {
+        const end = await findToolEnd(manager, start, start.content.toolUseId);
+        details = detailsOf(start.content, end?.content);
+      }
+      return details;
+    }, true);
+  }
+
   /** The number of the conversation's last event; 0 when it has none. */
   lastEventNumber(conversationId: string): Promise<number> {
     return this.#whenOpen(async (manager) => {
@@ -423,7 +443,7 @@ async function changeTurn(
   manager: EntityManager,
   turn: TurnEntity,
   state: TurnStateValue,
-  content: EventContent,
+  content: StoredContent,
   sequence = turn.lastSequence,
 ): Promise<ConversationEvent> {
   const at = new Date();
@@ -516,9 +536,30 @@ async function findOpenQuestion(
   return question;
 }
 
-/** The pattern of the events of this kind, as they are written: their kind comes first. */
-function startOfContent(kind: EventContent["kind"]): string {
-  return `{"kind":"${kind.replaceAll("_", String.raw`\_`)}"%`;
+/** The first event after this one, in its turn, that ends the tool of this id; null when there is none. */
+async function findToolEnd(
+  manager: EntityManager,
+  start: EventEntity,
+  toolUseId: string,
+): Promise<EventEntity | null> {
+  // On the text, as for a question: an output may hold a NUL character.
+  return manager
+    .createQueryBuilder(EventEntity, "event")
+    .where("event.conversationId = :conversationId", { conversationId: start.conversationId })
+    .andWhere("event.number > :number", { number: start.number })
+    .andWhere("event.turnId = :turnId", { turnId: start.turnId })
+    .andWhere("event.content::text LIKE :finished", {
+      finished: startOfContent(ConversationEventKind.toolFinished, toolUseId),
+    })
+    .orderBy("event.number")
+    .limit(1)
+    .getOne();
+}
+
+/** The pattern of the events of this kind, and of this tool if any, as they are written: both come first. */
+function startOfContent(kind: StoredContent["kind"], toolUseId?: string): string {
+  const start = JSON.stringify({ kind, toolUseId }).slice(0, -1);
+  return `${start.replaceAll(LIKE_SPECIAL_CHARACTER, String.raw`\$&`)}%`;
 }
 
 /** The state of a running turn once this event is stored: still running unless it is final. */
@@ -535,7 +576,7 @@ function stateAfter(event: AgentEvent): TurnStateValue {
 }
 
 /** The text of a user's message; empty for any other event, which no turn points to. */
-function textOf(content: EventContent): string {
+function textOf(content: StoredContent): string {
   let text = "";
   if (content.kind === ConversationEventKind.userMessage) {
     text = content.text;
@@ -566,6 +607,6 @@ function toConversationEvent(entity: EventEntity): ConversationEvent {
     number: entity.number,
     at: entity.at.toISOString(),
     turnId: entity.turnId,
-    ...entity.content,
+    ...shownContentOf(entity.content),
   };
 }
