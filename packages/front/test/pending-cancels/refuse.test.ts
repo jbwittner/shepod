@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { PendingCancels } from "../../src/lib/pending-cancels.ts";
-import { CONVERSATION_ID, eventOf, SECOND_TURN } from "../helpers.ts";
+import { CONVERSATION_ID, eventOf, FIRST_TURN, SECOND_TURN, stoppedMessage } from "../helpers.ts";
 
 const CANCELLED = eventOf(4, { kind: "turn_cancelled", turnId: SECOND_TURN });
 
@@ -26,6 +26,22 @@ describe("PendingCancels.refuse", () => {
     expect(cancels.receive(CANCELLED)).toBe(false);
     cancels.refuse(cancels.ask(CONVERSATION_ID, SECOND_TURN, true), "unclear");
     cancels.refuse(cancels.ask(CONVERSATION_ID, SECOND_TURN, true), "denied");
+    expect(cancels.receive(CANCELLED)).toBe(false);
+  });
+
+  it("remembers a removal that the stop of this tab overtook, whose event comes last", () => {
+    const cancels = new PendingCancels();
+    const removal = cancels.ask(CONVERSATION_ID, SECOND_TURN, false);
+    cancels.askStop(FIRST_TURN, 3);
+    cancels.refuse(removal, "not_waiting");
+    expect(cancels.awaited(CONVERSATION_ID)).toEqual([]);
+    expect(cancels.receive(stoppedMessage(4, SECOND_TURN))).toBe(false);
+  });
+
+  it("does not take a refused removal for an unclear one when an edit follows", () => {
+    const cancels = new PendingCancels();
+    cancels.refuse(cancels.ask(CONVERSATION_ID, SECOND_TURN, false), "not_waiting");
+    cancels.refuse(cancels.ask(CONVERSATION_ID, SECOND_TURN, true), "not_waiting");
     expect(cancels.receive(CANCELLED)).toBe(false);
   });
 

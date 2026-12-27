@@ -106,12 +106,13 @@
   onMount(() => opened.follow());
   onMount(() => openInputs.open(openedId, takeBack));
 
-  /** Puts this text back in the input, with the keyboard unless the user has gone elsewhere since. */
+  /** Puts this text back in the input, with the keyboard unless a stop did it or the user has gone elsewhere. */
   function takeBack(text: string): void {
     const focused = document.activeElement;
     const isStillHere = focused === document.body || scroller?.contains(focused) === true;
+    const isStopping = stopStatus === StopStatus.stopping;
     messageInput?.takeBack(text);
-    if (isStillHere) {
+    if (isStillHere && !isStopping) {
       messageField?.focus();
     }
   }

@@ -292,6 +292,24 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
+  /** Cancels every message that waits, for the stop of this turn; gives their events, the newest message first. */
+  cancelWaiting(conversationId: string, stopOf: string): Promise<ConversationEvent[]> {
+    return this.#whenOpen(async (manager) => {
+      const events: ConversationEvent[] = [];
+      await lockConversation(manager, conversationId);
+      const turns = await manager.find(TurnEntity, {
+        where: { conversationId, state: TurnState.queued },
+        // The page puts each text before what is written: the oldest message then ends up first.
+        order: { messageNumber: "DESC" },
+      });
+      const content: EventContent = { kind: ConversationEventKind.turnCancelled, stopOf };
+      for (const turn of turns) {
+        events.push(await changeTurn(manager, turn, TurnState.cancelled, content));
+      }
+      return events;
+    });
+  }
+
   /** Fails the queued and running turns of this conversation. */
   failUnfinished(message: string, conversationId: string): Promise<ConversationEvent[]> {
     return this.#whenOpen((manager) => failUnfinishedTurns(manager, message, conversationId));

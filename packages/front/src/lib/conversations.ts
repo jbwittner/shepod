@@ -38,6 +38,12 @@ export type CancelFailureValue = (typeof CancelFailure)[keyof typeof CancelFailu
 export type CancelResult =
   { ok: true; value: undefined } | { ok: false; message: string; failure: CancelFailureValue };
 
+/** What asking for a stop gave: the core took it, nothing says if it did, or it denies the request. */
+export const StopAnswer = { accepted: "accepted", unclear: "unclear", denied: "denied" } as const;
+
+/** One of the values of StopAnswer. */
+export type StopAnswerValue = (typeof StopAnswer)[keyof typeof StopAnswer];
+
 /** What reading one conversation gave. */
 export const ReadStatus = { found: "found", notFound: "not_found", unread: "unread" } as const;
 
@@ -243,9 +249,13 @@ export async function answerQuestion(
   return postToConversation(path, request, writtenText, fetcher);
 }
 
-/** Asks the core to stop this turn; false when it refuses or does not answer, so the turn goes on. */
-export async function stopTurn(id: string, turnId: string, fetcher: Fetcher): Promise<boolean> {
-  let isAccepted = false;
+/** Asks the core to stop this turn; unclear when it fails or does not answer: the turn may stop. */
+export async function stopTurn(
+  id: string,
+  turnId: string,
+  fetcher: Fetcher,
+): Promise<StopAnswerValue> {
+  let answer: StopAnswerValue = StopAnswer.unclear;
   const request: StopTurnRequest = { turnId };
   try {
     const response = await fetcher(ConversationPath.stop(encodeURIComponent(id)), {
@@ -253,11 +263,17 @@ export async function stopTurn(id: string, turnId: string, fetcher: Fetcher): Pr
       headers: JSON_HEADERS,
       body: JSON.stringify(request),
     });
-    isAccepted = response.status === HttpStatus.accepted;
+    const isDenied =
+      response.status === HttpStatus.unauthorized || response.status === HttpStatus.notFound;
+    if (response.status === HttpStatus.accepted) {
+      answer = StopAnswer.accepted;
+    } else if (isDenied) {
+      answer = StopAnswer.denied;
+    }
   } catch {
-    // The core could not be reached: the turn goes on, so isAccepted stays false.
+    // The core could not be reached, or its answer was lost: the stop stays unclear.
   }
-  return isAccepted;
+  return answer;
 }
 
 /** Asks the core to cancel this message, which must still wait; gives why it did not. Never throws. */

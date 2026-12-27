@@ -28,6 +28,7 @@ import {
   ReadStatus,
   sendMessage,
   type SendResult,
+  StopAnswer,
   stopTurn,
 } from "./conversations.ts";
 import { requestedModel } from "./model-choice.ts";
@@ -73,12 +74,12 @@ export type OpenConversationOptions = {
   requestFrame: (show: () => void) => number;
   cancelFrame: (frame: number) => void;
   workspace: Workspace;
-  /** The cancels of this tab, which outlive this page. */
+  /** The cancels and the stops of this tab, which outlive this page. */
   cancels: PendingCancels;
   onChange: (page: ConversationPage) => void;
   /** Called when the core took a message or a reply, which appears at the end of the conversation. */
   onTaken: () => void;
-  /** Called with the text of a message once its edit has cancelled it, even after the page left. */
+  /** Called with the text of a message once its edit or a stop has cancelled it, even after the page left. */
   onTakenBack: (text: string) => void;
 };
 
@@ -196,13 +197,21 @@ export class OpenConversation {
     return refusal;
   }
 
-  /** Stops this turn, once; the page says so until the turn ends, or that the core did not accept. */
+  /**
+   * Stops this turn, once; the page says so until the turn ends, or that the core did not accept. The
+   * texts of the messages that the stop cancels are given back as their events come.
+   */
   async stop(turnId: string): Promise<void> {
-    const { id, fetcher } = this.options;
+    const { id, fetcher, cancels } = this.options;
     const stopping = askStop(this.page.stopState, turnId);
     if (stopping !== this.page.stopState) {
       this.change({ stopState: stopping });
-      const isAccepted = await stopTurn(id, turnId, fetcher);
+      const asked = cancels.askStop(turnId, this.folded.lastNumber);
+      const answer = await stopTurn(id, turnId, fetcher);
+      if (answer === StopAnswer.denied) {
+        cancels.denyStop(asked);
+      }
+      const isAccepted = answer === StopAnswer.accepted;
       this.change({ stopState: answerStop(this.page.stopState, turnId, isAccepted) });
     }
   }

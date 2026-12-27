@@ -146,6 +146,9 @@ export abstract class ConversationStore {
     turnId: string,
   ): Promise<ConversationEvent | undefined>;
 
+  /** Cancels every message that waits, for the stop of this turn; gives their events, the newest message first. */
+  abstract cancelWaiting(conversationId: string, stopOf: string): Promise<ConversationEvent[]>;
+
   /** Fails the queued and running turns of this conversation. */
   abstract failUnfinished(message: string, conversationId: string): Promise<ConversationEvent[]>;
 

@@ -844,6 +844,21 @@ export class InMemoryConversationStore extends ConversationStore {
     });
   }
 
+  /** Cancels every message that waits, for the stop of this turn; the newest message first. */
+  override cancelWaiting(id: string, stopOf: string): Promise<ConversationEvent[]> {
+    return this.#write(() => {
+      const events: ConversationEvent[] = [];
+      const stored = this.#conversations.get(id);
+      for (const turn of stored?.turns.toReversed() ?? []) {
+        if (stored !== undefined && turn.state === "queued") {
+          turn.state = "ended";
+          events.push(storeInMemory(stored, turn.id, { kind: "turn_cancelled", stopOf }));
+        }
+      }
+      return events;
+    });
+  }
+
   /** Fails the queued and running turns of this conversation. */
   override failUnfinished(message: string, id: string): Promise<ConversationEvent[]> {
     return this.#write(() => {

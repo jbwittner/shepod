@@ -307,18 +307,19 @@ describe("ConversationsService.create", () => {
     expect(tested.store.storedEvents(id).slice(-2)).toMatchObject([lost, lost]);
   });
 
-  it("stops at once such a turn when the user had asked to, and starts the next one", async () => {
+  it("stops at once such a turn when the user had asked to, and starts the message sent since", async () => {
     const { id } = await tested.service.create("demo", "One");
     await tested.service.addTurn(id, "Two");
     await settle();
     const { turn, listener } = tested.gateway.turnAt(0);
     await tested.service.stop(id, turn.turnId);
+    await tested.service.addTurn(id, "Three");
     listener.onNotReceived();
     await settle();
     expect(tested.store.storedEvents(id)).toContainEqual(
       expect.objectContaining({ kind: "turn_stopped", turnId: turn.turnId }),
     );
-    expect(tested.gateway.turnAt(1).turn.text).toBe("Two");
+    expect(tested.gateway.turnAt(1).turn.text).toBe("Three");
   });
 
   it("keeps such a turn first in the queue while its agent cannot take it", async () => {

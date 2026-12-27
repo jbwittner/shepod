@@ -16,13 +16,30 @@ export type PendingCancel = MessageCancel & {
   isInDoubt: boolean;
 };
 
+/** A stop that this tab asked for, which gives back the texts of the messages that it cancels. */
+export type PendingStop = {
+  /** The turn to stop. */
+  readonly turnId: string;
+  /** The number of the last event followed: those up to it, replayed, give nothing back. */
+  lastNumber: number;
+};
+
+/** The events that end a turn, after which its stop cancels nothing more. */
+const END_KINDS: readonly string[] = [
+  ConversationEventKind.turnCompleted,
+  ConversationEventKind.turnStopped,
+  ConversationEventKind.turnFailed,
+];
+
 /**
- * The cancels that this tab asked for, whatever conversation is on screen. The text of an edited
+ * The cancels and the stops that this tab asked for, whatever conversation is on screen. The text of a
  * message is wanted once: by the core's answer or by the event, in the first page that gets one.
  */
 export class PendingCancels {
   /** By the id of the message's turn. */
   private readonly entries = new Map<string, PendingCancel>();
+  /** By the id of the turn to stop. */
+  private readonly stops = new Map<string, PendingStop>();
   private readonly listeners = new Set<() => void>();
 
   /** Records a cancel to ask the core for; undefined while another one of this message is awaited. */
@@ -53,14 +70,33 @@ export class PendingCancels {
   refuse(asked: PendingCancel | undefined, failure: CancelFailureValue): void {
     if (this.isHeld(asked)) {
       const isUnclear = failure === CancelFailure.unclear;
-      const mayBeCancelled = isUnclear || (failure === CancelFailure.notWaiting && asked.isInDoubt);
-      if (mayBeCancelled) {
+      const isNotWaiting = failure === CancelFailure.notWaiting;
+      const mayBeCancelled = isUnclear || (isNotWaiting && asked.isInDoubt);
+      // A stop of this tab may have come first: its event must not give back a removed message.
+      const isRemoval = isNotWaiting && !asked.isEdit;
+      if (mayBeCancelled || isRemoval) {
         asked.isAwaited = false;
-        asked.isInDoubt = true;
+        asked.isInDoubt = mayBeCancelled;
       } else {
         this.entries.delete(asked.turnId);
       }
       this.tell();
+    }
+  }
+
+  /** Records the stop of this turn, asked by a page that has received the events up to this number. */
+  askStop(turnId: string, receivedNumber: number): PendingStop {
+    // A page opened again may not have received yet what another one gave back.
+    const lastNumber = Math.max(receivedNumber, this.stops.get(turnId)?.lastNumber ?? 0);
+    const asked: PendingStop = { turnId, lastNumber };
+    this.stops.set(turnId, asked);
+    return asked;
+  }
+
+  /** The core did not take this stop: another one, of another tab, gives nothing back here. */
+  denyStop(asked: PendingStop): void {
+    if (this.stops.get(asked.turnId) === asked) {
+      this.stops.delete(asked.turnId);
     }
   }
 
@@ -72,11 +108,18 @@ export class PendingCancels {
     const isMessage = event.kind === ConversationEventKind.userMessage;
     // Once the turn starts, an answer on its way still decides: the core may have queued it again.
     const isOver = isCancelled || (!isMessage && entry?.isAwaited === false);
+    if (isCancelled && event.stopOf !== undefined) {
+      // A stop gives its texts back to the tab that asked for it, but not one that was removed there.
+      isTextDue = this.isNewForStop(event.stopOf, event.number) && entry?.isTextWanted !== false;
+    } else if (isCancelled) {
+      isTextDue = entry?.isTextWanted === true;
+    }
     if (entry !== undefined && isOver) {
-      // A stop gives its texts back to the tab that asked for it.
-      isTextDue = isCancelled && event.stopOf === undefined && entry.isTextWanted;
       this.entries.delete(event.turnId);
       this.tell();
+    }
+    if (END_KINDS.includes(event.kind)) {
+      this.stops.delete(event.turnId);
     }
     return isTextDue;
   }
@@ -96,10 +139,22 @@ export class PendingCancels {
     };
   }
 
-  /** Forgets every cancel, on a sign-out: an answer that comes later gives nothing back. */
+  /** Forgets every cancel and every stop, on a sign-out: what comes later gives nothing back. */
   clear(): void {
     this.entries.clear();
+    this.stops.clear();
     this.tell();
+  }
+
+  /** Whether this tab asked to stop this turn, and follows the event of this number for the first time. */
+  private isNewForStop(turnId: string, number: number): boolean {
+    let isNew = false;
+    const stop = this.stops.get(turnId);
+    if (stop !== undefined && number > stop.lastNumber) {
+      isNew = true;
+      stop.lastNumber = number;
+    }
+    return isNew;
   }
 
   /** Whether this cancel is still the one recorded for its message. */

@@ -82,6 +82,7 @@ export function unreachable(): Fetcher {
 /** Identifiers of the turns that the tests of a conversation use. */
 export const FIRST_TURN = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0001";
 export const SECOND_TURN = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0002";
+export const THIRD_TURN = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0003";
 
 /** What an event says, without its number and its date. */
 export type EventContent = ConversationEvent extends infer Event
@@ -441,6 +442,17 @@ export const QUEUE: EventContent[] = [
   ...RUNNING_TURN,
   { kind: "user_message", turnId: SECOND_TURN, text: "Then dry it" },
 ];
+
+/** Two messages that wait behind a turn that runs. */
+export const LONG_QUEUE: EventContent[] = [
+  ...QUEUE,
+  { kind: "user_message", turnId: THIRD_TURN, text: "Then hang it" },
+];
+
+/** The event of this number by which the stop of the first turn cancels this message. */
+export function stoppedMessage(number: number, turnId: string): ConversationEvent {
+  return eventOf(number, { kind: "turn_cancelled", turnId, stopOf: FIRST_TURN });
+}
 
 /** A turn that runs and asks a question. */
 export const ASKING_TURN: EventContent[] = [
