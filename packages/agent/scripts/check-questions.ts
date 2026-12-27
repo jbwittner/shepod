@@ -115,6 +115,8 @@ type Scenario = {
   reply?: QuestionReply;
   /** True when the user stops the turn during the question, after STOP_DELAY_MS. */
   isStopped?: boolean;
+  /** True when the user stops the turn during the first command of a sub-agent, after STOP_DELAY_MS. */
+  isStoppedInSubagent?: boolean;
 };
 
 /** What was seen of a turn. */
@@ -206,9 +208,14 @@ function watchedSdk(url: string, onTools: (tools: string[]) => void): ClaudeDriv
   };
 }
 
+/** Tells whether this is the start of a tool of a sub-agent. */
+function isCommandOfSubagent(event: AgentEvent): boolean {
+  return event.kind === AgentEventKind.toolStarted && event.parentToolUseId !== undefined;
+}
+
 /** Runs this turn with the real runner and driver, and gives what was seen of it. */
 async function observe(scenario: Scenario): Promise<Observation> {
-  const { timeout, reply, isStopped = false } = scenario;
+  const { timeout, reply, isStopped = false, isStoppedInSubagent = false } = scenario;
   const home = realpathSync(mkdtempSync(join(tmpdir(), "shepod-questions-")));
   const api = await startApi([...scenario.tools], [...(scenario.subagentTools ?? [])]);
   const { requests } = api;
@@ -271,6 +278,10 @@ async function observe(scenario: Scenario): Promise<Observation> {
       if (event.kind === AgentEventKind.questionAsked) {
         seen.requestsWhenAsked = requests.length;
         void act(event.questionId);
+      } else if (isStoppedInSubagent && isCommandOfSubagent(event)) {
+        setTimeout(() => {
+          runner.stop(turnId);
+        }, STOP_DELAY_MS);
       } else if (isFinalEvent(event)) {
         ended.resolve(undefined);
       }
@@ -528,10 +539,35 @@ async function checkSubagent(): Promise<string[]> {
   return problems;
 }
 
+/** What is wrong with a turn stopped during a command of a sub-agent: its end holds no words for Claude. */
+async function checkStopInSubagent(): Promise<string[]> {
+  const { events } = await observe({
+    tools: [startSubagent("outer")],
+    subagentTools: [useBash("sleep 30")],
+    timeout: NO_QUESTION,
+    isStoppedInSubagent: true,
+  });
+  const problems: string[] = [];
+  for (const event of events) {
+    const details = event.kind === AgentEventKind.toolFinished ? event.details : undefined;
+    if (details?.output !== undefined || details?.error !== undefined) {
+      problems.push(`the user saw ${JSON.stringify(event)}`);
+    }
+  }
+  if (!events.some(isCommandOfSubagent)) {
+    problems.push("proves nothing: the sub-agent ran no command");
+  }
+  if (events.at(-1)?.kind !== AgentEventKind.stopped) {
+    problems.push(`the turn ended with ${JSON.stringify(events.at(-1))}`);
+  }
+  return problems;
+}
+
 /** Everything to check. */
 const CHECKS: Check[] = [
   { name: "what the commands printed", findProblems: checkCommandDetails },
   { name: "what a sub-agent does", findProblems: checkSubagent },
+  { name: "stop during a command of a sub-agent", findProblems: checkStopInSubagent },
   {
     name: "choices, after a wait without a request",
     findProblems: () => checkReply(CHOICES, CHOICE_WORDS),

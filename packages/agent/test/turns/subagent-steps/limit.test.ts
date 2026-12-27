@@ -1,11 +1,7 @@
-import type { AgentEvent } from "@jbwittner/shepod-common";
+import { type AgentEvent, SUBAGENT_STEPS_MAX } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
-import {
-  SUBAGENT_STEPS_MAX,
-  SUBAGENT_TEXTS_MAX_LENGTH,
-  SubagentSteps,
-} from "../../../src/turns/subagent-steps.ts";
+import { SUBAGENT_TEXTS_MAX_LENGTH, SubagentSteps } from "../../../src/turns/subagent-steps.ts";
 
 /** A message of the sub-agent that this tool shows. */
 function messageOf(parentToolUseId: string, text = "Hi", isTask = false): AgentEvent {

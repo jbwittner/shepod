@@ -1,7 +1,4 @@
-import { type AgentEvent, AgentEventKind } from "@jbwittner/shepod-common";
-
-/** Most steps that are kept of one sub-agent: its messages, and its tools. */
-export const SUBAGENT_STEPS_MAX = 200;
+import { type AgentEvent, AgentEventKind, SUBAGENT_STEPS_MAX } from "@jbwittner/shepod-common";
 
 /** Most characters that are kept of the messages of all the sub-agents of a turn. */
 export const SUBAGENT_TEXTS_MAX_LENGTH = 1_000_000;

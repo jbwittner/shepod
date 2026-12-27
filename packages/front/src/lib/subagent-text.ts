@@ -1,3 +1,5 @@
+import { SUBAGENT_STEPS_MAX } from "@jbwittner/shepod-common";
+
 import type { SubagentWork } from "./conversation-view.ts";
 
 /** How many steps this sub-agent made, those that were not kept included; empty before the first one. */
@@ -10,12 +12,14 @@ export function stepsText({ steps, omittedSteps }: SubagentWork): string {
   return text;
 }
 
-/** How many of its steps were not kept; empty when all were. */
-export function omittedText({ omittedSteps }: SubagentWork): string {
+/** What says that steps are missing, whose number is known at the end only; empty when all were kept. */
+export function omittedText({ steps, omittedSteps }: SubagentWork): string {
   let text = "";
   if (omittedSteps > 0) {
     const verb = omittedSteps === 1 ? "was" : "were";
     text = `${omittedSteps} more ${nameSteps(omittedSteps)} ${verb} not kept.`;
+  } else if (steps.length >= SUBAGENT_STEPS_MAX) {
+    text = `Only the first ${SUBAGENT_STEPS_MAX} steps are kept.`;
   }
   return text;
 }

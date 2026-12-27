@@ -65,6 +65,9 @@ export const TOOL_FINISHED_FIELDS: {
   omittedSteps: z.number().int().positive().optional(),
 };
 
+/** Most steps that an agent keeps of one of its sub-agents: its messages, and its tools. */
+export const SUBAGENT_STEPS_MAX = 200;
+
 /** What both contracts say of a text of a sub-agent: a whole message, or the task it was given. */
 export const SUBAGENT_TEXT_FIELDS: {
   parentToolUseId: z.ZodString;

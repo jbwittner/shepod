@@ -36,7 +36,7 @@ The answer appears as it is written, with one line per tool: `…` while it runs
 - its line says how many steps it made: a step is a message or a tool;
 - with Claude, the task that the agent gave it comes first. Codex does not say it;
 - its messages come one by one, not letter by letter;
-- the first 200 steps of each sub-agent are kept, and the block says how many are missing. Very long messages may be left out sooner;
+- the first 200 steps of each sub-agent are kept, and the block says how many are missing. A message is cut after 16,000 characters, and very long ones may be left out sooner;
 - a sub-agent that it starts itself is one step, whose own work is not shown;
 - the sub-agents that ran before this feature, or with an older agent, stay a line that does not open.
 

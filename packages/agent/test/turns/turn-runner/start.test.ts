@@ -1,10 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AgentEvent } from "@jbwittner/shepod-common";
+import { type AgentEvent, SUBAGENT_STEPS_MAX } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
-import { SUBAGENT_STEPS_MAX } from "../../../src/turns/subagent-steps.ts";
 import type { TurnReport } from "../../../src/turns/turn-outbox.ts";
 import {
   askQuestion,

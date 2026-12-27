@@ -53,7 +53,7 @@ The outputs of the commands stay out of the stream: they are read on click, as f
 
 - The line is closed at first. It says the number of steps: a step is a message or a tool, and those that were not kept count too.
 - The task, when it is known, comes first, and is no step.
-- "12 more steps were not kept." comes last.
+- "12 more steps were not kept." comes last. While the sub-agent works, or when the turn was cut, this number is not known: "Only the first 200 steps are kept."
 - A step that still runs when its sub-agent ends, or the turn, is shown as failed.
 - A sub-agent of which nothing is known keeps its former line, which does not open.
 - Opening one stops the page from following the answer, as for a command.
