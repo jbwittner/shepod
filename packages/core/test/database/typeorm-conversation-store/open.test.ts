@@ -104,6 +104,15 @@ describe("TypeormConversationStore.open", () => {
     expect(await reopened(id)).toBeUndefined();
   });
 
+  it("tells no conversation whose only unfinished turn was cancelled", async () => {
+    const { id } = await runningTurnWith([{ kind: "completed" }]);
+    const waitingId = randomUUID();
+    await running.store.addTurn(id, waitingId, "Two");
+    expect(await reopened(id)).toEqual({ id, agent: "demo", lastNumber: 4 });
+    await running.store.cancelQueued(id, waitingId);
+    expect(await reopened(id)).toBeUndefined();
+  });
+
   it("tells the open question, even among texts that look like one or hold a NUL", async () => {
     const asked: AgentEvent = {
       kind: "question_asked",

@@ -140,6 +140,12 @@ export abstract class ConversationStore {
   /** Keeps that the user asked to stop this turn; does nothing when it is not running. */
   abstract requestStop(conversationId: string, turnId: string): Promise<void>;
 
+  /** Cancels a message that waits; undefined, and nothing stored, when this turn does not wait. */
+  abstract cancelQueued(
+    conversationId: string,
+    turnId: string,
+  ): Promise<ConversationEvent | undefined>;
+
   /** Fails the queued and running turns of this conversation. */
   abstract failUnfinished(message: string, conversationId: string): Promise<ConversationEvent[]>;
 

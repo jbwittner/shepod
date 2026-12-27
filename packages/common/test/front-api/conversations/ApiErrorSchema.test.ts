@@ -17,6 +17,7 @@ describe("ApiErrorSchema", () => {
     "agent_not_configured",
     "model_not_offered",
     "question_closed",
+    "turn_not_waiting",
   ])("accepts %s", (code) => {
     expect(isAccepted({ code })).toBe(true);
   });

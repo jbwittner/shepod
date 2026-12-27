@@ -273,6 +273,25 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
+  /** Cancels a message that waits; undefined, and nothing stored, when this turn does not wait. */
+  cancelQueued(conversationId: string, turnId: string): Promise<ConversationEvent | undefined> {
+    return this.#whenOpen(async (manager) => {
+      let event: ConversationEvent | undefined;
+      // Locked before the turn is read: a start stored meanwhile is then seen.
+      await lockConversation(manager, conversationId);
+      const turn = await manager.findOneBy(TurnEntity, {
+        id: turnId,
+        conversationId,
+        state: TurnState.queued,
+      });
+      if (turn !== null) {
+        const content: EventContent = { kind: ConversationEventKind.turnCancelled };
+        event = await changeTurn(manager, turn, TurnState.cancelled, content);
+      }
+      return event;
+    });
+  }
+
   /** Fails the queued and running turns of this conversation. */
   failUnfinished(message: string, conversationId: string): Promise<ConversationEvent[]> {
     return this.#whenOpen((manager) => failUnfinishedTurns(manager, message, conversationId));

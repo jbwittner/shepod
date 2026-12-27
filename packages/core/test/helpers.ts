@@ -830,6 +830,20 @@ export class InMemoryConversationStore extends ConversationStore {
     });
   }
 
+  /** Cancels a message that waits; undefined, and nothing stored, when this turn does not wait. */
+  override cancelQueued(id: string, turnId: string): Promise<ConversationEvent | undefined> {
+    return this.#write(() => {
+      let event: ConversationEvent | undefined;
+      const stored = this.#conversations.get(id);
+      const turn = stored?.turns.find((each) => each.id === turnId && each.state === "queued");
+      if (stored !== undefined && turn !== undefined) {
+        turn.state = "ended";
+        event = storeInMemory(stored, turnId, { kind: "turn_cancelled" });
+      }
+      return event;
+    });
+  }
+
   /** Fails the queued and running turns of this conversation. */
   override failUnfinished(message: string, id: string): Promise<ConversationEvent[]> {
     return this.#write(() => {

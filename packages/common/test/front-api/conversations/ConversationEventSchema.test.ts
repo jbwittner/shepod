@@ -47,6 +47,8 @@ const events: ConversationEvent[] = [
   { ...base, kind: "turn_started", commit: "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3" },
   { ...base, kind: "turn_completed" },
   { ...base, kind: "turn_stopped" },
+  { ...base, kind: "turn_cancelled" },
+  { ...base, kind: "turn_cancelled", stopOf: "7c9e6679-7425-40de-944b-e07fc1f90ae7" },
   { ...base, kind: "turn_failed", message: "The agent disconnected, turn lost." },
   { ...base, kind: "question_asked", questionId: QUESTION_ID, questions: [QUESTION] },
   {
@@ -92,6 +94,10 @@ describe("ConversationEventSchema", () => {
   it("rejects a malformed date or turn identifier", () => {
     expect(isAccepted({ ...base, kind: "turn_started", at: "yesterday" })).toBe(false);
     expect(isAccepted({ ...base, kind: "turn_started", turnId: "1" })).toBe(false);
+  });
+
+  it("rejects a cancel by the stop of a turn whose id is not a UUID", () => {
+    expect(isAccepted({ ...base, kind: "turn_cancelled", stopOf: "1" })).toBe(false);
   });
 
   it("bounds a user message like a request, and rejects a blank one", () => {
