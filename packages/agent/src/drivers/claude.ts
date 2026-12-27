@@ -1,11 +1,20 @@
 import type * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
-import { type AgentEvent, AgentEventKind, isFinalEvent } from "@jbwittner/shepod-common";
+import {
+  type AgentEvent,
+  AgentEventKind,
+  AgentProvider,
+  isFinalEvent,
+  type QuotaReading,
+} from "@jbwittner/shepod-common";
 
 import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
+import { accountFingerprint } from "./account-fingerprint.ts";
 import { ClaudeAnswer } from "./claude-answer.ts";
 import { listComponents, missingComponents } from "./claude-components.ts";
 import { START_FAILURE_PREFIX } from "./claude-messages.ts";
 import { claudeOptions } from "./claude-options.ts";
+import { CLAUDE_QUOTA_MESSAGE, readClaudeWindows } from "./claude-quotas.ts";
+import { StateLog } from "./state-log.ts";
 
 /**
  * Longest wait for Claude to end by itself, once interrupted or once it gave its result, before its
@@ -28,11 +37,14 @@ export type ClaudeDriverOptions = {
   environment: NodeJS.ProcessEnv;
   /** Only what the driver uses, so that tests replace it. */
   sdk: Pick<typeof ClaudeSdk, "query" | "getSessionInfo">;
+  /** Receives each reading of the quotas; what it returns or throws never touches the turn. */
+  onQuota: (reading: QuotaReading) => boolean;
 };
 
 /** Runs turns with the Claude SDK, in a session that has the conversation's id. */
 export class ClaudeDriver implements AgentDriver {
   readonly #options: ClaudeDriverOptions;
+  readonly #states = new StateLog();
 
   /** A driver that starts nothing until its first turn. */
   constructor(options: ClaudeDriverOptions) {
@@ -107,6 +119,8 @@ export class ClaudeDriver implements AgentDriver {
               throw new Error(`${NOT_LOADED_MESSAGE}: ${missing.join(", ")}.`);
             }
           }
+          // Before and after the final event alike: Claude may give its quotas last.
+          this.#giveQuota(message);
           if (!hasFinalEvent) {
             for (const event of answer.read(message)) {
               if (isFinalEvent(event)) {
@@ -137,6 +151,24 @@ export class ClaudeDriver implements AgentDriver {
     if (!hasFinalEvent) {
       const event: AgentEvent = { kind: AgentEventKind.failed, message: failure };
       yield* answer.end(asStopped(event, signal));
+    }
+  }
+
+  /** Gives the quotas that this message holds, if any; never throws: a turn must not fail for them. */
+  #giveQuota(message: ClaudeSdk.SDKMessage): void {
+    if (message.type === CLAUDE_QUOTA_MESSAGE) {
+      const windows = readClaudeWindows(message);
+      if (windows.length === 0) {
+        this.#states.report("reading", "warn", "quotas of Claude Code ignored: none can be read");
+      } else {
+        try {
+          const account = accountFingerprint(AgentProvider.claudeCode, this.#options.token);
+          this.#options.onQuota({ account, windows });
+        } catch {
+          // Without the error, which could quote the reading.
+          this.#states.report("sending", "warn", "quotas of Claude Code not sent");
+        }
+      }
     }
   }
 

@@ -130,6 +130,7 @@ export {
   type QuotaUpdate,
   QuotaUpdateSchema,
   type QuotaWindow,
+  QuotaWindowSchema,
 } from "./agent-protocol/quotas.ts";
 export {
   type AgentLive,

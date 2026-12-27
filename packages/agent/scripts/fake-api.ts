@@ -16,6 +16,29 @@ export const FAKE_TOKEN = "sk-ant-oat01-made-up";
 /** A tool that the fake model asks for, after this text if there is one. */
 export type ToolUse = { name: string; input: Record<string, unknown>; text?: string };
 
+/** How much of each quota the fake API says is used, in percent. */
+export const USED_QUOTAS = { fiveHours: 42, sevenDays: 18 } as const;
+
+/** How long before the quotas start again. */
+const QUOTA_RESET_SECONDS = 7_200;
+
+/** The headers by which the real API tells a subscriber what is used, with shares from 0 to 1. */
+function quotaHeaders(): Record<string, string> {
+  const reset = String(Math.floor(Date.now() / 1000) + QUOTA_RESET_SECONDS);
+  const prefix = "anthropic-ratelimit-unified";
+  return {
+    [`${prefix}-status`]: "allowed",
+    [`${prefix}-representative-claim`]: "five_hour",
+    [`${prefix}-reset`]: reset,
+    [`${prefix}-5h-status`]: "allowed",
+    [`${prefix}-5h-utilization`]: String(USED_QUOTAS.fiveHours / 100),
+    [`${prefix}-5h-reset`]: reset,
+    [`${prefix}-7d-status`]: "allowed",
+    [`${prefix}-7d-utilization`]: String(USED_QUOTAS.sevenDays / 100),
+    [`${prefix}-7d-reset`]: reset,
+  };
+}
+
 /** What the checks read in a request to the API. */
 const RequestSchema = z.looseObject({
   system: z.unknown(),
@@ -113,7 +136,7 @@ export async function startApi(main: ToolUse[], subagent: ToolUse[]): Promise<Fa
         } else if (tools.length > 0) {
           tool = main.shift();
         }
-        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.writeHead(200, { "content-type": "text/event-stream", ...quotaHeaders() });
         response.end(answerWith(tool, requests.length));
       } else {
         response.writeHead(404).end("{}");

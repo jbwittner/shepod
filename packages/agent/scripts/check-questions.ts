@@ -1,7 +1,7 @@
 /**
  * Checks with the real Claude Code, and a fake API, that a question of Claude reaches the user, that
  * the model is not called during the wait, and what it reads after it; and that the user can read what a
- * command printed and what a sub-agent does, whose format is not documented. Run it after each update of
+ * command printed, what a sub-agent does and the quotas, whose format is not documented. Run it after each update of
  * the SDK, with `pnpm --filter @jbwittner/shepod-agent check:questions`; no token nor network is needed.
  */
 import { randomUUID } from "node:crypto";
@@ -21,6 +21,7 @@ import {
   type Question,
   QuestionOutcome,
   type QuestionReply,
+  type QuotaWindow,
   ReplyKind,
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
@@ -38,6 +39,7 @@ import {
   startApi,
   SUBAGENT_WORDS,
   type ToolUse,
+  USED_QUOTAS,
 } from "./fake-api.ts";
 
 /** Longest duration of one turn. */
@@ -131,6 +133,8 @@ type Observation = {
   toolResults: string;
   /** The tools announced by Claude Code. */
   tools: string[];
+  /** The windows of the last reading of the quotas. */
+  quotas: QuotaWindow[];
 };
 
 /** A scenario where the fake model asks its question once, to nobody. */
@@ -226,6 +230,7 @@ async function observe(scenario: Scenario): Promise<Observation> {
     requestsWhenActed: 0,
     toolResults: "",
     tools: [],
+    quotas: [],
   };
   const turnId = randomUUID();
   const configurationId = "check";
@@ -267,6 +272,10 @@ async function observe(scenario: Scenario): Promise<Observation> {
       sdk: watchedSdk(api.url, (tools) => {
         seen.tools = tools;
       }),
+      onQuota: ({ windows }) => {
+        seen.quotas = windows;
+        return true;
+      },
     }),
     home,
     profiles,
@@ -390,6 +399,24 @@ async function checkStop(): Promise<string[]> {
   ];
   if (seen.requests.length !== seen.requestsWhenAsked) {
     problems.push(`${seen.requests.length - seen.requestsWhenAsked} more requests to the model`);
+  }
+  return problems;
+}
+
+/** What is wrong with the quotas read during a turn: both windows, their shares and their reset times. */
+async function checkQuotas(): Promise<string[]> {
+  const { quotas } = await observe({ tools: [], timeout: NO_QUESTION });
+  const problems: string[] = [];
+  const shares = quotas.map(({ minutes, usedPercent }) => [minutes, usedPercent]);
+  const expected = [
+    [300, USED_QUOTAS.fiveHours],
+    [10_080, USED_QUOTAS.sevenDays],
+  ];
+  if (!isDeepStrictEqual(shares, expected)) {
+    problems.push(`the windows were ${JSON.stringify(shares)}`);
+  }
+  if (quotas.some(({ resetsAt }) => resetsAt === undefined)) {
+    problems.push("a window has no reset time");
   }
   return problems;
 }
@@ -565,6 +592,7 @@ async function checkStopInSubagent(): Promise<string[]> {
 
 /** Everything to check. */
 const CHECKS: Check[] = [
+  { name: "quotas of the subscription", findProblems: checkQuotas },
   { name: "what the commands printed", findProblems: checkCommandDetails },
   { name: "what a sub-agent does", findProblems: checkSubagent },
   { name: "stop during a command of a sub-agent", findProblems: checkStopInSubagent },

@@ -105,6 +105,7 @@ if (config.provider === AgentProvider.codex) {
     otherTokens,
     environment: process.env,
     sdk: { query, getSessionInfo },
+    onQuota: () => false,
   });
 } else {
   driver = {
