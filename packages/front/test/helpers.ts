@@ -13,6 +13,7 @@ import {
   ConversationEventSchema,
   ConversationPath,
   type FileDiff,
+  type Loss,
   type Question,
 } from "@jbwittner/shepod-common";
 
@@ -25,6 +26,11 @@ import {
   type ConfigurationView,
   UNREAD_CONFIGURATION,
 } from "../src/lib/configuration-reader.ts";
+import {
+  ConversationDeletion,
+  type DeletionView,
+  UNCHECKED_DELETION,
+} from "../src/lib/conversation-deletion.ts";
 import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
 import type { AgentGroup } from "../src/lib/conversations.ts";
@@ -676,6 +682,34 @@ export function diffReaderOf(fetcher: Fetcher): {
     },
   });
   return { reader, page };
+}
+
+/** What the core answers when the deletion of a conversation would lose nothing that it found. */
+export const NO_LOSS: Loss = {
+  repositories: [],
+  omittedRepositories: 0,
+  looseFiles: 0,
+  isSearchCut: false,
+};
+
+/** Where the page asks what would be lost, and where it deletes. */
+export const LOSS_PATH: string = ConversationPath.loss(CONVERSATION_ID);
+export const DELETION_PATH: string = ConversationPath.conversation(CONVERSATION_ID);
+
+/** The deletion of a conversation, and what its dialog shows now. */
+export function deletionOf(fetcher: Fetcher): {
+  deletion: ConversationDeletion;
+  page: { view: DeletionView };
+} {
+  const page = { view: UNCHECKED_DELETION };
+  const deletion = new ConversationDeletion({
+    conversationId: CONVERSATION_ID,
+    fetcher,
+    onChange: (view) => {
+      page.view = view;
+    },
+  });
+  return { deletion, page };
 }
 
 /** What a tab is told when another one changes the storage. */

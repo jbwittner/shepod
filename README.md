@@ -116,6 +116,7 @@ Shepod is young, and has no released version yet. One installation serves one pe
 | [Codex agents](docs/installation.md#a-codex-agent), with your ChatGPT account             | GitHub App                                  |
 | Roles, skills, sub-agents and limits from Git                                             | Kubernetes manifests                        |
 | [Changes of an agent](docs/interface.md#the-changes-of-an-agent), shown in the web screen |                                             |
+| [Deleting a conversation](docs/interface.md#delete-a-conversation), with its files        |                                             |
 | [The work of each sub-agent](docs/interface.md#follow-the-work), live                     |                                             |
 | [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh`    |                                             |
 | Docker Compose; your own image based on the agent                                         |                                             |

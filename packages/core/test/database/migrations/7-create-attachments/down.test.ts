@@ -33,6 +33,7 @@ describe("CreateAttachments.down", () => {
     const input = newConversation({ text: "See\0 it", attachments: [attachment.id] });
     await conversations.create(input);
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     await expect(dataSource.query("SELECT 1 FROM attachments")).rejects.toMatchObject({
       code: "42P01",
     });

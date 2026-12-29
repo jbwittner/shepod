@@ -38,6 +38,8 @@ export const AgentSummarySchema = z.strictObject({
   models: z.array(ModelNameSchema).max(AGENT_MODELS_MAX),
   /** Why the configuration repository keeps this agent from taking a message. */
   configurationError: FailureMessageSchema.optional(),
+  /** How many deleted conversations it still has on its disk; absent when none, or when not known. */
+  pendingDeletions: z.number().int().nonnegative().optional(),
 });
 
 /** Response of GET /api/agents: every agent the core knows, online or not. */

@@ -10,7 +10,14 @@ import {
   type TurnAttachment,
 } from "@jbwittner/shepod-common";
 import { Injectable } from "@nestjs/common";
-import { DataSource, type EntityManager, In, MoreThan, type SelectQueryBuilder } from "typeorm";
+import {
+  Between,
+  DataSource,
+  type EntityManager,
+  In,
+  MoreThan,
+  type SelectQueryBuilder,
+} from "typeorm";
 
 import { AttachmentsRefusedError } from "../attachments/attachment-store.ts";
 import {
@@ -19,6 +26,7 @@ import {
   ConversationStore,
   type CreatedConversation,
   type NewConversation,
+  type PendingDeletion,
   type QueuedTurn,
   type StartedTurn,
   type StoredQuestion,
@@ -35,8 +43,10 @@ import {
   type UserMessage,
 } from "../conversations/event-content.ts";
 import {
+  AttachmentEntity,
   ConversationEntity,
   EventEntity,
+  PendingDeletionEntity,
   TurnEntity,
   TurnState,
   type TurnStateValue,
@@ -55,6 +65,12 @@ const CALL_TIMEOUT_MS = 5000;
 
 /** Longest duration of the recovery at startup, which may wait for the last writes of another core. */
 const RECOVERY_TIMEOUT_MS = 30_000;
+
+/** Longest duration of the deletion of a conversation, which may be a long one. */
+const DELETION_TIMEOUT_MS = 30_000;
+
+/** Events deleted at once: the server cuts a query that is too long, not a transaction of several. */
+const DELETED_EVENTS_AT_ONCE = 1000;
 
 /** The states of a turn that still has to end. */
 const UNFINISHED_STATES = [TurnState.queued, TurnState.running];
@@ -183,10 +199,59 @@ export class TypeormConversationStore extends ConversationStore {
     text: string,
     model?: string,
     attachments: string[] = [],
-  ): Promise<ConversationEvent> {
+  ): Promise<ConversationEvent | undefined> {
     return this.#whenOpen(async (manager) => {
+      let event: ConversationEvent | undefined;
+      // Locked before the conversation is looked for: a deletion stored meanwhile is then seen.
       await lockConversation(manager, conversationId);
-      return addMessage(manager, { id: conversationId, turnId, text, model, attachments });
+      if (await manager.existsBy(ConversationEntity, { id: conversationId })) {
+        event = await addMessage(manager, { id: conversationId, turnId, text, model, attachments });
+      }
+      return event;
+    });
+  }
+
+  /** Deletes a conversation with all that it holds, and keeps that its agent has to do the same. */
+  delete(conversationId: string): Promise<string | undefined> {
+    return this.#whenOpen(
+      async (manager) => {
+        await lockConversation(manager, conversationId);
+        const conversation = await manager.findOneBy(ConversationEntity, { id: conversationId });
+        if (conversation !== null) {
+          const { agent, lastEventNumber } = conversation;
+          for (let first = 1; first <= lastEventNumber; first += DELETED_EVENTS_AT_ONCE) {
+            const number = Between(first, first + DELETED_EVENTS_AT_ONCE - 1);
+            await manager.delete(EventEntity, { conversationId, number });
+          }
+          await manager.delete(TurnEntity, { conversationId });
+          await manager.delete(AttachmentEntity, { conversationId });
+          await manager.delete(ConversationEntity, { id: conversationId });
+          const requestedAt = new Date();
+          await manager.insert(PendingDeletionEntity, { conversationId, agent, requestedAt });
+        }
+        return conversation?.agent;
+      },
+      { timeoutMs: DELETION_TIMEOUT_MS },
+    );
+  }
+
+  /** The deletions that no agent confirmed, the oldest first. */
+  pendingDeletions(): Promise<PendingDeletion[]> {
+    return this.#whenOpen(
+      async (manager) => {
+        const entities = await manager.find(PendingDeletionEntity, {
+          order: { requestedAt: "ASC" },
+        });
+        return entities.map(({ conversationId, agent }) => ({ conversationId, agent }));
+      },
+      { isRead: true },
+    );
+  }
+
+  /** Forgets a deletion that this agent confirmed; does nothing when it is another one's. */
+  forgetDeletion(conversationId: string, agent: string): Promise<void> {
+    return this.#whenOpen(async (manager) => {
+      await manager.delete(PendingDeletionEntity, { conversationId, agent });
     });
   }
 
@@ -250,7 +315,7 @@ export class TypeormConversationStore extends ConversationStore {
       }
       return queued;
     };
-    return this.#whenOpen(read, true);
+    return this.#whenOpen(read, { isRead: true });
   }
 
   /** Puts back in the queue a running turn without any event of its agent. */
@@ -342,27 +407,33 @@ export class TypeormConversationStore extends ConversationStore {
 
   /** The events that follow this number, in order, at most this many. */
   eventsAfter(conversationId: string, number: number, limit: number): Promise<ConversationEvent[]> {
-    return this.#whenOpen(async (manager) => {
-      const entities = await manager.find(EventEntity, {
-        where: { conversationId, number: MoreThan(number) },
-        order: { number: "ASC" },
-        take: limit,
-      });
-      return entities.map(toConversationEvent);
-    }, true);
+    return this.#whenOpen(
+      async (manager) => {
+        const entities = await manager.find(EventEntity, {
+          where: { conversationId, number: MoreThan(number) },
+          order: { number: "ASC" },
+          take: limit,
+        });
+        return entities.map(toConversationEvent);
+      },
+      { isRead: true },
+    );
   }
 
   /** What was kept of the command that starts with this event; undefined when it starts no tool. */
   commandDetails(conversationId: string, number: number): Promise<CommandDetails | undefined> {
-    return this.#whenOpen(async (manager) => {
-      let details: CommandDetails | undefined;
-      const start = await manager.findOneBy(EventEntity, { conversationId, number });
-      if (start?.content.kind === ConversationEventKind.toolStarted) {
-        const end = await findToolEnd(manager, start, start.content.toolUseId);
-        details = detailsOf(start.content, end?.content);
-      }
-      return details;
-    }, true);
+    return this.#whenOpen(
+      async (manager) => {
+        let details: CommandDetails | undefined;
+        const start = await manager.findOneBy(EventEntity, { conversationId, number });
+        if (start?.content.kind === ConversationEventKind.toolStarted) {
+          const end = await findToolEnd(manager, start, start.content.toolUseId);
+          details = detailsOf(start.content, end?.content);
+        }
+        return details;
+      },
+      { isRead: true },
+    );
   }
 
   /** The number of the conversation's last event; 0 when it has none. */
@@ -373,15 +444,18 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
-  /** Runs this work in a transaction, or rejects when the store is not open; a read never says that it may be stored. */
+  /**
+   * Runs this work in a transaction, for 5 seconds at most unless said, or rejects when the store is not
+   * open; a read never says that it may be stored.
+   */
   async #whenOpen<Result>(
     work: (manager: EntityManager) => Promise<Result>,
-    isRead = false,
+    { isRead = false, timeoutMs = CALL_TIMEOUT_MS }: { isRead?: boolean; timeoutMs?: number } = {},
   ): Promise<Result> {
     if (!this.#isOpen || !this.#dataSource.isInitialized) {
       throw new StoreUnavailableError(NOT_CONNECTED_CODE, false);
     }
-    return this.#transaction(work, CALL_TIMEOUT_MS, isRead);
+    return this.#transaction(work, timeoutMs, isRead);
   }
 
   /**

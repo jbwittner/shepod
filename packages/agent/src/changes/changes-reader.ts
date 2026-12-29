@@ -17,20 +17,19 @@ import {
   ChangesResultKind,
   cutText,
   DIFF_TEXT_MAX_LENGTH,
-  log,
   LOOSE_FILES_MAX,
   MessageType,
 } from "@jbwittner/shepod-common";
 
 import { TokenRedactor } from "../drivers/token-redactor.ts";
 import { conversationFolder } from "../turns/conversation-folder.ts";
-import { describeError } from "../turns/describe-error.ts";
 import { type BorrowedRepository, withBorrowedRepository } from "./borrowed-repository.ts";
-import { ChangesError } from "./changes-error.ts";
+import { ChangesError, changesFailureOf, isOnlyUnreadable } from "./changes-error.ts";
+import { BYTES, DIFF_COMMAND, NAME_END, namesOf, UNFOLLOWED_COMMAND } from "./repository-files.ts";
 import { searchFolder } from "./search-folder.ts";
 
 /** Longest time for one request, the wait for the previous ones included: the core waits a little longer. */
-const DEFAULT_TIMEOUT_MS = 15_000;
+export const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** Most bytes that the entries of a list take in JSON: the core refuses a message of 1 MiB. */
 const LIST_MAX_BYTES = 700_000;
@@ -41,17 +40,8 @@ const DIFF_MAX_BYTES = 512 * 1024;
 /** A line cut in the middle is given when it is longer than this: without it, the diff could be empty. */
 const LONG_LINE_LENGTH = 2_000;
 
-/** Between two names in the lists of Git: a name may hold a line break. */
-const NAME_END = "\0";
-
 /** Between two lines of a diff. */
 const LINE_END = "\n";
-
-/** What ends the name of a nested repository in the list of the files that Git does not follow. */
-const FOLDER_END = "/";
-
-/** Each byte is one character: a name that is not UTF-8 goes back to Git unchanged. */
-const BYTES = "latin1";
 
 /** The mode of a plain file: Git reads the real one on the disk. */
 const FILE_MODE = "100644";
@@ -63,16 +53,6 @@ const RAW_DELETED = "D";
 
 /** What Git writes instead of the number of lines of a binary file. */
 const NO_COUNT = "-";
-
-/** How the files are compared: no program, no search for renames, and never inside a submodule. */
-const DIFF_COMMAND = [
-  "diff",
-  "--no-color",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--no-renames",
-  "--ignore-submodules=all",
-];
 
 /** What the reader needs. */
 export type ChangesReaderOptions = {
@@ -133,13 +113,7 @@ export class ChangesReader {
         result = await this.#diff(folder, request.file, signal);
       }
     } catch (error: unknown) {
-      if (error instanceof ChangesError) {
-        result = { kind: ChangesResultKind.failed, reason: error.reason };
-      } else {
-        // Without its message, which may name a file.
-        log("error", "the changes could not be read", { error: describeError(error).name });
-        result = { kind: ChangesResultKind.failed, reason: ChangesFailure.unreadable };
-      }
+      result = { kind: ChangesResultKind.failed, reason: changesFailureOf(error) };
     }
     return result;
   }
@@ -158,9 +132,7 @@ export class ChangesReader {
           readChanges(path, borrowed),
         );
       } catch (error: unknown) {
-        const isOnlyThisOne =
-          error instanceof ChangesError && error.reason === ChangesFailure.unreadable;
-        if (!isOnlyThisOne) {
+        if (!isOnlyUnreadable(error)) {
           throw error;
         }
         repository = { path, files: [], omittedFiles: 0 };
@@ -264,9 +236,6 @@ export class ChangesReader {
   }
 }
 
-/** Lists the files that Git does not follow, without those that it ignores. */
-const UNFOLLOWED_COMMAND = ["ls-files", "-z", "--others", "--exclude-standard"];
-
 /** The files of this repository that differ from what it is compared with, by path. */
 async function readChanges(
   path: string,
@@ -303,12 +272,6 @@ async function follow(names: readonly string[], git: BorrowedRepository["git"]):
     const input = Buffer.from(entries.join(""), BYTES);
     await git(["update-index", "-z", "--index-info"], { input });
   }
-}
-
-/** The names of a list of Git, each byte as one character; without the nested repositories. */
-function namesOf(output: Buffer): string[] {
-  const names = output.toString(BYTES).split(NAME_END);
-  return names.filter((name) => name !== "" && !name.endsWith(FOLDER_END));
 }
 
 /** Reads the raw list, then the numbers of lines, both of the same files; undefined: all are uncommitted. */

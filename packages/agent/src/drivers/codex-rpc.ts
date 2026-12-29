@@ -8,13 +8,14 @@ import { waitAtMost } from "../turns/wait-at-most.ts";
 /** How long Codex may take to answer when the caller does not say. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
-/** What a turn asks Codex for: its thread, then the turn itself. */
+/** What the driver asks Codex for: a thread, its turns, and its deletion. */
 export const CodexMethod = {
   setSkillRoots: "skills/extraRoots/set",
   listSkills: "skills/list",
   startThread: "thread/start",
   resumeThread: "thread/resume",
   unsubscribeThread: "thread/unsubscribe",
+  deleteThread: "thread/delete",
   injectItems: "thread/inject_items",
   startTurn: "turn/start",
   steerTurn: "turn/steer",

@@ -2,8 +2,9 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 
-import { getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
+import { deleteSession, getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
   AgentProvider,
@@ -16,8 +17,10 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { AgentModule, prepareApp } from "./agent.module.ts";
-import { ChangesReader } from "./changes/changes-reader.ts";
+import { ChangesReader, type ChangesReaderOptions } from "./changes/changes-reader.ts";
+import { LossReader } from "./changes/loss-reader.ts";
 import { DEFAULT_QUESTION_TIMEOUT_SECONDS, readConfig } from "./config/config.ts";
+import { CLAUDE_FOLDER } from "./config/credentials.ts";
 import { DiskLock } from "./config/disk-lock.ts";
 import { listMissingRequirements } from "./config/requirements.ts";
 import {
@@ -29,14 +32,21 @@ import {
 } from "./config/secrets.ts";
 import { announcedVersion } from "./config/version.ts";
 import { AttachmentReceiver } from "./core-connection/attachment-receiver.ts";
-import { CoreConnection } from "./core-connection/connection.ts";
+import {
+  CoreConnection,
+  type FolderAnswer,
+  type FolderRequest,
+} from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
+import { ConversationRemover, type SessionKeeper } from "./deletion/conversation-remover.ts";
 import { ClaudeDriver } from "./drivers/claude.ts";
+import { ClaudeSessions } from "./drivers/claude-sessions.ts";
 import { subagentFiles } from "./drivers/claude-subagents.ts";
 import { CodexDriver } from "./drivers/codex.ts";
 import { createStartCodex } from "./drivers/codex-process.ts";
 import { CodexSession } from "./drivers/codex-session.ts";
 import { codexSubagentFiles } from "./drivers/codex-subagent-files.ts";
+import { CodexThreads, logLeftThread } from "./drivers/codex-threads.ts";
 import { Shutdown } from "./lifecycle/shutdown.ts";
 import { clearRemovedFolders } from "./profile/profile-folder.ts";
 import { ProfileStore } from "./profile/profile-store.ts";
@@ -92,6 +102,13 @@ if (secrets.coreToken !== undefined) {
 /** The only Codex of this agent and its login; undefined for another provider, which needs no lock. */
 let session: CodexSession | undefined;
 let driver: AgentDriver;
+/** Deletes the Codex thread of a conversation; without Codex, only says that one stays. */
+let codexSessions: SessionKeeper = {
+  deleteSession: (conversationId) => {
+    logLeftThread(new CodexThreads(homedir()), conversationId);
+    return Promise.resolve();
+  },
+};
 if (config.provider === AgentProvider.codex) {
   session = new CodexSession({
     home: homedir(),
@@ -99,7 +116,9 @@ if (config.provider === AgentProvider.codex) {
     startCodex: createStartCodex({ environment: process.env }),
     onQuota: (reading) => connection.sendQuota(reading),
   });
-  driver = new CodexDriver({ session, home: homedir(), otherTokens });
+  const codexDriver = new CodexDriver({ session, home: homedir(), otherTokens });
+  driver = codexDriver;
+  codexSessions = codexDriver;
 } else if (config.provider === AgentProvider.claudeCode) {
   driver = new ClaudeDriver({
     // Never used when empty: the runner refuses the turns while the token is missing.
@@ -140,8 +159,8 @@ const runner: TurnRunner = new TurnRunner({
   },
 });
 
-/** Says what changed in the folder of a conversation, without any token of now. */
-const changes = new ChangesReader({
+/** Where the folders of the conversations are, and the tokens of now, which no answer may show. */
+const folderOptions: ChangesReaderOptions = {
   home: homedir(),
   tokens: () => {
     const tokens = [...otherTokens, ...(session?.tokens() ?? [])];
@@ -150,7 +169,35 @@ const changes = new ChangesReader({
     }
     return tokens;
   },
+};
+const changes = new ChangesReader(folderOptions);
+const loss = new LossReader(folderOptions);
+
+/** Deletes the sessions of both providers: the agent may have changed its own. */
+const remover = new ConversationRemover({
+  home: homedir(),
+  turns: runner,
+  sessions: [
+    new ClaudeSessions(
+      { getSessionInfo, deleteSession },
+      config.claudeConfigDir ?? join(homedir(), CLAUDE_FOLDER),
+    ),
+    codexSessions,
+  ],
 });
+
+/** Does what the core asks about the folder of a conversation; never rejects. */
+function answerAboutFolder(request: FolderRequest): Promise<FolderAnswer> {
+  let answer: Promise<FolderAnswer>;
+  if (request.type === MessageType.changesRequest) {
+    answer = changes.answer(request);
+  } else if (request.type === MessageType.lossRequest) {
+    answer = loss.answer(request);
+  } else {
+    answer = remover.delete(request.conversationId);
+  }
+  return answer;
+}
 
 const outbox: TurnOutbox = new TurnOutbox({
   send: (event) => connection.send(event),
@@ -194,7 +241,7 @@ const connection: CoreConnection = new CoreConnection({
   onLost: () => {
     outbox.lose();
   },
-  answerChanges: (request) => changes.answer(request),
+  answer: answerAboutFolder,
   profiles,
 });
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pendingDeletionsLabel } from "#lib/agent-label.ts";
   import AgentState from "#lib/components/AgentState.svelte";
   import { getConfigurationContext } from "#lib/configuration-context.ts";
   import { connectedAgents } from "#lib/connected-agents.ts";
@@ -41,10 +42,14 @@
       </thead>
       <tbody>
         {#each connected.lines as line (line.name)}
+          {@const pendingDeletions = pendingDeletionsLabel(line.agent)}
           <tr class="border-b border-line last:border-b-0">
             <th scope="row" class="px-4 py-3 font-semibold wrap-anywhere">{line.name}</th>
             <td class="px-4 py-3">
               <AgentState agent={line.agent} />
+              {#if pendingDeletions !== undefined}
+                <span class="block text-xs text-muted">{pendingDeletions}</span>
+              {/if}
             </td>
             {#if hasRepository}
               <td

@@ -7,6 +7,7 @@
   import { openStorage } from "#lib/browser-storage.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import ChangesPanel from "#lib/components/ChangesPanel.svelte";
+  import DeleteDialog from "#lib/components/DeleteDialog.svelte";
   import FileDropZone from "#lib/components/FileDropZone.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
   import QuestionCard from "#lib/components/QuestionCard.svelte";
@@ -38,6 +39,8 @@
   import { pendingCancels } from "#lib/pending-cancels.ts";
   import { StopStatus, stopStatusOf } from "#lib/stop-state.ts";
   import { getWorkspace } from "#lib/workspace.ts";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
 
   /** The conversation shown: another one needs another panel, so that nothing of this one stays. */
   let { id }: { id: string } = $props();
@@ -61,6 +64,7 @@
   let isShowingChanges = $state(false);
   // Svelte sets both to null when they leave the page, which an answer on its way may outlive.
   let scroller = $state<HTMLElement | null>(null);
+  let deleteDialog = $state<{ open: () => void } | null>(null);
   let stopButton = $state<HTMLButtonElement | null>(null);
   let cardHolder = $state<HTMLElement | null>(null);
   let modelField = $state<HTMLSelectElement | null>(null);
@@ -139,6 +143,12 @@
       void forgetDraft();
     }
   });
+
+  /** Leaves a conversation that was just deleted: its page would only say that it is not found. */
+  async function leaveDeleted(): Promise<void> {
+    await goto(resolve("/(app)"));
+    await forgetDraft();
+  }
 
   /** Shows the end of the conversation while the reader follows it. */
   function scrollToEnd(): void {
@@ -272,6 +282,15 @@
           {stopStatus === StopStatus.stopping ? "Stopping…" : "Stop the turn"}
         </button>
       {/if}
+      {#if conversation !== undefined}
+        <button
+          type="button"
+          onclick={() => deleteDialog?.open()}
+          class="min-h-9 cursor-pointer rounded-md border border-line-strong bg-transparent px-3.5 text-sm text-ink hover:bg-surface"
+        >
+          Delete…
+        </button>
+      {/if}
     </div>
 
     <div role="group" aria-label="View" class="flex gap-5 border-b border-line px-6">
@@ -397,3 +416,12 @@
     </div>
   </FileDropZone>
 {/if}
+
+<!-- Outside of the page above: the core may say that the conversation is gone before its deletion is answered. -->
+<DeleteDialog
+  bind:this={deleteDialog}
+  conversationId={openedId}
+  title={conversation?.title ?? "Conversation"}
+  isWorking={running !== undefined}
+  ondeleted={() => void leaveDeleted()}
+/>

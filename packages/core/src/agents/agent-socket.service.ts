@@ -10,6 +10,7 @@ import { AttachmentsService } from "../attachments/attachments.service.ts";
 import type { CoreConfig } from "../config/config.ts";
 import { CORE_CONFIG } from "../config/core-config.ts";
 import { AgentChanges } from "./agent-changes.ts";
+import { AgentDeletions } from "./agent-deletions.ts";
 import { AgentQuotas } from "./agent-quotas.ts";
 import { type AgentServer, createAgentServer } from "./agent-socket.ts";
 import { AgentTurns } from "./agent-turns.ts";
@@ -30,8 +31,9 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
     changes: AgentChanges,
     quotas: AgentQuotas,
     attachments: AttachmentsService,
+    deletions: AgentDeletions,
   ) {
-    this.#agents = createAgentServer(registry, turns, changes, quotas, attachments);
+    this.#agents = createAgentServer(registry, turns, changes, quotas, attachments, deletions);
     this.#configuredPort = config.agentPort;
     this.#address = config.agentAddress;
   }

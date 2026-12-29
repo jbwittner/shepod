@@ -169,6 +169,19 @@ export class TurnRunner {
     await Promise.all(this.#lastRuns.values());
   }
 
+  /**
+   * Stops the turns of this conversation. Resolves once nothing runs in its folder any more, or was
+   * given up; never rejects.
+   */
+  async endConversation(conversationId: string): Promise<void> {
+    for (const { start } of this.#turns.values()) {
+      if (start.conversationId === conversationId) {
+        this.stop(start.turnId);
+      }
+    }
+    await this.#lastRuns.get(conversationId);
+  }
+
   /** Runs the turn after this previous run, unless it ended while waiting; never rejects. */
   async #run(turn: Turn, previousRun: Promise<void> | undefined): Promise<void> {
     const { turnId } = turn.start;

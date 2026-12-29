@@ -5,6 +5,7 @@ import {
   ConfigurationEntity,
   ConversationEntity,
   EventEntity,
+  PendingDeletionEntity,
   QuotaEntity,
   TurnEntity,
 } from "./entities.ts";
@@ -15,6 +16,7 @@ import { AddTurnResumption } from "./migrations/4-add-turn-resumption.ts";
 import { CreateQuotas } from "./migrations/5-create-quotas.ts";
 import { AddCancelledTurns } from "./migrations/6-add-cancelled-turns.ts";
 import { CreateAttachments } from "./migrations/7-create-attachments.ts";
+import { CreatePendingDeletions } from "./migrations/8-create-pending-deletions.ts";
 import { DATABASE_CHECK_TIMEOUT_MS } from "./terminus-database-health.ts";
 
 /**
@@ -63,6 +65,7 @@ export function databaseOptions(url: string): DataSourceOptions {
       ConfigurationEntity,
       QuotaEntity,
       AttachmentEntity,
+      PendingDeletionEntity,
     ],
     migrations: [
       CreateConversations,
@@ -72,6 +75,7 @@ export function databaseOptions(url: string): DataSourceOptions {
       CreateQuotas,
       AddCancelledTurns,
       CreateAttachments,
+      CreatePendingDeletions,
     ],
     migrationsRun: true,
     logger: new SilentLogger(),

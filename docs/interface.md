@@ -122,6 +122,18 @@ The "Changes" tab of a conversation shows what its agent changed in the conversa
 > [!WARNING]
 > **A diff can hold a secret.** Shepod masks the tokens it knows, as for the commands. Any other secret, written in a file that Git does not ignore, is shown as it is.
 
+## Delete a conversation
+
+"Delete…", beside the title of a conversation, deletes it for good: its messages and their files in the core, and its whole folder and its session on the agent. **This cannot be undone.**
+
+A dialog first says which work exists nowhere else: the files not committed, the commits not pushed and the stashes of each repository, and the files outside of any repository.
+
+- **"No unsaved work found" is not a promise.** Files that Git ignores, such as a `.env`, are deleted without being counted, and Shepod does not look in very deep folders. "Pushed" means as of the last fetch or push of the agent.
+- **When nothing can be checked,** because the agent is offline for example, the dialog says why, and you can delete all the same.
+- **If the agent is working,** its turn is stopped, and the messages that wait are deleted too.
+- **If the agent is offline,** the conversation leaves the screen at once, and its folder is deleted when the agent comes back. Until then, "Connected agents" shows "1 deletion waiting". When this line stays although the agent is online, read the agent's log: it says why the folder cannot be removed.
+- **What the agent wrote elsewhere stays,** such as a repository cloned in its home. So do [the backups already made](installation.md#back-up-and-restore).
+
 ## Answer a question
 
 An agent can ask you a question in the middle of a turn. An amber card then appears above the message bar, with the choices and the time left:
@@ -155,7 +167,7 @@ Open an agent to see its settings, its `SOUL.md` and its skills.
 
 _This picture still shows "Permissions", a setting that [no longer exists](profiles.md#the-profile)._
 
-**Connected agents** lists the agents of this Shepod only, online or not, and marks those that the repository keeps from working.
+**Connected agents** lists the agents of this Shepod only, online or not, and marks those that the repository keeps from working. It also shows how many [deletions](#delete-a-conversation) wait for each one.
 
 ![Connected agents tab: the state of four agents, one of which shepod.yaml does not list](images/interface/configuration-connected-agents.png)
 

@@ -25,6 +25,7 @@ describe("AddCancelledTurns.up", () => {
   it("keeps the turns that exist, and accepts a cancelled one", async () => {
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     const id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
     const cancelledId = "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11";
     await dataSource.query(

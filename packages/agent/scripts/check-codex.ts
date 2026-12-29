@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -19,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -34,6 +35,7 @@ import {
 } from "@jbwittner/shepod-common";
 import { z } from "zod";
 
+import { CODEX_FOLDER } from "../src/config/credentials.ts";
 import { STEPS_LIMIT_MESSAGE } from "../src/drivers/steps-limit-message.ts";
 import type { ReceivedAttachment } from "../src/turns/agent-driver.ts";
 import {
@@ -119,6 +121,9 @@ const SHOWN_FILE = "shown";
 
 /** What replaces a token in what the user reads. */
 const HIDDEN_TOKEN = "<token>";
+
+/** Start of the names of the files in which Codex keeps its threads. */
+const THREAD_FILE_PREFIX = "rollout-";
 
 /** The tool by which the model asks, and what Codex reads when nobody answers. */
 const QUESTION_TOOL = "request_user_input_async";
@@ -1550,6 +1555,49 @@ async function checkSubagentSteps(home: string): Promise<string[]> {
   return [...problems, ...(await findFinalProblems(bench))];
 }
 
+/** The files in which Codex keeps the messages of its threads, in this home. */
+function listThreadFiles(home: string): string[] {
+  const names = readdirSync(join(home, CODEX_FOLDER), { recursive: true, encoding: "utf8" });
+  return names.filter((name) => basename(name).startsWith(THREAD_FILE_PREFIX));
+}
+
+/**
+ * Deletes a conversation, one with a sub-agent, the same after a restart, and one whose thread is lost:
+ * Codex keeps no message of them, and those of the other conversation stay.
+ */
+async function checkDeletion(home: string): Promise<string[]> {
+  const problems: string[] = [];
+  const uses = Array.from({ length: 2 }, () => [giveTask(), WAIT_FOR_SUBAGENTS, { text: ["Ok"] }]);
+  const bench = await CodexBench.start(home, { reply: replyApart(uses.flat(), []) });
+  bench.install({ subagents: [reviewer("ONE")] });
+  for (const isRestarted of [false, true]) {
+    const turn = bench.send("go");
+    problems.push(...(await findEndProblems(turn, AgentEventKind.completed)));
+    if (listThreadFiles(home).length !== 2) {
+      problems.push(`${listThreadFiles(home).length} files before the deletion, instead of 2`);
+    }
+    if (isRestarted) {
+      problems.push(...(await bench.restart()).map(({ command }) => `left: ${command}`));
+    }
+    await bench.deleteSession(turn.conversationId);
+    problems.push(...listThreadFiles(home).map((name) => `left: ${name}`));
+  }
+  const lost = bench.send("go");
+  problems.push(...(await findEndProblems(lost, AgentEventKind.completed)));
+  for (const name of listThreadFiles(home)) {
+    rmSync(join(home, CODEX_FOLDER, name));
+  }
+  // Otherwise Codex still has the thread in its memory.
+  await bench.restart();
+  const kept = bench.send("go");
+  problems.push(...(await findEndProblems(kept, AgentEventKind.completed)));
+  await bench.deleteSession(lost.conversationId);
+  if (listThreadFiles(home).length !== 1) {
+    problems.push("the thread of another conversation is gone");
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
 /** What is wrong with the quotas read from the real Codex: their shares, their lengths, their reset times. */
 async function checkQuotas(home: string): Promise<string[]> {
   const startedAt = Date.now();
@@ -1608,6 +1656,7 @@ const CASES: Case[] = [
   { name: "command, then the same conversation after a restart", findProblems: checkResume },
   { name: "image attached to a message", findProblems: checkImage },
   { name: "conversation whose thread is lost", findProblems: checkLostThread },
+  { name: "deletion of conversations, also after a restart", findProblems: checkDeletion },
   { name: "stop during a command", findProblems: checkStopDuringCommand },
   {
     name: "stop with a command in the background",

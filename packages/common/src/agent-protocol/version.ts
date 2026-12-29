@@ -1,5 +1,5 @@
 /** Version of the contract between the core and the agents. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 /**
  * First version whose agents take turns and configurations: an older one does not number
@@ -15,6 +15,9 @@ export const CHANGES_PROTOCOL_VERSION = 9;
 
 /** First version whose agents receive the files of a message: an older one ignores such a turn. */
 export const ATTACHMENTS_PROTOCOL_VERSION = 12;
+
+/** First version whose agents delete a conversation, and say before what it would lose. */
+export const DELETION_PROTOCOL_VERSION = 13;
 
 /** True when the core accepts this contract version: the current one or the previous one. */
 export function isSupportedProtocolVersion(version: number): boolean {

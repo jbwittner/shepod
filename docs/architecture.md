@@ -60,6 +60,7 @@ sequenceDiagram
 - **The steps of a sub-agent are in this stream,** each with the tool that shows it: the agent bounds their number ([design](specs/2026-12-27-subagent-work-design.md)).
 - **What a command printed is not in this stream:** the core stores it with the event, and gives it when the user opens the command. The agent masks its tokens, then cuts the output ([design](specs/2026-12-27-command-details-design.md)).
 - **A lost connection or a restart of the core** ends nothing, see below.
+- **A deleted conversation** leaves the core at once. The core then asks its agent to remove the folder and the session, and asks again until the agent confirms it ([design](specs/2026-12-27-manage-conversations-design.md)).
 
 ### The files of a message
 

@@ -266,7 +266,7 @@ export class ConversationsService {
   readonly #works = new Map<string, ConversationWork>();
   /** What ends at once each wait before a write is tried again. */
   readonly #retryWaits = new Set<() => void>();
-  /** The writes of the stops and of the cancels that have not ended: the shutdown waits for them. */
+  /** The writes of the stops, cancels and deletions that have not ended: the shutdown waits for them. */
   readonly #cancelWrites = new Set<Promise<void>>();
   #isClosed = false;
 
@@ -356,9 +356,33 @@ export class ConversationsService {
     this.#checkAgent(conversation.agent, model, attachments);
     // Another message may have come meanwhile: its work goes on, and this number is outdated.
     const work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
-    await this.#storeMessage(work, async () => ({
-      event: await this.#store.addTurn(id, randomUUID(), text, model, attachments),
-    }));
+    await this.#storeMessage(work, async () => {
+      const event = await this.#store.addTurn(id, randomUUID(), text, model, attachments);
+      if (event === undefined) {
+        // Deleted meanwhile, from another tab.
+        throw new UnknownConversationError();
+      }
+      return { event };
+    });
+  }
+
+  /**
+   * Deletes a conversation once its writes in progress have ended, then stops its turn; gives the agent
+   * that still has its folder. Throws UnknownConversationError, or the store's error: all then goes on.
+   */
+  async delete(id: string): Promise<string> {
+    let work = this.#works.get(id);
+    if (work === undefined) {
+      const conversation = await this.#store.find(id);
+      if (conversation === undefined) {
+        throw new UnknownConversationError();
+      }
+      const lastNumber = await this.#store.lastEventNumber(id);
+      work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
+    }
+    const { agent } = work;
+    await this.#finishBeforeClosing(this.#deleteStored(work));
+    return agent;
   }
 
   /**
@@ -507,8 +531,8 @@ export class ConversationsService {
   }
 
   /**
-   * Waits, once closed, for the writes of the stops and of the cancels already asked: the next core must
-   * start none of their messages. Ends in time, even when the database never answers; never rejects.
+   * Waits, once closed, for the writes of the stops, cancels and deletions already asked: the next core
+   * must start none of their messages. Ends in time, even when the database never answers; never rejects.
    */
   async finishCancels(): Promise<void> {
     const timeUp: PromiseWithResolvers<boolean> = Promise.withResolvers();
@@ -524,7 +548,7 @@ export class ConversationsService {
     clearTimeout(timer);
   }
 
-  /** Has the shutdown wait for this write of a stop or of a cancel; gives it back. */
+  /** Has the shutdown wait for this write of a stop, a cancel or a deletion; gives it back. */
   #finishBeforeClosing<Result>(write: Promise<Result>): Promise<Result> {
     const forget = (): void => {
       this.#cancelWrites.delete(ended);
@@ -679,7 +703,9 @@ export class ConversationsService {
         result = await write();
       } catch (error: unknown) {
         // Not tried again: the user is told at once, and still has the text.
-        if (!isCertainlyNotStored(error)) {
+        const mayBeStored =
+          !(error instanceof UnknownConversationError) && !isCertainlyNotStored(error);
+        if (mayBeStored) {
           // Failed with the others, so that a message reported as refused never runs.
           this.#abandonTurns(work);
         }
@@ -688,6 +714,37 @@ export class ConversationsService {
       this.#publish(work, result.event);
       this.#askForNextTurn(work);
       return result;
+    });
+  }
+
+  /** Deletes this conversation in its place among the writes, then forgets it: its turn and all that waits. */
+  #deleteStored(work: ConversationWork): Promise<void> {
+    return this.#enqueue(work, async () => {
+      let wasStored = true;
+      try {
+        wasStored = (await this.#store.delete(work.id)) !== undefined;
+      } catch (error: unknown) {
+        // Not tried again: the user is told at once, and the turn goes on.
+        if (isCertainlyNotStored(error)) {
+          throw error;
+        }
+        // It may be deleted: a second deletion is harmless, and settles it.
+        await this.#writeWithRetries(work, () => this.#store.delete(work.id));
+      }
+      const { running } = work;
+      work.running = undefined;
+      work.unrecordedFailure = undefined;
+      clearTimeout(work.retryTimer);
+      work.retryTimer = undefined;
+      endWait(work);
+      if (running !== undefined) {
+        this.#endTurn(running);
+        this.#gateway.abandon(work.agent, running.turnId);
+      }
+      this.#events.end(work.id);
+      if (!wasStored) {
+        throw new UnknownConversationError();
+      }
     });
   }
 

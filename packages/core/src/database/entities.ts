@@ -102,8 +102,8 @@ export class EventEntity {
   @PrimaryColumn("integer", { primaryKeyConstraintName: "events_pkey" })
   number!: number;
 
+  /** Without a foreign key, which would make the deletion of a turn read the whole table. */
   @Column("uuid", { name: "turn_id" })
-  @ForeignKey(() => TurnEntity, { name: "events_turn_id_fkey" })
   turnId!: string;
 
   @Column("timestamptz")
@@ -112,6 +112,22 @@ export class EventEntity {
   /** json and not jsonb, which refuses the NUL characters and lone surrogates a text may hold. */
   @Column("json")
   content!: StoredContent;
+}
+
+/** A deleted conversation, until its agent confirms that nothing of it is left on its disk. */
+@Entity("pending_deletions")
+export class PendingDeletionEntity {
+  @PrimaryColumn("uuid", {
+    name: "conversation_id",
+    primaryKeyConstraintName: "pending_deletions_pkey",
+  })
+  conversationId!: string;
+
+  @Column("text")
+  agent!: string;
+
+  @Column("timestamptz", { name: "requested_at" })
+  requestedAt!: Date;
 }
 
 /** The identifier of the only row of the configuration. */

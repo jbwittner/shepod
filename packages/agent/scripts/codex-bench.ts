@@ -272,6 +272,11 @@ export class CodexBench {
     return turn;
   }
 
+  /** Deletes the thread of this conversation, as the agent does when the conversation is deleted. */
+  async deleteSession(conversationId: string): Promise<void> {
+    await this.#driver.deleteSession(conversationId);
+  }
+
   /** Stops this turn, as the user does. */
   stop(turnId: string): void {
     this.#runner.stop(turnId);

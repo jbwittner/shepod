@@ -45,6 +45,13 @@ describe("AgentSummarySchema", () => {
     expect(AgentSummarySchema.safeParse({ ...agent, models: [...full, "a"] }).success).toBe(false);
   });
 
+  it("accepts how many deletions wait for the agent, which is never negative", () => {
+    const waiting: AgentSummary = { ...agent, pendingDeletions: 3 };
+
+    expect(AgentSummarySchema.parse(waiting)).toEqual(waiting);
+    expect(AgentSummarySchema.safeParse({ ...agent, pendingDeletions: -1 }).success).toBe(false);
+  });
+
   it("bounds the number and the length of the missing names", () => {
     const longest = "a".repeat(MISSING_ITEM_MAX_LENGTH);
     const full = Array.from({ length: MISSING_ITEMS_MAX }, () => longest);

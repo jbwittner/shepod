@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ChangesAnswerSchema } from "./changes.ts";
+import { ConversationDeletedSchema, LossAnswerSchema } from "./deletion.ts";
 import { MissingItemsSchema } from "./hello.ts";
 import { MessageType } from "./message-type.ts";
 import { Effort, ModelNameSchema } from "./profile.ts";
@@ -30,6 +31,8 @@ export const AgentMessageSchema = z.discriminatedUnion("type", [
   AgentUpdateSchema,
   ChangesAnswerSchema,
   QuotaUpdateSchema,
+  LossAnswerSchema,
+  ConversationDeletedSchema,
 ]);
 
 /** A model an agent offers, with the efforts it takes. */

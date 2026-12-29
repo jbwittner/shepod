@@ -15,12 +15,12 @@ describe("isSupportedProtocolVersion", () => {
     expect(isSupportedProtocolVersion(PROTOCOL_VERSION - 2)).toBe(false);
   });
 
-  it("accepts version 12, whose agents receive files, and 11, but not 10 nor 13", () => {
+  it("accepts version 13, whose agents delete conversations, and 12, but not 11 nor 14", () => {
     expect(ATTACHMENTS_PROTOCOL_VERSION).toBe(12);
+    expect(isSupportedProtocolVersion(13)).toBe(true);
     expect(isSupportedProtocolVersion(12)).toBe(true);
-    expect(isSupportedProtocolVersion(11)).toBe(true);
-    expect(isSupportedProtocolVersion(10)).toBe(false);
-    expect(isSupportedProtocolVersion(13)).toBe(false);
+    expect(isSupportedProtocolVersion(11)).toBe(false);
+    expect(isSupportedProtocolVersion(14)).toBe(false);
   });
 
   it("accepts only versions that take turns: an update of the core stops no agent of version 9", () => {

@@ -45,6 +45,18 @@ export function agentProblem(agent: AgentSummary): string | undefined {
   return problem;
 }
 
+/** Says how many deletions this agent did not confirm yet; undefined when none is known. */
+export function pendingDeletionsLabel(agent: AgentSummary): string | undefined {
+  const count = agent.pendingDeletions ?? 0;
+  let label: string | undefined;
+  if (count === 1) {
+    label = "1 deletion waiting";
+  } else if (count > 1) {
+    label = `${count} deletions waiting`;
+  }
+  return label;
+}
+
 /** Whether the agent of this name can take a message; false for one the core no longer lists. */
 export function isAgentAvailable(agents: AgentSummary[], name: string): boolean {
   const agent = agents.find((one) => one.name === name);
