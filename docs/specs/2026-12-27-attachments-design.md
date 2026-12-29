@@ -196,4 +196,8 @@ The owner chose the recommended option of each.
 - **`check:attachments` is not in the CI yet:** it has to be added to the `providers` job of `ci.yml`.
 - **The two providers take the images as planned:** `check:attachments` and `check:codex` show them in the request, on the next message too. The limits of the real APIs, and a PDF, still have to be tried by hand.
 - **`HEAD /api/attachments/<id>`** says whether a file is still there: the page asks when it opens a draft, and after a refusal.
+- **2 files out at once, not 4, each read from Postgres in pieces of 1 MB.** The figure of 150 MB was wrong. Measured in a container of 512 MB, with files of 10 MB: 107 MB without a transfer, 241 MB while 12 reads are asked at once, and 378 MB at worst after 25 seconds of reads and uploads without a pause. Read whole, the files took up to 449 MB, outside of a container.
+- **`attachment_elsewhere`** tells a file that is in another conversation from one that is gone. The answer to the first message of a conversation may be lost: the second attempt then names files that the first one took.
+- **A file on its way outlives the message bar:** the user may look at another conversation, and it joins the draft once it has arrived.
+- **The 15 minutes of the agent** count for all the files of a message together.
 - **The files that an answer leaves in the message bar** stay in the draft too, and the other tabs see them.

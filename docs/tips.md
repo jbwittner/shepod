@@ -48,14 +48,16 @@ Its commands may already have changed something: look before you send it again. 
 
 ## A file is refused
 
-| You see                                                                   | Do this                                                                                                             |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| "This file is too large for the core, or for a proxy before it."          | under 10 MB, it is the proxy: [raise its limit](configuration.md#behind-a-reverse-proxy)                            |
-| "This file cannot be read, or the core cannot be reached."                | attach files, not a folder. Attach it again if it changed since you chose it                                        |
-| "no longer in Shepod. Remove it, then attach it again."                   | a file that is not sent is deleted after 7 days                                                                     |
-| "This agent is too old to receive files: update it."                      | [update it](installation.md#stop-update-remove): it takes the messages without files meanwhile                      |
-| "The file … could not be received: the core answered HTTP 426."           | update the core, or let plain HTTP reach its [port 8081](configuration.md#behind-a-reverse-proxy) through the proxy |
-| "The file … could not be received: the disk of the agent refused it (…)." | free some space on the agent's disk: `ENOSPC` says that it is full                                                  |
+| You see                                                                                                | Do this                                                                                                             |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| "This file is too large for the core, or for a proxy before it."                                       | under 10 MB, it is the proxy: [raise its limit](configuration.md#behind-a-reverse-proxy)                            |
+| "This file cannot be read, or the core cannot be reached."                                             | attach files, not a folder. Attach it again if it changed since you chose it                                        |
+| "This file did not arrive whole: it has 2 minutes. …"                                                  | attach it again, on a faster network, or a smaller file                                                             |
+| "The file … is already in another conversation, …"                                                     | look in the list: the conversation may have started although its answer was lost                                    |
+| "no longer in Shepod. Remove it, then attach it again."                                                | a file that is not sent is deleted after 7 days                                                                     |
+| "This agent is too old to receive files: update it."                                                   | [update it](installation.md#stop-update-remove): it takes the messages without files meanwhile                      |
+| "The file … could not be received: the core, or a proxy before it, does not serve files on this port." | update the core, or let plain HTTP reach its [port 8081](configuration.md#behind-a-reverse-proxy) through the proxy |
+| "The file … could not be received: the disk of the agent refused it (…)."                              | free some space on the agent's disk: `ENOSPC` says that it is full                                                  |
 
 ## A Codex agent does not answer
 

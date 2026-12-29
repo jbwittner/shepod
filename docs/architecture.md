@@ -80,7 +80,7 @@ sequenceDiagram
 ```
 
 - **The files go over HTTP,** never on the WebSocket, whose messages stay under 1 MiB.
-- **`AttachmentsService`** (`core/src/attachments/`) bounds the memory: 2 files in and 4 out at once, the others wait.
+- **`AttachmentsService`** (`core/src/attachments/`) bounds the memory: 2 files in and 2 out at once, the others wait. A file is read from Postgres in pieces of 1 MB.
 - **`AttachmentReceiver`** (`agent/src/core-connection/`) checks each file before the model is asked. A file that cannot be had fails the turn; while the core is away, the agent tries again.
 - **An image within the limits of the providers goes to the model at once,** and any other file is only named.
 

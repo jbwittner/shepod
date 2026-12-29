@@ -48,9 +48,9 @@ Add an image or any other file to a message, in a new conversation as in an open
 - **An image is seen by the agent at once.** Any other file, such as a log or a PDF, is put on the agent's disk, and the agent is told where: it opens it with its tools.
 - **PNG, JPEG, GIF and WebP** are the images. One of more than 5 MB, or of more than 3,000 pixels a side, is given as any other file.
 - **10 files and 25 MB at most in a message, 10 MB for each file.** A file beyond that is refused, and the page says which one and why.
-- **A file leaves as soon as it is attached:** "Send" waits until all of them have arrived. `×` removes one.
+- **A file leaves as soon as it is attached:** "Send" waits until all of them have arrived. `×` removes one. You can look at another conversation meanwhile; the browser warns you before a reload or a close, which would lose the files on their way.
 - **A paste that holds both a text and an image,** as from a spreadsheet, gives the text only.
-- **The files stay with the draft** and come back with ["Edit" or "Stop the turn"](#messages-that-wait), as the text does. A file that is never sent is deleted after 7 days; the page then says that it is missing.
+- **The files that have arrived stay with the draft,** and come back with ["Edit" or "Stop the turn"](#messages-that-wait), as the text does. A file that is never sent is deleted after 7 days; the page then says that it is missing.
 - **While the agent asks a question,** "+" is off: an answer takes no file. Those already attached stay for the next message.
 
 In the conversation, an image shows above its message, and opens in a new tab. Any other file is a line that downloads it.

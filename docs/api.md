@@ -29,7 +29,7 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | `GET /api/agents`                               | the [agents](#agents): their state, their provider and their models                                                                                                                                    |
 | `GET /api/quotas`                               | the [quotas](#quotas) of each subscription, as last read by the agents                                                                                                                                 |
 | `POST /api/attachments`                         | sends a [file](#files) → 201                                                                                                                                                                           |
-| `GET /api/attachments/<id>`                     | its content                                                                                                                                                                                            |
+| `GET`, `HEAD /api/attachments/<id>`             | its content; `HEAD` only says whether it is there                                                                                                                                                      |
 | `DELETE /api/attachments/<id>`                  | deletes a file that no message has → 204, 404 otherwise                                                                                                                                                |
 | `GET /api/conversations`                        | the 500 most recently active                                                                                                                                                                           |
 | `POST /api/conversations`                       | starts one: `agent`, `text`, optional `model` and `attachments` → 201                                                                                                                                  |
@@ -97,21 +97,22 @@ Claude Code gives its quotas during a turn only, Codex every 5 minutes. A readin
 
 ## Errors
 
-| Status | When                                                                                                                   |
-| ------ | ---------------------------------------------------------------------------------------------------------------------- |
-| 400    | invalid body or id, or choices that do not fit the question                                                            |
-| 401    | no session                                                                                                             |
-| 403    | a write without the right `Origin`                                                                                     |
-| 404    | unknown conversation or agent, or an agent without a usable configuration                                              |
-| 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured`             |
-| 409    | the agent does not offer the chosen model: `model_not_offered`                                                         |
-| 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                            |
-| 409    | the message to cancel has started, ended or been cancelled already: `turn_not_waiting`                                 |
-| 409    | a file of the message is gone, or belongs to another conversation: `attachment_missing`                                |
-| 409    | `POST /api/configuration/check` without a repository: `no_repository`                                                  |
-| 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere; a file over 10 MB; more than 25 MB of files in a message |
-| 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait                         |
-| 503    | Postgres is unavailable                                                                                                |
+| Status | When                                                                                                                        |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| 400    | invalid body or id, or choices that do not fit the question                                                                 |
+| 401    | no session                                                                                                                  |
+| 403    | a write without the right `Origin`                                                                                          |
+| 404    | unknown conversation or agent, or an agent without a usable configuration                                                   |
+| 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured`                  |
+| 409    | the agent does not offer the chosen model: `model_not_offered`                                                              |
+| 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                                 |
+| 409    | the message to cancel has started, ended or been cancelled already: `turn_not_waiting`                                      |
+| 409    | a file of the message is gone: `attachment_missing`                                                                         |
+| 409    | a file of the message belongs to another conversation, such as the one that a first attempt started: `attachment_elsewhere` |
+| 409    | `POST /api/configuration/check` without a repository: `no_repository`                                                       |
+| 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere; a file over 10 MB; more than 25 MB of files in a message      |
+| 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait                              |
+| 503    | Postgres is unavailable                                                                                                     |
 
 Without `model`, a message is answered by the agent's default model, whatever the previous ones chose. The models allowed are the `models` of the [agent](#agents) and its default one, with or without a configuration repository.
 

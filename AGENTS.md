@@ -113,7 +113,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
 - **Files of a message** ([design](docs/specs/2026-12-27-attachments-design.md)):
   - never on the WebSocket: the browser sends them to `/api/attachments`, and the agent downloads them on the port of its WebSocket, only for its own conversations;
   - **a file is never trusted:** the core finds its type in its first bytes, and lets a browser show PNG, JPEG, GIF and WebP only; the agent makes a safe name itself, and checks the size and the SHA-256;
-  - the bytes are read by `AttachmentStore` only, a few files at a time (`TransferLimit`): the core has 512 MB. An event holds only their description;
+  - the bytes are read by `AttachmentStore` only, piece by piece, and a few files at a time (`TransferLimit`): the core has 512 MB, and `pg` holds what it reads several times over. An event holds only their description;
   - a turn whose file cannot be had fails before the model is asked: never run it without its files in silence;
   - the image limits of `attachment-text.ts` protect the conversation: an image that the API refuses would make every later message fail;
 - **Claude driver** (`packages/agent/src/drivers/`):
