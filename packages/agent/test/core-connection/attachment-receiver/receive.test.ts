@@ -174,6 +174,23 @@ describe("AttachmentReceiver.receive", () => {
     );
   });
 
+  it("gives all the files of a message the same time, not each one", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    // Each file comes at its second attempt, 60 ms later: the second one is past the 100 ms of both.
+    const core = await startCore((response, index) => {
+      if (index % 2 === 1) {
+        response.end("hello");
+      } else {
+        response.writeHead(502).end();
+      }
+    });
+    const { receiver } = receiverOf(core.url, { retryDelayMs: 60, giveUpAfterMs: 100 });
+    const files = [describeFile("hello"), describeFile("hello", { id: crypto.randomUUID() })];
+    await expect(receiver.receive(conversationId, files, NEVER)).rejects.toThrow(
+      "the core did not give it in time",
+    );
+  });
+
   it.each([
     [404, "the core no longer has it"],
     [401, "the core refused the token of the agent"],

@@ -57,6 +57,7 @@ export type AttachmentReceiverOptions = {
   /** For the tests: other time limits. */
   retryDelayMs?: number;
   downloadTimeoutMs?: number;
+  /** For all the files of a message together. */
   giveUpAfterMs?: number;
 };
 
@@ -81,13 +82,15 @@ export class AttachmentReceiver {
     attachments: readonly TurnAttachment[],
     signal: AbortSignal,
   ): Promise<ReceivedAttachment[]> {
+    const { giveUpAfterMs = TURNS_RESUME_TIMEOUT_MS } = this.#options;
+    const deadline = performance.now() + giveUpAfterMs;
     const received: ReceivedAttachment[] = [];
     for (const attachment of attachments) {
       const { name, mediaType, size, width, height } = attachment;
       const safeName = safeFileName(name);
       let path: string;
       try {
-        path = await this.#receiveOne(conversationId, attachment, signal);
+        path = await this.#receiveOne(conversationId, attachment, deadline, signal);
       } catch (error: unknown) {
         signal.throwIfAborted();
         throw new Error(`The file ${safeName} could not be received: ${reasonOf(error)}.`, {
@@ -108,6 +111,7 @@ export class AttachmentReceiver {
   async #receiveOne(
     conversationId: string,
     attachment: TurnAttachment,
+    deadline: number,
     signal: AbortSignal,
   ): Promise<string> {
     const root = attachmentFolder(this.#options.home, conversationId);
@@ -116,7 +120,7 @@ export class AttachmentReceiver {
     makeFolder(root);
     makeFolder(folder);
     if (!isRightFile(path, attachment)) {
-      const content = await this.#downloadWithRetries(attachment, signal);
+      const content = await this.#downloadWithRetries(attachment, deadline, signal);
       const temporary = join(root, `${TEMPORARY_PREFIX}${randomUUID()}`);
       try {
         // "wx": never through something that is there already.
@@ -129,11 +133,13 @@ export class AttachmentReceiver {
     return path;
   }
 
-  /** Downloads this file, again while the core is away, for as long as the core keeps the turn. */
-  async #downloadWithRetries(attachment: TurnAttachment, signal: AbortSignal): Promise<Buffer> {
-    const { retryDelayMs = MIN_RETRY_DELAY_MS, giveUpAfterMs = TURNS_RESUME_TIMEOUT_MS } =
-      this.#options;
-    const deadline = performance.now() + giveUpAfterMs;
+  /** Downloads this file, again while the core is away, until this deadline of performance.now(). */
+  async #downloadWithRetries(
+    attachment: TurnAttachment,
+    deadline: number,
+    signal: AbortSignal,
+  ): Promise<Buffer> {
+    const { retryDelayMs = MIN_RETRY_DELAY_MS } = this.#options;
     let delay = retryDelayMs;
     let content: Buffer | undefined;
     while (content === undefined) {
