@@ -35,6 +35,20 @@ describe("listModels", () => {
     expect(AgentUpdateSchema.safeParse(update).success).toBe(true);
   });
 
+  it("tells the models that take text only, and only those", async () => {
+    const { models } = await list(() => ({
+      data: [
+        { ...codexModel("gpt-6.3", []), inputModalities: ["text", "image"] },
+        { ...codexModel("gpt-6.2", []), inputModalities: ["text"] },
+      ],
+      nextCursor: null,
+    }));
+    expect(models).toEqual([
+      { name: "gpt-6.3", efforts: [] },
+      { name: "gpt-6.2", efforts: [], isTextOnly: true },
+    ]);
+  });
+
   it("leaves out the hidden models, those of others, and what it cannot read", async () => {
     const { models } = await list(() => ({
       data: [

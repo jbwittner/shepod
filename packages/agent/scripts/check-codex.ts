@@ -27,6 +27,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   type AgentEvent,
   AgentEventKind,
+  AttachmentType,
   QuestionOutcome,
   ReplyKind,
   type Subagent,
@@ -34,6 +35,7 @@ import {
 import { z } from "zod";
 
 import { STEPS_LIMIT_MESSAGE } from "../src/drivers/steps-limit-message.ts";
+import type { ReceivedAttachment } from "../src/turns/agent-driver.ts";
 import {
   CodexBench,
   CORE_TOKEN,
@@ -58,6 +60,7 @@ import {
   USED_QUOTAS,
   writeLogin,
 } from "./fake-chatgpt.ts";
+import { madeUpPng } from "./made-up-png.ts";
 import { keepRunning, listDescendants, listProcesses, type RunningProcess } from "./processes.ts";
 
 /** Cases that run at once: each starts one Codex or two. */
@@ -276,6 +279,39 @@ async function checkResume(home: string): Promise<string[]> {
     if (countWords(input, words) !== 1) {
       problems.push(`the model read "${words}" ${countWords(input, words)} times`);
     }
+  }
+  return [...problems, ...(await findFinalProblems(bench))];
+}
+
+/** An image attached to a message: the model must see it at once, and still have it at the next message. */
+async function checkImage(home: string): Promise<string[]> {
+  const bench = await CodexBench.start(home);
+  const image = madeUpPng();
+  const path = join(home, "one.png");
+  writeFileSync(path, image.content);
+  const attachment: ReceivedAttachment = {
+    path,
+    mediaType: AttachmentType.png,
+    size: image.content.length,
+    width: image.width,
+    height: image.height,
+  };
+  const first = bench.send("look at this", undefined, undefined, [attachment]);
+  const problems = await findEndProblems(first, AgentEventKind.completed);
+  const second = bench.send("and now?", first);
+  problems.push(...(await findEndProblems(second, AgentEventKind.completed)));
+  for (const [index, request] of bench.api.requests.entries()) {
+    const input = inputOf(request);
+    const count = countWords(input, `data:${AttachmentType.png};base64,`);
+    if (count !== 1) {
+      problems.push(`request ${index + 1} held ${count} images`);
+    }
+    if (!input.includes(`${path} (${AttachmentType.png}`)) {
+      problems.push(`request ${index + 1} did not name the file`);
+    }
+  }
+  if (bench.api.requests.length !== 2) {
+    problems.push(`${bench.api.requests.length} requests`);
   }
   return [...problems, ...(await findFinalProblems(bench))];
 }
@@ -1570,6 +1606,7 @@ const CASES: Case[] = [
   },
   { name: "sub-agent past the limit of steps", findProblems: checkSubagentSteps },
   { name: "command, then the same conversation after a restart", findProblems: checkResume },
+  { name: "image attached to a message", findProblems: checkImage },
   { name: "conversation whose thread is lost", findProblems: checkLostThread },
   { name: "stop during a command", findProblems: checkStopDuringCommand },
   {

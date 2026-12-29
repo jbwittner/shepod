@@ -1,4 +1,10 @@
-import type { AgentEvent, AgentSettings, Question, Subagent } from "@jbwittner/shepod-common";
+import type {
+  AgentEvent,
+  AgentSettings,
+  Question,
+  Subagent,
+  TurnAttachment,
+} from "@jbwittner/shepod-common";
 
 import type { QuestionResult, ReplyDelivery } from "./question-desk.ts";
 
@@ -16,11 +22,29 @@ export type DriverProfile = DriverRules & {
   folder: string;
 };
 
+/** A file of the message, once it is on the agent's disk. */
+export type ReceivedAttachment = Pick<TurnAttachment, "mediaType" | "size" | "width" | "height"> & {
+  /** Where the agent put it: the name that it ends with holds nothing but safe characters. */
+  path: string;
+};
+
+/** Puts the files of a message on the agent's disk. */
+export interface AttachmentSource {
+  /** Gives where these files are; rejects with words for the user, or once this signal is aborted. */
+  receive(
+    conversationId: string,
+    attachments: readonly TurnAttachment[],
+    signal: AbortSignal,
+  ): Promise<ReceivedAttachment[]>;
+}
+
 /** What a driver needs to run one turn. */
 export type DriverTurn = {
   conversationId: string;
   /** What the user wrote. */
   text: string;
+  /** The files attached to it, which the driver shows or names to the model; absent without any. */
+  attachments?: readonly ReceivedAttachment[];
   /** The model that answers: the one chosen for the message, or the agent's default one. */
   model: string;
   /** True when an earlier turn completed, so the driver should find a session to resume. */

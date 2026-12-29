@@ -19,6 +19,9 @@ const MODELS_METHOD = "model/list";
 /** The type of the only account that is accepted. */
 const CHATGPT_TYPE = "chatgpt";
 
+/** The input of a model that sees images. */
+const IMAGE_INPUT = "image";
+
 /** Most pages read, so that a list without an end is not read for ever. */
 const MODEL_PAGES_MAX = 20;
 
@@ -26,6 +29,9 @@ const MODEL_PAGES_MAX = 20;
 export const CodexAccount = { confirmed: "confirmed", none: "none", other: "other" } as const;
 
 export type CodexAccountValue = (typeof CodexAccount)[keyof typeof CodexAccount];
+
+/** A model of the account; the mark of those that see no image stays in the agent. */
+export type CodexModel = AgentModel & { isTextOnly?: true };
 
 /** The answer about the account. Its e-mail and its workspace are not read. */
 const AccountSchema = z.object({ account: z.object({ type: z.string() }).nullable() });
@@ -41,6 +47,7 @@ const CodexModelSchema = z.object({
   model: ModelNameSchema,
   hidden: z.boolean(),
   supportedReasoningEfforts: z.array(z.object({ reasoningEffort: z.string() })),
+  inputModalities: z.array(z.string()).optional(),
 });
 
 /**
@@ -69,8 +76,8 @@ export async function readAccount(
  * Lists the models that the account may use and that Shepod can offer, with the efforts that both
  * know. Rejects when a page cannot be read.
  */
-export async function listModels(client: CodexClient): Promise<AgentModel[]> {
-  const models = new Map<string, AgentModel>();
+export async function listModels(client: CodexClient): Promise<CodexModel[]> {
+  const models = new Map<string, CodexModel>();
   let cursor: string | null | undefined = null;
   for (let page = 1; page <= MODEL_PAGES_MAX && cursor !== undefined; page += 1) {
     const answer = ModelPageSchema.parse(await client.request(MODELS_METHOD, { cursor }));
@@ -81,7 +88,12 @@ export async function listModels(client: CodexClient): Promise<AgentModel[]> {
       if (isOffered) {
         const names = model.supportedReasoningEfforts.map((effort) => effort.reasoningEffort);
         const efforts = Object.values(Effort).filter((effort) => names.includes(effort));
-        models.set(model.model, { name: model.model, efforts });
+        const listed: CodexModel = { name: model.model, efforts };
+        // Codex may not list the inputs: nothing then says that the model refuses images.
+        if (model.inputModalities?.includes(IMAGE_INPUT) === false) {
+          listed.isTextOnly = true;
+        }
+        models.set(model.model, listed);
       }
     }
     cursor = answer.nextCursor ?? undefined;

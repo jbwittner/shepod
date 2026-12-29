@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent, Question, QuotaReading } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +9,7 @@ import { accountFingerprint } from "../../../src/drivers/account-fingerprint.ts"
 import { ClaudeDriver } from "../../../src/drivers/claude.ts";
 import { updateProfileFolder } from "../../../src/profile/profile-folder.ts";
 import type { DriverTurn } from "../../../src/turns/agent-driver.ts";
+import { withAttachmentList } from "../../../src/turns/attachment-text.ts";
 import {
   assistantMessage,
   CLAUDE_QUESTION,
@@ -20,6 +24,8 @@ import {
   profileFile,
   QUESTION,
   readRecording,
+  receivedFile,
+  receivedImage,
   resultMessage,
   SETTINGS,
   settle,
@@ -135,6 +141,35 @@ describe("ClaudeDriver.runTurn", () => {
     expect(claude.calls[0]?.options).not.toHaveProperty("canUseTool");
     expect(claude.calls[0]?.prompts).toEqual([
       { type: "user", message: { role: "user", content: "Hello" }, parent_tool_use_id: null },
+    ]);
+  });
+
+  it("shows the images to Claude before the text, and names every file after it", async () => {
+    const folder = temporaryHome();
+    const path = join(folder, "one.png");
+    writeFileSync(path, "image");
+    const attachments = [
+      receivedImage({ path }),
+      receivedImage({ path: "/files/large.png", width: 5000 }),
+      receivedFile(),
+    ];
+    const { claude } = run({ messages: [resultMessage()] }, { turn: { ...TURN, attachments } });
+    await settle();
+    const data = Buffer.from("image").toString("base64");
+    expect(claude.calls[0]?.prompts.map(({ message }) => message.content)).toEqual([
+      [
+        { type: "image", source: { type: "base64", media_type: "image/png", data } },
+        { type: "text", text: withAttachmentList(TURN.text, attachments) },
+      ],
+    ]);
+  });
+
+  it("gives Claude a plain text when no file is an image that it can see", async () => {
+    const attachments = [receivedFile()];
+    const { claude } = run({ messages: [resultMessage()] }, { turn: { ...TURN, attachments } });
+    await settle();
+    expect(claude.calls[0]?.prompts.map(({ message }) => message.content)).toEqual([
+      withAttachmentList(TURN.text, attachments),
     ]);
   });
 

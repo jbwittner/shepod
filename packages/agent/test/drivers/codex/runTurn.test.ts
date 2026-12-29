@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CodexRequestError } from "../../../src/drivers/codex-rpc.ts";
 import type { DriverProfile } from "../../../src/turns/agent-driver.ts";
+import { withAttachmentList } from "../../../src/turns/attachment-text.ts";
 import {
   benchCodexDriver,
   CHATGPT_ACCOUNT,
@@ -39,6 +40,8 @@ import {
   lastQuestionId,
   leaksOf,
   OTHER,
+  receivedFile,
+  receivedImage,
   SECOND,
   SETTINGS,
   settle,
@@ -198,6 +201,35 @@ describe("CodexDriver.runTurn", () => {
       ]);
       expect(bench.paramsOf(CLEAN)).toEqual([{ threadId: "thread-1" }]);
       expect(vi.getTimerCount()).toBe(timerCount);
+    });
+
+    it("shows the images to Codex before the text, and names every file after it", async () => {
+      const bench = await benchCodexDriver();
+      const attachments = [receivedImage(), receivedImage({ width: 5000 }), receivedFile()];
+      await runToEnd(bench, { attachments });
+      const text = withAttachmentList("Hello", attachments);
+      expect(bench.paramsOf(TURN)[0]?.["input"]).toEqual([
+        { type: "localImage", path: "/files/one.png" },
+        { type: "text", text, text_elements: [] },
+      ]);
+    });
+
+    it("shows no image to a model that takes text only", async () => {
+      const model = {
+        model: CODEX_TURN.model,
+        hidden: false,
+        supportedReasoningEfforts: [],
+        inputModalities: ["text"],
+      };
+      const bench = await benchCodexDriver({
+        answers: { "model/list": () => ({ data: [model], nextCursor: null }) },
+      });
+      const attachments = [receivedImage()];
+      await runToEnd(bench, { attachments });
+      const text = withAttachmentList("Hello", attachments, false);
+      expect(bench.paramsOf(TURN)[0]?.["input"]).toEqual([
+        { type: "text", text, text_elements: [] },
+      ]);
     });
 
     it("resumes the thread, also after a restart, and distrusts the folder again", async () => {

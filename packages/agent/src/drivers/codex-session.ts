@@ -4,7 +4,13 @@ import type { DiskLock } from "../config/disk-lock.ts";
 import type { DriverRules } from "../turns/agent-driver.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { accountFingerprint } from "./account-fingerprint.ts";
-import { CodexAccount, type CodexAccountValue, listModels, readAccount } from "./codex-account.ts";
+import {
+  CodexAccount,
+  type CodexAccountValue,
+  type CodexModel,
+  listModels,
+  readAccount,
+} from "./codex-account.ts";
 import type { CodexLogin } from "./codex-login.ts";
 import { CodexLoginTracker, isSameLogin, isSameWorkspace } from "./codex-login-tracker.ts";
 import type { CodexProcess, StartCodex } from "./codex-process.ts";
@@ -190,7 +196,7 @@ export class CodexSession {
   #lookTimer: NodeJS.Timeout | undefined;
   readonly #login: CodexLoginTracker;
   /** The last list of models, and the login that it was read with. */
-  #models: { list: AgentModel[]; login: CodexLogin | undefined } | undefined;
+  #models: { list: CodexModel[]; login: CodexLogin | undefined } | undefined;
 
   /** The checks of the account that ended, whatever the answer. */
   #endedChecks = 0;
@@ -252,9 +258,19 @@ export class CodexSession {
    * of another workspace, until its own models are read.
    */
   models(): AgentModel[] | undefined {
+    return this.#knownModels()?.map(({ name, efforts }) => ({ name, efforts }));
+  }
+
+  /** Whether this model sees images; true for one of which nothing is known. */
+  takesImages(model: string): boolean {
+    return this.#knownModels()?.find(({ name }) => name === model)?.isTextOnly !== true;
+  }
+
+  /** The models of the present login, as Codex gave them; undefined as for models(). */
+  #knownModels(): CodexModel[] | undefined {
     const login = this.#login.login;
     const former = this.#models?.login;
-    let models: AgentModel[] | undefined;
+    let models: CodexModel[] | undefined;
     if (isSameLogin(login, former) || isSameWorkspace(login, former)) {
       models = this.#models?.list;
     }

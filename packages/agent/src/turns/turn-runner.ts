@@ -12,7 +12,7 @@ import {
 
 import { NO_QUESTION, type QuestionTimeout } from "../config/config.ts";
 import type { ProfileStore } from "../profile/profile-store.ts";
-import type { AgentDriver, DriverRules, DriverTurn } from "./agent-driver.ts";
+import type { AgentDriver, AttachmentSource, DriverRules, DriverTurn } from "./agent-driver.ts";
 import { conversationFolder } from "./conversation-folder.ts";
 import { describeError } from "./describe-error.ts";
 import { fitEvent } from "./fit-event.ts";
@@ -45,6 +45,8 @@ export type TurnRunnerOptions = {
   home: string;
   /** Gives the installed profile to the turns that name a configuration. */
   profiles: ProfileStore;
+  /** Receives the files of a message, before its driver starts. */
+  attachments: AttachmentSource;
   /** What the agent misses to work, or must remove, read before each turn; empty when ready. */
   missing: () => string[];
   /** How long a question waits for the user, in seconds; with 0, the drivers cannot ask. */
@@ -186,7 +188,7 @@ export class TurnRunner {
 
   /** Follows the driver until it ends, then ends the turn if the driver did not. */
   async #drive(turn: Turn): Promise<void> {
-    const { conversationId, turnId, text, hasHistory, configurationId } = turn.start;
+    const { conversationId, turnId, text, hasHistory, configurationId, attachments } = turn.start;
     const { home, profiles, questionTimeout } = this.#options;
     const { signal } = turn.controller;
     let failure = NO_FINAL_EVENT_MESSAGE;
@@ -203,6 +205,12 @@ export class TurnRunner {
         const folder = conversationFolder(home, conversationId);
         mkdirSync(folder, { recursive: true });
         const driverTurn: DriverTurn = { conversationId, text, model, hasHistory, folder };
+        if (attachments !== undefined) {
+          // First, since it may take long: the turn gets the profile installed once it is over.
+          const source = this.#options.attachments;
+          driverTurn.attachments = await source.receive(conversationId, attachments, signal);
+          signal.throwIfAborted();
+        }
         if (configurationId !== undefined) {
           if (turn.rules === undefined) {
             throw new Error("The agent has received no configuration.");

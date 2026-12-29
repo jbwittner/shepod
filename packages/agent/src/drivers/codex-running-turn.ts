@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 
 import type { DriverTurn } from "../turns/agent-driver.ts";
+import { isShownImage, withAttachmentList } from "../turns/attachment-text.ts";
 import { describeError } from "../turns/describe-error.ts";
 import { waitAtMost } from "../turns/wait-at-most.ts";
 import type { CodexEvents, CodexOutput } from "./codex-events.ts";
@@ -147,8 +148,9 @@ export class RunningTurn {
   async converse(threadId: string): Promise<AgentEvent[]> {
     this.#stop.throwIfAborted();
     this.#threadId = threadId;
-    const { text, model, profile } = this.#turn;
-    const params: Record<string, unknown> = { threadId, input: toInput(text), model };
+    const { model, profile } = this.#turn;
+    const input = messageInput(this.#turn, this.#session.takesImages(model));
+    const params: Record<string, unknown> = { threadId, input, model };
     if (profile !== undefined) {
       params["effort"] = profile.settings.effort;
     }
@@ -529,6 +531,20 @@ export class RunningTurn {
     }
     return result;
   }
+}
+
+/** The images that the model can see, then the text, which names every file. */
+function messageInput(
+  { text, attachments = [] }: DriverTurn,
+  takesImages: boolean,
+): Record<string, unknown>[] {
+  const input: Record<string, unknown>[] = [];
+  for (const attachment of attachments) {
+    if (takesImages && isShownImage(attachment)) {
+      input.push({ type: "localImage", path: attachment.path });
+    }
+  }
+  return [...input, ...toInput(withAttachmentList(text, attachments, takesImages))];
 }
 
 /** This text as Codex takes it. */

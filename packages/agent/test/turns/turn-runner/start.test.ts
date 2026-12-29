@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type AgentEvent, SUBAGENT_STEPS_MAX } from "@jbwittner/shepod-common";
+import { type AgentEvent, SUBAGENT_STEPS_MAX, type TurnAttachment } from "@jbwittner/shepod-common";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import type { TurnReport } from "../../../src/turns/turn-outbox.ts";
@@ -14,6 +14,7 @@ import {
   lastQuestionId,
   OTHER,
   QUESTION,
+  receivedImage,
   SECOND,
   SETTINGS,
   settle,
@@ -46,6 +47,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** An image of a message, as the core describes it. */
+const IMAGE: TurnAttachment = {
+  id: "a1b2c3d4-0000-4000-8000-000000000001",
+  name: "one.png",
+  mediaType: "image/png",
+  size: 5,
+  digest: "a".repeat(64),
+};
+
 /** What the user reads when a driver throws, whatever it throws. */
 const DRIVER_ERROR_MESSAGE = "The agent failed on an unexpected error: its logs name it.";
 
@@ -72,6 +82,26 @@ describe("TurnRunner.start", () => {
     runner.start(OTHER);
     await settle();
     expect(driver.runs.map((run) => run.turn.model)).toEqual(["claude-opus-5-5", DEFAULT_MODEL]);
+  });
+
+  it("receives the files of the message first, and gives them to the driver", async () => {
+    const received = [receivedImage()];
+    const receive = vi.fn(() => Promise.resolve(received));
+    const { runner, driver } = createRunner({ attachments: { receive } });
+    runner.start(turnStart({ attachments: [IMAGE] }));
+    await settle();
+    expect(receive).toHaveBeenCalledWith(FIRST.conversationId, [IMAGE], expect.any(AbortSignal));
+    expect(driver.runs[0]?.turn.attachments).toEqual(received);
+  });
+
+  it("fails the turn with the reason when a file cannot be had, without starting the driver", async () => {
+    const message = "The file one.png could not be received: the core no longer has it.";
+    const receive = (): Promise<never> => Promise.reject(new Error(message));
+    const { runner, driver, eventsOf } = createRunner({ attachments: { receive } });
+    runner.start(turnStart({ attachments: [IMAGE] }));
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "failed", message }]);
+    expect(driver.runs).toHaveLength(0);
   });
 
   it("fails a turn without any model, without starting the driver", async () => {
