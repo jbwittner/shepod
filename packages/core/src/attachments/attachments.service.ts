@@ -18,9 +18,12 @@ import { type AttachmentStore, shownAttachment, type StoredFile } from "./attach
 import { readFileType } from "./file-type.ts";
 import { TransferLimit } from "./transfer-limit.ts";
 
-/** Most files received at once, and sent at once, by both ports: each is held whole in memory. */
+/**
+ * Most files received at once, and sent at once, by both ports: each is held whole in memory, several
+ * times while the database gives or takes it.
+ */
 const UPLOADS_MAX = 2;
-const DOWNLOADS_MAX = 4;
+const DOWNLOADS_MAX = 2;
 
 /** Longest time for a file to arrive, and to leave: a slow peer keeps the place of another one. */
 const UPLOAD_TIMEOUT_MS = 120_000;

@@ -34,13 +34,13 @@ describe("AttachmentsService.send", () => {
     expect(response.status).toBeUndefined();
   });
 
-  it("sends four files at once, and reads no more meanwhile", async () => {
+  it("sends two files at once, and reads no more meanwhile", async () => {
     vi.useFakeTimers();
     const { service, store } = attachmentsUnderTest();
     const attachment = turnAttachment();
     await store.create(attachment, Buffer.from("content"));
-    // The page takes four of them slowly, and an agent waits with it.
-    const slow = Array.from({ length: 4 }, () => new FakeFileResponse({ isSlow: true }));
+    // The page takes two of them slowly, and an agent waits with it.
+    const slow = Array.from({ length: 2 }, () => new FakeFileResponse({ isSlow: true }));
     const sending = slow.map((response) => service.send(attachment.id, response));
     const last = new FakeFileResponse();
     const waiting = service.sendToAgent(randomUUID(), "demo", last);

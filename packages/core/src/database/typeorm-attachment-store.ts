@@ -15,6 +15,9 @@ import { errorCode } from "./error-code.ts";
 /** Code of the calls made while the database is not connected. */
 const NOT_CONNECTED_CODE = "not_connected";
 
+/** Bytes read by one query: the driver holds them several times over, since it gets them as hexadecimal text. */
+const PIECE_SIZE = 1024 * 1024;
+
 /** The attached files in Postgres, bytes included. */
 @Injectable()
 export class TypeormAttachmentStore extends AttachmentStore {
@@ -55,12 +58,8 @@ export class TypeormAttachmentStore extends AttachmentStore {
   /** The row of this file, with its bytes. */
   read(id: string): Promise<StoredFile | undefined> {
     return this.#whenConnected(async (manager) => {
-      const entity = await manager
-        .createQueryBuilder(AttachmentEntity, "attachment")
-        .addSelect("attachment.content")
-        .where("attachment.id = :id", { id })
-        .getOne();
-      return toStoredFile(entity);
+      const entity = await manager.findOneBy(AttachmentEntity, { id });
+      return readContent(manager, entity);
     });
   }
 
@@ -69,7 +68,6 @@ export class TypeormAttachmentStore extends AttachmentStore {
     return this.#whenConnected(async (manager) => {
       const entity = await manager
         .createQueryBuilder(AttachmentEntity, "attachment")
-        .addSelect("attachment.content")
         .innerJoin(
           ConversationEntity,
           "conversation",
@@ -78,7 +76,7 @@ export class TypeormAttachmentStore extends AttachmentStore {
         )
         .where("attachment.id = :id", { id })
         .getOne();
-      return toStoredFile(entity);
+      return readContent(manager, entity);
     });
   }
 
@@ -151,11 +149,29 @@ function toAttachment(entity: AttachmentEntity): TurnAttachment {
   return attachment;
 }
 
-/** A stored file with its content; undefined when there is none. */
-function toStoredFile(entity: AttachmentEntity | null): StoredFile | undefined {
+/** This file with its content, read piece by piece; undefined when there is none, or no longer. */
+async function readContent(
+  manager: EntityManager,
+  entity: AttachmentEntity | null,
+): Promise<StoredFile | undefined> {
   let file: StoredFile | undefined;
   if (entity !== null) {
-    file = { attachment: toAttachment(entity), content: entity.content };
+    const content = Buffer.alloc(entity.size);
+    let isThere = true;
+    for (let start = 0; isThere && start < entity.size; start += PIECE_SIZE) {
+      const row = await manager
+        .createQueryBuilder(AttachmentEntity, "attachment")
+        // Postgres counts the bytes from 1.
+        .select("substring(attachment.content from :from for :length)", "piece")
+        .where("attachment.id = :id", { id: entity.id })
+        .setParameters({ from: start + 1, length: PIECE_SIZE })
+        .getRawOne<{ piece: Buffer }>();
+      row?.piece.copy(content, start);
+      isThere = row !== undefined;
+    }
+    if (isThere) {
+      file = { attachment: toAttachment(entity), content };
+    }
   }
   return file;
 }
