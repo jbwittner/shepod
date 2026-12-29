@@ -501,6 +501,8 @@ With a [local build](#build-the-images-locally), run `docker compose build` firs
 docker compose exec -T postgres pg_dump --username=shepod shepod > shepod.sql
 ```
 
+**It also holds the files attached to the messages,** which take about twice their size there: 20 screenshots of 500 kB a week make about 1 GB a year.
+
 This file does not hold the agents' disks, where their files and their memory of the conversations are. Without its disk, an agent starts over, and the web screen says so. Keep a copy of `.env` too, in a safe place: it holds your secrets.
 
 **Restore it** into an empty database, with the core stopped:

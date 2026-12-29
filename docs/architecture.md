@@ -61,6 +61,31 @@ sequenceDiagram
 - **What a command printed is not in this stream:** the core stores it with the event, and gives it when the user opens the command. The agent masks its tokens, then cuts the output ([design](specs/2026-12-27-command-details-design.md)).
 - **A lost connection or a restart of the core** ends nothing, see below.
 
+### The files of a message
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant C as Core
+    participant P as Postgres
+    participant A as Agent
+    B->>C: POST each file
+    C->>P: store it, linked to no conversation
+    B->>C: POST the message, with their ids
+    C->>P: link them, in the transaction of the message
+    C->>A: turn_start names them, with their SHA-256
+    A->>C: GET /attachments/<id>, port 8081
+    Note over A: ~/sessions/<conversation>--attachments/<id>/
+    A->>A: starts the driver
+```
+
+- **The files go over HTTP,** never on the WebSocket, whose messages stay under 1 MiB.
+- **`AttachmentsService`** (`core/src/attachments/`) bounds the memory: 2 files in and 4 out at once, the others wait.
+- **`AttachmentReceiver`** (`agent/src/core-connection/`) checks each file before the model is asked. A file that cannot be had fails the turn; while the core is away, the agent tries again.
+- **An image within the limits of the providers goes to the model at once,** and any other file is only named.
+
+The reasons are in the [design](specs/2026-12-27-attachments-design.md).
+
 ### When the connection is lost
 
 ```mermaid

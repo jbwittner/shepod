@@ -1,6 +1,6 @@
 # Files attached to a message
 
-December 27, 2026 · design · approved by the owner on the same day, with every recommended option of its last section. Points marked _(my call)_ are the builder's.
+December 27, 2026 · design · approved by the owner on the same day, with every recommended option of its last section. Points marked _(my call)_ are the builder's. Built on December 29, 2026, with the [differences](#what-changed-while-building) noted at the end.
 
 ## Intent
 
@@ -190,3 +190,10 @@ The owner chose the recommended option of each.
 3. **Can a file be sent without text?**
    - **No (recommended):** "Send" stays off until something is written, as today. The text also gives the conversation its title.
    - Yes: faster for a screenshot of an error, but the agent guesses what is wanted, and the title is the name of the file.
+
+## What changed while building
+
+- **`check:attachments` is not in the CI yet:** it has to be added to the `providers` job of `ci.yml`.
+- **The two providers take the images as planned:** `check:attachments` and `check:codex` show them in the request, on the next message too. The limits of the real APIs, and a PDF, still have to be tried by hand.
+- **`HEAD /api/attachments/<id>`** says whether a file is still there: the page asks when it opens a draft, and after a refusal.
+- **The files that an answer leaves in the message bar** stay in the draft too, and the other tabs see them.

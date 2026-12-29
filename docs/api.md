@@ -3,7 +3,7 @@
 | Port | Server | Serves                                  | Protected by                                 |
 | ---- | ------ | --------------------------------------- | -------------------------------------------- |
 | 8080 | core   | web screen, `/api`, `/livez`, `/readyz` | session cookie, on `/api` except the sign-in |
-| 8081 | core   | the agents' WebSocket                   | `Authorization: Bearer <core token>`         |
+| 8081 | core   | the agents' WebSocket, `/attachments`   | `Authorization: Bearer <core token>`         |
 | 8082 | agent  | `/livez`, `/readyz`, `/status`          | the same token, on `/status`                 |
 
 ## Example
@@ -28,10 +28,13 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | `POST`, `GET`, `DELETE /api/session`            | signs in with `token`, checks the session, signs out                                                                                                                                                   |
 | `GET /api/agents`                               | the [agents](#agents): their state, their provider and their models                                                                                                                                    |
 | `GET /api/quotas`                               | the [quotas](#quotas) of each subscription, as last read by the agents                                                                                                                                 |
+| `POST /api/attachments`                         | sends a [file](#files) → 201                                                                                                                                                                           |
+| `GET /api/attachments/<id>`                     | its content                                                                                                                                                                                            |
+| `DELETE /api/attachments/<id>`                  | deletes a file that no message has → 204, 404 otherwise                                                                                                                                                |
 | `GET /api/conversations`                        | the 500 most recently active                                                                                                                                                                           |
-| `POST /api/conversations`                       | starts one: `agent`, `text`, optional `model` → 201                                                                                                                                                    |
+| `POST /api/conversations`                       | starts one: `agent`, `text`, optional `model` and `attachments` → 201                                                                                                                                  |
 | `GET /api/conversations/<id>`                   | one conversation                                                                                                                                                                                       |
-| `POST /api/conversations/<id>/turns`            | sends a message: `text`, optional `model` → 202; it waits for those before it                                                                                                                          |
+| `POST /api/conversations/<id>/turns`            | sends a message: `text`, optional `model` and `attachments` → 202; it waits for those before it                                                                                                        |
 | `POST /api/conversations/<id>/stop`             | stops a turn, and cancels the messages that wait behind it: `turnId` → 202, even if it is not running; it then cancels nothing                                                                         |
 | `POST /api/conversations/<id>/cancel`           | cancels a message that has not started: `turnId` → 204; the agent never receives it                                                                                                                    |
 | `POST /api/conversations/<id>/answer`           | answers the agent's open question: `turnId`, `questionId`, `reply` → 202 once the agent took it                                                                                                        |
@@ -53,6 +56,30 @@ What `GET /api/agents` says of an agent's models:
 
 The core keeps what an agent announced last, even once it is offline, until the core restarts. An agent that has not connected since then has neither `provider` nor `model`.
 
+## Files
+
+1. **Send each file** as the raw body of a request, with its name percent-encoded in a header:
+
+   ```bash
+   curl -b cookies.txt -H "Origin: http://localhost:8080" -H "Content-Type: application/octet-stream" \
+     -H "X-Attachment-Name: server.log" --data-binary @server.log http://localhost:8080/api/attachments
+   ```
+
+2. **Name them in the message:** `"attachments": ["<id>"]`, 10 at most and 25 MB in all.
+
+| Field             | Value                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| `id`              | names the file in a message                                                                      |
+| `name`            | as given, without control characters, 255 characters at most                                     |
+| `mediaType`       | `image/png`, `image/jpeg`, `image/gif`, `image/webp`, or `application/octet-stream` for the rest |
+| `size`            | in bytes, 10 MB at most                                                                          |
+| `width`, `height` | of an image, in pixels, when its header gives them                                               |
+
+- **The core finds the type in the content,** whatever the name says. Only the images are shown by a browser: any other file is downloaded, HTML and SVG included.
+- **A file belongs to the conversation** of its first message: another message of this conversation may name it again, not one of another conversation.
+- **A file that no message has** is deleted after 7 days.
+- **On port 8081,** `GET /attachments/<id>` gives an agent the files of its own conversations, with its token. Any other request there still answers 426.
+
 ## Quotas
 
 `GET /api/quotas` gives one entry for each account of a provider, with the agents that use it. Its name is not known: it is told apart by a fingerprint, which stays in the core.
@@ -70,20 +97,21 @@ Claude Code gives its quotas during a turn only, Codex every 5 minutes. A readin
 
 ## Errors
 
-| Status | When                                                                                                       |
-| ------ | ---------------------------------------------------------------------------------------------------------- |
-| 400    | invalid body or id, or choices that do not fit the question                                                |
-| 401    | no session                                                                                                 |
-| 403    | a write without the right `Origin`                                                                         |
-| 404    | unknown conversation or agent, or an agent without a usable configuration                                  |
-| 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured` |
-| 409    | the agent does not offer the chosen model: `model_not_offered`                                             |
-| 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                |
-| 409    | the message to cancel has started, ended or been cancelled already: `turn_not_waiting`                     |
-| 409    | `POST /api/configuration/check` without a repository: `no_repository`                                      |
-| 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere                                               |
-| 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait             |
-| 503    | Postgres is unavailable                                                                                    |
+| Status | When                                                                                                                   |
+| ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| 400    | invalid body or id, or choices that do not fit the question                                                            |
+| 401    | no session                                                                                                             |
+| 403    | a write without the right `Origin`                                                                                     |
+| 404    | unknown conversation or agent, or an agent without a usable configuration                                              |
+| 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured`             |
+| 409    | the agent does not offer the chosen model: `model_not_offered`                                                         |
+| 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                            |
+| 409    | the message to cancel has started, ended or been cancelled already: `turn_not_waiting`                                 |
+| 409    | a file of the message is gone, or belongs to another conversation: `attachment_missing`                                |
+| 409    | `POST /api/configuration/check` without a repository: `no_repository`                                                  |
+| 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere; a file over 10 MB; more than 25 MB of files in a message |
+| 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait                         |
+| 503    | Postgres is unavailable                                                                                                |
 
 Without `model`, a message is answered by the agent's default model, whatever the previous ones chose. The models allowed are the `models` of the [agent](#agents) and its default one, with or without a configuration repository.
 

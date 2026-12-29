@@ -76,6 +76,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `database/` (core): the TypeORM module, the connector and the Postgres health check;
   - `agents/` (core): the agents' registry, their WebSocket server and the turns given to them; `core-connection/` (agent): the WebSocket to the core and the `hello`;
   - `configuration/` (core): the Git repository of the profiles and skills, its validation, and the version in use; its TypeORM store is in `database/`;
+  - `attachments/` (core): the files of the messages, their type, their name and the limit of the transfers; the TypeORM store is in `database/`;
   - `conversations/` (core): the rules of the conversations, the store's interface and the event stream; the TypeORM store is in `database/`;
   - `lifecycle/` (agent): the end of the process, on a signal or after an error that nobody caught;
   - `profile/` (agent): the profile and the skills installed on the agent's disk;
@@ -109,6 +110,12 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - a driver masks its tokens and `SHEPOD_CORE_TOKEN` in the whole text, and cuts it afterwards (`command-details.ts`). Another secret may be in it: never promise the contrary;
   - `CoreConnection.send` removes them for a core that does not know them, and `TurnOutbox` when too much waits: they must never cost a turn;
   - the core never puts them in the event stream: only `GET /api/conversations/<id>/commands/<number>` gives them;
+- **Files of a message** ([design](docs/specs/2026-12-27-attachments-design.md)):
+  - never on the WebSocket: the browser sends them to `/api/attachments`, and the agent downloads them on the port of its WebSocket, only for its own conversations;
+  - **a file is never trusted:** the core finds its type in its first bytes, and lets a browser show PNG, JPEG, GIF and WebP only; the agent makes a safe name itself, and checks the size and the SHA-256;
+  - the bytes are read by `AttachmentStore` only, a few files at a time (`TransferLimit`): the core has 512 MB. An event holds only their description;
+  - a turn whose file cannot be had fails before the model is asked: never run it without its files in silence;
+  - the image limits of `attachment-text.ts` protect the conversation: an image that the API refuses would make every later message fail;
 - **Claude driver** (`packages/agent/src/drivers/`):
   - the Claude token goes from `SHEPOD_CLAUDE_OAUTH_TOKEN` to `config/secrets.ts`, `main.ts`, the driver, then only to the environment of Claude's process. It never goes to the core, a log or an error: `TokenRedactor` removes it from every event;
   - `claudeEnvironment()` chooses the variables passed on to Claude. It removes those that would change the account or send the token elsewhere, but the proxy and certificate variables are passed on (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`);
@@ -116,6 +123,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - an agent loads the `.claude/` at the root of the conversation's folder (`settingSources: ["project"]`), whose settings can steal the token: the owner accepts it, to keep the skills and sub-agents found there. Never remove it before the worktrees, where only the repositories of `trustedRepositories` will load theirs ([design](docs/specs/2026-12-22-agent-provider-design.md#the-trusted-repositories)), and never write that Shepod prevents a theft: the container only limits it to one agent;
   - `canUseTool` (`claude-questions.ts`) allows nothing but `AskUserQuestion`, and only once the user has replied; it refuses everything else, such as the few dangerous commands for which Claude Code asks despite `bypassPermissions`. The SDK warns that `canUseTool` will not be invoked (`CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`): this is false for a question, so ignore it;
   - after a change of the SDK's version, `claude-options.ts`, `claude-profile.ts`, `claude-questions.ts`, `claude-commands.ts`, `claude-messages.ts`, `claude-answer.ts` or `question-desk.ts`, run `pnpm --filter @jbwittner/shepod-agent check:questions`, which asks questions, runs commands and starts sub-agents with the real Claude Code and a fake API, without a token. The model must not be called during the wait;
+  - after a change of the SDK's version, `claude.ts` or `attachment-text.ts`, run `pnpm --filter @jbwittner/shepod-agent check:attachments`, which gives an image to the real Claude Code with a fake API, without a token;
 - **Codex driver** (`packages/agent/src/drivers/codex*.ts`; [design](docs/specs/2026-12-22-agent-provider-design.md#codexs-process)):
   - `CodexSession` alone owns the Codex process, its login and its renewal, and **alone says whether a turn may start**: never add another check elsewhere;
   - it starts Codex only once it holds `DiskLock` (`~/.shepod/agent.lock`), whose path never goes through a link: two Codex on one disk would lose the login;
