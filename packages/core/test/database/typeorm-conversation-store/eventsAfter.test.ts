@@ -4,7 +4,14 @@ import { ConversationEventSchema } from "@jbwittner/shepod-common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
-import { newConversation, type RunningStore, startStore, unconnectedStore } from "../../helpers.ts";
+import {
+  newConversation,
+  openStore,
+  type RunningStore,
+  startDatabaseProxy,
+  startStore,
+  unconnectedStore,
+} from "../../helpers.ts";
 
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
@@ -40,6 +47,17 @@ describe("TypeormConversationStore.eventsAfter", () => {
 
   it("gives nothing for an unknown conversation", async () => {
     expect(await running.store.eventsAfter(randomUUID(), 0, 10)).toEqual([]);
+  });
+
+  it("can always be read again: a failure never says that something may be stored", async () => {
+    const proxy = await startDatabaseProxy(running.url);
+    const { store, dataSource } = await openStore(proxy.url);
+    proxy.holdNextCommit();
+    await expect(store.eventsAfter(randomUUID(), 0, 10)).rejects.toMatchObject({
+      mayBeStored: false,
+    });
+    await dataSource.destroy();
+    proxy.close();
   });
 
   it("rejects with StoreUnavailableError before the connection", async () => {

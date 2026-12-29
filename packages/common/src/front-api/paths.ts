@@ -39,6 +39,10 @@ export const ConversationPath = {
   stop(id: string): string {
     return `${CorePath.conversations}/${id}/stop`;
   },
+  /** Path that cancels one of its messages, before it starts (POST). */
+  cancel(id: string): string {
+    return `${CorePath.conversations}/${id}/cancel`;
+  },
   /** Path that answers the open question of its turn (POST). */
   answer(id: string): string {
     return `${CorePath.conversations}/${id}/answer`;

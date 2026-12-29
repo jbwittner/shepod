@@ -74,6 +74,7 @@ export class TypeormConversationStore extends ConversationStore {
   readonly #dataSource: DataSource;
   #isOpen = false;
   readonly #listeners: ((unfinished: UnfinishedConversation[]) => void)[] = [];
+  readonly #closingListeners: (() => Promise<void>)[] = [];
 
   /** A store on this data source, closed until open(). */
   constructor(dataSource: DataSource) {
@@ -86,6 +87,11 @@ export class TypeormConversationStore extends ConversationStore {
     this.#listeners.push(listener);
   }
 
+  /** Calls this listener before the store closes, which waits for it: what it still writes is stored. */
+  onClosing(listener: () => Promise<void>): void {
+    this.#closingListeners.push(listener);
+  }
+
   /** Reads what a previous run left unfinished, then accepts calls; stays closed if that fails. */
   async open(): Promise<void> {
     const unfinished = await this.#transaction(findUnfinished, RECOVERY_TIMEOUT_MS);
@@ -96,8 +102,9 @@ export class TypeormConversationStore extends ConversationStore {
     }
   }
 
-  /** Refuses the calls that follow; to call before the data source closes. */
-  close(): void {
+  /** Waits for its listeners, then refuses the calls that follow; to call before the data source closes. */
+  async close(): Promise<void> {
+    await Promise.all(this.#closingListeners.map((listener) => listener()));
     this.#isOpen = false;
   }
 
@@ -273,6 +280,43 @@ export class TypeormConversationStore extends ConversationStore {
     });
   }
 
+  /** Cancels a message that waits; undefined, and nothing stored, when this turn does not wait. */
+  cancelQueued(conversationId: string, turnId: string): Promise<ConversationEvent | undefined> {
+    return this.#whenOpen(async (manager) => {
+      let event: ConversationEvent | undefined;
+      // Locked before the turn is read: a start stored meanwhile is then seen.
+      await lockConversation(manager, conversationId);
+      const turn = await manager.findOneBy(TurnEntity, {
+        id: turnId,
+        conversationId,
+        state: TurnState.queued,
+      });
+      if (turn !== null) {
+        const content: EventContent = { kind: ConversationEventKind.turnCancelled };
+        event = await changeTurn(manager, turn, TurnState.cancelled, content);
+      }
+      return event;
+    });
+  }
+
+  /** Cancels every message that waits, for the stop of this turn; gives their events, the newest message first. */
+  cancelWaiting(conversationId: string, stopOf: string): Promise<ConversationEvent[]> {
+    return this.#whenOpen(async (manager) => {
+      const events: ConversationEvent[] = [];
+      await lockConversation(manager, conversationId);
+      const turns = await manager.find(TurnEntity, {
+        where: { conversationId, state: TurnState.queued },
+        // The page puts each text before what is written: the oldest message then ends up first.
+        order: { messageNumber: "DESC" },
+      });
+      const content: EventContent = { kind: ConversationEventKind.turnCancelled, stopOf };
+      for (const turn of turns) {
+        events.push(await changeTurn(manager, turn, TurnState.cancelled, content));
+      }
+      return events;
+    });
+  }
+
   /** Fails the queued and running turns of this conversation. */
   failUnfinished(message: string, conversationId: string): Promise<ConversationEvent[]> {
     return this.#whenOpen((manager) => failUnfinishedTurns(manager, message, conversationId));
@@ -287,7 +331,7 @@ export class TypeormConversationStore extends ConversationStore {
         take: limit,
       });
       return entities.map(toConversationEvent);
-    });
+    }, true);
   }
 
   /** What was kept of the command that starts with this event; undefined when it starts no tool. */

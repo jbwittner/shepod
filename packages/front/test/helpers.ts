@@ -27,13 +27,17 @@ import type { StreamSource } from "../src/lib/conversation-stream.ts";
 import { applyEvent, type ConversationView, EMPTY_VIEW } from "../src/lib/conversation-view.ts";
 import type { AgentGroup } from "../src/lib/conversations.ts";
 import { CLOSED_DIFF, DiffReader, type DiffView } from "../src/lib/diff-reader.ts";
+import { DraftKeeper } from "../src/lib/draft-keeper.ts";
+import type { DraftStorage } from "../src/lib/draft-store.ts";
 import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import {
   type ConversationPage,
   OpenConversation,
   UNREAD_PAGE,
 } from "../src/lib/open-conversation.ts";
+import { PendingCancels } from "../src/lib/pending-cancels.ts";
 import type { Fetcher } from "../src/lib/session.ts";
+import { SignOutState } from "../src/lib/sign-out-state.ts";
 import { VisiblePoller } from "../src/lib/visible-poller.ts";
 import type { Workspace } from "../src/lib/workspace.ts";
 import { type WorkspaceLists, WorkspaceReader } from "../src/lib/workspace-reader.ts";
@@ -79,6 +83,7 @@ export function unreachable(): Fetcher {
 /** Identifiers of the turns that the tests of a conversation use. */
 export const FIRST_TURN = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0001";
 export const SECOND_TURN = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0002";
+export const THIRD_TURN = "0b8f7c52-6d0e-4b53-9d3e-1f1f5a3c0003";
 
 /** What an event says, without its number and its date. */
 export type EventContent = ConversationEvent extends infer Event
@@ -223,7 +228,7 @@ export class SlowCore {
       this.waiting.push({ path, answer: resolve });
     });
 
-  /** Answers the oldest request on this path that waits, or the newest one, and lets the page read it. */
+  /** Answers the oldest request on this path, or the newest one, and lets the page read it; undefined is no body. */
   async answer(
     path: string,
     body: unknown,
@@ -236,7 +241,11 @@ export class SlowCore {
       throw new Error(`nothing waits on ${path}`);
     }
     this.waiting.splice(this.waiting.indexOf(request), 1);
-    request.answer(new Response(JSON.stringify(body), { status }));
+    let payload: string | null = null;
+    if (body !== undefined) {
+      payload = JSON.stringify(body);
+    }
+    request.answer(new Response(payload, { status }));
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
     });
@@ -354,14 +363,19 @@ export class FakeConversationPage {
   page: ConversationPage = UNREAD_PAGE;
   /** How many times the core took what was sent. */
   takenCount = 0;
+  /** The texts given back to the input, in order. */
+  readonly takenBack: string[] = [];
+  /** For each of them, whether a stop gave it. */
+  readonly areFromStop: boolean[] = [];
   /** The frames asked for and neither shown nor cancelled, by their number. */
   readonly frames = new Map<number, () => void>();
   private frameCount = 0;
 
-  /** The page of the conversation of this id, which nothing follows yet, with this fetch. */
-  constructor(fetcher: Fetcher, id: string = CONVERSATION_ID) {
+  /** The page of this conversation, which nothing follows yet, with this fetch and the cancels of its tab. */
+  constructor(fetcher: Fetcher, id: string = CONVERSATION_ID, cancels = new PendingCancels()) {
     this.conversation = new OpenConversation({
       id,
+      cancels,
       fetcher,
       createSource: (path) => {
         const source = new FakeSource(path);
@@ -383,6 +397,10 @@ export class FakeConversationPage {
       },
       onTaken: () => {
         this.takenCount += 1;
+      },
+      onTakenBack: (text, isFromStop) => {
+        this.takenBack.push(text);
+        this.areFromStop.push(isFromStop);
       },
     });
   }
@@ -417,11 +435,30 @@ export class FakeConversationPage {
   }
 }
 
-/** The contents of a turn that runs, then of the question that it asks. */
+/** The contents of a turn that runs. */
 export const RUNNING_TURN: EventContent[] = [
   { kind: "user_message", turnId: FIRST_TURN, text: "Paint it" },
   { kind: "turn_started", turnId: FIRST_TURN },
 ];
+
+/** A turn that runs, then a message that waits behind it. */
+export const QUEUE: EventContent[] = [
+  ...RUNNING_TURN,
+  { kind: "user_message", turnId: SECOND_TURN, text: "Then dry it" },
+];
+
+/** Two messages that wait behind a turn that runs. */
+export const LONG_QUEUE: EventContent[] = [
+  ...QUEUE,
+  { kind: "user_message", turnId: THIRD_TURN, text: "Then hang it" },
+];
+
+/** The event of this number by which the stop of the first turn cancels this message. */
+export function stoppedMessage(number: number, turnId: string): ConversationEvent {
+  return eventOf(number, { kind: "turn_cancelled", turnId, stopOf: FIRST_TURN });
+}
+
+/** A turn that runs and asks a question. */
 export const ASKING_TURN: EventContent[] = [
   ...RUNNING_TURN,
   {
@@ -472,16 +509,19 @@ export class FakeCard {
 export class FakeNewPage {
   readonly newConversation: NewConversation;
   readonly workspace = new FakeSharedLists();
-  choice: AgentChoice;
+  choice: AgentChoice = { agentName: undefined, pickedModel: undefined };
   readonly startedIds: string[] = [];
 
-  /** The page with this fetch, opened at an address that asks for this agent, or for none. */
-  constructor(fetcher: Fetcher, requestedName?: string) {
-    this.choice = { agentName: requestedName, pickedModel: undefined };
+  /**
+   * The page with this fetch, opened at an address that asks for this agent, or for none, and with
+   * the choice kept with its draft, if any.
+   */
+  constructor(fetcher: Fetcher, requestedName?: string, savedChoice?: AgentChoice) {
     this.newConversation = new NewConversation({
       fetcher,
       workspace: this.workspace,
       requestedName,
+      savedChoice,
       onChange: (choice) => {
         this.choice = choice;
       },
@@ -579,4 +619,100 @@ export function diffReaderOf(fetcher: Fetcher): {
     },
   });
   return { reader, page };
+}
+
+/** What a tab is told when another one changes the storage. */
+export type StorageChange = Pick<StorageEvent, "key" | "newValue">;
+
+/** The storage of a browser, which the test can fill or block. */
+export class FakeStorage implements DraftStorage {
+  readonly entries = new Map<string, string>();
+  /** Whether it refuses every write, as in some private windows. */
+  isRefusing = false;
+  /** Whether every method throws, as when the browser blocks the storage. */
+  isBlocked = false;
+  /** How many entries it can hold. */
+  maxEntries = Number.POSITIVE_INFINITY;
+  /** The longest value it takes: a longer one is refused, as a text larger than the quota. */
+  maxValueLength = Number.POSITIVE_INFINITY;
+  /** What another tab is told of, in order: the values written, and null for a removal. */
+  readonly changes: StorageChange[] = [];
+
+  /** How many entries it holds. */
+  get length(): number {
+    this.throwWhenBlocked();
+    return this.entries.size;
+  }
+
+  /** The key at this position; null after the last one. */
+  key(index: number): string | null {
+    this.throwWhenBlocked();
+    return [...this.entries.keys()][index] ?? null;
+  }
+
+  /** The value under this key; null when there is none. */
+  getItem(key: string): string | null {
+    this.throwWhenBlocked();
+    return this.entries.get(key) ?? null;
+  }
+
+  /** Keeps this value, or throws when it refuses or when a new entry is one too many. */
+  setItem(key: string, value: string): void {
+    this.throwWhenBlocked();
+    const isFull = !this.entries.has(key) && this.entries.size >= this.maxEntries;
+    if (this.isRefusing || isFull || value.length > this.maxValueLength) {
+      throw new Error("quota exceeded");
+    }
+    this.entries.set(key, value);
+    this.changes.push({ key, newValue: value });
+  }
+
+  /** Forgets the value under this key. */
+  removeItem(key: string): void {
+    this.throwWhenBlocked();
+    const isRemoved = this.entries.delete(key);
+    if (isRemoved) {
+      this.changes.push({ key, newValue: null });
+    }
+  }
+
+  /** Throws when the test blocked the storage. */
+  private throwWhenBlocked(): void {
+    if (this.isBlocked) {
+      throw new Error("storage disabled");
+    }
+  }
+}
+
+/** The key of the draft of CONVERSATION_ID in the storage. */
+export const DRAFT_KEY = `shepod.draft.${CONVERSATION_ID}`;
+
+/** A saved draft as the storage holds it, with this text and this date. */
+export function savedDraft(text: string, savedAt = 1): string {
+  return JSON.stringify({ text, savedAt });
+}
+
+/** The keeper of the draft of CONVERSATION_ID in this storage and this page, and what it told the input. */
+export function draftKeeperOf(
+  storage: FakeStorage,
+  signOut = new SignOutState(),
+): {
+  keeper: DraftKeeper;
+  followed: string[];
+  refusals: boolean[];
+} {
+  const followed: string[] = [];
+  const refusals: boolean[] = [];
+  const keeper = new DraftKeeper({
+    id: CONVERSATION_ID,
+    storage,
+    signOut,
+    onFollow: (text) => {
+      followed.push(text);
+    },
+    onRefusal: (isRefused) => {
+      refusals.push(isRefused);
+    },
+  });
+  return { keeper, followed, refusals };
 }

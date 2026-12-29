@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openStorage } from "#lib/browser-storage.ts";
   import { applyTheme, readTheme, saveTheme, Theme, type ThemeValue } from "#lib/theme.ts";
 
   /** The label of each theme's pill. */
@@ -8,13 +9,15 @@
     [Theme.system]: "System",
   };
 
-  let theme = $state<ThemeValue>(readTheme(localStorage));
+  const storage = openStorage(() => localStorage);
+
+  let theme = $state<ThemeValue>(readTheme(storage));
 
   /** Shows this theme at once and keeps it for the next visits. */
   function choose(chosen: ThemeValue): void {
     theme = chosen;
     applyTheme(document.documentElement, chosen);
-    saveTheme(localStorage, chosen);
+    saveTheme(storage, chosen);
   }
 </script>
 

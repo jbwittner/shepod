@@ -4,6 +4,8 @@
   import AgentMarkdown from "#lib/components/AgentMarkdown.svelte";
   import ToolBlockView from "#lib/components/ToolBlockView.svelte";
   import { BlockKind, QuestionState, TurnState, type TurnView } from "#lib/conversation-view.ts";
+  import { messageStart } from "#lib/conversations.ts";
+  import type { MessageCancel } from "#lib/pending-cancels.ts";
   import { replyText } from "#lib/question-form.ts";
   import { turnStatus } from "#lib/turn-status.ts";
 
@@ -16,16 +18,35 @@
     isQueued: boolean;
     /** True while the turn waits for the user's answer. */
     isAsking: boolean;
+    /** False while a question is open: the text would be sent as its answer. */
+    canEdit: boolean;
+    /** The cancel asked for this message; undefined when there is none. */
+    cancel: MessageCancel | undefined;
+    onedit: () => void;
+    onremove: () => void;
     /** Name of the agent; undefined until it is known. */
     agent: string | undefined;
     /** Who runs the agent; undefined until it is known. */
     provider: AgentProviderValue | undefined;
   };
 
-  let { conversationId, oncommandtoggle, turn, isQueued, isAsking, agent, provider }: Props =
-    $props();
+  let {
+    conversationId,
+    oncommandtoggle,
+    turn,
+    isQueued,
+    isAsking,
+    canEdit,
+    cancel,
+    onedit,
+    onremove,
+    agent,
+    provider,
+  }: Props = $props();
 
   const isRunning = $derived(turn.state === TurnState.running);
+  const editLabel = $derived(cancel?.isEdit === true ? "Taking back…" : "Edit");
+  const removeLabel = $derived(cancel?.isEdit === false ? "Removing…" : "Remove");
 </script>
 
 {#snippet userText(text: string)}
@@ -35,11 +56,34 @@
   </p>
 {/snippet}
 
+<!-- Not "disabled": a button that is would lose the focus. -->
+{#snippet waitingButton(label: string, onclick: () => void)}
+  <button
+    type="button"
+    aria-label={`${label} "${messageStart(turn.message)}"`}
+    aria-disabled={cancel !== undefined}
+    {onclick}
+    class="cursor-pointer rounded border-0 bg-transparent px-1 py-0.5 text-xs text-muted hover:text-ink aria-disabled:cursor-wait aria-disabled:opacity-70 aria-disabled:hover:text-muted"
+  >
+    {label}
+  </button>
+{/snippet}
+
 <article class="flex flex-col gap-3.5">
-  <div class="max-w-[min(620px,90%)] self-end">
+  <div class="flex max-w-[min(620px,90%)] flex-col items-end self-end">
     {@render userText(turn.message)}
-    {#if isQueued}
-      <p class="m-0 mt-1 text-right text-xs text-muted">waiting for the current turn</p>
+    {#if turn.state === TurnState.waiting}
+      <div class="mt-1 flex flex-wrap items-center justify-end gap-x-1 text-xs text-muted">
+        {#if isQueued}
+          <p class="m-0 px-1">waiting for the current turn</p>
+          <span aria-hidden="true">·</span>
+        {/if}
+        {#if canEdit}
+          {@render waitingButton(editLabel, onedit)}
+          <span aria-hidden="true">·</span>
+        {/if}
+        {@render waitingButton(removeLabel, onremove)}
+      </div>
     {/if}
   </div>
 

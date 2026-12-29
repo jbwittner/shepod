@@ -6,6 +6,10 @@ What Shepod looks like, screen by screen. The agents, conversations and reposito
 
 Paste the access token of your installation: the `SHEPOD_FRONT_TOKEN` of the core. The session lasts 30 days.
 
+When it ends while you are in a conversation, the sign-in page opens by itself, and signing in brings you back to that conversation, with the text you were writing. From any other page, you arrive on "New conversation".
+
+"Sign out" removes [the drafts](#a-message-being-written) of this browser. Its other tabs go to the sign-in page at once, without the text that was being written there. In each of these tabs, signing in again opens "New conversation". Only "Sign out" does: a session that ends by itself keeps them, and so does closing the tab.
+
 ![Sign-in page asking for the access token of the instance](images/interface/sign-in.png)
 
 ## Start a conversation
@@ -27,9 +31,36 @@ Below the agents, the sidebar shows how much of each subscription is used:
 
 ![New conversation screen: four agents, developer selected, and a task written](images/interface/new-conversation.png)
 
+## A message being written
+
+What you write is kept as you type, in each conversation and on the "New conversation" page: you find it again after a change of page, a reload or a closed tab. The model you picked comes back with it, and so does the agent of a new conversation.
+
+- **The drafts are in the storage of this browser,** never in the core: another browser or another device does not have them.
+- **Anyone who uses this browser profile can read them.**
+- **A draft goes away once its message is sent.** Drafts older than 30 days are removed too, and so are the oldest ones beyond 50.
+- **Two tabs on the same conversation follow each other.** A tab never replaces what you are typing in it, nor a text that ["Edit" or "Stop the turn"](#messages-that-wait) put back there, until you send or erase it. The last text written is the one kept: the text of the other tab is then on its screen only, and a reload there loses it.
+- **When the browser refuses to keep drafts,** a line under the message says so: the text is then lost if you leave the page.
+
+## Messages that wait
+
+You can write while the agent works: your message waits for the end of the current turn, or for its agent to come back. Until it starts, two buttons are under it:
+
+- **"Remove"** cancels it: it leaves the conversation, and the agent never receives it;
+- **"Edit"** cancels it too, and puts its text back in the message bar, before what you are writing there. Sent again, it goes to the end of the queue. While another message is being sent, the text comes back once that one is taken or refused.
+
+**"Stop the turn" cancels every message that waits,** so that the agent stays stopped. Their texts come back in the message bar of the tab where you pressed it, the oldest first, before what you are writing there. A message sent after the stop waits, and starts as usual. When you stop a turn that asks a question, the texts come back in the bar of the answer.
+
+"Edit" is not there while the agent asks a question: the message bar then sends your answer.
+
+- **A message that has just started can no longer be cancelled.** The page says so: stop the turn instead.
+- **The core may take up to a minute to answer** when its database is away. You can go on meanwhile, even in another conversation: the text of an edited message then goes to [the draft](#a-message-being-written) of its own conversation. It is lost only if you close or reload the page before the text is back.
+- **When the database is away for more than 30 seconds during a stop,** the turn fails, and so do the messages that wait.
+- **After "Stop the turn", the texts come back only while its conversation is open:** if you left it, open it again in the same tab. They are lost too if you close or reload the page before.
+- **Every tab sees the message leave.** Its text goes to the tab where you pressed "Edit" or "Stop the turn"; another tab of this browser shows it too, unless you are typing there.
+
 ## Follow the work
 
-The answer appears as it is written, with one line per tool: `…` while it runs, `✓` when it is done, `✗` when it failed. "Stop the turn" interrupts the agent.
+The answer appears as it is written, with one line per tool: `…` while it runs, `✓` when it is done, `✗` when it failed. "Stop the turn" interrupts the agent, and [cancels the messages that wait](#messages-that-wait).
 
 **Click on a command** to read it whole, with what it printed. This also works in an old conversation, and while the agent is offline:
 
@@ -115,7 +146,7 @@ The rest, such as tokens and ports, is set with [environment variables](configur
 
 ## After an update
 
-A page that was open during an update of Shepod says so within seconds, with a "Reload" button. It never reloads by itself, since the message you are writing would be lost.
+A page that was open during an update of Shepod says so within seconds, with a "Reload" button. It never reloads by itself. [The message you are writing](#a-message-being-written) is there again after the reload, unless the browser refuses to keep drafts.
 
 ## Themes
 

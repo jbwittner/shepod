@@ -644,6 +644,9 @@ export class InMemoryConversationStore extends ConversationStore {
     }
   }
 
+  /** Does nothing: this store never closes. */
+  override onClosing(): void {}
+
   /** Opens the store, as after a restart of the core: the listeners get what is unfinished. */
   open(): void {
     this.isOpen = true;
@@ -827,6 +830,35 @@ export class InMemoryConversationStore extends ConversationStore {
       if (turn !== undefined) {
         turn.isStopRequested = true;
       }
+    });
+  }
+
+  /** Cancels a message that waits; undefined, and nothing stored, when this turn does not wait. */
+  override cancelQueued(id: string, turnId: string): Promise<ConversationEvent | undefined> {
+    return this.#write(() => {
+      let event: ConversationEvent | undefined;
+      const stored = this.#conversations.get(id);
+      const turn = stored?.turns.find((each) => each.id === turnId && each.state === "queued");
+      if (stored !== undefined && turn !== undefined) {
+        turn.state = "ended";
+        event = storeInMemory(stored, turnId, { kind: "turn_cancelled" });
+      }
+      return event;
+    });
+  }
+
+  /** Cancels every message that waits, for the stop of this turn; the newest message first. */
+  override cancelWaiting(id: string, stopOf: string): Promise<ConversationEvent[]> {
+    return this.#write(() => {
+      const events: ConversationEvent[] = [];
+      const stored = this.#conversations.get(id);
+      for (const turn of stored?.turns.toReversed() ?? []) {
+        if (stored !== undefined && turn.state === "queued") {
+          turn.state = "ended";
+          events.push(storeInMemory(stored, turn.id, { kind: "turn_cancelled", stopOf }));
+        }
+      }
+      return events;
     });
   }
 

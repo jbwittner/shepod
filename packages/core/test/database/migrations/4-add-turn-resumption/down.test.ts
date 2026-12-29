@@ -25,6 +25,7 @@ describe("AddTurnResumption.down", () => {
   it("drops the columns, which up can create again", async () => {
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     for (const column of ["last_sequence", "stop_requested", "instance_id", "started_at"]) {
       await expect(dataSource.query(`SELECT ${column} FROM turns`)).rejects.toMatchObject({
         code: "42703",

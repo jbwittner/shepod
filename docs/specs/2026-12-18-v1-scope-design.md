@@ -93,7 +93,7 @@ Chosen after two rounds of challenge (independent reviews, then a comparison of 
   - Review and delegation between agents: postponed.
   - CPU, memory and swap of the agents in the front end: a separate feature, to design later (user's decision).
   - Reusing the POC code or data.
-  - Notifications (Discord) and incoming webhooks.
+  - Notifications (Discord) and incoming webhooks. _Changed on December 27, 2026: the [notifications design](2026-12-27-notifications-design.md) adds those of the browser and one outgoing webhook._
   - SSO, multi-user and permissions: planned for V2. V1 prepares for it (point 9 of the design).
   - A hosted service: everyone installs their own instance.
   - Several core replicas.

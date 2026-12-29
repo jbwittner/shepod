@@ -11,7 +11,7 @@ import {
   SkillDocumentSchema,
 } from "@jbwittner/shepod-common";
 
-import type { Fetcher } from "./session.ts";
+import { type Fetcher, SESSION_ENDED_MESSAGE } from "./session.ts";
 
 /** What a check asked for by the visitor gave: the configuration now in use if known, and words for them. */
 export type CheckResult = { configuration: Configuration | undefined; message: string };
@@ -65,7 +65,7 @@ export async function checkRepository(fetcher: Fetcher): Promise<CheckResult> {
         result.message = "The check failed.";
       }
     } else if (response.status === HttpStatus.unauthorized) {
-      result.message = "Your session has ended. Sign in again.";
+      result.message = SESSION_ENDED_MESSAGE;
     }
   } catch {
     // The core could not be reached, or broke the contract: the message says so already.

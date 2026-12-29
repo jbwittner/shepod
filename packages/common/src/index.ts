@@ -216,6 +216,8 @@ export {
   type ApiError,
   ApiErrorCode,
   ApiErrorSchema,
+  type CancelTurnRequest,
+  CancelTurnRequestSchema,
   type CommandDetails,
   CommandDetailsSchema,
   type Conversation,

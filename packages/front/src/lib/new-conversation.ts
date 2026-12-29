@@ -2,6 +2,7 @@ import type { AgentSummary } from "@jbwittner/shepod-common";
 
 import { agentProblem } from "./agent-label.ts";
 import { startConversation } from "./conversations.ts";
+import type { DraftChoice } from "./draft-store.ts";
 import { requestedModel, selectedModel } from "./model-choice.ts";
 import type { Fetcher } from "./session.ts";
 import type { Workspace } from "./workspace.ts";
@@ -20,6 +21,9 @@ export type NewConversationOptions = {
   workspace: Workspace;
   /** The agent that the address asks for; undefined when it names none. */
   requestedName: string | undefined;
+  /** The choice kept with the draft of the new conversation; undefined when there is none. */
+  savedChoice: AgentChoice | undefined;
+  /** Called with each new choice, and at once with the first one. */
   onChange: (choice: AgentChoice) => void;
   /** Goes to the conversation of this id, once started. */
   onStarted: (id: string) => Promise<void>;
@@ -38,29 +42,56 @@ export function chosenProblem(
   return problem;
 }
 
+/** The choice to keep with the draft: the saved one until an agent is chosen, so that it is not lost. */
+export function draftChoiceOf(
+  choice: AgentChoice,
+  savedChoice: AgentChoice | undefined,
+): DraftChoice {
+  let kept = choice;
+  const isSavedKept = choice.agentName === undefined && savedChoice !== undefined;
+  if (isSavedKept) {
+    kept = savedChoice;
+  }
+  return { agent: kept.agentName, model: kept.pickedModel };
+}
+
 /** Holds the choice of an agent and of its model, and starts the conversation with them. */
 export class NewConversation {
   private readonly options: NewConversationOptions;
-  private choice: AgentChoice;
+  private choice: AgentChoice = { agentName: undefined, pickedModel: undefined };
   /** Whether the visitor went elsewhere: a conversation started late must not bring them back. */
   private hasLeft = false;
 
-  /** A new conversation with the agent that the address asks for, if any. */
+  /** A new conversation with the agent that the address asks for, if any, and its saved model. */
   constructor(options: NewConversationOptions) {
     this.options = options;
-    this.choice = { agentName: options.requestedName, pickedModel: undefined };
+    const { requestedName, savedChoice } = options;
+    const isSavedAgentAsked =
+      requestedName !== undefined && requestedName === savedChoice?.agentName;
+    if (isSavedAgentAsked) {
+      this.change(savedChoice);
+    } else {
+      this.change({ agentName: requestedName });
+    }
   }
 
   /**
-   * Chooses the first agent that can take a message, unless one is chosen: it is never replaced, since
-   * a message must not go to another agent because this one left.
+   * Chooses the saved agent, or else the first that can take a message, unless one is chosen: it is never
+   * replaced, since a message must not go to another agent because this one left.
    */
   chooseFirst(): void {
     // Read first and always, so that an effect of the page that calls this follows the lists.
     const agents = this.options.workspace.agents ?? [];
+    const { savedChoice } = this.options;
+    const isSavedListed =
+      savedChoice !== undefined && agents.some((agent) => agent.name === savedChoice.agentName);
     const available = agents.find((agent) => agentProblem(agent) === undefined);
-    if (this.choice.agentName === undefined && available !== undefined) {
-      this.change({ agentName: available.name });
+    if (this.choice.agentName === undefined) {
+      if (isSavedListed) {
+        this.change(savedChoice);
+      } else if (available !== undefined) {
+        this.change({ agentName: available.name });
+      }
     }
   }
 

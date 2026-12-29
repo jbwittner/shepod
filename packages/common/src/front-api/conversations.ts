@@ -69,6 +69,11 @@ export const StopTurnRequestSchema = z.strictObject({
   turnId: z.uuid(),
 });
 
+/** Body of POST /api/conversations/<id>/cancel: the message to cancel, refused once it has started. */
+export const CancelTurnRequestSchema = z.strictObject({
+  turnId: z.uuid(),
+});
+
 /** Body of POST /api/conversations/<id>/answer: the reply to the open question of a turn. */
 export const AnswerRequestSchema = z.strictObject({
   turnId: z.uuid(),
@@ -91,6 +96,7 @@ export const ConversationEventKind = {
   turnCompleted: "turn_completed",
   turnStopped: "turn_stopped",
   turnFailed: "turn_failed",
+  turnCancelled: "turn_cancelled",
 } as const;
 
 /** What every event of a conversation says; each variant stays a strict object. */
@@ -157,6 +163,12 @@ export const ConversationEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal(ConversationEventKind.turnFailed),
     message: FailureMessageSchema,
   }),
+  z.strictObject({
+    ...EVENT_FIELDS,
+    kind: z.literal(ConversationEventKind.turnCancelled),
+    /** The turn whose stop cancelled this message; absent when the user cancelled it alone. */
+    stopOf: z.uuid().optional(),
+  }),
 ]);
 
 /** Body of GET /api/conversations/<id>/commands/<number>; empty when nothing was kept. */
@@ -165,7 +177,7 @@ export const CommandDetailsSchema = z.strictObject({
   ...CommandEndSchema.shape,
 });
 
-/** Why the core refuses a message, an answer or a check of the repository. */
+/** Why the core refuses a message, its cancel, an answer or a check of the repository. */
 export const ApiErrorCode = {
   agentOffline: "agent_offline",
   agentNotReady: "agent_not_ready",
@@ -176,6 +188,8 @@ export const ApiErrorCode = {
   modelNotOffered: "model_not_offered",
   /** The question answered is no longer open. */
   questionClosed: "question_closed",
+  /** The message to cancel has started, ended or been cancelled already. */
+  turnNotWaiting: "turn_not_waiting",
   /** The core follows no configuration repository: there is nothing to check. */
   noRepository: "no_repository",
   /** The agent could not say what changed, or not in time. */
@@ -193,6 +207,7 @@ export type ConversationList = z.infer<typeof ConversationListSchema>;
 export type NewConversationRequest = z.infer<typeof NewConversationRequestSchema>;
 export type NewTurnRequest = z.infer<typeof NewTurnRequestSchema>;
 export type StopTurnRequest = z.infer<typeof StopTurnRequestSchema>;
+export type CancelTurnRequest = z.infer<typeof CancelTurnRequestSchema>;
 export type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
 export type ConversationEvent = z.infer<typeof ConversationEventSchema>;
 export type CommandDetails = z.infer<typeof CommandDetailsSchema>;

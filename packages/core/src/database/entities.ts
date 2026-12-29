@@ -11,6 +11,7 @@ export const TurnState = {
   completed: "completed",
   stopped: "stopped",
   failed: "failed",
+  cancelled: "cancelled",
 } as const;
 
 /** The state of a turn. */
@@ -49,7 +50,10 @@ export class ConversationEntity {
 
 /** A message of the user and the agent's work on it; at most one runs per conversation. */
 @Entity("turns")
-@Check("turns_state_check", "state IN ('queued', 'running', 'completed', 'stopped', 'failed')")
+@Check(
+  "turns_state_check",
+  "state IN ('queued', 'running', 'completed', 'stopped', 'failed', 'cancelled')",
+)
 @Index("turns_one_running", ["conversationId"], { unique: true, where: "state = 'running'" })
 @Index("turns_message_key", ["conversationId", "messageNumber"], { unique: true })
 export class TurnEntity {

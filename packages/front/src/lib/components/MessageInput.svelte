@@ -1,19 +1,29 @@
 <script lang="ts">
   import { MESSAGE_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
+  import { onDestroy, onMount, untrack } from "svelte";
 
+  import { openStorage } from "#lib/browser-storage.ts";
   import { characterCount, messageProblem } from "#lib/conversations.ts";
+  import { DraftKeeper } from "#lib/draft-keeper.ts";
+  import { type DraftChoice, isSameChoice } from "#lib/draft-store.ts";
   import {
     canSend,
     type Draft,
     EMPTY_DRAFT,
-    settleDraft,
+    putBack,
     submitDraft,
+    textToKeep,
     writeDraft,
   } from "#lib/message-draft.ts";
   import type { ModelOption } from "#lib/model-choice.ts";
   import { isSendKey } from "#lib/send-key.ts";
+  import { signOutState } from "#lib/sign-out-state.ts";
 
   type Props = {
+    /** Under which its draft is kept: the id of the conversation, or NEW_CONVERSATION_DRAFT. */
+    draftId: string;
+    /** What is kept with the text of the draft. */
+    draftChoice: DraftChoice;
     label: string;
     placeholder: string;
     /** Lines shown while the text is short. */
@@ -38,6 +48,8 @@
   };
 
   let {
+    draftId,
+    draftChoice,
     label,
     placeholder,
     rows,
@@ -55,9 +67,54 @@
 
   const id = $props.id();
 
-  let draft = $state.raw<Draft>(EMPTY_DRAFT);
+  const keeper = new DraftKeeper({
+    // svelte-ignore state_referenced_locally
+    id: draftId,
+    storage: openStorage(() => localStorage),
+    signOut: signOutState,
+    onFollow: (text) => {
+      draft = writeDraft(draft, text);
+    },
+    onRefusal: (isRefused) => {
+      isSaveRefused = isRefused;
+    },
+  });
+
+  let draft = $state.raw<Draft>(writeDraft(EMPTY_DRAFT, keeper.open()?.text ?? ""));
+  /** Whether the browser refused to keep the draft the last time. */
+  let isSaveRefused = $state(false);
+  /** The choice last kept, or the one with which the input opened. */
+  // svelte-ignore state_referenced_locally
+  let keptChoice = draftChoice;
 
   const isTooLong = $derived(draft.text.length > MESSAGE_TEXT_MAX_LENGTH);
+
+  // An equal choice built again is not a change: saving then could bring a sent text back.
+  $effect(() => {
+    if (!isSameChoice(keptChoice, draftChoice)) {
+      keptChoice = draftChoice;
+      const text = untrack(() => textToKeep(draft));
+      keeper.write({ ...draftChoice, text });
+    }
+  });
+
+  // The text also leaves the screen, which may show it until the sign-in page is there.
+  onMount(() =>
+    signOutState.follow(() => {
+      keeper.forgetAfterSignOut();
+      draft = EMPTY_DRAFT;
+    }),
+  );
+
+  onDestroy(() => {
+    keeper.close();
+  });
+
+  /** Puts the text of a message taken back before the one written, and keeps both at once. */
+  export function takeBack(text: string): void {
+    draft = putBack(draft, text);
+    keeper.saveNow({ ...draftChoice, text: textToKeep(draft) });
+  }
 
   /** Sends the text once, however many times it is asked before the answer; clears it once sent. */
   async function send(): Promise<void> {
@@ -65,10 +122,29 @@
     if (submitted !== draft) {
       draft = submitted;
       const refusal = await onsend(submitted.text);
-      draft = settleDraft(draft, refusal);
+      // Even once the input has left the screen, as it does when a conversation starts.
+      draft = keeper.settle(draft, refusal, draftChoice);
     }
   }
 </script>
+
+<svelte:window
+  onpagehide={() => {
+    keeper.flush();
+  }}
+  onstorage={(event: StorageEvent) => {
+    if (!draft.isSending) {
+      keeper.follow(event);
+    }
+  }}
+/>
+<svelte:document
+  onvisibilitychange={() => {
+    if (document.visibilityState === "hidden") {
+      keeper.flush();
+    }
+  }}
+/>
 
 <form
   onsubmit={(event) => {
@@ -84,6 +160,7 @@
       () => draft.text,
       (text) => {
         draft = writeDraft(draft, text);
+        keeper.write({ ...draftChoice, text });
       }
     }
     style:min-height="{rows}lh"
@@ -112,6 +189,14 @@
   {#if isTooLong}
     <p class="m-0 text-[13px] text-muted">{characterCount(draft.text)}</p>
   {/if}
+
+  <div role="status" class="empty:hidden">
+    {#if isSaveRefused && draft.text !== ""}
+      <p class="m-0 text-[13px] text-warning">
+        This browser does not keep drafts: this text is lost if you leave the page.
+      </p>
+    {/if}
+  </div>
 
   <div class="flex items-center gap-2.5">
     {#if agent !== undefined}

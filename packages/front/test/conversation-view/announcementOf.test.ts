@@ -6,6 +6,7 @@ import {
   FIRST_TURN,
   QUESTION_ID,
   questionOf,
+  QUEUE,
   SECOND_TURN,
   viewOf,
 } from "../helpers.ts";
@@ -59,5 +60,10 @@ describe("announcementOf", () => {
     const running = viewOf([MESSAGE, STARTED, COMPLETED, next, nextStarted]);
     expect(announcementOf(waiting)).toBe("The answer is complete.");
     expect(announcementOf(running)).toBe("The agent is answering.");
+  });
+
+  it("is still about the turn that runs once a later message is cancelled", () => {
+    const view = viewOf([...QUEUE, { kind: "turn_cancelled", turnId: SECOND_TURN }]);
+    expect(announcementOf(view)).toBe("The agent is answering.");
   });
 });

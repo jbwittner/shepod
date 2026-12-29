@@ -55,6 +55,13 @@ describe("startConversation", () => {
     });
   });
 
+  it("says that the session has ended", async () => {
+    expect(await startConversation("demo", "Hello", undefined, answering(401).fetcher)).toEqual({
+      ok: false,
+      message: "Your session has ended. Sign in again.",
+    });
+  });
+
   it("refuses an empty message without asking the core", async () => {
     const core = answering(201, conversationOf());
     expect(await startConversation("demo", " \n", undefined, core.fetcher)).toEqual({

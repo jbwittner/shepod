@@ -51,7 +51,7 @@ export class DatabaseConnector implements OnApplicationBootstrap, BeforeApplicat
   async beforeApplicationShutdown(): Promise<void> {
     this.#stop.abort();
     await this.#connecting;
-    this.#store.close();
+    await this.#store.close();
     await this.#disconnect();
   }
 

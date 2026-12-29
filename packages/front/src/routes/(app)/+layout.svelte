@@ -2,12 +2,15 @@
   import { onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
 
+  import { openStorage } from "#lib/browser-storage.ts";
   import AccountControls from "#lib/components/AccountControls.svelte";
   import AppHeader from "#lib/components/AppHeader.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import UpdateNotice from "#lib/components/UpdateNotice.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
+  import { pruneDrafts } from "#lib/draft-store.ts";
   import { describeQuotas } from "#lib/quotas.ts";
+  import { keepReturnPath } from "#lib/return-path.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
   import { VisiblePoller } from "#lib/visible-poller.ts";
   import { setWorkspace } from "#lib/workspace.ts";
@@ -24,6 +27,12 @@
   import type { LayoutProps } from "./$types";
 
   let { children, data }: LayoutProps = $props();
+
+  // Before the pages are created: a draft must not be on screen, then removed underneath.
+  pruneDrafts(
+    openStorage(() => localStorage),
+    Date.now(),
+  );
 
   /** The sidebar stays beside the page from this width, and opens from a button below it. */
   const isWide = new MediaQuery("min-width: 768px");
@@ -60,8 +69,13 @@
     return name;
   });
 
-  /** Goes to the sign-in page. */
+  /** Goes to the sign-in page, and keeps the path of this one to come back to it. */
   async function leave(): Promise<void> {
+    // The root load only sees the sign-in page then, not the page that is left.
+    keepReturnPath(
+      openStorage(() => sessionStorage),
+      page.url.pathname,
+    );
     await goto(resolve(FrontPath.login), { refreshAll: true });
   }
 

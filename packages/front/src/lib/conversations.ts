@@ -2,6 +2,7 @@ import {
   type AgentSummary,
   type AnswerRequest,
   ApiErrorSchema,
+  type CancelTurnRequest,
   type CommandDetails,
   CommandDetailsSchema,
   type Conversation,
@@ -18,10 +19,30 @@ import {
   type StopTurnRequest,
 } from "@jbwittner/shepod-common";
 
-import { type Fetcher, JSON_HEADERS } from "./session.ts";
+import { type Fetcher, JSON_HEADERS, SESSION_ENDED_MESSAGE } from "./session.ts";
 
 /** What sending a message gave: what the core answered, or why it was refused, in words for the user. */
 export type SendResult<T> = { ok: true; value: T } | { ok: false; message: string };
+
+/** Why a message is not cancelled: nothing says if it is, it no longer waits, or the core denies the request. */
+export const CancelFailure = {
+  unclear: "unclear",
+  notWaiting: "not_waiting",
+  denied: "denied",
+} as const;
+
+/** One of the values of CancelFailure. */
+export type CancelFailureValue = (typeof CancelFailure)[keyof typeof CancelFailure];
+
+/** What cancelling a message gave: nothing, or why it is not cancelled, in words for the user too. */
+export type CancelResult =
+  { ok: true; value: undefined } | { ok: false; message: string; failure: CancelFailureValue };
+
+/** What asking for a stop gave: the core took it, nothing says if it did, or it denies the request. */
+export const StopAnswer = { accepted: "accepted", unclear: "unclear", denied: "denied" } as const;
+
+/** One of the values of StopAnswer. */
+export type StopAnswerValue = (typeof StopAnswer)[keyof typeof StopAnswer];
 
 /** What reading one conversation gave. */
 export const ReadStatus = { found: "found", notFound: "not_found", unread: "unread" } as const;
@@ -42,6 +63,15 @@ export type AgentGroup = {
 /** Shown when the core did not answer, or a proxy answered for it. */
 const UNREACHABLE_MESSAGE = "The core cannot be reached. Try again in a moment.";
 
+/** Shown when the conversation of the address is gone. */
+const UNKNOWN_CONVERSATION_MESSAGE = "The core no longer knows this conversation.";
+
+/** Shown when a message could not be cancelled, or when nothing says that it was. */
+const NOT_CANCELLED_MESSAGE = "The core could not cancel this message. Try again in a moment.";
+
+/** How many characters of a message name it in the label of its buttons. */
+const MESSAGE_START_LENGTH = 40;
+
 /** Statuses a proxy answers when the core behind it does not. */
 const PROXY_ERROR_STATUSES: readonly number[] = [502, 504];
 
@@ -61,6 +91,12 @@ export function messageProblem(text: string): string | undefined {
     problem = `This message is too long: ${maximum} characters at most.`;
   }
   return problem;
+}
+
+/** The first characters of this message, which name it to a screen reader. */
+export function messageStart(text: string): string {
+  // By code points: a slice of the text could cut an emoji in two.
+  return Array.from(text).slice(0, MESSAGE_START_LENGTH).join("");
 }
 
 /** How long this message is, next to the most it may be: "21,500 / 20,000 characters". */
@@ -145,7 +181,7 @@ async function postMessage(
 ): Promise<SendResult<Response>> {
   let result: SendResult<Response>;
   let problem: string | undefined;
-  // Chosen labels are not a written message: there is nothing to check in them, nor to copy.
+  // Chosen labels are not a written message: there is nothing to check in them.
   const isWritten = writtenText !== undefined;
   if (isWritten) {
     problem = messageProblem(writtenText);
@@ -184,14 +220,12 @@ async function refusalMessage(
     if (refusal.success) {
       message = refusal.data.message;
     }
-  } else if (response.status === HttpStatus.unauthorized && !isWritten) {
-    message = "Your session has ended. Sign in again.";
   } else if (response.status === HttpStatus.unauthorized) {
-    message = "Your session has ended. Copy your message, then sign in again.";
+    message = SESSION_ENDED_MESSAGE;
   } else if (response.status === HttpStatus.notFound && path === CorePath.conversations) {
     message = "The core no longer knows this agent.";
   } else if (response.status === HttpStatus.notFound) {
-    message = "The core no longer knows this conversation.";
+    message = UNKNOWN_CONVERSATION_MESSAGE;
   } else if (response.status === HttpStatus.serviceUnavailable) {
     // The write may have reached the database although its answer did not come back.
     message = `The database is unavailable. Your ${posted} may have been recorded: check before sending it again.`;
@@ -215,9 +249,13 @@ export async function answerQuestion(
   return postToConversation(path, request, writtenText, fetcher);
 }
 
-/** Asks the core to stop this turn; false when it refuses or does not answer, so the turn goes on. */
-export async function stopTurn(id: string, turnId: string, fetcher: Fetcher): Promise<boolean> {
-  let isAccepted = false;
+/** Asks the core to stop this turn; unclear when it fails or does not answer: the turn may stop. */
+export async function stopTurn(
+  id: string,
+  turnId: string,
+  fetcher: Fetcher,
+): Promise<StopAnswerValue> {
+  let answer: StopAnswerValue = StopAnswer.unclear;
   const request: StopTurnRequest = { turnId };
   try {
     const response = await fetcher(ConversationPath.stop(encodeURIComponent(id)), {
@@ -225,11 +263,58 @@ export async function stopTurn(id: string, turnId: string, fetcher: Fetcher): Pr
       headers: JSON_HEADERS,
       body: JSON.stringify(request),
     });
-    isAccepted = response.status === HttpStatus.accepted;
+    const isDenied =
+      response.status === HttpStatus.unauthorized || response.status === HttpStatus.notFound;
+    if (response.status === HttpStatus.accepted) {
+      answer = StopAnswer.accepted;
+    } else if (isDenied) {
+      answer = StopAnswer.denied;
+    }
   } catch {
-    // The core could not be reached: the turn goes on, so isAccepted stays false.
+    // The core could not be reached, or its answer was lost: the stop stays unclear.
   }
-  return isAccepted;
+  return answer;
+}
+
+/** Asks the core to cancel this message, which must still wait; gives why it did not. Never throws. */
+export async function cancelMessage(
+  id: string,
+  turnId: string,
+  fetcher: Fetcher,
+): Promise<CancelResult> {
+  let result: CancelResult = {
+    ok: false,
+    message: NOT_CANCELLED_MESSAGE,
+    failure: CancelFailure.unclear,
+  };
+  const request: CancelTurnRequest = { turnId };
+  try {
+    const response = await fetcher(ConversationPath.cancel(encodeURIComponent(id)), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(request),
+    });
+    if (response.status === HttpStatus.noContent) {
+      result = { ok: true, value: undefined };
+    } else if (response.status === HttpStatus.conflict) {
+      const refusal = ApiErrorSchema.safeParse(await readBody(response));
+      if (refusal.success) {
+        const { message } = refusal.data;
+        result = { ok: false, message, failure: CancelFailure.notWaiting };
+      }
+    } else if (response.status === HttpStatus.notFound) {
+      result = {
+        ok: false,
+        message: UNKNOWN_CONVERSATION_MESSAGE,
+        failure: CancelFailure.denied,
+      };
+    } else if (response.status === HttpStatus.unauthorized) {
+      result = { ok: false, message: SESSION_ENDED_MESSAGE, failure: CancelFailure.denied };
+    }
+  } catch {
+    // The core could not be reached: the result already says that the message is not cancelled.
+  }
+  return result;
 }
 
 /** The conversations, the most recently active first; undefined when the core does not give them. */

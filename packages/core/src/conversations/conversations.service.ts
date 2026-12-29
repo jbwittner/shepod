@@ -9,6 +9,7 @@ import {
   type CommandDetails,
   type Conversation,
   type ConversationEvent,
+  ConversationEventKind,
   ConversationState,
   cutText,
   FAILURE_MESSAGE_MAX_LENGTH,
@@ -141,6 +142,12 @@ const ANSWER_NOT_CONFIRMED: ApiError = {
   message: "The agent did not confirm this answer in time. You can send it again.",
 };
 
+/** Why a cancel is refused whose message has started, ended or been cancelled already. */
+const TURN_NOT_WAITING: ApiError = {
+  code: ApiErrorCode.turnNotWaiting,
+  message: "This message has started: stop the turn instead.",
+};
+
 /** Why a turn was lost that the agent never took. */
 const NOT_TAKEN_MESSAGE = "The agent could not take this turn, turn lost.";
 
@@ -176,6 +183,12 @@ const WRITE_RETRY_DELAY_MS = 1000;
 
 /** How long such a write is tried again: a restart of Postgres fits in it, and the turn goes on. */
 const WRITE_RETRY_PERIOD_MS = 30_000;
+
+/**
+ * Longest wait, at the shutdown, for the cancels already asked: time for a last answer of the database, in
+ * the 10 seconds of the whole shutdown.
+ */
+const CLOSING_WRITES_TIMEOUT_MS = 5000;
 
 /** Events read at once when those published are caught up with those stored. */
 const EVENTS_PAGE_SIZE = 500;
@@ -250,6 +263,8 @@ export class ConversationsService {
   readonly #works = new Map<string, ConversationWork>();
   /** What ends at once each wait before a write is tried again. */
   readonly #retryWaits = new Set<() => void>();
+  /** The writes of the stops and of the cancels that have not ended: the shutdown waits for them. */
+  readonly #cancelWrites = new Set<Promise<void>>();
   #isClosed = false;
 
   /** A service on this store, giving the turns to this gateway and the stored events to this stream. */
@@ -267,6 +282,7 @@ export class ConversationsService {
     store.onOpen((unfinished) => {
       this.resume(unfinished);
     });
+    store.onClosing(() => this.finishCancels());
   }
 
   /**
@@ -335,8 +351,8 @@ export class ConversationsService {
   }
 
   /**
-   * Asks the agent to stop this turn, even if it is away now; does nothing when the turn is not running.
-   * Throws UnknownConversationError, or the store's error when the stop could be neither sent nor kept.
+   * Asks the agent to stop this turn, even if it is away now, and cancels what waits; does nothing when it
+   * is not running. Throws UnknownConversationError, or the store's error when neither sent nor kept.
    */
   async stop(id: string, turnId: string): Promise<void> {
     const work = this.#works.get(id);
@@ -344,10 +360,12 @@ export class ConversationsService {
     const isRunning = running !== undefined && running.turnId === turnId && !running.hasEnded;
     if (work !== undefined && isRunning) {
       running.isStopRequested = true;
+      // First, so that the messages are cancelled before the end of the turn is stored.
+      void this.#finishBeforeClosing(this.#cancelWaiting(work, turnId));
       const isSent = this.#gateway.stop(work.agent, turnId);
       try {
         // Not behind the writes that wait: the user gets an answer at once.
-        await this.#store.requestStop(id, turnId);
+        await this.#finishBeforeClosing(this.#store.requestStop(id, turnId));
       } catch (error: unknown) {
         logStoreFailure(work, error, "stop not stored");
         if (!isSent) {
@@ -356,15 +374,46 @@ export class ConversationsService {
       }
     } else if (work?.isStarting === true && !this.#isClosed) {
       work.stopsWhileStarting.add(turnId);
+      // Now, and not once the turn has started: a message sent meanwhile must not be cancelled.
+      void this.#finishBeforeClosing(this.#cancelWaiting(work, turnId));
     } else {
       const conversation = await this.#store.find(id);
       if (conversation === undefined) {
         throw new UnknownConversationError();
       }
       if (this.#isClosed) {
-        // The turn may go on in the next core, which then stops it.
-        await this.#store.requestStop(id, turnId);
+        // The turn may go on in the next core, which then stops it, and must start no message after it.
+        if (work !== undefined) {
+          void this.#finishBeforeClosing(this.#cancelWaiting(work, turnId));
+        }
+        await this.#finishBeforeClosing(this.#store.requestStop(id, turnId));
       }
+    }
+  }
+
+  /**
+   * Cancels a message that waits: its agent never gets it. Throws UnknownConversationError, or
+   * TurnRefusedError when it no longer waits, or the store's error when it could not be stored.
+   */
+  async cancel(id: string, turnId: string): Promise<void> {
+    let work = this.#works.get(id);
+    if (work === undefined) {
+      const conversation = await this.#store.find(id);
+      if (conversation === undefined) {
+        throw new UnknownConversationError();
+      }
+      if (this.#isClosed) {
+        // Once closed, a conversation is forgotten even with messages that wait: the next core has them.
+        const lastNumber = await this.#store.lastEventNumber(id);
+        work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
+      }
+    }
+    let event: ConversationEvent | undefined;
+    if (work !== undefined) {
+      event = await this.#finishBeforeClosing(this.#cancelQueued(work, turnId));
+    }
+    if (event === undefined) {
+      throw new TurnRefusedError(TURN_NOT_WAITING);
     }
   }
 
@@ -444,6 +493,35 @@ export class ConversationsService {
     for (const endRetryWait of this.#retryWaits) {
       endRetryWait();
     }
+  }
+
+  /**
+   * Waits, once closed, for the writes of the stops and of the cancels already asked: the next core must
+   * start none of their messages. Ends in time, even when the database never answers; never rejects.
+   */
+  async finishCancels(): Promise<void> {
+    const timeUp: PromiseWithResolvers<boolean> = Promise.withResolvers();
+    const timer = setTimeout(() => {
+      timeUp.resolve(false);
+    }, CLOSING_WRITES_TIMEOUT_MS);
+    let isTimeLeft = true;
+    // Again after each wait: another stop may have been asked meanwhile.
+    while (this.#cancelWrites.size > 0 && isTimeLeft) {
+      const allWritten = Promise.all(this.#cancelWrites).then(() => true);
+      isTimeLeft = await Promise.race([allWritten, timeUp.promise]);
+    }
+    clearTimeout(timer);
+  }
+
+  /** Has the shutdown wait for this write of a stop or of a cancel; gives it back. */
+  #finishBeforeClosing<Result>(write: Promise<Result>): Promise<Result> {
+    const forget = (): void => {
+      this.#cancelWrites.delete(ended);
+    };
+    // Whoever asked for the write handles its failure.
+    const ended = write.then(forget, forget);
+    this.#cancelWrites.add(ended);
+    return write;
   }
 
   /** This conversation as stored, or waiting while its running turn has an open question. */
@@ -589,6 +667,85 @@ export class ConversationsService {
     });
   }
 
+  /** Cancels this message in its place among the writes, and publishes it; undefined when it does not wait. */
+  #cancelQueued(work: ConversationWork, turnId: string): Promise<ConversationEvent | undefined> {
+    return this.#enqueue(work, async () => {
+      // First, so that the events it publishes keep their place before this one.
+      await this.#recordFailure(work);
+      let event: ConversationEvent | undefined;
+      try {
+        event = await this.#store.cancelQueued(work.id, turnId);
+        if (event !== undefined) {
+          this.#publish(work, event);
+        }
+      } catch (error: unknown) {
+        // Not tried again: the user is told at once, and can ask again.
+        if (isCertainlyNotStored(error)) {
+          throw error;
+        }
+        const published = await this.#cancelAgain(work, () =>
+          this.#store.cancelQueued(work.id, turnId),
+        );
+        event = published.find(
+          (one) => one.kind === ConversationEventKind.turnCancelled && one.turnId === turnId,
+        );
+      }
+      // Also ends the wait for the agent when no message is left.
+      this.#askForNextTurn(work);
+      return event;
+    });
+  }
+
+  /**
+   * Cancels the messages that wait behind this turn, in its place among the writes, and publishes them;
+   * does nothing if this turn is not the running one by then. Never rejects.
+   */
+  async #cancelWaiting(work: ConversationWork, turnId: string): Promise<void> {
+    const cancel = (): Promise<ConversationEvent[]> => this.#store.cancelWaiting(work.id, turnId);
+    try {
+      await this.#enqueue(work, async () => {
+        // While a turn runs, no failure waits to be recorded, nor any event to be published.
+        if (work.running?.turnId === turnId) {
+          try {
+            const events = await this.#writeWithRetries(work, cancel);
+            for (const event of events) {
+              this.#publish(work, event);
+            }
+          } catch (error: unknown) {
+            if (isCertainlyNotStored(error)) {
+              // Otherwise the agent would go on with the next message, although the user stopped it.
+              this.#abandonTurns(work);
+              throw error;
+            }
+            await this.#cancelAgain(work, cancel);
+          }
+        }
+      });
+    } catch (error: unknown) {
+      logStoreFailure(work, error, "waiting messages not cancelled");
+    }
+  }
+
+  /**
+   * After a cancel that may have been stored: cancels again, which is harmless, then publishes and gives
+   * what either attempt stored. When nobody can tell, abandons the turns and throws.
+   */
+  async #cancelAgain(
+    work: ConversationWork,
+    cancel: () => Promise<unknown>,
+  ): Promise<ConversationEvent[]> {
+    let published: ConversationEvent[];
+    try {
+      await this.#writeWithRetries(work, cancel);
+      published = await this.#writeWithRetries(work, () => this.#publishMissed(work));
+    } catch (error: unknown) {
+      // Last resort, as nobody knows if it is stored: the running turn and all those that wait fail.
+      this.#abandonTurns(work);
+      throw error;
+    }
+    return published;
+  }
+
   /** Queues the start of the next turn, which also records a failure that waits. */
   #askForNextTurn(work: ConversationWork): void {
     void this.#enqueue(work, () => this.#startNextTurn(work));
@@ -630,9 +787,17 @@ export class ConversationsService {
           );
           return { next: started, configuration: resolved };
         });
-        if (next !== undefined && !this.#isClosed) {
+        if (next !== undefined) {
           this.#publish(work, next.event);
-          this.#giveTurn(work, next, configuration);
+          if (!this.#isClosed) {
+            this.#giveTurn(work, next, configuration);
+          } else {
+            // Left to the next core, which must know of a stop asked meanwhile and start nothing after it.
+            this.#endTurn(this.#follow(work, next.turnId));
+            if (work.stopsWhileStarting.has(next.turnId)) {
+              await this.#store.requestStop(work.id, next.turnId);
+            }
+          }
         }
       }
     } catch (error: unknown) {
@@ -729,10 +894,12 @@ export class ConversationsService {
     if (work.stopsWhileStarting.has(turn.turnId) && !turn.hasEnded) {
       turn.isStopRequested = true;
       this.#gateway.stop(work.agent, turn.turnId);
-      this.#store.requestStop(work.id, turn.turnId).catch((error: unknown) => {
-        // The agent has it, or will: only a restart of the core would forget it.
-        logStoreFailure(work, error, "stop not stored");
-      });
+      this.#finishBeforeClosing(this.#store.requestStop(work.id, turn.turnId)).catch(
+        (error: unknown) => {
+          // The agent has it, or will: only a restart of the core would forget it.
+          logStoreFailure(work, error, "stop not stored");
+        },
+      );
     }
   }
 
@@ -974,16 +1141,19 @@ export class ConversationsService {
     this.#events.publish(work.id, event);
   }
 
-  /** Publishes the stored events that were not, read again since a failed write may have been committed. */
-  async #publishMissed(work: ConversationWork): Promise<void> {
+  /** Publishes the stored events that were not, since a failed write may have been committed; gives them. */
+  async #publishMissed(work: ConversationWork): Promise<ConversationEvent[]> {
+    const published: ConversationEvent[] = [];
     let isUpToDate = false;
     while (!isUpToDate) {
       const events = await this.#store.eventsAfter(work.id, work.lastNumber, EVENTS_PAGE_SIZE);
       for (const event of events) {
         this.#publish(work, event);
       }
+      published.push(...events);
       isUpToDate = events.length < EVENTS_PAGE_SIZE;
     }
+    return published;
   }
 }
 

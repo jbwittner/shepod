@@ -4,8 +4,8 @@ import { EMPTY_DRAFT, submitDraft } from "../../src/lib/message-draft.ts";
 
 describe("submitDraft", () => {
   it("starts sending the text, and forgets the last refusal", () => {
-    const refused = { text: "Hello", isSending: false, refusal: "The agent is offline." };
-    expect(submitDraft(refused)).toEqual({ text: "Hello", isSending: true, refusal: undefined });
+    const refused = { ...EMPTY_DRAFT, text: "Hello", refusal: "The agent is offline." };
+    expect(submitDraft(refused)).toEqual({ ...EMPTY_DRAFT, text: "Hello", isSending: true });
   });
 
   it("gives the same draft back while it is being sent, so that it is sent once", () => {

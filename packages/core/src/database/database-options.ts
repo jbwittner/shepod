@@ -12,6 +12,7 @@ import { CreateConfiguration } from "./migrations/2-create-configuration.ts";
 import { AddModels } from "./migrations/3-add-models.ts";
 import { AddTurnResumption } from "./migrations/4-add-turn-resumption.ts";
 import { CreateQuotas } from "./migrations/5-create-quotas.ts";
+import { AddCancelledTurns } from "./migrations/6-add-cancelled-turns.ts";
 import { DATABASE_CHECK_TIMEOUT_MS } from "./terminus-database-health.ts";
 
 /**
@@ -60,6 +61,7 @@ export function databaseOptions(url: string): DataSourceOptions {
       AddModels,
       AddTurnResumption,
       CreateQuotas,
+      AddCancelledTurns,
     ],
     migrationsRun: true,
     logger: new SilentLogger(),

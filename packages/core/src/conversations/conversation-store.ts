@@ -93,6 +93,9 @@ export abstract class ConversationStore {
    */
   abstract onOpen(listener: (unfinished: UnfinishedConversation[]) => void): void;
 
+  /** Calls this listener before the store closes, which waits for it: what it still writes is stored. */
+  abstract onClosing(listener: () => Promise<void>): void;
+
   /** Creates a conversation with its first message, as a turn that waits. */
   abstract create(input: NewConversation): Promise<CreatedConversation>;
 
@@ -139,6 +142,15 @@ export abstract class ConversationStore {
 
   /** Keeps that the user asked to stop this turn; does nothing when it is not running. */
   abstract requestStop(conversationId: string, turnId: string): Promise<void>;
+
+  /** Cancels a message that waits; undefined, and nothing stored, when this turn does not wait. */
+  abstract cancelQueued(
+    conversationId: string,
+    turnId: string,
+  ): Promise<ConversationEvent | undefined>;
+
+  /** Cancels every message that waits, for the stop of this turn; gives their events, the newest message first. */
+  abstract cancelWaiting(conversationId: string, stopOf: string): Promise<ConversationEvent[]>;
 
   /** Fails the queued and running turns of this conversation. */
   abstract failUnfinished(message: string, conversationId: string): Promise<ConversationEvent[]>;
