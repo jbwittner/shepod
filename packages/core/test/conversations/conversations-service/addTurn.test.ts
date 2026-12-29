@@ -17,6 +17,7 @@ import {
   serviceUnderTest,
   SETTINGS,
   settle,
+  turnAttachment,
 } from "../../helpers.ts";
 
 /** Most events of one turn that wait to be written. */
@@ -144,6 +145,35 @@ describe("ConversationsService.addTurn", () => {
       { kind: "turn_started" },
     ]);
     expect(tested.gateway.given.map((given) => given.turn.text)).toEqual(["One", "Three"]);
+  });
+
+  it("fails a waiting message with files whose agent is now too old, then starts the next one", async () => {
+    const attachment = turnAttachment();
+    await tested.store.attachments.create(attachment, Buffer.from("content"));
+    const { id } = await tested.service.create("demo", "One");
+    await tested.service.addTurn(id, "Two", undefined, [attachment.id]);
+    await tested.service.addTurn(id, "Three");
+    await settle();
+    tested.gateway.isTooOldForFiles = true;
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.store.storedEvents(id).slice(-2)).toMatchObject([
+      { kind: "turn_failed", message: "demo is too old for files" },
+      { kind: "turn_started" },
+    ]);
+    expect(tested.gateway.given.map((given) => given.turn.text)).toEqual(["One", "Three"]);
+  });
+
+  it("lets the running turn go on when the files of the next message are refused", async () => {
+    const { id } = await tested.service.create("demo", "One");
+    await settle();
+    const adding = tested.service.addTurn(id, "Two", undefined, [randomUUID()]);
+    await expect(adding).rejects.toMatchObject({ reason: "missing" });
+    await settle();
+    expect(tested.gateway.abandoned).toEqual([]);
+    tested.gateway.turnAt(0).listener.onEvent({ kind: "completed" });
+    await settle();
+    expect(tested.store.storedEvents(id).at(-1)).toMatchObject({ kind: "turn_completed" });
   });
 
   it("refuses an unknown conversation", async () => {

@@ -26,6 +26,7 @@ import {
   type TurnStart,
 } from "@jbwittner/shepod-common";
 
+import { AttachmentsRefusedError } from "../attachments/attachment-store.ts";
 import {
   ResolutionKind,
   type ResolvedConfiguration,
@@ -66,6 +67,8 @@ export interface TurnGateway {
   refusal(agent: string): ApiError | undefined;
   /** Why this agent cannot answer with this model; undefined when it can, or when it is offline. */
   modelRefusal(agent: string, model: string): ApiError | undefined;
+  /** Why this agent cannot receive files; undefined when it can, or when it is offline. */
+  attachmentsRefusal(agent: string): ApiError | undefined;
   /** What this agent uses for a turn that starts now, or why it can use nothing. */
   configurationOf(agent: string): ResolvedConfiguration;
   /** The process of this agent that is connected; undefined when it is offline. */
@@ -307,11 +310,16 @@ export class ConversationsService {
   }
 
   /**
-   * Creates a conversation with its first message, answered by this model or by the agent's default.
-   * Throws TurnRefusedError if the agent cannot take it.
+   * Creates a conversation with its first message, answered by this model or by the agent's default, with
+   * the files of these ids. Throws TurnRefusedError if the agent cannot take it, or AttachmentsRefusedError.
    */
-  async create(agent: string, text: string, model?: string): Promise<Conversation> {
-    this.#checkAgent(agent, model);
+  async create(
+    agent: string,
+    text: string,
+    model?: string,
+    attachments?: string[],
+  ): Promise<Conversation> {
+    this.#checkAgent(agent, model, attachments);
     const id = randomUUID();
     const work = this.#addWork(id, agent, 0);
     const input: NewConversation = {
@@ -324,15 +332,18 @@ export class ConversationsService {
     if (model !== undefined) {
       input.model = model;
     }
+    if (attachments !== undefined) {
+      input.attachments = attachments;
+    }
     const { conversation } = await this.#storeMessage(work, () => this.#store.create(input));
     return conversation;
   }
 
   /**
-   * Adds a message, which waits for those before it, answered by this model or by the agent's default.
-   * Throws UnknownConversationError, or TurnRefusedError if the agent cannot take it.
+   * Adds a message, which waits for those before it, answered by this model or by the agent's default, with
+   * the files of these ids. Throws UnknownConversationError, or as create() does.
    */
-  async addTurn(id: string, text: string, model?: string): Promise<void> {
+  async addTurn(id: string, text: string, model?: string, attachments?: string[]): Promise<void> {
     const conversation = await this.#store.find(id);
     if (conversation === undefined) {
       throw new UnknownConversationError();
@@ -342,11 +353,11 @@ export class ConversationsService {
       lastNumber = await this.#store.lastEventNumber(id);
     }
     // Before the work is added: only its last piece removes it, and a refused message has none.
-    this.#checkAgent(conversation.agent, model);
+    this.#checkAgent(conversation.agent, model, attachments);
     // Another message may have come meanwhile: its work goes on, and this number is outdated.
     const work = this.#works.get(id) ?? this.#addWork(id, conversation.agent, lastNumber);
     await this.#storeMessage(work, async () => ({
-      event: await this.#store.addTurn(id, randomUUID(), text, model),
+      event: await this.#store.addTurn(id, randomUUID(), text, model, attachments),
     }));
   }
 
@@ -543,15 +554,28 @@ export class ConversationsService {
     turn.question = undefined;
   }
 
-  /** Throws TurnRefusedError when this agent cannot take a turn now, or not with this chosen model. */
-  #checkAgent(agent: string, model: string | undefined): void {
-    let refusal = this.#gateway.refusal(agent);
-    if (refusal === undefined && model !== undefined) {
-      refusal = this.#gateway.modelRefusal(agent, model);
-    }
+  /** Throws TurnRefusedError when this agent cannot take a turn now, or not with this chosen model or files. */
+  #checkAgent(agent: string, model: string | undefined, attachments: unknown[] | undefined): void {
+    const refusal = this.#gateway.refusal(agent) ?? this.#messageRefusal(agent, model, attachments);
     if (refusal !== undefined) {
       throw new TurnRefusedError(refusal);
     }
+  }
+
+  /** Why this agent cannot take a message with this chosen model or these files; undefined when it can. */
+  #messageRefusal(
+    agent: string,
+    model: string | undefined,
+    attachments: unknown[] | undefined,
+  ): ApiError | undefined {
+    let refusal: ApiError | undefined;
+    if (model !== undefined) {
+      refusal = this.#gateway.modelRefusal(agent, model);
+    }
+    if (refusal === undefined && attachments !== undefined) {
+      refusal = this.#gateway.attachmentsRefusal(agent);
+    }
+    return refusal;
   }
 
   /** Starts following a conversation whose last event has this number. */
@@ -840,19 +864,19 @@ export class ConversationsService {
   }
 
   /**
-   * Gives a turn that the store marked running to its agent, with its configuration and its model; it
-   * fails when one of them cannot be used.
+   * Gives a turn that the store marked running to its agent, with its configuration, its model and its
+   * files; it fails when one of them cannot be used.
    */
   #giveTurn(work: ConversationWork, next: StartedTurn, configuration: ResolvedConfiguration): void {
-    const { turnId, text, hasHistory, model } = next;
+    const { turnId, text, hasHistory, model, attachments } = next;
     // Set before start(), which may already report events or a lost turn.
     const turn = this.#follow(work, turnId);
     let failure: string | undefined;
     if (configuration.kind === ResolutionKind.refused) {
       failure = `${NOT_CONFIGURED_PREFIX}${configuration.message}`;
-    } else if (model !== undefined) {
-      // Checked again: the agent's provider may have changed while the message waited.
-      failure = this.#gateway.modelRefusal(work.agent, model)?.message;
+    } else {
+      // Checked again: the agent, or its provider, may have changed while the message waited.
+      failure = this.#messageRefusal(work.agent, model, attachments)?.message;
     }
     if (failure !== undefined) {
       this.#record(work, turn, {
@@ -869,6 +893,9 @@ export class ConversationsService {
       };
       if (model !== undefined) {
         start.model = model;
+      }
+      if (attachments !== undefined) {
+        start.attachments = attachments;
       }
       // Absent without a repository: the agent then runs the turn with the default settings.
       if (configuration.kind === ResolutionKind.ready) {
@@ -1204,7 +1231,8 @@ function titleOf(text: string): string {
 
 /** True when the store says that this write did nothing, so that writing again cannot store it twice. */
 function isCertainlyNotStored(error: unknown): boolean {
-  return error instanceof StoreUnavailableError && !error.mayBeStored;
+  const isNotStored = error instanceof StoreUnavailableError && !error.mayBeStored;
+  return isNotStored || error instanceof AttachmentsRefusedError;
 }
 
 /** Logs a failure of the store: its code only, never the error's message, which could quote a text. */

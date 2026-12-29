@@ -1,8 +1,10 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import {
   AGENT_SHUTDOWN_REASON,
   AgentMessageSchema,
+  ATTACHMENT_DOWNLOAD_PREFIX,
+  AttachmentSchema,
   AUTHORIZATION_HEADER,
   type ChangesRequest,
   CloseCode,
@@ -26,6 +28,7 @@ import {
 } from "@jbwittner/shepod-common";
 import { WebSocket, WebSocketServer } from "ws";
 
+import type { AttachmentsService } from "../attachments/attachments.service.ts";
 import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 import { errorCode } from "../database/error-code.ts";
 import type { AgentChanges } from "./agent-changes.ts";
@@ -47,7 +50,10 @@ const CLOSING_TIMEOUT_MS = 2_000;
 const UNAUTHORIZED_RESPONSE =
   "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
-/** Content type of the plain-text answer to a request that is not a WebSocket upgrade. */
+/** Method of the only plain request that this port answers. */
+const DOWNLOAD_METHOD = "GET";
+
+/** Content type of the plain-text answer to a request that is neither an upgrade nor a download. */
 const PLAIN_TEXT_HEADERS = { "content-type": "text/plain" };
 
 /** Close reason for a hello that is invalid or names another agent than the token. */
@@ -56,19 +62,28 @@ const INVALID_HELLO_REASON = "invalid hello, or agent name does not match the to
 /** The agents' port: its HTTP server, and how to close it with every agent connection. */
 export type AgentServer = { server: Server; close(): Promise<void> };
 
-/** Opens the agents' port: one WebSocket per agent, authenticated by its token, then a hello, then its turns. */
+/**
+ * Opens the agents' port: one WebSocket per agent, authenticated by its token, then a hello, then its
+ * turns. An agent also downloads the files of its conversations there, with the same token.
+ */
 export function createAgentServer(
   registry: AgentRegistry,
   turns: AgentTurns,
   changes: AgentChanges,
   quotas: AgentQuotas,
+  attachments: AttachmentsService,
 ): AgentServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
-  // This port only accepts WebSocket upgrades: a plain HTTP request is told so.
-  const server = createServer((_request, response) => {
-    response.writeHead(HttpStatus.upgradeRequired, PLAIN_TEXT_HEADERS);
-    response.end("WebSocket only\n");
+  // This port accepts WebSocket upgrades and downloads: any other HTTP request is told so.
+  const server = createServer((request, response) => {
+    const fileId = downloadedFile(request);
+    if (fileId === undefined) {
+      response.writeHead(HttpStatus.upgradeRequired, PLAIN_TEXT_HEADERS);
+      response.end("WebSocket only\n");
+    } else {
+      void answerDownload(request, response, fileId, registry, attachments);
+    }
   });
 
   // Heartbeat: a connection that did not answer the previous ping is cut.
@@ -80,10 +95,8 @@ export function createAgentServer(
     socket.on("error", () => {
       socket.destroy();
     });
-    const token = readBearerToken(request.headers[AUTHORIZATION_HEADER]);
-    const agent = registry.authenticate(token);
+    const agent = authenticate(request, registry);
     if (agent === undefined) {
-      log("warn", "agent rejected: unknown core token", { remote: request.socket.remoteAddress });
       // Destroyed once the answer is written: a peer that never closes its side would keep it open.
       socket.end(UNAUTHORIZED_RESPONSE, () => {
         socket.destroy();
@@ -128,10 +141,61 @@ export function createAgentServer(
         clearTimeout(closingTimer);
         resolve();
       });
+      // The downloads in progress: the WebSockets are no longer among these connections.
+      server.closeAllConnections();
     });
   }
 
   return { server, close };
+}
+
+/** The agent of the token of this request; undefined, and logged, when it carries no valid one. */
+function authenticate(request: IncomingMessage, registry: AgentRegistry): string | undefined {
+  const agent = registry.authenticate(readBearerToken(request.headers[AUTHORIZATION_HEADER]));
+  if (agent === undefined) {
+    log("warn", "agent rejected: unknown core token", { remote: request.socket.remoteAddress });
+  }
+  return agent;
+}
+
+/** The id of the file that this request downloads; undefined for any other request. */
+function downloadedFile({ method, url = "" }: IncomingMessage): string | undefined {
+  let fileId: string | undefined;
+  if (method === DOWNLOAD_METHOD && url.startsWith(ATTACHMENT_DOWNLOAD_PREFIX)) {
+    const id = url.slice(ATTACHMENT_DOWNLOAD_PREFIX.length);
+    fileId = AttachmentSchema.shape.id.safeParse(id).data?.toLowerCase();
+  }
+  return fileId;
+}
+
+/** Answers a download: the file if the agent of the token may read it, else a status alone; never rejects. */
+async function answerDownload(
+  request: IncomingMessage,
+  response: ServerResponse,
+  fileId: string,
+  registry: AgentRegistry,
+  attachments: AttachmentsService,
+): Promise<void> {
+  const agent = authenticate(request, registry);
+  let refusal: number | undefined;
+  if (agent === undefined) {
+    refusal = HttpStatus.unauthorized;
+  } else {
+    try {
+      const isFound = await attachments.sendToAgent(fileId, agent, response);
+      if (!isFound) {
+        refusal = HttpStatus.notFound;
+      }
+    } catch (error: unknown) {
+      log("warn", "file not sent to its agent", { agent, id: fileId, code: errorCode(error) });
+      // The agent tries again.
+      refusal = HttpStatus.serviceUnavailable;
+    }
+  }
+  if (refusal !== undefined) {
+    response.writeHead(refusal);
+    response.end();
+  }
 }
 
 /** Waits for the agent's hello and answers it once the turns are known, then follows the connection until it closes. */

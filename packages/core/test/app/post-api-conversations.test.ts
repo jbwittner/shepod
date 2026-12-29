@@ -1,9 +1,10 @@
-import { ApiErrorSchema, ConversationSchema } from "@jbwittner/shepod-common";
+import { ApiErrorSchema, AttachmentSchema, ConversationSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AGENT_REGISTRY, type AgentRegistry } from "../../src/agents/registry.ts";
 import {
   fakeConnection,
+  postAttachment,
   postJson,
   type RunningCore,
   SETTINGS,
@@ -140,6 +141,22 @@ describe("POST /api/conversations", () => {
     const foreign = { ...headers, origin: "https://evil.example" };
     expect((await postJson(url, foreign, body)).status).toBe(403);
     expect(store.storedIds()).toEqual([]);
+  });
+
+  it("sends the files that the message names, or answers 409 when one is missing", async () => {
+    const { store, headers, ...started } = await startConversationCore();
+    core = started.core;
+    const sent = await postAttachment(core.url, headers, "a.log", Buffer.from("content"));
+    const attachment = AttachmentSchema.parse(await sent.json());
+    const url = `${core.url}/api/conversations`;
+    const body = { agent: "demo", text: "See it", attachments: [attachment.id] };
+    const { id } = ConversationSchema.parse(await (await postJson(url, headers, body)).json());
+    expect(store.storedEvents(id)[0]).toMatchObject({ attachments: [attachment] });
+    // It belongs to the first conversation now.
+    const response = await postJson(url, headers, body);
+    expect(response.status).toBe(409);
+    expect(ApiErrorSchema.parse(await response.json()).code).toBe("attachment_missing");
+    expect(store.storedIds()).toEqual([id]);
   });
 
   it("answers 503 while the store is unavailable, quoting the text nowhere", async () => {

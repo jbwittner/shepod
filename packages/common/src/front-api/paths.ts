@@ -13,6 +13,8 @@ export const CorePath = {
   session: "/api/session",
   /** List the conversations (GET), start one (POST). */
   conversations: "/api/conversations",
+  /** Sends the core a file, before the message that names it (POST). */
+  attachments: "/api/attachments",
   /** What the core read in the configuration repository (GET). */
   configuration: "/api/configuration",
   /** Checks the repository at once (POST). */
@@ -70,6 +72,14 @@ export const ConversationPath = {
   /** Path of its event stream (GET, SSE). */
   events(id: string): string {
     return `${CorePath.conversations}/${id}/events`;
+  },
+} as const;
+
+/** Paths of one file attached to a message; given ":id", they are the core's route patterns. */
+export const AttachmentPath = {
+  /** Path that reads its content (GET), or removes it while no message has it (DELETE). */
+  attachment(id: string): string {
+    return `${CorePath.attachments}/${id}`;
   },
 } as const;
 

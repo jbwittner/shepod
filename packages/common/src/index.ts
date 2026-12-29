@@ -204,6 +204,7 @@ export {
   type AgentSummary,
   AgentSummarySchema,
 } from "./front-api/agents.ts";
+export { ATTACHMENT_NAME_HEADER } from "./front-api/attachments.ts";
 export { type Changes, ChangesSchema, type FileDiff, FileDiffSchema } from "./front-api/changes.ts";
 export {
   type AgentProfile,
@@ -257,6 +258,7 @@ export {
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
 export { CLAUDE_CODE_MODELS } from "./front-api/models.ts";
 export {
+  AttachmentPath,
   ConfigurationPath,
   ConversationPath,
   CorePath,

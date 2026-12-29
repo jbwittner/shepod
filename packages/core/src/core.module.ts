@@ -14,6 +14,7 @@ import { QuotaStore } from "./agents/quota-store.ts";
 import { AGENT_REGISTRY, type AgentRegistry } from "./agents/registry.ts";
 import { AgentsController } from "./api/agents.controller.ts";
 import { ApiNotFoundController } from "./api/api-not-found.controller.ts";
+import { AttachmentsController } from "./api/attachments.controller.ts";
 import { BadRequestFilter } from "./api/bad-request.filter.ts";
 import { ChangesController } from "./api/changes.controller.ts";
 import { ConfigurationController } from "./api/configuration.controller.ts";
@@ -26,6 +27,8 @@ import { SessionGuard } from "./api/session.guard.ts";
 import { SessionCookies } from "./api/session-cookies.ts";
 import { ShutdownState } from "./api/shutdown-state.ts";
 import { SignInLimit } from "./api/sign-in-limit.ts";
+import { AttachmentStore } from "./attachments/attachment-store.ts";
+import { AttachmentsService } from "./attachments/attachments.service.ts";
 import type { CoreConfig } from "./config/config.ts";
 import { CORE_CONFIG } from "./config/core-config.ts";
 import {
@@ -96,6 +99,7 @@ export type CoreModuleOptions = {
   conversationStore?: ConversationStore | undefined;
   configurationStore?: ConfigurationStore | undefined;
   quotaStore?: QuotaStore | undefined;
+  attachmentStore?: AttachmentStore | undefined;
 };
 
 /** The core's root module: health probes, the session gate, the agents' API and WebSocket, Postgres and, when built, the front end. */
@@ -153,6 +157,14 @@ export class CoreModule {
         ): ConversationsService => new ConversationsService(store, turns, events),
         inject: [ConversationStore, AgentTurns, EventStream],
       },
+      {
+        provide: AttachmentsService,
+        useFactory: (
+          store: AttachmentStore,
+          conversations: ConversationStore,
+        ): AttachmentsService => new AttachmentsService(store, conversations),
+        inject: [AttachmentStore, ConversationStore],
+      },
       { provide: CORE_CONFIG, useValue: options.config },
       { provide: AGENT_REGISTRY, useValue: options.registry },
       { provide: FRONT_TOKEN, useValue: options.frontToken },
@@ -177,6 +189,9 @@ export class CoreModule {
     if (options.quotaStore !== undefined) {
       providers.push({ provide: QuotaStore, useValue: options.quotaStore });
     }
+    if (options.attachmentStore !== undefined) {
+      providers.push({ provide: AttachmentStore, useValue: options.attachmentStore });
+    }
     return {
       module: CoreModule,
       imports,
@@ -190,6 +205,7 @@ export class CoreModule {
         ConversationsController,
         ConversationEventsController,
         QuotasController,
+        AttachmentsController,
         ApiNotFoundController,
       ],
       providers,

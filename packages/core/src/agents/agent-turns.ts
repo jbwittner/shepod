@@ -3,6 +3,7 @@ import {
   API_ERROR_MESSAGE_MAX_LENGTH,
   type ApiError,
   ApiErrorCode,
+  ATTACHMENTS_PROTOCOL_VERSION,
   cutText,
   isFinalEvent,
   isModelOfAnother,
@@ -45,6 +46,9 @@ const NOT_RUNNING_MESSAGE = "The agent no longer runs this turn, turn lost.";
 
 /** Why the turns were lost of an agent that stayed away for TURNS_RESUME_TIMEOUT_MS. */
 const NOT_BACK_MESSAGE = "The agent did not come back within 15 minutes, turn lost.";
+
+/** Why a message with files is refused: an older agent ignores the turn, which would never end. */
+const TOO_OLD_FOR_FILES_MESSAGE = "This agent is too old to receive files: update it.";
 
 /** Why the core closes the connection of an agent whose events skip a number. */
 const MISSING_EVENT_REASON = "an event of a turn is missing";
@@ -136,6 +140,16 @@ export class AgentTurns implements TurnGateway, OnModuleDestroy {
     if (connection !== undefined && !isOffered) {
       const message = `The agent "${agent}" does not offer the model ${model}.`;
       refusal = { code: ApiErrorCode.modelNotOffered, message };
+    }
+    return refusal;
+  }
+
+  /** Why this agent cannot receive files: it is too old; undefined when it can, or when it is offline. */
+  attachmentsRefusal(agent: string): ApiError | undefined {
+    let refusal: ApiError | undefined;
+    const connection = this.#registry.find(agent);
+    if (connection !== undefined && connection.protocolVersion < ATTACHMENTS_PROTOCOL_VERSION) {
+      refusal = { code: ApiErrorCode.agentNeedsUpdate, message: TOO_OLD_FOR_FILES_MESSAGE };
     }
     return refusal;
   }

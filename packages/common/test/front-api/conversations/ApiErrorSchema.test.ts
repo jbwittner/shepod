@@ -18,6 +18,7 @@ describe("ApiErrorSchema", () => {
     "model_not_offered",
     "question_closed",
     "turn_not_waiting",
+    "attachment_missing",
   ])("accepts %s", (code) => {
     expect(isAccepted({ code })).toBe(true);
   });

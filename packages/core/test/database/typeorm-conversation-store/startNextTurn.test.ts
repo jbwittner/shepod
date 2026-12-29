@@ -3,11 +3,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
+import { TypeormAttachmentStore } from "../../../src/database/typeorm-attachment-store.ts";
 import {
   COMMIT,
   newConversation,
   type RunningStore,
   startStore,
+  turnAttachment,
   unconnectedStore,
 } from "../../helpers.ts";
 
@@ -35,6 +37,25 @@ describe("TypeormConversationStore.startNextTurn", () => {
       hasHistory: false,
       event: { number: 3, turnId: input.turnId, kind: "turn_started" },
     });
+  });
+
+  it("gives the files of the message, also when the turn is given again", async () => {
+    const attachment = turnAttachment({ mediaType: "image/png", width: 640, height: 400 });
+    const attachments = new TypeormAttachmentStore(running.dataSource);
+    await attachments.create(attachment, Buffer.from("image"));
+    const input = newConversation({ attachments: [attachment.id] });
+    await running.store.create(input);
+    const started = await running.store.startNextTurn(input.id);
+    expect(started?.attachments).toEqual([attachment]);
+    await running.store.requeue(input.id, input.turnId);
+    const again = await running.store.startNextTurn(input.id);
+    expect(again?.attachments).toEqual([attachment]);
+  });
+
+  it("names no file for a message without any", async () => {
+    const input = newConversation();
+    await running.store.create(input);
+    expect(await running.store.startNextTurn(input.id)).not.toHaveProperty("attachments");
   });
 
   it("records the commit of the turn's configuration, if any", async () => {

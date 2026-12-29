@@ -25,6 +25,7 @@ describe("CreateQuotas.down", () => {
   it("drops the table, which up can create again", async () => {
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     await expect(dataSource.query("SELECT 1 FROM quotas")).rejects.toMatchObject({
       code: "42P01",
     });

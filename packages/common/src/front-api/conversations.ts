@@ -19,6 +19,7 @@ import {
   TOOL_FINISHED_FIELDS,
   TOOL_STARTED_FIELDS,
 } from "../agent-protocol/turns.ts";
+import { AttachmentIdsSchema, ShownAttachmentsSchema } from "./attachments.ts";
 
 /** Longest title of a conversation. */
 export const TITLE_MAX_LENGTH = 80;
@@ -55,6 +56,7 @@ export const NewConversationRequestSchema = z.strictObject({
   text: MessageTextSchema,
   /** The model that answers, among those of the agent; absent for its default. */
   model: ModelNameSchema.optional(),
+  attachments: AttachmentIdsSchema.optional(),
 });
 
 /** Body of POST /api/conversations/<id>/turns: the next message. */
@@ -62,6 +64,7 @@ export const NewTurnRequestSchema = z.strictObject({
   text: MessageTextSchema,
   /** The model that answers; absent for the agent's default, whatever the messages before chose. */
   model: ModelNameSchema.optional(),
+  attachments: AttachmentIdsSchema.optional(),
 });
 
 /** Body of POST /api/conversations/<id>/stop: the turn to stop, ignored when it no longer runs. */
@@ -113,6 +116,7 @@ export const ConversationEventSchema = z.discriminatedUnion("kind", [
     ...EVENT_FIELDS,
     kind: z.literal(ConversationEventKind.userMessage),
     text: MessageTextSchema,
+    attachments: ShownAttachmentsSchema.optional(),
   }),
   z.strictObject({
     ...EVENT_FIELDS,
@@ -190,6 +194,8 @@ export const ApiErrorCode = {
   questionClosed: "question_closed",
   /** The message to cancel has started, ended or been cancelled already. */
   turnNotWaiting: "turn_not_waiting",
+  /** A file of the message is no longer in the core, or belongs to another conversation. */
+  attachmentMissing: "attachment_missing",
   /** The core follows no configuration repository: there is nothing to check. */
   noRepository: "no_repository",
   /** The agent could not say what changed, or not in time. */

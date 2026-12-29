@@ -1,5 +1,7 @@
 import {
   AnswerRequestSchema,
+  type ApiError,
+  ApiErrorCode,
   CancelTurnRequestSchema,
   type CommandDetails,
   type Conversation,
@@ -21,11 +23,13 @@ import {
   Inject,
   NotFoundException,
   Param,
+  PayloadTooLargeException,
   Post,
   UseFilters,
 } from "@nestjs/common";
 
 import { AGENT_REGISTRY } from "../agents/registry.ts";
+import { AttachmentsRefusal, AttachmentsRefusedError } from "../attachments/attachment-store.ts";
 import {
   ConversationsService,
   InvalidAnswerError,
@@ -44,6 +48,12 @@ const ID_PATTERN = `:${ID_PARAMETER}`;
 
 /** Name of the number of a command's first event in the path of its details. */
 const NUMBER_PARAMETER = "number";
+
+/** Body of the 409 for a message that names a file which it cannot have. */
+const ATTACHMENT_MISSING: ApiError = {
+  code: ApiErrorCode.attachmentMissing,
+  message: "A file of this message is no longer in Shepod: remove it, then attach it again.",
+};
 
 /** What the conversations' routes need from the registry. */
 export type KnownAgents = { knownAgents(): string[] };
@@ -67,7 +77,10 @@ export class ConversationsController {
     return { conversations: await this.#conversations.list() };
   }
 
-  /** Starts a conversation; 400 for another body, 404 for an unknown agent, 409 if it cannot take the message. */
+  /**
+   * Starts a conversation; 400 for another body, 404 for an unknown agent, 409 if it cannot take the message
+   * or if a file is missing, 413 if the files are too large together.
+   */
   @Post(CorePath.conversations)
   @HttpCode(HttpStatus.created)
   async create(@Body() body: unknown): Promise<Conversation> {
@@ -75,13 +88,13 @@ export class ConversationsController {
     if (!request.success) {
       throw new BadRequestException();
     }
-    const { agent, text, model } = request.data;
+    const { agent, text, model, attachments } = request.data;
     if (!this.#agents.knownAgents().includes(agent)) {
       throw new NotFoundException();
     }
     let conversation: Conversation;
     try {
-      conversation = await this.#conversations.create(agent, text, model);
+      conversation = await this.#conversations.create(agent, text, model, fileIdsOf(attachments));
     } catch (error: unknown) {
       throw toHttpError(error);
     }
@@ -114,7 +127,7 @@ export class ConversationsController {
     return details;
   }
 
-  /** Sends a message, which waits for its turn; 404 for an unknown conversation, 409 if the agent cannot take it. */
+  /** Sends a message, which waits for its turn; 404 for an unknown conversation, else refused as a first message is. */
   @Post(ConversationPath.turns(ID_PATTERN))
   @HttpCode(HttpStatus.accepted)
   async addTurn(@Param(ID_PARAMETER) id: string, @Body() body: unknown): Promise<void> {
@@ -123,8 +136,9 @@ export class ConversationsController {
     if (!request.success) {
       throw new BadRequestException();
     }
+    const { text, model, attachments } = request.data;
     try {
-      await this.#conversations.addTurn(conversationId, request.data.text, request.data.model);
+      await this.#conversations.addTurn(conversationId, text, model, fileIdsOf(attachments));
     } catch (error: unknown) {
       throw toHttpError(error);
     }
@@ -184,6 +198,11 @@ export class ConversationsController {
   }
 }
 
+/** The ids of the files of a message, in the lower case that the store gives them; undefined without any. */
+function fileIdsOf(attachments: string[] | undefined): string[] | undefined {
+  return attachments?.map((id) => id.toLowerCase());
+}
+
 /** The HTTP error for a refusal of the conversations' rules; any other error stays the same. */
 function toHttpError(error: unknown): unknown {
   let httpError = error;
@@ -193,6 +212,12 @@ function toHttpError(error: unknown): unknown {
     httpError = new NotFoundException();
   } else if (error instanceof InvalidAnswerError) {
     httpError = new BadRequestException();
+  } else if (error instanceof AttachmentsRefusedError) {
+    if (error.reason === AttachmentsRefusal.tooLarge) {
+      httpError = new PayloadTooLargeException();
+    } else {
+      httpError = new ConflictException(ATTACHMENT_MISSING);
+    }
   }
   return httpError;
 }

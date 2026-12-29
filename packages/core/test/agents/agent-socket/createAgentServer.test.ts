@@ -1,5 +1,6 @@
 import { errorMonitor } from "node:events";
 import { writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 
@@ -40,6 +41,7 @@ import {
   spyListener,
   startAgentServer,
   tokensFile,
+  turnAttachment,
   turnStartOf,
 } from "../../helpers.ts";
 
@@ -65,6 +67,14 @@ const RESET_DELIVERY_MS = 20;
 /** Blocks this process, so that the server cannot read meanwhile what reached its connections. */
 function block(delayMs: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+}
+
+/** What the agent "demo" sends with a plain request. */
+const DEMO_HEADERS = { authorization: "Bearer token-demo" };
+
+/** The address of the agents' port for a plain request. */
+function httpUrl({ url }: RunningAgentServer): string {
+  return url.replace("ws:", "http:");
 }
 
 let running: RunningAgentServer | undefined;
@@ -766,5 +776,86 @@ describe("createAgentServer", () => {
       { agent: "demo", provider: "codex", usedPercent: 43 },
     ]);
     expect(running.registry.list()).toMatchObject([{ name: "demo", state: "online" }]);
+  });
+
+  it("gives an agent the files of its conversations, over HTTP", async () => {
+    running = await startAgentServer();
+    const attachment = turnAttachment();
+    await running.attachments.create(attachment, Buffer.from("content"));
+    running.attachments.attach([attachment.id], turnStartOf().conversationId, "demo");
+    const url = `${httpUrl(running)}/attachments/${attachment.id}`;
+    const response = await fetch(url, { headers: DEMO_HEADERS });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-length")).toBe("7");
+    expect(await response.text()).toBe("content");
+  });
+
+  it("answers 404 for a file that was never sent, or of another agent", async () => {
+    running = await startAgentServer();
+    const unsent = turnAttachment();
+    const other = turnAttachment();
+    await running.attachments.create(unsent, Buffer.from("content"));
+    await running.attachments.create(other, Buffer.from("content"));
+    running.attachments.attach([other.id], turnStartOf().conversationId, "other");
+    for (const { id } of [unsent, other, turnAttachment()]) {
+      const url = `${httpUrl(running)}/attachments/${id}`;
+      const response = await fetch(url, { headers: DEMO_HEADERS });
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe("");
+    }
+  });
+
+  it("answers 401 for a file without a valid token, and says so in the logs", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const url = `${httpUrl(running)}/attachments/${turnAttachment().id}`;
+    expect((await fetch(url)).status).toBe(401);
+    const wrong = { authorization: "Bearer token-wrong" };
+    expect((await fetch(url, { headers: wrong })).status).toBe(401);
+    expect(String(logged.mock.calls[0]?.[0])).toContain("agent rejected");
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("token-wrong");
+  });
+
+  it("answers 503 for a file while the store is unavailable, so that the agent tries again", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    running.attachments.isFailing = true;
+    const url = `${httpUrl(running)}/attachments/${turnAttachment().id}`;
+    expect((await fetch(url, { headers: DEMO_HEADERS })).status).toBe(503);
+  });
+
+  it.each([
+    ["GET", "/"],
+    ["GET", "/attachments/"],
+    ["GET", "/attachments/not-a-uuid"],
+    ["GET", "/attachments/../attachments/7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+    ["GET", "/attachments/7c9e6679-7425-40de-944b-e07fc1f90ae7?a=b"],
+    ["DELETE", "/attachments/7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+  ])("answers 426 to %s %s, as to any other plain request", async (method, path) => {
+    running = await startAgentServer();
+    const { port } = new URL(running.url);
+    // Not fetch(), which would resolve the ".." itself.
+    const status = await new Promise((resolve) => {
+      request({ port, path, method, headers: DEMO_HEADERS }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      }).end();
+    });
+    expect(status).toBe(426);
+  });
+
+  it("cuts a download in progress when it closes", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    running = await startAgentServer();
+    const reading = Promise.withResolvers<undefined>();
+    running.attachments.onRead = (): Promise<void> => {
+      reading.resolve(undefined);
+      return new Promise(() => {});
+    };
+    const url = `${httpUrl(running)}/attachments/${turnAttachment().id}`;
+    const download = expect(fetch(url, { headers: DEMO_HEADERS })).rejects.toThrow();
+    await reading.promise;
+    await running.agents.close();
+    await download;
   });
 });

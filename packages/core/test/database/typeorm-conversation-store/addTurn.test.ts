@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
 
+import { ATTACHMENTS_SIZE_MAX } from "@jbwittner/shepod-common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
-import { newConversation, type RunningStore, startStore, unconnectedStore } from "../../helpers.ts";
+import { TypeormAttachmentStore } from "../../../src/database/typeorm-attachment-store.ts";
+import {
+  newConversation,
+  type RunningStore,
+  startStore,
+  turnAttachment,
+  unconnectedStore,
+  withoutDigest,
+} from "../../helpers.ts";
 
 /** Longest wait for a real Postgres: starting a container takes a few seconds. */
 const POSTGRES_TEST_TIMEOUT_MS = 120_000;
@@ -39,6 +48,41 @@ describe("TypeormConversationStore.addTurn", () => {
     expect(await running.store.find(input.id)).toMatchObject({ model: "claude-haiku-5-5" });
     await running.store.addTurn(input.id, randomUUID(), "As the profile says");
     expect(await running.store.find(input.id)).not.toHaveProperty("model");
+  });
+
+  it("sends again a file of the same conversation, and refuses that of another one", async () => {
+    const attachments = new TypeormAttachmentStore(running.dataSource);
+    const attachment = turnAttachment();
+    await attachments.create(attachment, Buffer.from("content"));
+    const input = newConversation({ attachments: [attachment.id] });
+    await running.store.create(input);
+    const ids = [attachment.id];
+    const event = await running.store.addTurn(input.id, randomUUID(), "Again", undefined, ids);
+    expect(event).toMatchObject({ attachments: [withoutDigest(attachment)] });
+    const other = newConversation();
+    await running.store.create(other);
+    await expect(
+      running.store.addTurn(other.id, randomUUID(), "Mine", undefined, ids),
+    ).rejects.toMatchObject({ name: "AttachmentsRefusedError", reason: "missing" });
+    expect(await running.store.lastEventNumber(other.id)).toBe(1);
+  });
+
+  it("refuses files that are too large together", async () => {
+    const attachments = new TypeormAttachmentStore(running.dataSource);
+    const input = newConversation();
+    await running.store.create(input);
+    const files = [turnAttachment(), turnAttachment(), turnAttachment()].map((attachment) => ({
+      ...attachment,
+      size: Math.ceil(ATTACHMENTS_SIZE_MAX / 3) + 1,
+    }));
+    for (const file of files) {
+      await attachments.create(file, Buffer.from("content"));
+    }
+    const ids = files.map((file) => file.id);
+    await expect(
+      running.store.addTurn(input.id, randomUUID(), "All", undefined, ids),
+    ).rejects.toMatchObject({ name: "AttachmentsRefusedError", reason: "too_large" });
+    expect(await running.store.lastEventNumber(input.id)).toBe(1);
   });
 
   it("numbers concurrent messages without gaps", async () => {

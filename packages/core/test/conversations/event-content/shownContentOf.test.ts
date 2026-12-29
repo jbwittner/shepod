@@ -2,6 +2,7 @@ import type { CommandStart } from "@jbwittner/shepod-common";
 import { describe, expect, it } from "vitest";
 
 import { type EventContent, shownContentOf } from "../../../src/conversations/event-content.ts";
+import { turnAttachment, withoutDigest } from "../../helpers.ts";
 
 const details: CommandStart = { command: { start: "ls", omitted: 0, end: "" } };
 
@@ -35,6 +36,16 @@ describe("shownContentOf", () => {
     };
     expect(shownContentOf({ ...started, details })).toStrictEqual(started);
     expect(shownContentOf({ ...finished, details: {} })).toStrictEqual(finished);
+  });
+
+  it("shows the files of a message without their digest, and none when it has none", () => {
+    const attachment = turnAttachment();
+    const message = { kind: "user_message", text: "See it." } as const;
+    expect(shownContentOf({ ...message, attachments: [attachment] })).toStrictEqual({
+      ...message,
+      attachments: [withoutDigest(attachment)],
+    });
+    expect(shownContentOf(message)).toStrictEqual(message);
   });
 
   it("gives any other content back", () => {

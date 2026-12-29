@@ -1,6 +1,7 @@
 import { AbstractLogger, type DataSourceOptions } from "typeorm";
 
 import {
+  AttachmentEntity,
   ConfigurationEntity,
   ConversationEntity,
   EventEntity,
@@ -13,6 +14,7 @@ import { AddModels } from "./migrations/3-add-models.ts";
 import { AddTurnResumption } from "./migrations/4-add-turn-resumption.ts";
 import { CreateQuotas } from "./migrations/5-create-quotas.ts";
 import { AddCancelledTurns } from "./migrations/6-add-cancelled-turns.ts";
+import { CreateAttachments } from "./migrations/7-create-attachments.ts";
 import { DATABASE_CHECK_TIMEOUT_MS } from "./terminus-database-health.ts";
 
 /**
@@ -54,7 +56,14 @@ export function databaseOptions(url: string): DataSourceOptions {
     // Schema changes come from migrations, never from synchronize.
     synchronize: false,
     // Classes and not file patterns: the same list works from src/ and from dist/.
-    entities: [ConversationEntity, TurnEntity, EventEntity, ConfigurationEntity, QuotaEntity],
+    entities: [
+      ConversationEntity,
+      TurnEntity,
+      EventEntity,
+      ConfigurationEntity,
+      QuotaEntity,
+      AttachmentEntity,
+    ],
     migrations: [
       CreateConversations,
       CreateConfiguration,
@@ -62,6 +71,7 @@ export function databaseOptions(url: string): DataSourceOptions {
       AddTurnResumption,
       CreateQuotas,
       AddCancelledTurns,
+      CreateAttachments,
     ],
     migrationsRun: true,
     logger: new SilentLogger(),

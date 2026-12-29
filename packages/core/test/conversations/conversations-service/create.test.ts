@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StoreUnavailableError } from "../../../src/conversations/conversation-store.ts";
@@ -9,6 +11,8 @@ import {
   serviceUnderTest,
   SETTINGS,
   settle,
+  turnAttachment,
+  withoutDigest,
 } from "../../helpers.ts";
 
 let tested: ServiceUnderTest;
@@ -47,6 +51,37 @@ describe("ConversationsService.create", () => {
         },
       },
     ]);
+  });
+
+  it("gives the turn the files of the message, and shows them without their digest", async () => {
+    const attachment = turnAttachment();
+    await tested.store.attachments.create(attachment, Buffer.from("content"));
+    const ids = [attachment.id];
+    const { id } = await tested.service.create("demo", "See it", undefined, ids);
+    await settle();
+    expect(tested.gateway.turnAt(0).turn.attachments).toEqual([attachment]);
+    expect(tested.store.storedEvents(id)[0]).toMatchObject({
+      attachments: [withoutDigest(attachment)],
+    });
+  });
+
+  it("stores nothing when a file is missing, and goes on with the next message", async () => {
+    const creating = tested.service.create("demo", "See it", undefined, [randomUUID()]);
+    await expect(creating).rejects.toMatchObject({ reason: "missing" });
+    await settle();
+    expect(tested.store.storedIds()).toEqual([]);
+  });
+
+  it("refuses files for an agent too old for them, which takes a message without any", async () => {
+    tested.gateway.isTooOldForFiles = true;
+    const attachment = turnAttachment();
+    await tested.store.attachments.create(attachment, Buffer.from("content"));
+    const creating = tested.service.create("demo", "See it", undefined, [attachment.id]);
+    await expect(creating).rejects.toMatchObject({ reason: { code: "agent_needs_update" } });
+    expect(tested.store.storedIds()).toEqual([]);
+    await tested.service.create("demo", "Hello");
+    await settle();
+    expect(tested.gateway.turnAt(0).turn).not.toHaveProperty("attachments");
   });
 
   it("gives the turn the configuration of that moment, and records its commit", async () => {
