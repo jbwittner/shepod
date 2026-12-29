@@ -2,6 +2,8 @@ import {
   type AgentSummary,
   type AnswerRequest,
   ApiErrorSchema,
+  type Attachment,
+  ATTACHMENTS_SIZE_MAX,
   type CancelTurnRequest,
   type CommandDetails,
   CommandDetailsSchema,
@@ -11,6 +13,7 @@ import {
   ConversationSchema,
   ConversationState,
   CorePath,
+  formatSize,
   HttpStatus,
   MESSAGE_TEXT_MAX_LENGTH,
   type NewConversationRequest,
@@ -61,7 +64,7 @@ export type AgentGroup = {
 };
 
 /** Shown when the core did not answer, or a proxy answered for it. */
-const UNREACHABLE_MESSAGE = "The core cannot be reached. Try again in a moment.";
+export const UNREACHABLE_MESSAGE = "The core cannot be reached. Try again in a moment.";
 
 /** Shown when the conversation of the address is gone. */
 const UNKNOWN_CONVERSATION_MESSAGE = "The core no longer knows this conversation.";
@@ -73,7 +76,7 @@ const NOT_CANCELLED_MESSAGE = "The core could not cancel this message. Try again
 const MESSAGE_START_LENGTH = 40;
 
 /** Statuses a proxy answers when the core behind it does not. */
-const PROXY_ERROR_STATUSES: readonly number[] = [502, 504];
+export const PROXY_ERROR_STATUSES: readonly number[] = [502, 504];
 
 /** Writes a number of characters the way the page's language does: 20,000. */
 const COUNT_FORMAT = new Intl.NumberFormat("en");
@@ -106,16 +109,20 @@ export function characterCount(text: string): string {
   return `${length} / ${maximum} characters`;
 }
 
-/** Starts a conversation with this agent and this first message; no model means its default. Never throws. */
+/** Starts a conversation with this agent, this first message and its files; no model means its default. Never throws. */
 export async function startConversation(
   agent: string,
   text: string,
   model: string | undefined,
   fetcher: Fetcher,
+  attachments: Attachment[] = [],
 ): Promise<SendResult<Conversation>> {
   const request: NewConversationRequest = { agent, text };
   if (model !== undefined) {
     request.model = model;
+  }
+  if (attachments.length > 0) {
+    request.attachments = attachments.map((attachment) => attachment.id);
   }
   const posted = await postMessage(
     CorePath.conversations,
@@ -139,16 +146,20 @@ export async function startConversation(
   return result;
 }
 
-/** Sends this message, which waits for its turn; no model means the agent's default. Never throws. */
+/** Sends this message with its files, which waits for its turn; no model means the agent's default. Never throws. */
 export async function sendMessage(
   id: string,
   text: string,
   model: string | undefined,
   fetcher: Fetcher,
+  attachments: Attachment[] = [],
 ): Promise<SendResult<undefined>> {
   const request: NewTurnRequest = { text };
   if (model !== undefined) {
     request.model = model;
+  }
+  if (attachments.length > 0) {
+    request.attachments = attachments.map((attachment) => attachment.id);
   }
   const path = ConversationPath.turns(encodeURIComponent(id));
   return postToConversation(path, request, text, fetcher);
@@ -220,6 +231,8 @@ async function refusalMessage(
     if (refusal.success) {
       message = refusal.data.message;
     }
+  } else if (response.status === HttpStatus.payloadTooLarge) {
+    message = `These files are too large together: ${formatSize(ATTACHMENTS_SIZE_MAX)} at most.`;
   } else if (response.status === HttpStatus.unauthorized) {
     message = SESSION_ENDED_MESSAGE;
   } else if (response.status === HttpStatus.notFound && path === CorePath.conversations) {
@@ -377,7 +390,7 @@ export async function readCommandDetails(
 }
 
 /** The JSON body of this answer; undefined when it is not JSON. */
-async function readBody(response: Response): Promise<unknown> {
+export async function readBody(response: Response): Promise<unknown> {
   let body: unknown;
   try {
     body = await response.json();

@@ -48,7 +48,9 @@ describe("NewConversationRequestSchema", () => {
       ["server.log"],
     ];
     for (const attachments of refused) {
-      expect(NewConversationRequestSchema.safeParse({ ...request, attachments }).success).toBe(false);
+      expect(NewConversationRequestSchema.safeParse({ ...request, attachments }).success).toBe(
+        false,
+      );
     }
   });
 

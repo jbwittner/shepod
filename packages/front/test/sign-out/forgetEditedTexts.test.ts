@@ -13,10 +13,10 @@ describe("forgetEditedTexts", () => {
     const inputs = new OpenInputs();
     const given: string[] = [];
     const edit = cancels.ask(CONVERSATION_ID, SECOND_TURN, true);
-    inputs.giveBack(storage, CONVERSATION_ID, "Old", false);
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "Old" }, false);
     forgetEditedTexts({ cancels, inputs });
     expect(cancels.confirm(edit)).toBe(false);
-    inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
     expect(given).toEqual([]);
   });
 });

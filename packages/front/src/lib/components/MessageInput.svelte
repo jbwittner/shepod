@@ -1,18 +1,32 @@
 <script lang="ts">
-  import { MESSAGE_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
+  import { type Attachment, MESSAGE_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
   import { onDestroy, onMount, untrack } from "svelte";
 
+  import { AttachmentUploads, isUploading, type Upload } from "#lib/attachment-uploads.ts";
+  import {
+    attachmentsProblem,
+    missingAttachments,
+    type NamedFile,
+    namedFiles,
+    pastedFiles,
+    removeAttachment,
+  } from "#lib/attachments.ts";
   import { openStorage } from "#lib/browser-storage.ts";
+  import MessageFiles from "#lib/components/MessageFiles.svelte";
   import { characterCount, messageProblem } from "#lib/conversations.ts";
   import { DraftKeeper } from "#lib/draft-keeper.ts";
+  import { type DraftMessage, isEmptyMessage } from "#lib/draft-message.ts";
   import { type DraftChoice, isSameChoice } from "#lib/draft-store.ts";
   import {
+    attach,
     canSend,
+    detach,
     type Draft,
     EMPTY_DRAFT,
+    messageToKeep,
     putBack,
+    replaceMessage,
     submitDraft,
-    textToKeep,
     writeDraft,
   } from "#lib/message-draft.ts";
   import type { ModelOption } from "#lib/model-choice.ts";
@@ -39,8 +53,10 @@
     modelWarning?: string | undefined;
     sendLabel: string;
     sendingLabel: string;
-    /** Sends the text; gives why it was refused, and the text then stays, or undefined once sent. Never throws. */
-    onsend: (text: string) => Promise<string | undefined>;
+    /** False while the text answers a question: the files stay for the next message. */
+    canAttach?: boolean;
+    /** Sends the message; gives why it was refused, and it then stays, or undefined once sent. Never throws. */
+    onsend: (text: string, attachments: Attachment[]) => Promise<string | undefined>;
     /** The text area, given to a page that puts the cursor in it. */
     field?: HTMLTextAreaElement | undefined;
     /** The selector of the model, given to a page that takes it away; null while there is none. */
@@ -60,6 +76,7 @@
     modelWarning,
     sendLabel,
     sendingLabel,
+    canAttach = true,
     onsend,
     field = $bindable(),
     modelField = $bindable(),
@@ -72,58 +89,127 @@
     id: draftId,
     storage: openStorage(() => localStorage),
     signOut: signOutState,
-    onFollow: (text) => {
-      draft = writeDraft(draft, text);
+    onFollow: (message) => {
+      draft = replaceMessage(draft, message);
     },
     onRefusal: (isRefused) => {
       isSaveRefused = isRefused;
     },
   });
 
-  let draft = $state.raw<Draft>(writeDraft(EMPTY_DRAFT, keeper.open()?.text ?? ""));
+  let draft = $state.raw<Draft>(replaceMessage(EMPTY_DRAFT, keeper.open() ?? { text: "" }));
+  /** The files that the core does not have yet, or refused. */
+  let uploads = $state.raw<Upload[]>([]);
+  /** The ids of the files that the core no longer has: it deletes those that wait too long. */
+  let missingIds = $state.raw<string[]>([]);
+  // Svelte sets it to null when the input leaves the page.
+  let attachButton = $state<HTMLButtonElement | null>(null);
+  let filePicker = $state<HTMLInputElement | null>(null);
   /** Whether the browser refused to keep the draft the last time. */
   let isSaveRefused = $state(false);
   /** The choice last kept, or the one with which the input opened. */
   // svelte-ignore state_referenced_locally
   let keptChoice = draftChoice;
 
+  const sending = new AttachmentUploads({
+    fetcher: fetch,
+    // Those that leave with a message no longer count for the next one.
+    attached: () => draft.attachments.filter((one) => !draft.sentFiles.includes(one)),
+    onChange: (next) => {
+      uploads = next;
+    },
+    onUploaded: (attachment) => {
+      draft = attach(draft, attachment);
+      keep();
+    },
+  });
+
+  /** Whether the message can leave: with its files, once the core has them all. */
+  const isReady = $derived(canSend(draft, canAttach) && !(canAttach && isUploading(uploads)));
+  const filesProblem = $derived(attachmentsProblem(draft.attachments));
   const isTooLong = $derived(draft.text.length > MESSAGE_TEXT_MAX_LENGTH);
 
   // An equal choice built again is not a change: saving then could bring a sent text back.
   $effect(() => {
     if (!isSameChoice(keptChoice, draftChoice)) {
       keptChoice = draftChoice;
-      const text = untrack(() => textToKeep(draft));
-      keeper.write({ ...draftChoice, text });
+      untrack(keep);
     }
   });
 
-  // The text also leaves the screen, which may show it until the sign-in page is there.
+  onMount(() => {
+    void findMissing();
+  });
+
+  // The message also leaves the screen, which may show it until the sign-in page is there.
   onMount(() =>
     signOutState.follow(() => {
       keeper.forgetAfterSignOut();
+      sending.close();
       draft = EMPTY_DRAFT;
     }),
   );
 
   onDestroy(() => {
+    sending.close();
     keeper.close();
   });
 
-  /** Puts the text of a message taken back before the one written, and keeps both at once. */
-  export function takeBack(text: string): void {
-    draft = putBack(draft, text);
-    keeper.saveNow({ ...draftChoice, text: textToKeep(draft) });
+  /** Keeps the message as it is now. */
+  function keep(): void {
+    keeper.write({ ...draftChoice, ...messageToKeep(draft) });
   }
 
-  /** Sends the text once, however many times it is asked before the answer; clears it once sent. */
+  /** Looks for the files that the core no longer has, to say which ones before they refuse the message. */
+  async function findMissing(): Promise<void> {
+    missingIds = await missingAttachments(draft.attachments, fetch);
+  }
+
+  /** Puts a message taken back before the one written, and keeps both at once. */
+  export function takeBack(message: DraftMessage): void {
+    draft = putBack(draft, message);
+    keeper.saveNow({ ...draftChoice, ...messageToKeep(draft) });
+  }
+
+  /** Sends these files to the core, for this message; does nothing while the text answers a question. */
+  export function attachFiles(files: NamedFile[]): void {
+    if (canAttach) {
+      sending.add(files);
+    }
+  }
+
+  /** Attaches the files of a paste, or leaves it to the text area when there is none. */
+  function paste(event: ClipboardEvent): void {
+    const names = [...draft.attachments, ...uploads].map((file) => file.name);
+    const files = pastedFiles(event.clipboardData, names);
+    if (files.length > 0) {
+      event.preventDefault();
+      attachFiles(files);
+    }
+  }
+
+  /** Takes this file away from the message, and from the core. */
+  function remove(attachment: Attachment): void {
+    draft = detach(draft, attachment.id);
+    keep();
+    void removeAttachment(attachment.id, fetch);
+    // The button that had the keyboard is gone with the file.
+    attachButton?.focus();
+  }
+
+  /** Sends the message once, however many times it is asked before the answer; clears it once sent. */
   async function send(): Promise<void> {
-    const submitted = submitDraft(draft);
-    if (submitted !== draft) {
-      draft = submitted;
-      const refusal = await onsend(submitted.text);
+    if (isReady) {
+      const sendsFiles = canAttach;
+      draft = submitDraft(draft, sendsFiles);
+      const refusal = await onsend(draft.text, draft.sentFiles);
       // Even once the input has left the screen, as it does when a conversation starts.
       draft = keeper.settle(draft, refusal, draftChoice);
+      if (refusal !== undefined) {
+        await findMissing();
+      } else if (sendsFiles) {
+        sending.forgetRefused();
+      }
     }
   }
 </script>
@@ -153,6 +239,18 @@
   }}
   class="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3 focus-within:border-mark"
 >
+  <MessageFiles
+    attachments={draft.attachments}
+    {uploads}
+    {missingIds}
+    canRemove={!draft.isSending}
+    onremove={remove}
+    onremoveupload={(key: number) => {
+      sending.remove(key);
+      attachButton?.focus();
+    }}
+  />
+
   <!-- Read-only while it is sent, so that nothing typed meanwhile is cleared with it. -->
   <textarea
     bind:this={field}
@@ -160,7 +258,7 @@
       () => draft.text,
       (text) => {
         draft = writeDraft(draft, text);
-        keeper.write({ ...draftChoice, text });
+        keep();
       }
     }
     style:min-height="{rows}lh"
@@ -169,6 +267,7 @@
     aria-describedby="{id}-problem"
     aria-invalid={isTooLong}
     readonly={draft.isSending}
+    onpaste={paste}
     onkeydown={(event) => {
       if (isSendKey(event)) {
         event.preventDefault();
@@ -183,6 +282,8 @@
       <p role="alert" class="m-0 text-[13px] text-danger">{messageProblem(draft.text)}</p>
     {:else if draft.refusal !== undefined}
       <p role="alert" class="m-0 text-[13px] wrap-anywhere text-danger">{draft.refusal}</p>
+    {:else if canAttach && filesProblem !== undefined}
+      <p role="alert" class="m-0 text-[13px] text-danger">{filesProblem}</p>
     {/if}
   </div>
   <!-- Apart from the alert, which would be read again with each character. -->
@@ -191,17 +292,46 @@
   {/if}
 
   <div role="status" class="empty:hidden">
-    {#if isSaveRefused && draft.text !== ""}
+    {#if isSaveRefused && !isEmptyMessage(draft)}
       <p class="m-0 text-[13px] text-warning">
-        This browser does not keep drafts: this text is lost if you leave the page.
+        This browser does not keep drafts: this message is lost if you leave the page.
       </p>
     {/if}
   </div>
 
   <div class="flex items-center gap-2.5">
+    <!-- Not "disabled", for the same reason as the button that sends. -->
+    <button
+      bind:this={attachButton}
+      type="button"
+      aria-label="Attach files"
+      title={canAttach ? "Attach files" : "An answer takes no file"}
+      aria-disabled={!canAttach}
+      onclick={() => {
+        if (canAttach) {
+          filePicker?.click();
+        }
+      }}
+      class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-line-strong bg-transparent text-ink hover:bg-selected aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" class="stroke-current" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" stroke-width="2" stroke-linecap="round" />
+      </svg>
+    </button>
+    <input
+      bind:this={filePicker}
+      type="file"
+      multiple
+      hidden
+      onchange={(event) => {
+        attachFiles(namedFiles(event.currentTarget.files));
+        // So that the same file can be chosen again.
+        event.currentTarget.value = "";
+      }}
+    />
     {#if agent !== undefined}
       <span
-        class="flex min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-selected px-2.5 py-1.5 text-[13px]"
+        class="flex max-w-[45%] shrink-0 items-center gap-2 rounded-lg border border-line-strong bg-selected px-2.5 py-1.5 text-[13px]"
       >
         <span class="size-2 shrink-0 rounded-full bg-mark" aria-hidden="true"></span>
         <span class="truncate">{agent}</span>
@@ -229,7 +359,7 @@
     <!-- Not "disabled": a button that is would lose the focus while the message is sent. -->
     <button
       type="submit"
-      aria-disabled={!canSend(draft)}
+      aria-disabled={!isReady}
       class="ml-auto min-h-11 cursor-pointer rounded-lg border-0 bg-brand px-[18px] text-sm font-semibold text-on-brand aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
     >
       {draft.isSending ? sendingLabel : sendLabel}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EMPTY_DRAFT, submitDraft } from "../../src/lib/message-draft.ts";
+import { attachmentOf } from "../helpers.ts";
 
 describe("submitDraft", () => {
   it("starts sending the text, and forgets the last refusal", () => {
@@ -12,6 +13,13 @@ describe("submitDraft", () => {
     const sending = submitDraft({ ...EMPTY_DRAFT, text: "Hello" });
     expect(sending.isSending).toBe(true);
     expect(submitDraft(sending)).toBe(sending);
+  });
+
+  it("sends the files with a message, and leaves them out of an answer", () => {
+    const draft = { ...EMPTY_DRAFT, text: "Hello", attachments: [attachmentOf()] };
+    expect(submitDraft(draft).sentFiles).toEqual(draft.attachments);
+    expect(submitDraft(draft, false).sentFiles).toEqual([]);
+    expect(submitDraft(draft, false).attachments).toEqual(draft.attachments);
   });
 
   it("gives the same draft back when its text cannot be sent", () => {

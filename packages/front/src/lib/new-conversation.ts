@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@jbwittner/shepod-common";
+import type { AgentSummary, Attachment } from "@jbwittner/shepod-common";
 
 import { agentProblem } from "./agent-label.ts";
 import { startConversation } from "./conversations.ts";
@@ -108,10 +108,10 @@ export class NewConversation {
   }
 
   /**
-   * Starts the conversation and goes to it, unless the visitor went elsewhere meanwhile. Gives why it
+   * Starts the conversation with this message and its files, and goes to it, unless the visitor went elsewhere meanwhile. Gives why it
    * was refused, or undefined once started. Never throws.
    */
-  async start(text: string): Promise<string | undefined> {
+  async start(text: string, attachments: Attachment[] = []): Promise<string | undefined> {
     const { fetcher, workspace, onStarted } = this.options;
     const { agentName, pickedModel } = this.choice;
     const agents = workspace.agents ?? [];
@@ -124,7 +124,7 @@ export class NewConversation {
     } else {
       const chosen = agents.find((agent) => agent.name === agentName);
       const model = requestedModel(selectedModel(pickedModel, undefined, chosen));
-      const result = await startConversation(agentName, text, model, fetcher);
+      const result = await startConversation(agentName, text, model, fetcher, attachments);
       void workspace.refresh();
       if (!result.ok) {
         refusal = result.message;

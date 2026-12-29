@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { applyEvent } from "../../src/lib/conversation-view.ts";
 import {
+  attachmentOf,
   type EventContent,
   eventOf,
   FIRST_TURN,
@@ -266,6 +267,13 @@ describe("applyEvent", () => {
     expect(after.turns[0]).toBe(before.turns[0]);
     expect(after.turns[1]?.blocks[0]).toBe(before.turns[1]?.blocks[0]);
     expect(before.turns[1]?.blocks).toHaveLength(1);
+  });
+
+  it("shows the files of a message", () => {
+    const attachments = [attachmentOf()];
+    const view = viewOf([{ ...MESSAGE, attachments }]);
+    expect(view.turns[0]?.attachments).toEqual(attachments);
+    expect(viewOf([MESSAGE]).turns[0]).not.toHaveProperty("attachments");
   });
 
   it("keeps the models of an answer, each once, without cutting its text", () => {

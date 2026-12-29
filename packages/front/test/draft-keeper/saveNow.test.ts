@@ -29,7 +29,7 @@ describe("DraftKeeper.saveNow", () => {
     const { keeper } = draftKeeperOf(storage);
     keeper.write({ text: "New" });
     keeper.saveNow({ text: "Old\n\nNew" });
-    keeper.settleSent("New");
+    keeper.settleSent({ text: "New" });
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Old\n\nNew");
     keeper.saveNow({ text: "Old" });
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Old");

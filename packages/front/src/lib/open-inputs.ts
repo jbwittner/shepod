@@ -1,17 +1,18 @@
-import { type DraftStorage, joinTexts, putBackInStore } from "./draft-store.ts";
+import { type DraftMessage, joinMessages } from "./draft-message.ts";
+import { type DraftStorage, putBackInStore } from "./draft-store.ts";
 
-/** Puts a text back in the input of a conversation, which keeps it; says whether a stop gave it. */
-export type TakeBack = (text: string, isFromStop: boolean) => void;
+/** Puts a message back in the input of a conversation, which keeps it; says whether a stop gave it. */
+export type TakeBack = (message: DraftMessage, isFromStop: boolean) => void;
 
-/** The message inputs on screen, which take back the text of a message that is edited. */
+/** The message inputs on screen, which take back a message that is edited. */
 export class OpenInputs {
   /** By the id of the draft that each input shows. */
   private readonly inputs = new Map<string, TakeBack>();
-  /** The texts that the browser refused to store, by the id of their draft. */
-  private readonly unstored = new Map<string, string>();
+  /** The messages that the browser refused to store, by the id of their draft. */
+  private readonly unstored = new Map<string, DraftMessage>();
 
   /**
-   * Adds the input of this draft, which gets the texts that the browser refused meanwhile; gives the
+   * Adds the input of this draft, which gets the messages that the browser refused meanwhile; gives the
    * function to call when it leaves the screen.
    */
   open(id: string, takeBack: TakeBack): () => void {
@@ -29,22 +30,22 @@ export class OpenInputs {
   }
 
   /**
-   * Gives this text to the input that shows this draft now, or puts it in the stored draft when the
+   * Gives this message to the input that shows this draft now, or puts it in the stored draft when the
    * conversation was left. An input opened again in this tab would not see a change of the storage.
    */
-  giveBack(storage: DraftStorage, id: string, text: string, isFromStop: boolean): void {
+  giveBack(storage: DraftStorage, id: string, message: DraftMessage, isFromStop: boolean): void {
     const takeBack = this.inputs.get(id);
     if (takeBack !== undefined) {
-      takeBack(text, isFromStop);
+      takeBack(message, isFromStop);
     } else {
-      const isStored = putBackInStore(storage, id, text, Date.now());
+      const isStored = putBackInStore(storage, id, message, Date.now());
       if (!isStored) {
-        this.unstored.set(id, joinTexts(text, this.unstored.get(id) ?? ""));
+        this.unstored.set(id, joinMessages(message, this.unstored.get(id) ?? { text: "" }));
       }
     }
   }
 
-  /** Forgets the texts that the browser refused, on a sign-out; the inputs on screen stay. */
+  /** Forgets the messages that the browser refused, on a sign-out; the inputs on screen stay. */
   clear(): void {
     this.unstored.clear();
   }

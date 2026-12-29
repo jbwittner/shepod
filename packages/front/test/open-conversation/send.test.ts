@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   answering,
   ASKING_TURN,
+  attachmentOf,
   CONVERSATION_ID,
   conversationOf,
   FakeConversationPage,
@@ -25,6 +26,15 @@ describe("OpenConversation.send", () => {
     expect(core.sent).toEqual([{ path: TURNS_PATH, method: "POST", body }]);
     expect(shown.takenCount).toBe(1);
     expect(shown.workspace.refreshCount).toBe(1);
+  });
+
+  it("names the files of the message", async () => {
+    const core = answering(202);
+    const shown = new FakeConversationPage(core.fetcher);
+    const attachment = attachmentOf();
+    await shown.conversation.send("See it", DEFAULT, [attachment]);
+    const body = JSON.stringify({ text: "See it", attachments: [attachment.id] });
+    expect(core.sent[0]?.body).toBe(body);
   });
 
   it("names no model for the agent's default", async () => {

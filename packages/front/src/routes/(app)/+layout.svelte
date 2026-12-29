@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
 
+  import { carriesFiles } from "#lib/attachments.ts";
   import { openStorage } from "#lib/browser-storage.ts";
   import AccountControls from "#lib/components/AccountControls.svelte";
   import AppHeader from "#lib/components/AppHeader.svelte";
@@ -108,6 +109,15 @@
     };
   }
 
+  /** Keeps the browser from opening a file dropped beside a message, which would lose the page. */
+  function refuseFiles(event: DragEvent): void {
+    const isTaken = event.defaultPrevented;
+    if (!isTaken && carriesFiles(event.dataTransfer) && event.dataTransfer !== null) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "none";
+    }
+  }
+
   onMount(() => poller.start());
 
   afterNavigate(() => {
@@ -120,6 +130,8 @@
   onfocus={() => {
     poller.refresh();
   }}
+  ondragover={refuseFiles}
+  ondrop={refuseFiles}
 />
 
 {#snippet account()}

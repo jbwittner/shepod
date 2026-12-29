@@ -2,6 +2,7 @@
   import type { AgentProviderValue } from "@jbwittner/shepod-common";
 
   import AgentMarkdown from "#lib/components/AgentMarkdown.svelte";
+  import SentFiles from "#lib/components/SentFiles.svelte";
   import ToolBlockView from "#lib/components/ToolBlockView.svelte";
   import { BlockKind, QuestionState, TurnState, type TurnView } from "#lib/conversation-view.ts";
   import { messageStart } from "#lib/conversations.ts";
@@ -71,6 +72,9 @@
 
 <article class="flex flex-col gap-3.5">
   <div class="flex max-w-[min(620px,90%)] flex-col items-end self-end">
+    {#if turn.attachments !== undefined}
+      <SentFiles attachments={turn.attachments} />
+    {/if}
     {@render userText(turn.message)}
     {#if turn.state === TurnState.waiting}
       <div class="mt-1 flex flex-wrap items-center justify-end gap-x-1 text-xs text-muted">

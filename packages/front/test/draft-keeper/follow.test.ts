@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readDraft } from "../../src/lib/draft-store.ts";
 import { EMPTY_DRAFT } from "../../src/lib/message-draft.ts";
-import { CONVERSATION_ID, DRAFT_KEY, draftKeeperOf, FakeStorage, savedDraft } from "../helpers.ts";
+import {
+  attachmentOf,
+  CONVERSATION_ID,
+  DRAFT_KEY,
+  draftKeeperOf,
+  FakeStorage,
+  savedDraft,
+} from "../helpers.ts";
 
 describe("DraftKeeper.follow", () => {
   beforeEach(() => {
@@ -37,7 +44,7 @@ describe("DraftKeeper.follow", () => {
     other.open();
     storage.changes.length = 0;
     if (sent !== undefined) {
-      other.settleSent(sent);
+      other.settleSent({ text: sent });
     }
     if (written !== undefined) {
       other.write({ text: written });
@@ -155,7 +162,7 @@ describe("DraftKeeper.follow", () => {
     keeper.close();
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Typed elsewhere");
     storage.changes.length = 0;
-    other.settleSent("Typed elsewhere");
+    other.settleSent({ text: "Typed elsewhere" });
     for (const change of storage.changes) {
       keeper.follow(change);
     }
@@ -190,10 +197,22 @@ describe("DraftKeeper.follow", () => {
     const storage = new FakeStorage();
     const { keeper, followed } = draftKeeperOf(storage);
     keeper.saveNow({ text: "Old\n\nNew" });
-    const sending = { ...EMPTY_DRAFT, text: "New", isSending: true, takenBack: "Old" };
+    const sending = { ...EMPTY_DRAFT, text: "New", isSending: true, takenBack: { text: "Old" } };
     keeper.settle(sending, undefined, {});
     storage.setItem(DRAFT_KEY, savedDraft("Two"));
     keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Two") });
     expect(followed).toEqual([]);
+  });
+
+  it("takes the files that another tab attached to the same text", () => {
+    const storage = new FakeStorage();
+    const { keeper, followedFiles } = draftKeeperOf(storage);
+    keeper.write({ text: "One" });
+    keeper.flush();
+    const attachments = [attachmentOf()];
+    const newValue = JSON.stringify({ text: "One", attachments, savedAt: 1 });
+    storage.setItem(DRAFT_KEY, newValue);
+    keeper.follow({ key: DRAFT_KEY, newValue });
+    expect(followedFiles).toEqual([attachments]);
   });
 });
