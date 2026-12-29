@@ -49,7 +49,7 @@ const MODELS_UNKNOWN_MESSAGE =
 /** Start of what the user reads when Codex left out a skill; their names follow. */
 const NOT_LOADED_MESSAGE = "Codex did not load a part of the profile";
 
-/** How Codex refuses to resume a thread that it no longer has. Its code is that of any wrong request. */
+/** How Codex refuses a thread that it no longer has. Its code is that of any wrong request. */
 const LOST_THREAD_WORDS = "no rollout found for thread id";
 
 /** The instructions that a repository gives to Codex, which does not read them in an untrusted folder. */
@@ -64,6 +64,12 @@ const UNLOAD_TIMEOUT_MS = 12_000;
 /** What the user reads when Codex keeps a thread, whose new settings it would ignore. */
 const STILL_LOADED_MESSAGE =
   "Codex still has the former sub-agents of this conversation. Try again in a moment.";
+
+/** How long the deletion of a thread may take in all: the core asks again for one that failed. */
+const DELETION_TIMEOUT_MS = 30_000;
+
+/** Why a deletion failed when neither a turn, nor the login, nor Codex left it the time. */
+const DELETION_TOO_LONG_MESSAGE = "Codex did not delete the thread in time.";
 
 /** The answer to the request to leave a thread, and the notification that Codex unloaded one. */
 const UnsubscribeAnswerSchema = z.object({ status: z.string() });
@@ -167,6 +173,48 @@ export class CodexDriver implements AgentDriver {
       stop.abort();
     }
     await Promise.all(this.#runs);
+  }
+
+  /**
+   * Deletes the thread of this conversation, and those of its sub-agents, once Codex runs no turn of
+   * it. Rejects, and keeps the name of the thread, when Codex cannot do it in time.
+   */
+  async deleteSession(conversationId: string): Promise<void> {
+    const thread = this.#threads.read(conversationId);
+    if (thread !== undefined) {
+      const { threadId } = thread;
+      const limit = new AbortController();
+      const timer = setTimeout(() => {
+        limit.abort(new Error(DELETION_TOO_LONG_MESSAGE));
+      }, DELETION_TIMEOUT_MS);
+      try {
+        const formerTurn = this.#lastTurns.get(conversationId) ?? Promise.resolve();
+        await Promise.race([formerTurn, whenAborted(limit.signal)]);
+        limit.signal.throwIfAborted();
+        await this.#deleteThread(threadId, limit.signal);
+      } finally {
+        clearTimeout(timer);
+      }
+      this.#offeredSubagents.delete(threadId);
+    }
+    // Even when no thread was read: its file may be broken.
+    this.#threads.delete(conversationId);
+  }
+
+  /** Has Codex delete this thread, unless it no longer has it; rejects when it refuses or takes too long. */
+  async #deleteThread(threadId: string, limit: AbortSignal): Promise<void> {
+    const pass = await this.#session.enter(limit);
+    try {
+      const deletion = pass.client.request(CodexMethod.deleteThread, { threadId });
+      await Promise.race([deletion, whenAborted(limit)]);
+      limit.throwIfAborted();
+    } catch (error: unknown) {
+      if (!isThreadLost(error)) {
+        throw error;
+      }
+    } finally {
+      pass.leave();
+    }
   }
 
   /**
@@ -279,9 +327,7 @@ export class CodexDriver implements AgentDriver {
       try {
         await running.ask(CodexMethod.resumeThread, params, ThreadAnswerSchema);
       } catch (error: unknown) {
-        const isLost =
-          error instanceof CodexRequestError && error.message.includes(LOST_THREAD_WORDS);
-        if (!isLost) {
+        if (!isThreadLost(error)) {
           throw error;
         }
         thread = undefined;
@@ -317,6 +363,11 @@ export class CodexDriver implements AgentDriver {
       this.#threads.write(conversationId, { threadId, instructionsDigest: digest });
     }
   }
+}
+
+/** Tells whether Codex refused a request because it no longer has the thread. */
+function isThreadLost(error: unknown): boolean {
+  return error instanceof CodexRequestError && error.message.includes(LOST_THREAD_WORDS);
 }
 
 /**

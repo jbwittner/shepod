@@ -13,11 +13,15 @@ import {
   type ConfigurationMessage,
   type ConnectionState,
   ConnectionStatus,
+  type ConversationDelete,
+  type ConversationDeleted,
   CoreMessageSchema,
   HEARTBEAT_INTERVAL_MS,
   type Hello,
   HttpStatus,
   log,
+  type LossAnswer,
+  type LossRequest,
   MessageType,
   MISSING_CONFIGURATION_CLOSE_CODE,
   type QuestionAnswer,
@@ -75,6 +79,12 @@ const TURNS_GIVEN_UP_REASON = "the agent has given up the turns of its hello";
 /** What the core says about a turn: to start it, to stop it, the reply to its question, or what is settled. */
 export type TurnMessage = TurnStart | TurnStop | QuestionAnswer | TurnAck;
 
+/** What the core asks about the folder of a conversation, out of any turn: each has one answer. */
+export type FolderRequest = ChangesRequest | LossRequest | ConversationDelete;
+
+/** The answer to such a request. */
+export type FolderAnswer = ChangesAnswer | LossAnswer | ConversationDeleted;
+
 /** What the connection needs: where the core is, what to say, how to read the token, and who runs the turns. */
 export type CoreConnectionOptions = {
   /** Undefined when the variable is wrong: no attempt is made, since only a restart corrects it. */
@@ -91,8 +101,8 @@ export type CoreConnectionOptions = {
   onWelcome: (turns: ResumedTurn[]) => boolean;
   /** Called once when a welcomed connection closes, by either side. */
   onLost: () => void;
-  /** Says what changed in the folder of a conversation; never rejects. */
-  answerChanges: (request: ChangesRequest) => Promise<ChangesAnswer>;
+  /** Does what is asked about the folder of a conversation; never rejects. */
+  answer: (request: FolderRequest) => Promise<FolderAnswer>;
   /** Installs the configurations received, and tells the core which contents it need not send. */
   profiles: ProfileStore;
   /** For the unit tests: a shorter wait for the opening of the WebSocket. */
@@ -346,10 +356,10 @@ export class CoreConnection {
   }
 
   /**
-   * Installs a configuration, answers what changed or passes a turn's message on; closes the connection
-   * if something lacks.
+   * Installs a configuration, answers about a folder or passes a turn's message on; closes the
+   * connection if something lacks.
    */
-  #handle(ws: WebSocket, message: ConfigurationMessage | ChangesRequest | TurnMessage): void {
+  #handle(ws: WebSocket, message: ConfigurationMessage | FolderRequest | TurnMessage): void {
     const { profiles, onMessage } = this.#options;
     if (message.type === MessageType.configuration) {
       try {
@@ -357,8 +367,12 @@ export class CoreConnection {
       } catch (error: unknown) {
         ws.close(MISSING_CONFIGURATION_CLOSE_CODE, closeReason(String(error)));
       }
-    } else if (message.type === MessageType.changesRequest) {
-      void this.#answerChanges(ws, message);
+    } else if (
+      message.type === MessageType.changesRequest ||
+      message.type === MessageType.lossRequest ||
+      message.type === MessageType.conversationDelete
+    ) {
+      void this.#answer(ws, message);
     } else {
       let configurationId: string | undefined;
       if (message.type === MessageType.turnStart) {
@@ -374,9 +388,9 @@ export class CoreConnection {
     }
   }
 
-  /** Answers on the connection that asked, if it is still open: the core forgets a request with it. */
-  async #answerChanges(ws: WebSocket, request: ChangesRequest): Promise<void> {
-    const answer = await this.#options.answerChanges(request);
+  /** Answers on the connection that asked, if it is still open: the core asks again on the next one. */
+  async #answer(ws: WebSocket, request: FolderRequest): Promise<void> {
+    const answer = await this.#options.answer(request);
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(answer));
     }

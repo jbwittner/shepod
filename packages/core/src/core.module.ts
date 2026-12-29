@@ -7,6 +7,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ServeStaticModule } from "@nestjs/serve-static";
 
 import { AgentChanges } from "./agents/agent-changes.ts";
+import { AgentDeletions } from "./agents/agent-deletions.ts";
 import { AgentQuotas } from "./agents/agent-quotas.ts";
 import { AgentSocketService } from "./agents/agent-socket.service.ts";
 import { AgentTurns } from "./agents/agent-turns.ts";
@@ -141,6 +142,12 @@ export class CoreModule {
         provide: AgentChanges,
         useFactory: (registry: AgentRegistry): AgentChanges => new AgentChanges(registry),
         inject: [AGENT_REGISTRY],
+      },
+      {
+        provide: AgentDeletions,
+        useFactory: (registry: AgentRegistry, store: ConversationStore): AgentDeletions =>
+          new AgentDeletions(registry, store),
+        inject: [AGENT_REGISTRY, ConversationStore],
       },
       {
         provide: AgentQuotas,

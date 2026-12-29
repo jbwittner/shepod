@@ -15,8 +15,8 @@ export const CODEX_FOLDER_MODE = 0o700;
 /** The file of Codex's login, in its folder. */
 export const CODEX_LOGIN_FILE = "auth.json";
 
-/** The folder of Claude Code in the home folder. */
-const CLAUDE_FOLDER = ".claude";
+/** The folder of Claude Code in the home folder, when CLAUDE_CONFIG_DIR names no other. */
+export const CLAUDE_FOLDER = ".claude";
 
 /** The file of Claude Code's login, in its folder. */
 const CLAUDE_LOGIN_FILE = ".credentials.json";

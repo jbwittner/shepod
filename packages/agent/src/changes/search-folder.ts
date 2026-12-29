@@ -8,6 +8,9 @@ const GIT_ENTRY = ".git";
 /** Folders that are never searched: they hold the code of others, in very many folders. */
 const SKIPPED_FOLDERS: readonly string[] = ["node_modules"];
 
+/** The system's code when a folder does not exist. */
+const NO_FOLDER_CODE = "ENOENT";
+
 /** How deep the repositories are searched. */
 const MAX_DEPTH = 5;
 
@@ -22,6 +25,8 @@ export type FolderSearch = {
   looseFiles: string[];
   /** Whether there were too many folders to read them all. */
   isCut: boolean;
+  /** Whether a folder that exists could not be read. */
+  hasUnreadFolder: boolean;
 };
 
 /** A folder to read, and whether a repository holds it. */
@@ -36,13 +41,15 @@ export async function searchFolder(
   const looseFiles: string[] = [];
   const toRead: FolderToRead[] = [{ path: "", depth: 0, isInRepository: false }];
   let readCount = 0;
+  let hasUnreadFolder = false;
   // The list grows while it is read: level by level.
   for (const { path, depth, isInRepository } of toRead) {
     if (readCount === maxFolders) {
       break;
     }
     readCount += 1;
-    const entries = await readEntries(join(folder, path));
+    const { entries, isUnread } = await readEntries(join(folder, path));
+    hasUnreadFolder = hasUnreadFolder || isUnread;
     const isRepository = entries.some(
       (entry) => entry.name === GIT_ENTRY && !entry.isSymbolicLink(),
     );
@@ -65,16 +72,19 @@ export async function searchFolder(
       }
     }
   }
-  return { repositories, looseFiles, isCut: readCount < toRead.length };
+  return { repositories, looseFiles, isCut: readCount < toRead.length, hasUnreadFolder };
 }
 
 /** The entries of this folder, by name; none when it does not exist, or cannot be read. */
-async function readEntries(folder: string): Promise<Dirent[]> {
+async function readEntries(folder: string): Promise<{ entries: Dirent[]; isUnread: boolean }> {
   let entries: Dirent[] = [];
+  let isUnread = false;
   try {
     entries = await readdir(folder, { withFileTypes: true });
-  } catch {
+  } catch (error: unknown) {
     // A command may remove a folder during the search, or forbid its reading.
+    isUnread = (error as NodeJS.ErrnoException).code !== NO_FOLDER_CODE;
   }
-  return entries.sort((one, other) => (one.name < other.name ? -1 : 1));
+  entries.sort((one, other) => (one.name < other.name ? -1 : 1));
+  return { entries, isUnread };
 }

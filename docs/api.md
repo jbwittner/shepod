@@ -34,6 +34,8 @@ curl -b cookies.txt http://localhost:8080/api/agents
 | `GET /api/conversations`                        | the 500 most recently active                                                                                                                                                                           |
 | `POST /api/conversations`                       | starts one: `agent`, `text`, optional `model` and `attachments` → 201                                                                                                                                  |
 | `GET /api/conversations/<id>`                   | one conversation                                                                                                                                                                                       |
+| `GET /api/conversations/<id>/loss`              | the work that a [deletion](#delete-a-conversation) would lose: `repositories`, `omittedRepositories`, `looseFiles`, `isSearchCut`                                                                      |
+| `DELETE /api/conversations/<id>`                | [deletes it](#delete-a-conversation) for good → 204                                                                                                                                                    |
 | `POST /api/conversations/<id>/turns`            | sends a message: `text`, optional `model` and `attachments` → 202; it waits for those before it                                                                                                        |
 | `POST /api/conversations/<id>/stop`             | stops a turn, and cancels the messages that wait behind it: `turnId` → 202, even if it is not running; it then cancels nothing                                                                         |
 | `POST /api/conversations/<id>/cancel`           | cancels a message that has not started: `turnId` → 204; the agent never receives it                                                                                                                    |
@@ -53,6 +55,8 @@ What `GET /api/agents` says of an agent's models:
 | `provider` | whose agent runs the turns: `claude-code` or `codex`                                |
 | `model`    | its default model, from its variable `SHEPOD_MODEL`                                 |
 | `models`   | the models it offers for a message; empty while the core does not know its provider |
+
+`pendingDeletions` is how many [deletions](#delete-a-conversation) the agent did not confirm yet.
 
 The core keeps what an agent announced last, even once it is offline, until the core restarts. An agent that has not connected since then has neither `provider` nor `model`.
 
@@ -95,24 +99,43 @@ The core keeps what an agent announced last, even once it is offline, until the 
 
 Claude Code gives its quotas during a turn only, Codex every 5 minutes. A reading older than 7 days is left out.
 
+## Delete a conversation
+
+`DELETE /api/conversations/<id>` stops its turn, and removes its history and its files from the core at once. The agent then removes its folder, its session and the files it received: now, or when it connects again if it is offline. The core asks again every 10 minutes until the agent confirms it. **Nothing brings a conversation back.**
+
+Ask `GET /api/conversations/<id>/loss` first. The agent counts what exists nowhere else, and changes nothing:
+
+| Field                                    | Value                                                                        |
+| ---------------------------------------- | ---------------------------------------------------------------------------- |
+| `repositories[].path`                    | the repository, from the conversation's folder; empty for this folder itself |
+| `repositories[].counts.uncommittedFiles` | the files that differ from the last commit, without those that Git ignores   |
+| `repositories[].counts.unpushedCommits`  | the commits that no remote had at the last fetch or push of the agent        |
+| `repositories[].counts.stashes`          | the stashes                                                                  |
+| `omittedRepositories`                    | how many repositories were not checked, beyond the first 50                  |
+| `looseFiles`                             | the files outside of any repository                                          |
+| `isSearchCut`                            | whether a part of the folder could not be searched                           |
+
+A repository without `counts` could not be read. Never take it for a clean one.
+
 ## Errors
 
-| Status | When                                                                                                                        |
-| ------ | --------------------------------------------------------------------------------------------------------------------------- |
-| 400    | invalid body or id, or choices that do not fit the question                                                                 |
-| 401    | no session                                                                                                                  |
-| 403    | a write without the right `Origin`                                                                                          |
-| 404    | unknown conversation or agent, or an agent without a usable configuration                                                   |
-| 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured`                  |
-| 409    | the agent does not offer the chosen model: `model_not_offered`                                                              |
-| 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                                 |
-| 409    | the message to cancel has started, ended or been cancelled already: `turn_not_waiting`                                      |
-| 409    | a file of the message is gone: `attachment_missing`                                                                         |
-| 409    | a file of the message belongs to another conversation, such as the one that a first attempt started: `attachment_elsewhere` |
-| 409    | `POST /api/configuration/check` without a repository: `no_repository`                                                       |
-| 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere; a file over 10 MB; more than 25 MB of files in a message      |
-| 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait                              |
-| 503    | Postgres is unavailable                                                                                                     |
+| Status | When                                                                                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | invalid body or id, or choices that do not fit the question                                                                                                         |
+| 401    | no session                                                                                                                                                          |
+| 403    | a write without the right `Origin`                                                                                                                                  |
+| 404    | unknown conversation or agent, or an agent without a usable configuration                                                                                           |
+| 409    | the agent cannot take it: `agent_offline`, `agent_not_ready`, `agent_needs_update`, `agent_not_configured`                                                          |
+| 409    | the agent does not offer the chosen model: `model_not_offered`                                                                                                      |
+| 409    | the agent no longer waits for this answer, or did not confirm it in 45 s: `question_closed`                                                                         |
+| 409    | the message to cancel has started, ended or been cancelled already: `turn_not_waiting`                                                                              |
+| 409    | a file of the message is gone: `attachment_missing`                                                                                                                 |
+| 409    | a file of the message belongs to another conversation, such as the one that a first attempt started: `attachment_elsewhere`                                         |
+| 409    | `/loss` cannot be checked: `agent_offline`, `agent_needs_update`, `agent_removed`, or the reason that the agent gives. The conversation can be deleted all the same |
+| 409    | `POST /api/configuration/check` without a repository: `no_repository`                                                                                               |
+| 413    | body over 121 kB for `/api/conversations*`, 100 kB elsewhere; a file over 10 MB; more than 25 MB of files in a message                                              |
+| 429    | ten wrong tokens were sent to sign in within a minute: `Retry-After` gives the seconds to wait                                                                      |
+| 503    | Postgres is unavailable                                                                                                                                             |
 
 Without `model`, a message is answered by the agent's default model, whatever the previous ones chose. The models allowed are the `models` of the [agent](#agents) and its default one, with or without a configuration repository.
 

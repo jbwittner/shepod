@@ -29,7 +29,7 @@ export const PATH_PARAMETER = "path";
 
 /** Paths of one conversation; given ":id", they are the core's route patterns. */
 export const ConversationPath = {
-  /** Path that reads the conversation (GET). */
+  /** Path that reads the conversation (GET), or deletes it (DELETE). */
   conversation(id: string): string {
     return `${CorePath.conversations}/${id}`;
   },
@@ -68,6 +68,10 @@ export const ConversationPath = {
       [PATH_PARAMETER]: path,
     });
     return `${ConversationPath.diff(id)}?${query.toString()}`;
+  },
+  /** Path that asks its agent what its deletion would lose (GET). */
+  loss(id: string): string {
+    return `${CorePath.conversations}/${id}/loss`;
   },
   /** Path of its event stream (GET, SSE). */
   events(id: string): string {

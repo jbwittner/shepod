@@ -6,11 +6,13 @@ import {
   agentTokens,
   DEFAULT_MODEL,
   fakeConnection,
+  newConversation,
   PROFILE_TEXT,
   profileWithSubagent,
   type RunningCore,
   signIn,
   startConfiguredCore,
+  startConversationCore,
   startCore,
 } from "../helpers.ts";
 
@@ -28,6 +30,18 @@ describe("GET /api/agents", () => {
     expect(AgentListSchema.parse(await response.json())).toEqual({
       agents: [{ name: "demo", state: "offline", models: [] }],
     });
+  });
+
+  it("counts what each agent still has to delete", async () => {
+    const { core: started, store, headers } = await startConversationCore();
+    core = started;
+    const input = newConversation({ agent: "away" });
+    await store.create(input);
+    await store.delete(input.id);
+    const response = await fetch(`${core.url}/api/agents`, { headers });
+    const [away, demo] = AgentListSchema.parse(await response.json()).agents;
+    expect(away).toMatchObject({ name: "away", pendingDeletions: 1 });
+    expect(demo).not.toHaveProperty("pendingDeletions");
   });
 
   it("gives what the repository says of each agent, or why it cannot be used", async () => {

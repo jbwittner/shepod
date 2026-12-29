@@ -91,14 +91,12 @@ describe("TypeormConversationStore.addTurn", () => {
     const added = Array.from({ length: 20 }, () =>
       running.store.addTurn(input.id, randomUUID(), "Again"),
     );
-    const numbers = (await Promise.all(added)).map((event) => event.number);
+    const numbers = (await Promise.all(added)).map((event) => event?.number ?? 0);
     expect(numbers.sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 2));
   });
 
-  it("rejects a message to an unknown conversation", async () => {
-    await expect(running.store.addTurn(randomUUID(), randomUUID(), "Hello")).rejects.toThrow(
-      StoreUnavailableError,
-    );
+  it("stores nothing for a conversation that does not exist, or no longer", async () => {
+    expect(await running.store.addTurn(randomUUID(), randomUUID(), "Hello")).toBeUndefined();
   });
 
   it("rejects with StoreUnavailableError before the connection", async () => {

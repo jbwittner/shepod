@@ -6,7 +6,6 @@ import {
   ATTACHMENT_DOWNLOAD_PREFIX,
   AttachmentSchema,
   AUTHORIZATION_HEADER,
-  type ChangesRequest,
   CloseCode,
   type ConfigurationMessage,
   HEARTBEAT_INTERVAL_MS,
@@ -17,13 +16,10 @@ import {
   log,
   MessageType,
   PROTOCOL_VERSION,
-  type QuestionAnswer,
   readBearerToken,
   StandardCloseCode,
-  type TurnAck,
   type TurnConfiguration,
   type TurnStart,
-  type TurnStop,
   type Welcome,
 } from "@jbwittner/shepod-common";
 import { WebSocket, WebSocketServer } from "ws";
@@ -32,10 +28,16 @@ import type { AttachmentsService } from "../attachments/attachments.service.ts";
 import type { ConfiguredTurn } from "../conversations/conversations.service.ts";
 import { errorCode } from "../database/error-code.ts";
 import type { AgentChanges } from "./agent-changes.ts";
+import type { AgentDeletions } from "./agent-deletions.ts";
 import type { AgentQuotas } from "./agent-quotas.ts";
 import type { AgentTurns } from "./agent-turns.ts";
 import { ConfigurationSender } from "./configuration-sender.ts";
-import { type AgentConnection, type AgentRegistry, speaksTurnsContract } from "./registry.ts";
+import {
+  type AgentConnection,
+  type AgentRegistry,
+  type MessageForAgent,
+  speaksTurnsContract,
+} from "./registry.ts";
 
 /** Longest wait for the hello once the WebSocket is open. */
 const HELLO_TIMEOUT_MS = 5_000;
@@ -72,6 +74,7 @@ export function createAgentServer(
   changes: AgentChanges,
   quotas: AgentQuotas,
   attachments: AttachmentsService,
+  deletions: AgentDeletions,
 ): AgentServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
@@ -108,7 +111,7 @@ export function createAgentServer(
         ws.on("pong", () => {
           answeredLastPing.set(ws, true);
         });
-        handleAgentConnection(ws, agent, registry, turns, changes, quotas);
+        handleAgentConnection(ws, agent, registry, turns, changes, quotas, deletions);
       });
     }
   });
@@ -206,6 +209,7 @@ function handleAgentConnection(
   turns: AgentTurns,
   changes: AgentChanges,
   quotas: AgentQuotas,
+  deletions: AgentDeletions,
 ): void {
   let connection: AgentConnection | undefined;
   let invalidMessages = 0;
@@ -229,6 +233,10 @@ function handleAgentConnection(
         // The hello of a socket that is closing must not replace the live connection.
         if (ws.readyState === WebSocket.OPEN) {
           connection = answerHello(ws, agent, registry, turns, text);
+          if (connection !== undefined) {
+            // After the turns: one of a deleted conversation is stopped first.
+            void deletions.sendPending(agent);
+          }
         }
       });
     } else if (connection !== undefined) {
@@ -243,8 +251,13 @@ function handleAgentConnection(
       } else if (message.data.type === MessageType.agentUpdate) {
         registry.update(agent, connection, message.data);
         turns.notifyChange(agent);
-      } else if (message.data.type === MessageType.changesAnswer) {
+      } else if (
+        message.data.type === MessageType.changesAnswer ||
+        message.data.type === MessageType.lossAnswer
+      ) {
         changes.receive(connection, message.data);
+      } else if (message.data.type === MessageType.conversationDeleted) {
+        void deletions.receive(agent, message.data);
       } else if (message.data.type === MessageType.quotaUpdate) {
         void quotas.receive(agent, connection, message.data);
       } else {
@@ -299,8 +312,7 @@ function answerHello(
 
     /** Sends this message; throws when the socket is not open, since ws would drop it in silence. */
     function sendMessage(
-      message:
-        ConfigurationMessage | TurnStart | TurnStop | TurnAck | QuestionAnswer | ChangesRequest,
+      message: ConfigurationMessage | TurnStart | Exclude<MessageForAgent, ConfiguredTurn>,
     ): void {
       assertOpen(ws);
       ws.send(JSON.stringify(message));
@@ -329,9 +341,7 @@ function answerHello(
       configure: (configuration: TurnConfiguration): void => {
         sendConfiguration(configuration);
       },
-      send: (
-        message: ConfiguredTurn | TurnStop | TurnAck | QuestionAnswer | ChangesRequest,
-      ): void => {
+      send: (message: MessageForAgent): void => {
         if (message.type === MessageType.turnStart) {
           const { configuration, ...turn } = message;
           const start: TurnStart = turn;

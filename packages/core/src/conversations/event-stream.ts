@@ -5,7 +5,7 @@ import { Injectable, type OnModuleDestroy } from "@nestjs/common";
 export type EventListener = {
   /** Receives each event of the conversation, once it is stored. */
   onEvent(event: ConversationEvent): void;
-  /** Called once when the core shuts down: nothing more will come. */
+  /** Called once when the conversation is deleted, or the core shuts down: nothing more will come. */
   onClose(): void;
 };
 
@@ -39,6 +39,15 @@ export class EventStream implements OnModuleDestroy {
     return () => {
       this.#unsubscribe(conversationId, listener);
     };
+  }
+
+  /** Tells the listeners of a conversation that was deleted that nothing more will come, and forgets them. */
+  end(conversationId: string): void {
+    const closing = [...(this.#listeners.get(conversationId) ?? [])];
+    this.#listeners.delete(conversationId);
+    for (const listener of closing) {
+      listener.onClose();
+    }
   }
 
   /** Nest's first shutdown step: the browsers' streams end before the HTTP server waits for them. */

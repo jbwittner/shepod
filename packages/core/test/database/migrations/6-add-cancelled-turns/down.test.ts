@@ -49,6 +49,7 @@ describe("AddCancelledTurns.down", () => {
 
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
 
     const statesQuery = "SELECT id, state FROM turns ORDER BY message_number";
     expect(await dataSource.query(statesQuery)).toEqual([

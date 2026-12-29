@@ -35,6 +35,7 @@ describe("CreateConversations.up", () => {
       { tablename: "configuration" },
       { tablename: "conversations" },
       { tablename: "events" },
+      { tablename: "pending_deletions" },
       { tablename: "quotas" },
       { tablename: "turns" },
     ]);

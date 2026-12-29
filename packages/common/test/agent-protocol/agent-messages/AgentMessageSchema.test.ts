@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   AGENT_MODELS_MAX,
+  type AgentMessage,
   AgentMessageSchema,
   type AgentUpdate,
   MISSING_ITEMS_MAX,
@@ -39,6 +40,22 @@ describe("AgentMessageSchema", () => {
     };
 
     expect(AgentMessageSchema.parse(turnEvent)).toEqual(turnEvent);
+  });
+
+  it("accepts what a deletion would lose, and the end of a deletion", () => {
+    const answer: AgentMessage = {
+      type: "loss_answer",
+      requestId: "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11",
+      result: { kind: "failed", reason: "no_git" },
+    };
+    const deleted: AgentMessage = {
+      type: "conversation_deleted",
+      conversationId: "0b7f2a52-3c1d-4f6a-9a6e-2f6f2a1f9c11",
+      result: "done",
+    };
+
+    expect(AgentMessageSchema.parse(answer)).toEqual(answer);
+    expect(AgentMessageSchema.parse(deleted)).toEqual(deleted);
   });
 
   it("requires what is missing, within the bounds of a hello", () => {

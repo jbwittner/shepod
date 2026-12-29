@@ -20,6 +20,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
@@ -30,6 +31,7 @@ import {
   UseFilters,
 } from "@nestjs/common";
 
+import { AgentDeletions } from "../agents/agent-deletions.ts";
 import { AGENT_REGISTRY } from "../agents/registry.ts";
 import { AttachmentsRefusal, AttachmentsRefusedError } from "../attachments/attachment-store.ts";
 import {
@@ -70,17 +72,23 @@ function attachmentElsewhere(fileName = ""): ApiError {
 /** What the conversations' routes need from the registry. */
 export type KnownAgents = { knownAgents(): string[] };
 
-/** The conversations of the front end: list, start, read, read a command, send or cancel a message, stop a turn, answer a question. */
+/** The conversations of the front end: list, start, read, read a command, send or cancel a message, stop a turn, answer a question, delete. */
 @Controller()
 @UseFilters(StoreUnavailableFilter)
 export class ConversationsController {
   readonly #conversations: ConversationsService;
   readonly #agents: KnownAgents;
+  readonly #deletions: AgentDeletions;
 
-  /** A controller on these conversations, with these agents. */
-  constructor(conversations: ConversationsService, @Inject(AGENT_REGISTRY) agents: KnownAgents) {
+  /** A controller on these conversations, with these agents, which are asked for these deletions. */
+  constructor(
+    conversations: ConversationsService,
+    @Inject(AGENT_REGISTRY) agents: KnownAgents,
+    deletions: AgentDeletions,
+  ) {
     this.#conversations = conversations;
     this.#agents = agents;
+    this.#deletions = deletions;
   }
 
   /** The most recently active conversations, newest first. */
@@ -121,6 +129,20 @@ export class ConversationsController {
       throw new NotFoundException();
     }
     return conversation;
+  }
+
+  /** Deletes a conversation for good, and has its agent do the same, now or once it is back; 404 when there is none. */
+  @Delete(ConversationPath.conversation(ID_PATTERN))
+  @HttpCode(HttpStatus.noContent)
+  async delete(@Param(ID_PARAMETER) id: string): Promise<void> {
+    let agent: string;
+    try {
+      agent = await this.#conversations.delete(conversationIdOf(id));
+    } catch (error: unknown) {
+      throw toHttpError(error);
+    }
+    // Not waited for: the agent may be offline.
+    void this.#deletions.sendPending(agent);
   }
 
   /** What was kept of the command that starts with this event; 404 when it starts none. */

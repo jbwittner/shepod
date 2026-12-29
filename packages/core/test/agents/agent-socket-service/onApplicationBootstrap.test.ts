@@ -4,6 +4,7 @@ import { TurnStartSchema } from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AgentChanges } from "../../../src/agents/agent-changes.ts";
+import { AgentDeletions } from "../../../src/agents/agent-deletions.ts";
 import { AgentQuotas } from "../../../src/agents/agent-quotas.ts";
 import { AgentSocketService } from "../../../src/agents/agent-socket.service.ts";
 import type { AgentTurns } from "../../../src/agents/agent-turns.ts";
@@ -77,7 +78,16 @@ describe("AgentSocketService.onApplicationBootstrap", () => {
       const changes = new AgentChanges(registry);
       const quotas = new AgentQuotas(registry, new InMemoryQuotaStore());
       const files = attachmentsUnderTest().service;
-      const service = new AgentSocketService(registry, config, turns, changes, quotas, files);
+      const deletions = new AgentDeletions(registry, new InMemoryConversationStore());
+      const service = new AgentSocketService(
+        registry,
+        config,
+        turns,
+        changes,
+        quotas,
+        files,
+        deletions,
+      );
       await expect(service.onApplicationBootstrap()).rejects.toMatchObject({ code });
     },
   );

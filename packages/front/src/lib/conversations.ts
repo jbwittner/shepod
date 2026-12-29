@@ -72,6 +72,13 @@ const UNKNOWN_CONVERSATION_MESSAGE = "The core no longer knows this conversation
 /** Shown when a message could not be cancelled, or when nothing says that it was. */
 const NOT_CANCELLED_MESSAGE = "The core could not cancel this message. Try again in a moment.";
 
+/** Shown when a conversation could not be deleted. */
+const NOT_DELETED_MESSAGE = "The core could not delete this conversation. Try again in a moment.";
+
+/** Shown when the database failed: the deletion may have reached it although its answer was lost. */
+const UNCLEAR_DELETION_MESSAGE =
+  "The database is unavailable. The conversation may have been deleted: check before trying again.";
+
 /** How many characters of a message name it in the label of its buttons. */
 const MESSAGE_START_LENGTH = 40;
 
@@ -326,6 +333,31 @@ export async function cancelMessage(
     }
   } catch {
     // The core could not be reached: the result already says that the message is not cancelled.
+  }
+  return result;
+}
+
+/** Deletes this conversation for good; one that the core no longer knows is deleted too. Never throws. */
+export async function deleteConversation(
+  id: string,
+  fetcher: Fetcher,
+): Promise<SendResult<undefined>> {
+  let result: SendResult<undefined> = { ok: false, message: NOT_DELETED_MESSAGE };
+  try {
+    const path = ConversationPath.conversation(encodeURIComponent(id));
+    const { status } = await fetcher(path, { method: "DELETE" });
+    const isGone = status === HttpStatus.noContent || status === HttpStatus.notFound;
+    if (isGone) {
+      result = { ok: true, value: undefined };
+    } else if (status === HttpStatus.unauthorized) {
+      result = { ok: false, message: SESSION_ENDED_MESSAGE };
+    } else if (status === HttpStatus.serviceUnavailable) {
+      result = { ok: false, message: UNCLEAR_DELETION_MESSAGE };
+    } else if (PROXY_ERROR_STATUSES.includes(status)) {
+      result = { ok: false, message: UNREACHABLE_MESSAGE };
+    }
+  } catch {
+    result = { ok: false, message: UNREACHABLE_MESSAGE };
   }
   return result;
 }

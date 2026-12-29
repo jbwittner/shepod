@@ -505,6 +505,8 @@ docker compose exec -T postgres pg_dump --username=shepod shepod > shepod.sql
 
 This file does not hold the agents' disks, where their files and their memory of the conversations are. Without its disk, an agent starts over, and the web screen says so. Keep a copy of `.env` too, in a safe place: it holds your secrets.
 
+**A backup keeps the conversations deleted since.** To get rid of one for good, delete the backups that hold it too. Restoring one brings back the messages, but not the files of the agent.
+
 **Restore it** into an empty database, with the core stopped:
 
 > [!WARNING]
@@ -532,6 +534,7 @@ docker compose up -d
 - **After 15 minutes without a connection** between the core and an agent, the agent stops its work, and its messages fail.
 - **A question cannot be answered while its agent is offline.** It stays open, but its time limit goes on.
 - **`/clear` does not make Claude forget.** Start a new conversation.
+- **A deletion needs an agent up to date.** An older one keeps the folder of [a deleted conversation](interface.md#delete-a-conversation) until you update it.
 - **Nothing runs after the answer.** With Claude, a command is stopped after 2 minutes by default, 10 at most.
 - **Five open conversations per browser,** one per tab, over HTTP/1.1. A reverse proxy with HTTP/2 removes this limit.
 - **An agent's disk is its memory.** Without it, the agent forgets its conversations; the web screen still shows them. A Codex agent also loses its login.

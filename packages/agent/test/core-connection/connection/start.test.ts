@@ -2,7 +2,11 @@ import {
   type ChangesAnswer,
   type ChangesRequest,
   CloseCode,
+  type ConversationDelete,
+  type ConversationDeleted,
   HEARTBEAT_INTERVAL_MS,
+  type LossAnswer,
+  type LossRequest,
   PROTOCOL_VERSION,
   type TurnAck,
   type TurnEvent,
@@ -473,37 +477,67 @@ describe("CoreConnection.start", () => {
 
   it("answers what changed on the connection that asked, and tells the turns nothing of it", async () => {
     core = await startFakeCore({ kind: "welcome" });
-    const answer = Promise.withResolvers<ChangesAnswer>();
+    const given = Promise.withResolvers<ChangesAnswer>();
     const onMessage = vi.fn();
-    const answerChanges = vi.fn(() => answer.promise);
-    connection = connectionTo(core.url, { onMessage, answerChanges });
+    const answer = vi.fn(() => given.promise);
+    connection = connectionTo(core.url, { onMessage, answer });
     connection.start();
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("connected");
     });
     core.send(JSON.stringify(CHANGES_REQUEST));
     await vi.waitFor(() => {
-      expect(answerChanges).toHaveBeenCalledExactlyOnceWith(CHANGES_REQUEST);
+      expect(answer).toHaveBeenCalledExactlyOnceWith(CHANGES_REQUEST);
     });
-    answer.resolve(CHANGES_ANSWER);
+    given.resolve(CHANGES_ANSWER);
     await vi.waitFor(() => {
       expect(core?.received.at(-1)).toEqual(CHANGES_ANSWER);
     });
     expect(onMessage).not.toHaveBeenCalled();
   });
 
+  it.each<[LossRequest | ConversationDelete, LossAnswer | ConversationDeleted]>([
+    [
+      { ...CHANGES_REQUEST, type: "loss_request" },
+      { ...CHANGES_ANSWER, type: "loss_answer", result: { kind: "failed", reason: "no_git" } },
+    ],
+    [
+      { type: "conversation_delete", conversationId: turnStart().conversationId },
+      {
+        type: "conversation_deleted",
+        conversationId: turnStart().conversationId,
+        result: "done",
+      },
+    ],
+  ])("answers what else is asked about a folder (%#)", async (request, expected) => {
+    core = await startFakeCore({ kind: "welcome" });
+    const onMessage = vi.fn();
+    const answer = vi.fn(() => Promise.resolve(expected));
+    connection = connectionTo(core.url, { onMessage, answer });
+    connection.start();
+    await vi.waitFor(() => {
+      expect(connection?.state.state).toBe("connected");
+    });
+    core.send(JSON.stringify(request));
+    await vi.waitFor(() => {
+      expect(core?.received.at(-1)).toEqual(expected);
+    });
+    expect(answer).toHaveBeenCalledExactlyOnceWith(request);
+    expect(onMessage).not.toHaveBeenCalled();
+  });
+
   it("drops the answer about the changes when the connection that asked is closed", async () => {
     core = await startFakeCore({ kind: "welcome" });
-    const answer = Promise.withResolvers<ChangesAnswer>();
-    const answerChanges = vi.fn(() => answer.promise);
-    connection = connectionTo(core.url, { answerChanges });
+    const given = Promise.withResolvers<ChangesAnswer>();
+    const answer = vi.fn(() => given.promise);
+    connection = connectionTo(core.url, { answer });
     connection.start();
     await vi.waitFor(() => {
       expect(connection?.state.state).toBe("connected");
     });
     core.send(JSON.stringify(CHANGES_REQUEST));
     await vi.waitFor(() => {
-      expect(answerChanges).toHaveBeenCalledOnce();
+      expect(answer).toHaveBeenCalledOnce();
     });
     core.disconnect();
     // The next connection: its hello follows the first one.
@@ -514,8 +548,8 @@ describe("CoreConnection.start", () => {
       },
       { timeout: 5_000 },
     );
-    answer.resolve(CHANGES_ANSWER);
-    await answer.promise;
+    given.resolve(CHANGES_ANSWER);
+    await given.promise;
     await core.ping();
     expect(core.received).toHaveLength(2);
   });

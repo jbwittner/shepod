@@ -29,6 +29,7 @@ describe("AddModels.up", () => {
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     const id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
     await dataSource.query(
       `INSERT INTO conversations (id, agent, title, last_event_number, created_at, updated_at)

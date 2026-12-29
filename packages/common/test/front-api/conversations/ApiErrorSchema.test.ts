@@ -15,6 +15,7 @@ describe("ApiErrorSchema", () => {
     "agent_not_ready",
     "agent_needs_update",
     "agent_not_configured",
+    "agent_removed",
     "model_not_offered",
     "question_closed",
     "turn_not_waiting",

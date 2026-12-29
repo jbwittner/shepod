@@ -62,6 +62,20 @@ export {
   type Welcome,
   WelcomeSchema,
 } from "./agent-protocol/core-messages.ts";
+export {
+  type ConversationDelete,
+  type ConversationDeleted,
+  ConversationDeletedSchema,
+  ConversationDeleteSchema,
+  DeletionResult,
+  type LossAnswer,
+  LossAnswerSchema,
+  type LossRequest,
+  LossRequestSchema,
+  type LossResult,
+  LossResultKind,
+  type LostRepository,
+} from "./agent-protocol/deletion.ts";
 export { HEARTBEAT_INTERVAL_MS } from "./agent-protocol/heartbeat.ts";
 export {
   AGENT_NAME_MAX_LENGTH,
@@ -190,6 +204,7 @@ export {
   ATTACHMENTS_PROTOCOL_VERSION,
   CHANGES_PROTOCOL_VERSION,
   COMMAND_DETAILS_PROTOCOL_VERSION,
+  DELETION_PROTOCOL_VERSION,
   isSupportedProtocolVersion,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
@@ -205,7 +220,14 @@ export {
   AgentSummarySchema,
 } from "./front-api/agents.ts";
 export { ATTACHMENT_NAME_HEADER } from "./front-api/attachments.ts";
-export { type Changes, ChangesSchema, type FileDiff, FileDiffSchema } from "./front-api/changes.ts";
+export {
+  type Changes,
+  ChangesSchema,
+  type FileDiff,
+  FileDiffSchema,
+  type Loss,
+  LossSchema,
+} from "./front-api/changes.ts";
 export {
   type AgentProfile,
   AgentProfileSchema,

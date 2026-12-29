@@ -72,6 +72,9 @@ export type UnfinishedConversation = {
   running?: UnfinishedTurn;
 };
 
+/** A deleted conversation that its agent still has, as far as the core knows. */
+export type PendingDeletion = { conversationId: string; agent: string };
+
 /** The store cannot be used now. It carries a code only: a message could quote a URL or a text. */
 export class StoreUnavailableError extends Error {
   readonly code: string;
@@ -115,7 +118,8 @@ export abstract class ConversationStore {
 
   /**
    * Adds a message, as a turn that waits; its model, or none, becomes the conversation's. Its files, whose
-   * ids it gives, are taken or refused as those of create().
+   * ids it gives, are taken or refused as those of create(). Undefined, and nothing stored, when the
+   * conversation does not exist.
    */
   abstract addTurn(
     conversationId: string,
@@ -123,7 +127,19 @@ export abstract class ConversationStore {
     text: string,
     model?: string,
     attachments?: string[],
-  ): Promise<ConversationEvent>;
+  ): Promise<ConversationEvent | undefined>;
+
+  /**
+   * Deletes a conversation with its turns and its events, and keeps that its agent has to do the same.
+   * Gives this agent; undefined when the conversation does not exist.
+   */
+  abstract delete(conversationId: string): Promise<string | undefined>;
+
+  /** The deletions that no agent confirmed, the oldest first. */
+  abstract pendingDeletions(): Promise<PendingDeletion[]>;
+
+  /** Forgets a deletion that this agent confirmed; does nothing when it is another one's. */
+  abstract forgetDeletion(conversationId: string, agent: string): Promise<void>;
 
   /**
    * Marks the oldest queued turn running, with the commit of its configuration and the process of the

@@ -7,6 +7,8 @@ import {
   type FileDiff,
   FileDiffSchema,
   HttpStatus,
+  type Loss,
+  LossSchema,
 } from "@jbwittner/shepod-common";
 
 import type { Fetcher } from "./session.ts";
@@ -38,6 +40,11 @@ export function readFileDiff(
   fetcher: Fetcher,
 ): Promise<ChangesRead<FileDiff>> {
   return read(ConversationPath.fileDiff(encodeURIComponent(id), file), FileDiffSchema, fetcher);
+}
+
+/** What the deletion of this conversation would lose for good. Never throws. */
+export function readLoss(id: string, fetcher: Fetcher): Promise<ChangesRead<Loss>> {
+  return read(ConversationPath.loss(encodeURIComponent(id)), LossSchema, fetcher);
 }
 
 /** Reads this path of the core, whose answer follows this schema. */

@@ -12,4 +12,8 @@ export const MessageType = {
   changesRequest: "changes_request",
   changesAnswer: "changes_answer",
   quotaUpdate: "quota_update",
+  lossRequest: "loss_request",
+  lossAnswer: "loss_answer",
+  conversationDelete: "conversation_delete",
+  conversationDeleted: "conversation_deleted",
 } as const;

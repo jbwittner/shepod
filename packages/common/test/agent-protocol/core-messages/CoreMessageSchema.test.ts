@@ -21,6 +21,12 @@ const messages: CoreMessage[] = [
     questionId: "5b1c8e0e-8a0e-4a34-9d0b-0b8c6f6f2d11",
     reply: { kind: "message", text: "Postgres" },
   },
+  {
+    type: "loss_request",
+    requestId: "5b1c8e0e-8a0e-4a34-9d0b-0b8c6f6f2d11",
+    conversationId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  },
+  { type: "conversation_delete", conversationId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" },
 ];
 
 describe("CoreMessageSchema", () => {

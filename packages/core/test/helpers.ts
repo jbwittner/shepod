@@ -42,6 +42,7 @@ import WebSocket from "ws";
 import { z } from "zod";
 
 import { AgentChanges } from "../src/agents/agent-changes.ts";
+import { AgentDeletions } from "../src/agents/agent-deletions.ts";
 import { AgentQuotas } from "../src/agents/agent-quotas.ts";
 import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.ts";
 import { AgentTurns } from "../src/agents/agent-turns.ts";
@@ -73,6 +74,7 @@ import {
   ConversationStore,
   type CreatedConversation,
   type NewConversation,
+  type PendingDeletion,
   type QueuedTurn,
   type StartedTurn,
   StoreUnavailableError,
@@ -469,6 +471,7 @@ export type RunningAgentServer = {
   agents: AgentServer;
   attachments: InMemoryAttachmentStore;
   quotaStore: InMemoryQuotaStore;
+  conversationStore: InMemoryConversationStore;
 };
 
 /** Starts the agents' server on a free port, its turns known unless asked; the caller closes it with agents.close(). */
@@ -487,12 +490,16 @@ export async function startAgentServer(
   onTestFinished(() => {
     service.onModuleDestroy();
   });
-  const agents = createAgentServer(registry, turns, new AgentChanges(registry), quotas, service);
+  const conversationStore = new InMemoryConversationStore();
+  const deletions = new AgentDeletions(registry, conversationStore);
+  const changes = new AgentChanges(registry);
+  const agents = createAgentServer(registry, turns, changes, quotas, service, deletions);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, LOOPBACK, resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
-  return { url: `ws://127.0.0.1:${port}`, registry, turns, agents, attachments, quotaStore };
+  const url = `ws://127.0.0.1:${port}`;
+  return { url, registry, turns, agents, attachments, quotaStore, conversationStore };
 }
 
 /** A valid hello of the agent "demo", with the given fields replaced. */
@@ -816,6 +823,7 @@ export class InMemoryConversationStore extends ConversationStore {
   readonly #conversations = new Map<string, MemoryConversation>();
   /** Where the files of the messages are. */
   readonly attachments = new InMemoryAttachmentStore();
+  #pendingDeletions: PendingDeletion[] = [];
   /** Makes every call fail: before it does anything, or for a write after it was committed. */
   failure: "none" | "before" | "after_commit" = "none";
   /** False for a store that opens later, with open(): the others are open from the start. */
@@ -918,15 +926,42 @@ export class InMemoryConversationStore extends ConversationStore {
     text: string,
     model?: string,
     attachments?: string[],
-  ): Promise<ConversationEvent> {
+  ): Promise<ConversationEvent | undefined> {
     return this.#write(() => {
+      let event: ConversationEvent | undefined;
       const stored = this.#conversations.get(id);
-      if (stored === undefined) {
-        throw new StoreUnavailableError("unknown", false);
+      if (stored !== undefined) {
+        const content = this.#messageOf(text, attachments, id, stored.conversation.agent);
+        stored.turns.push(queuedInMemory(turnId, content, model));
+        event = storeInMemory(stored, turnId, content);
       }
-      const content = this.#messageOf(text, attachments, id, stored.conversation.agent);
-      stored.turns.push(queuedInMemory(turnId, content, model));
-      return storeInMemory(stored, turnId, content);
+      return event;
+    });
+  }
+
+  /** Deletes a conversation, whose agent has to do the same; undefined when there is none. */
+  override delete(id: string): Promise<string | undefined> {
+    return this.#write(() => {
+      const agent = this.#conversations.get(id)?.conversation.agent;
+      if (agent !== undefined) {
+        this.#conversations.delete(id);
+        this.#pendingDeletions.push({ conversationId: id, agent });
+      }
+      return agent;
+    });
+  }
+
+  /** The deletions that no agent has confirmed, the oldest first. */
+  override pendingDeletions(): Promise<PendingDeletion[]> {
+    return this.#read(() => [...this.#pendingDeletions]);
+  }
+
+  /** Forgets a deletion that its agent confirmed. */
+  override forgetDeletion(conversationId: string, agent: string): Promise<void> {
+    return this.#write(() => {
+      this.#pendingDeletions = this.#pendingDeletions.filter(
+        (deletion) => deletion.conversationId !== conversationId || deletion.agent !== agent,
+      );
     });
   }
 
@@ -2164,4 +2199,34 @@ export function webpOf(kind: "VP8 " | "VP8L" | "VP8X", width: number, height: nu
     chunk,
     IMAGE_REST,
   ]);
+}
+
+/** The deletions that the agents of a store still have to do, with "demo" online through a fake connection. */
+export type DeletionsUnderTest = {
+  registry: AgentRegistry;
+  deletions: AgentDeletions;
+  connection: AgentConnection;
+  store: InMemoryConversationStore;
+  /** Stores a conversation of this agent, then deletes it; gives its id. */
+  deleteOne(agent?: string): Promise<string>;
+};
+
+/** Builds the deletions of an online agent whose connection has these fields replaced. */
+export function deletionsUnderTest(overrides: Partial<AgentConnection> = {}): DeletionsUnderTest {
+  const registry = new AgentRegistry(agentTokens({ demo: "token-demo", away: "token-away" }));
+  const connection = fakeConnection("i1", overrides);
+  registry.accept("demo", connection);
+  const store = new InMemoryConversationStore();
+  return {
+    registry,
+    deletions: new AgentDeletions(registry, store),
+    connection,
+    store,
+    deleteOne: async (agent = "demo") => {
+      const { id } = newConversation();
+      await store.create({ ...newConversation(), id, agent });
+      await store.delete(id);
+      return id;
+    },
+  };
 }

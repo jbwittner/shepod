@@ -133,7 +133,7 @@ Files attached by the user:
 
 **No environment variable changes** _(my call)_: the limits are part of the contract.
 
-**Deletion:** the files go with their conversation, in the core and on the agent. Deleting a conversation does not exist yet: its design must delete the rows of `attachments` and the `--attachments` folder. The core deletes the files that were never sent at its start, then every hour.
+**Deletion:** the files go with their conversation, in the core and on the agent. [Deleting a conversation](2026-12-27-manage-conversations-design.md) deletes the rows of `attachments` and the `--attachments` folder. The core deletes the files that were never sent at its start, then every hour.
 
 ## Errors and security
 

@@ -28,6 +28,9 @@ import {
   type ChangesResult,
   type ConfigurationMessage,
   type Hello,
+  LossAnswerSchema,
+  type LossResult,
+  type LostRepository,
   MessageType,
   type ProfileFile,
   PROTOCOL_VERSION,
@@ -45,10 +48,13 @@ import { WebSocketServer } from "ws";
 
 import { AgentModule, type AgentModuleOptions, prepareApp } from "../src/agent.module.ts";
 import { ChangesReader, type ChangesReaderOptions } from "../src/changes/changes-reader.ts";
+import { LossReader } from "../src/changes/loss-reader.ts";
 import { DiskLock } from "../src/config/disk-lock.ts";
 import type { AgentSecrets } from "../src/config/secrets.ts";
 import { CoreConnection, type CoreConnectionOptions } from "../src/core-connection/connection.ts";
+import { ConversationRemover } from "../src/deletion/conversation-remover.ts";
 import type { ClaudeDriverOptions } from "../src/drivers/claude.ts";
+import type { ClaudeSessionsSdk } from "../src/drivers/claude-sessions.ts";
 import { subagentFiles } from "../src/drivers/claude-subagents.ts";
 import { CodexDriver } from "../src/drivers/codex.ts";
 import { CodexEvents, type FollowedTurn } from "../src/drivers/codex-events.ts";
@@ -248,7 +254,7 @@ export function connectionTo(
     turns: () => [],
     onWelcome: () => true,
     onLost: () => {},
-    answerChanges: () => Promise.reject(new Error("no changes are read here")),
+    answer: () => Promise.reject(new Error("nothing is answered here")),
     profiles: new ProfileStore(temporaryHome(), subagentFiles, "claude-code"),
     ...overrides,
   });
@@ -361,7 +367,7 @@ export function temporaryHome(): string {
   const home = mkdtempSync(join(tmpdir(), "shepod-home-"));
   onTestFinished(() => {
     // A test may leave folders that cannot be written, as a command of an agent does.
-    execFileSync("chmod", ["-R", "u+w", home]);
+    execFileSync("chmod", ["-R", "u+rwX", home]);
     rmSync(home, { recursive: true, force: true });
   });
   return home;
@@ -773,6 +779,8 @@ export class FakeClaudeSdk {
   readonly calls: ClaudeCall[] = [];
   /** The folder given with each session id asked to getSessionInfo(). */
   readonly askedSessions: { id: string; dir: string | undefined }[] = [];
+  /** The folder given with each session id asked to deleteSession(). */
+  readonly deletedSessions: { id: string; dir: string | undefined }[] = [];
   /** Whether the conversation's session exists. */
   hasSession = false;
   readonly #script: ClaudeScript;
@@ -782,9 +790,13 @@ export class FakeClaudeSdk {
     this.#script = script;
   }
 
-  /** The two functions the driver uses. */
-  get sdk(): ClaudeDriverOptions["sdk"] {
+  /** The functions the agent uses. */
+  get sdk(): ClaudeDriverOptions["sdk"] & ClaudeSessionsSdk {
     return {
+      deleteSession: (id, options) => {
+        this.deletedSessions.push({ id, dir: options?.dir });
+        return Promise.resolve();
+      },
       getSessionInfo: (id, options) => {
         this.askedSessions.push({ id, dir: options?.dir });
         let info: SDKSessionInfo | undefined;
@@ -2049,6 +2061,106 @@ export function changesReaderOf(options: Partial<ChangesReaderOptions> = {}): Re
     list: () => ask(undefined),
     diff: (path, repository = "") => ask({ repository, path }),
   };
+}
+
+/** A reader of what the deletion of one conversation would lose, the folder of this one, and its answers. */
+export type LossReaderUnderTest = {
+  folder: string;
+  read(): Promise<LossResult>;
+  /** What is counted in the repository of this path; fails when it is not listed, or not read. */
+  countsOf(path: string): Promise<LostRepository["counts"]>;
+};
+
+/** Builds the reader of an agent that hides these tokens, and creates the conversation's folder. */
+export function lossReaderOf(options: Partial<ChangesReaderOptions> = {}): LossReaderUnderTest {
+  const home = temporaryHome();
+  const folder = join(home, "sessions", CHANGES_CONVERSATION);
+  mkdirSync(folder, { recursive: true });
+  const reader = new LossReader({ home, tokens: () => [], ...options });
+
+  /** Asks for the loss, and gives the result once checked against the contract. */
+  async function read(): Promise<LossResult> {
+    const requestId = randomUUID();
+    const answer = await reader.answer({
+      type: "loss_request",
+      requestId,
+      conversationId: CHANGES_CONVERSATION,
+    });
+    expect(LossAnswerSchema.parse(answer).requestId).toBe(requestId);
+    return answer.result;
+  }
+
+  return {
+    folder,
+    read,
+    countsOf: async (path) => {
+      const result = await read();
+      let found: LostRepository | undefined;
+      if (result.kind === "loss") {
+        found = result.repositories.find((repository) => repository.path === path);
+      }
+      expect(found?.counts).toBeDefined();
+      return found?.counts;
+    },
+  };
+}
+
+/** What goes wrong or takes long during a removal. */
+export type RemovalCircumstances = {
+  /** Why the first session cannot be deleted. */
+  failure?: Error;
+  /** What the end of the turns waits for. */
+  turnsEnd?: Promise<undefined>;
+};
+
+/** A remover of the demo conversation with two providers, that conversation's folder, and what it did. */
+export type RemoverUnderTest = {
+  remover: ConversationRemover;
+  folder: string;
+  /** Each step before the removal of the folder, in order. */
+  steps: string[];
+};
+
+/** Builds a remover on a new home. */
+export function removerOf({ failure, turnsEnd }: RemovalCircumstances = {}): RemoverUnderTest {
+  const home = temporaryHome();
+  const folder = join(home, "sessions", FIRST.conversationId);
+  const steps: string[] = [];
+
+  /** Notes this step, and whether the folder is still there. */
+  function note(step: string): void {
+    const place = existsSync(folder) ? "there" : "gone";
+    steps.push(`${step}, folder ${place}`);
+  }
+
+  const remover = new ConversationRemover({
+    home,
+    turns: {
+      endConversation: async () => {
+        steps.push("turns");
+        await turnsEnd;
+      },
+    },
+    sessions: [
+      {
+        deleteSession: () => {
+          note("session 1");
+          let deleted = Promise.resolve();
+          if (failure !== undefined) {
+            deleted = Promise.reject(failure);
+          }
+          return deleted;
+        },
+      },
+      {
+        deleteSession: () => {
+          note("session 2");
+          return Promise.resolve();
+        },
+      },
+    ],
+  });
+  return { remover, folder, steps };
 }
 
 /** The repositories of a list; fails for another result. */

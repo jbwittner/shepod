@@ -29,6 +29,7 @@ import {
   exchange,
   helloOf,
   InMemoryConversationStore,
+  newConversation,
   NEXT_COMMIT,
   nextMessage,
   nextPingOrClose,
@@ -857,5 +858,32 @@ describe("createAgentServer", () => {
     await reading.promise;
     await running.agents.close();
     await download;
+  });
+
+  it("has an agent that comes back delete what it still has, until it confirms", async () => {
+    running = await startAgentServer();
+    const { conversationStore } = running;
+    const { id } = newConversation();
+    await conversationStore.create({ ...newConversation(), id, agent: "demo" });
+    await conversationStore.delete(id);
+    const answers = ["failed", "done"];
+    for (const result of answers) {
+      const ws = new WebSocket(running.url, { headers: { authorization: "Bearer token-demo" } });
+      // From the start: this message may come right after the welcome.
+      const messages = collectMessages(ws);
+      ws.once("open", () => {
+        ws.send(JSON.stringify(helloOf()));
+      });
+      await vi.waitFor(() => {
+        expect(messages).toContainEqual({ type: "conversation_delete", conversationId: id });
+      });
+      ws.send(JSON.stringify({ type: "conversation_deleted", conversationId: id, result }));
+      await roundTrip(ws);
+      expect(await conversationStore.pendingDeletions()).toHaveLength(result === "done" ? 0 : 1);
+      ws.terminate();
+      await vi.waitFor(() => {
+        expect(running?.registry.find("demo")).toBeUndefined();
+      });
+    }
   });
 });

@@ -184,6 +184,8 @@ export const CommandDetailsSchema = z.strictObject({
 /** Why the core refuses a message, its cancel, an answer or a check of the repository. */
 export const ApiErrorCode = {
   agentOffline: "agent_offline",
+  /** The core no longer knows the agent of the conversation. */
+  agentRemoved: "agent_removed",
   agentNotReady: "agent_not_ready",
   agentNeedsUpdate: "agent_needs_update",
   /** The configuration repository gives this agent nothing it can use. */

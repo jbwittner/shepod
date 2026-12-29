@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { log } from "@jbwittner/shepod-common";
@@ -78,8 +78,24 @@ export class CodexThreads {
     }
   }
 
+  /** Forgets the thread of this conversation, if one is known; throws when the disk refuses. */
+  delete(conversationId: string): void {
+    const path = this.#pathOf(conversationId);
+    rmSync(`${path}${UNFINISHED_SUFFIX}`, { force: true });
+    rmSync(path, { force: true });
+  }
+
   /** The file of this conversation; throws when the id is not one of the core's. */
   #pathOf(conversationId: string): string {
     return join(this.#folder, `${ConversationIdSchema.parse(conversationId)}.json`);
+  }
+}
+
+/** Says that Codex, which this agent no longer runs, keeps the thread of a deleted conversation, if any. */
+export function logLeftThread(threads: CodexThreads, conversationId: string): void {
+  if (threads.read(conversationId) !== undefined) {
+    log("warn", "the codex thread of a deleted conversation stays: this agent does not run codex", {
+      conversationId,
+    });
   }
 }

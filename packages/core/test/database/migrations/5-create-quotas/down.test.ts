@@ -26,6 +26,7 @@ describe("CreateQuotas.down", () => {
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     await expect(dataSource.query("SELECT 1 FROM quotas")).rejects.toMatchObject({
       code: "42P01",
     });

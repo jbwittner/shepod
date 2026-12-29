@@ -3,6 +3,7 @@ import {
   type Changes,
   ConversationPath,
   type FileDiff,
+  type Loss,
   PATH_PARAMETER,
   REPOSITORY_PARAMETER,
 } from "@jbwittner/shepod-common";
@@ -28,7 +29,7 @@ const ID_PARAMETER = "id";
 /** The conversation's id as a route pattern writes it. */
 const ID_PATTERN = `:${ID_PARAMETER}`;
 
-/** What changed in the folder of a conversation, read by its agent at each request. */
+/** What the folder of a conversation holds, read by its agent at each request. */
 @Controller()
 @UseFilters(StoreUnavailableFilter)
 export class ChangesController {
@@ -63,6 +64,14 @@ export class ChangesController {
     }
     const agent = await this.#agentOf(conversationId);
     return orConflict(this.#changes.diff(agent, conversationId, file.data));
+  }
+
+  /** What the deletion of the conversation would lose; 404 and 409 as for the list. */
+  @Get(ConversationPath.loss(ID_PATTERN))
+  async loss(@Param(ID_PARAMETER) id: string): Promise<Loss> {
+    const conversationId = conversationIdOf(id);
+    const agent = await this.#agentOf(conversationId);
+    return orConflict(this.#changes.loss(agent, conversationId));
   }
 
   /** The agent of this conversation; 404 when there is no such conversation. */

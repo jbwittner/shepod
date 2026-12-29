@@ -81,6 +81,7 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - `lifecycle/` (agent): the end of the process, on a signal or after an error that nobody caught;
   - `profile/` (agent): the profile and the skills installed on the agent's disk;
   - `turns/` (agent): the `AgentDriver` interface, the `TurnRunner` and the `QuestionDesk`, common to every provider; `drivers/` (agent): one driver per provider, `claude*.ts` and `codex*.ts`;
+  - `deletion/` (agent): the removal of a conversation from the agent's disk; `agent-deletions.ts` in `agents/` (core) asks for it;
   - `changes/` (agent): what changed in the folder of a conversation; `agent-changes.ts` in `agents/` (core) asks for it;
   - logs and HTTP status codes come from the `common` module.
 - **Configuration and secrets:**
@@ -105,6 +106,11 @@ Four modules live in `packages/`. Each one may someday move to its own repositor
   - reading them **must run no program that the repository names**. Git therefore never touches a file with the repository's own configuration, only through `withBorrowedRepository`; options that turn things off are not enough, since they leave the `clean` filters;
   - the core stores and logs nothing of them, and the agent masks its tokens before it cuts a text;
   - the largest answer must stay under the 1 MiB that the core accepts: a longer one closes the agent's connection.
+- **Deletion of a conversation** ([design](docs/specs/2026-12-27-manage-conversations-design.md)):
+  - an agent deletes only the conversation that the core names, and **never looks for "orphan" folders**: an empty or restored database would wipe its disk;
+  - the core removes the history and adds a line to `pending_deletions` in one transaction. Only the agent's `done` removes this line, which is sent again until then;
+  - the sessions of both providers are removed (`SessionKeeper`), since an agent may have changed provider;
+  - the page never says that nothing will be lost: what could not be read is named, never counted as clean.
 - **Questions to the user:** a driver asks through the `QuestionDesk` of its turn, which sends the question, holds the time limit (`SHEPOD_QUESTION_TIMEOUT`) and gives back the reply, the end of the wait or the stop. With `0`, the driver gets no way to ask, and Claude is not offered the tool.
 - **Details of a command** ([design](docs/specs/2026-12-27-command-details-design.md)): the `details` of `tool_started` and `tool_finished`, for `Bash` and `command` only.
   - a driver masks its tokens and `SHEPOD_CORE_TOKEN` in the whole text, and cuts it afterwards (`command-details.ts`). Another secret may be in it: never promise the contrary;

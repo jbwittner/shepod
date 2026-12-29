@@ -174,6 +174,13 @@ One file per method, seen failing first. The most important:
 5. Front end: the dialog, the pending deletions, `docs/interface.md` and `docs/installation.md`.
 6. Deletion of several conversations.
 
+**Steps 3 to 5 were delivered together,** before the others, for one conversation at a time. The code differs from the text above in two points:
+
+- `AgentDriver` has no `deleteSession`. An agent that changed provider has the sessions of both, so `ConversationRemover` is given a `SessionKeeper` for each provider, whatever the driver in use;
+- "Delete…" stands beside the title, alone until there is a pencil.
+
+The attachments were merged first: the deletion took version 13 of the contract and the eighth migration, and removes their rows and their folder too.
+
 **What the designs written at the same time add.** Whoever is merged second adapts:
 
 - **attachments:** their rows go in the same transaction, and `~/sessions/<id>--attachments` with the folder; the search still expects the text right after the kind in a stored message;

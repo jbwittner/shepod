@@ -30,6 +30,7 @@ describe("CreateConfiguration.down", () => {
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
     await dataSource.undoLastMigration();
+    await dataSource.undoLastMigration();
     await expect(dataSource.query("SELECT 1 FROM configuration")).rejects.toMatchObject({
       code: "42P01",
     });

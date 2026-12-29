@@ -64,6 +64,11 @@ export type BorrowedRepository = {
   comparison: Comparison;
   /** Runs Git in our folder, on the files of the repository; rejects when it fails. */
   git: (args: readonly string[], options?: Omit<GitRunOptions, "signal">) => Promise<GitRun>;
+  /**
+   * Runs Git in the repository's own folder, whatever its exit code: only for a command that reads
+   * references and commits, since one that reads the files could run a program.
+   */
+  gitOfOwner: (args: readonly string[]) => Promise<GitRun>;
 };
 
 /**
@@ -107,6 +112,7 @@ export async function withBorrowedRepository<Result>(
       gitDirectory,
       comparison: await compare(source, gitDirectory, signal),
       git: (args, options) => runSuccessfully([...ours, ...args], { ...options, signal }),
+      gitOfOwner: (args) => runGit([...source, ...args], { signal }),
     });
   } finally {
     await rm(gitDirectory, { recursive: true, force: true });
