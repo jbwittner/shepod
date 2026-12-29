@@ -12,8 +12,10 @@ export type FoundAttachment = { attachment: TurnAttachment; conversationId: stri
 
 /** Why the files of a message are refused. */
 export const AttachmentsRefusal = {
-  /** One of them is unknown, deleted, or belongs to another conversation. */
+  /** One of them is unknown, or deleted. */
   missing: "missing",
+  /** One of them belongs to another conversation. */
+  elsewhere: "elsewhere",
   /** They are too large together. */
   tooLarge: "too_large",
 } as const;
@@ -24,12 +26,15 @@ export type AttachmentsRefusalValue = (typeof AttachmentsRefusal)[keyof typeof A
 /** A message cannot have these files; nothing was stored. */
 export class AttachmentsRefusedError extends Error {
   readonly reason: AttachmentsRefusalValue;
+  /** The file concerned, for the user only: it goes to no log, and is not in the message. */
+  readonly fileName: string | undefined;
 
-  /** A refusal for this reason, which names no file. */
-  constructor(reason: AttachmentsRefusalValue) {
+  /** A refusal for this reason, about this file when there is one to name. */
+  constructor(reason: AttachmentsRefusalValue, fileName?: string) {
     super(`the files of the message are refused (${reason})`);
     this.name = "AttachmentsRefusedError";
     this.reason = reason;
+    this.fileName = fileName;
   }
 }
 
@@ -67,11 +72,11 @@ export function filesOfMessage(
   let size = 0;
   for (const id of ids) {
     const file = found.find(({ attachment }) => attachment.id === id);
-    const isUsable =
-      file !== undefined &&
-      (file.conversationId === null || file.conversationId === conversationId);
-    if (!isUsable) {
+    if (file === undefined) {
       throw new AttachmentsRefusedError(AttachmentsRefusal.missing);
+    }
+    if (file.conversationId !== null && file.conversationId !== conversationId) {
+      throw new AttachmentsRefusedError(AttachmentsRefusal.elsewhere, file.attachment.name);
     }
     files.push(file.attachment);
     size += file.attachment.size;

@@ -63,7 +63,7 @@ describe("TypeormConversationStore.addTurn", () => {
     await running.store.create(other);
     await expect(
       running.store.addTurn(other.id, randomUUID(), "Mine", undefined, ids),
-    ).rejects.toMatchObject({ name: "AttachmentsRefusedError", reason: "missing" });
+    ).rejects.toMatchObject({ name: "AttachmentsRefusedError", reason: "elsewhere" });
     expect(await running.store.lastEventNumber(other.id)).toBe(1);
   });
 

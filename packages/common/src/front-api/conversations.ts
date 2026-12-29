@@ -194,8 +194,10 @@ export const ApiErrorCode = {
   questionClosed: "question_closed",
   /** The message to cancel has started, ended or been cancelled already. */
   turnNotWaiting: "turn_not_waiting",
-  /** A file of the message is no longer in the core, or belongs to another conversation. */
+  /** A file of the message is no longer in the core. */
   attachmentMissing: "attachment_missing",
+  /** A file of the message belongs to another conversation. */
+  attachmentElsewhere: "attachment_elsewhere",
   /** The core follows no configuration repository: there is nothing to check. */
   noRepository: "no_repository",
   /** The agent could not say what changed, or not in time. */

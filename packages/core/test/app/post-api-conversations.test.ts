@@ -155,7 +155,9 @@ describe("POST /api/conversations", () => {
     // It belongs to the first conversation now.
     const response = await postJson(url, headers, body);
     expect(response.status).toBe(409);
-    expect(ApiErrorSchema.parse(await response.json()).code).toBe("attachment_missing");
+    const refusal = ApiErrorSchema.parse(await response.json());
+    expect(refusal.code).toBe("attachment_elsewhere");
+    expect(refusal.message).toContain(attachment.name);
     expect(store.storedIds()).toEqual([id]);
   });
 

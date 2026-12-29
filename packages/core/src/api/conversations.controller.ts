@@ -1,5 +1,6 @@
 import {
   AnswerRequestSchema,
+  API_ERROR_MESSAGE_MAX_LENGTH,
   type ApiError,
   ApiErrorCode,
   CancelTurnRequestSchema,
@@ -8,6 +9,7 @@ import {
   type ConversationList,
   ConversationPath,
   CorePath,
+  cutText,
   HttpStatus,
   NewConversationRequestSchema,
   NewTurnRequestSchema,
@@ -49,11 +51,21 @@ const ID_PATTERN = `:${ID_PARAMETER}`;
 /** Name of the number of a command's first event in the path of its details. */
 const NUMBER_PARAMETER = "number";
 
-/** Body of the 409 for a message that names a file which it cannot have. */
+/** Body of the 409 for a message that names a file which is gone. */
 const ATTACHMENT_MISSING: ApiError = {
   code: ApiErrorCode.attachmentMissing,
   message: "A file of this message is no longer in Shepod: remove it, then attach it again.",
 };
+
+/** Body of the 409 for a message whose file, of this name, is in another conversation. */
+function attachmentElsewhere(fileName = ""): ApiError {
+  // The answer to the first message of a conversation may be lost: the user then sends it again.
+  const message = `The file "${fileName}" is already in another conversation, which this message may have started: look in the list. Otherwise, remove the file, then attach it again.`;
+  return {
+    code: ApiErrorCode.attachmentElsewhere,
+    message: cutText(message, API_ERROR_MESSAGE_MAX_LENGTH),
+  };
+}
 
 /** What the conversations' routes need from the registry. */
 export type KnownAgents = { knownAgents(): string[] };
@@ -215,6 +227,8 @@ function toHttpError(error: unknown): unknown {
   } else if (error instanceof AttachmentsRefusedError) {
     if (error.reason === AttachmentsRefusal.tooLarge) {
       httpError = new PayloadTooLargeException();
+    } else if (error.reason === AttachmentsRefusal.elsewhere) {
+      httpError = new ConflictException(attachmentElsewhere(error.fileName));
     } else {
       httpError = new ConflictException(ATTACHMENT_MISSING);
     }

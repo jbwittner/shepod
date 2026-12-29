@@ -19,11 +19,19 @@ describe("filesOfMessage", () => {
     expect(filesOfMessage([second.id, first.id], found, CONVERSATION_ID)).toEqual([second, first]);
   });
 
-  it("refuses the message when a file is unknown, or belongs to another conversation", () => {
-    const attachment = turnAttachment();
+  it("refuses the message when a file is unknown", () => {
     const refusal = expect.objectContaining({ reason: "missing" }) as Error;
-    expect(() => filesOfMessage([attachment.id], [], CONVERSATION_ID)).toThrow(refusal);
+    expect(() => filesOfMessage([OTHER_ID], [], CONVERSATION_ID)).toThrow(refusal);
+  });
+
+  it("names the file that belongs to another conversation, but not in the words of the error", () => {
+    const attachment = turnAttachment({ name: "private.log" });
     const found = [{ attachment, conversationId: OTHER_ID }];
+    const refusal = expect.objectContaining({
+      reason: "elsewhere",
+      fileName: "private.log",
+      message: expect.not.stringContaining("private") as string,
+    }) as Error;
     expect(() => filesOfMessage([attachment.id], found, CONVERSATION_ID)).toThrow(refusal);
   });
 
