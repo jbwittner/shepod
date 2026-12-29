@@ -119,6 +119,7 @@ Shepod is young, and has no released version yet. One installation serves one pe
 | [The work of each sub-agent](docs/interface.md#follow-the-work), live                     |                                             |
 | [Branches and pull requests](docs/installation.md#give-it-github), with `git` and `gh`    |                                             |
 | Docker Compose; your own image based on the agent                                         |                                             |
+| [Quotas of your subscriptions](docs/interface.md#start-a-conversation), in the sidebar    |                                             |
 
 ## Documentation
 
