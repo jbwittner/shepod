@@ -9,6 +9,7 @@ export const HttpStatus = {
   forbidden: 403,
   notFound: 404,
   conflict: 409,
+  payloadTooLarge: 413,
   upgradeRequired: 426,
   tooManyRequests: 429,
   serviceUnavailable: 503,

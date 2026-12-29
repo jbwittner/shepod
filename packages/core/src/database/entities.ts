@@ -1,4 +1,4 @@
-import type { AgentProviderValue } from "@jbwittner/shepod-common";
+import type { AgentProviderValue, AttachmentTypeValue } from "@jbwittner/shepod-common";
 import { Check, Column, Entity, ForeignKey, Index, PrimaryColumn } from "typeorm";
 
 import type { StoredContent } from "../conversations/event-content.ts";
@@ -167,4 +167,45 @@ export class QuotaEntity {
 
   @Column("timestamptz", { name: "read_at" })
   readAt!: Date;
+}
+
+/** A file attached to a message, or that waits for its message. */
+@Entity("attachments")
+@Index("attachments_conversation", ["conversationId"])
+export class AttachmentEntity {
+  @PrimaryColumn("uuid", { primaryKeyConstraintName: "attachments_pkey" })
+  id!: string;
+
+  /** Null until a message names it. */
+  @Column("uuid", { name: "conversation_id", nullable: true })
+  @ForeignKey(() => ConversationEntity, { name: "attachments_conversation_id_fkey" })
+  conversationId!: string | null;
+
+  @Column("text")
+  name!: string;
+
+  /** What its first bytes say. */
+  @Column("text", { name: "media_type" })
+  mediaType!: AttachmentTypeValue;
+
+  @Column("integer")
+  size!: number;
+
+  /** The sides of an image; null when they are not known. */
+  @Column("integer", { nullable: true })
+  width!: number | null;
+
+  @Column("integer", { nullable: true })
+  height!: number | null;
+
+  /** SHA-256 of the content. */
+  @Column("text")
+  digest!: string;
+
+  @Column("timestamptz", { name: "created_at" })
+  createdAt!: Date;
+
+  /** Read only by the queries that ask for it. */
+  @Column("bytea", { select: false })
+  content!: Buffer;
 }

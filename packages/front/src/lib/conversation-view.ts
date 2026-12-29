@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   type ConversationEvent,
   ConversationEventKind,
   type Question,
@@ -86,6 +87,8 @@ export type QuestionBlock = Extract<TurnBlock, { kind: typeof BlockKind.question
 export type TurnView = {
   turnId: string;
   message: string;
+  /** The files of the message; undefined when it has none. */
+  attachments?: Attachment[];
   state: TurnStateValue;
   error?: string;
   /** The exact names of the models that answered, each once, in order. */
@@ -114,6 +117,9 @@ export function applyEvent(view: ConversationView, event: ConversationEvent): Co
       models: [],
       blocks: [],
     };
+    if (event.attachments !== undefined) {
+      turn.attachments = event.attachments;
+    }
     next = { lastNumber: event.number, turns: [...view.turns, turn] };
   } else if (isNew) {
     const turns = view.turns.map((turn) => {

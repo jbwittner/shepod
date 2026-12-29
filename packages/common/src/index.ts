@@ -6,6 +6,21 @@ export {
   type AgentUpdate,
   AgentUpdateSchema,
 } from "./agent-protocol/agent-messages.ts";
+export {
+  type Attachment,
+  ATTACHMENT_DOWNLOAD_PREFIX,
+  ATTACHMENT_NAME_MAX_LENGTH,
+  ATTACHMENT_SIZE_MAX,
+  attachmentDownloadPath,
+  ATTACHMENTS_MAX,
+  ATTACHMENTS_SIZE_MAX,
+  AttachmentSchema,
+  AttachmentType,
+  type AttachmentTypeValue,
+  type TurnAttachment,
+  TurnAttachmentSchema,
+  TurnAttachmentsSchema,
+} from "./agent-protocol/attachments.ts";
 export { AUTHORIZATION_HEADER, BEARER_PREFIX, readBearerToken } from "./agent-protocol/auth.ts";
 export {
   CHANGED_BRANCH_MAX_LENGTH,
@@ -172,6 +187,7 @@ export {
   withoutDetails,
 } from "./agent-protocol/turns.ts";
 export {
+  ATTACHMENTS_PROTOCOL_VERSION,
   CHANGES_PROTOCOL_VERSION,
   COMMAND_DETAILS_PROTOCOL_VERSION,
   isSupportedProtocolVersion,
@@ -179,6 +195,7 @@ export {
   TURNS_PROTOCOL_VERSION,
 } from "./agent-protocol/version.ts";
 export { cutText } from "./cut-text.ts";
+export { formatSize } from "./format-size.ts";
 export {
   AGENT_LIST_MAX,
   type AgentList,
@@ -187,6 +204,7 @@ export {
   type AgentSummary,
   AgentSummarySchema,
 } from "./front-api/agents.ts";
+export { ATTACHMENT_NAME_HEADER } from "./front-api/attachments.ts";
 export { type Changes, ChangesSchema, type FileDiff, FileDiffSchema } from "./front-api/changes.ts";
 export {
   type AgentProfile,
@@ -240,6 +258,7 @@ export {
 export { type Live, LiveSchema, type Ready, ReadySchema, ReadyStatus } from "./front-api/health.ts";
 export { CLAUDE_CODE_MODELS } from "./front-api/models.ts";
 export {
+  AttachmentPath,
   ConfigurationPath,
   ConversationPath,
   CorePath,

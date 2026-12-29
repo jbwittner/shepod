@@ -9,6 +9,7 @@ import {
   SECOND,
   settle,
   THIRD,
+  turnStart,
 } from "../../helpers.ts";
 
 let output: MockInstance<typeof console.log>;
@@ -69,6 +70,23 @@ describe("TurnRunner.stop", () => {
     driver.runs[0]?.end();
     await settle();
     expect(eventsOf(FIRST)).toEqual([{ kind: "text_delta", text: "end" }, { kind: "completed" }]);
+  });
+
+  it("ends the wait for the files of a message, without starting the driver", async () => {
+    const receive = (_id: string, _files: unknown, signal: AbortSignal): Promise<never> =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          reject(new Error("aborted"));
+        });
+      });
+    const { runner, driver, eventsOf } = createRunner({ attachments: { receive } });
+    runner.start(turnStart({ attachments: [] }));
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([]);
+    runner.stop(FIRST.turnId);
+    await settle();
+    expect(eventsOf(FIRST)).toEqual([{ kind: "stopped" }]);
+    expect(driver.runs).toHaveLength(0);
   });
 
   it("does nothing for an unknown turn or a finished one, even while its driver ends", async () => {

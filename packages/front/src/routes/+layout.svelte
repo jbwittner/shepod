@@ -3,6 +3,7 @@
 
   import favicon from "#lib/assets/favicon.svg";
   import { openStorage } from "#lib/browser-storage.ts";
+  import { draftUploads } from "#lib/draft-uploads.ts";
   import { openInputs } from "#lib/open-inputs.ts";
   import { pendingCancels } from "#lib/pending-cancels.ts";
   import { FrontPath } from "#lib/session.ts";
@@ -34,7 +35,7 @@
       pathname: page.url.pathname,
       leave: () => goto(resolve(FrontPath.login), { refreshAll: true }),
       session,
-      texts: { cancels: pendingCancels, inputs: openInputs },
+      texts: { cancels: pendingCancels, inputs: openInputs, uploads: draftUploads },
       state: signOutState,
     });
   }}

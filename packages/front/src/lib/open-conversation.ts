@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   type Conversation,
   type ConversationEvent,
   ConversationEventKind,
@@ -33,6 +34,7 @@ import {
   StopAnswer,
   stopTurn,
 } from "./conversations.ts";
+import type { DraftMessage } from "./draft-message.ts";
 import { requestedModel } from "./model-choice.ts";
 import type { MessageCancel, PendingCancels } from "./pending-cancels.ts";
 import type { Fetcher } from "./session.ts";
@@ -81,8 +83,8 @@ export type OpenConversationOptions = {
   onChange: (page: ConversationPage) => void;
   /** Called when the core took a message or a reply, which appears at the end of the conversation. */
   onTaken: () => void;
-  /** Called with the text of a message once its edit or a stop has cancelled it, even after the page left. */
-  onTakenBack: (text: string, isFromStop: boolean) => void;
+  /** Called with a message once its edit or a stop has cancelled it, even after the page left. */
+  onTakenBack: (message: DraftMessage, isFromStop: boolean) => void;
 };
 
 /** The conversation of this id in the list, or else the one read apart; undefined until it is known. */
@@ -166,10 +168,14 @@ export class OpenConversation {
   }
 
   /**
-   * Sends this text: the answer to the open question if there is one, or the next message, for the
-   * model selected. Gives why it was refused, or undefined once it is taken. Never throws.
+   * Sends this text: the answer to the open question if there is one, without the files, or the next
+   * message with them, for the model selected. Gives why it was refused, or undefined once it is taken. Never throws.
    */
-  async send(text: string, selectedModel: string): Promise<string | undefined> {
+  async send(
+    text: string,
+    selectedModel: string,
+    attachments: Attachment[] = [],
+  ): Promise<string | undefined> {
     const { id, fetcher, workspace } = this.options;
     const { view, read } = this.page;
     const conversation = shownConversation(id, workspace.conversations, read);
@@ -180,7 +186,8 @@ export class OpenConversation {
       // Its model is not known yet: the message would go to the agent's default.
       refusal = "The conversation is still loading. Try again in a moment.";
     } else {
-      refusal = this.settle(await sendMessage(id, text, requestedModel(selectedModel), fetcher));
+      const model = requestedModel(selectedModel);
+      refusal = this.settle(await sendMessage(id, text, model, fetcher, attachments));
     }
     return refusal;
   }
@@ -259,11 +266,15 @@ export class OpenConversation {
     }
   }
 
-  /** Gives back the text of this message, which a stop or its edit has cancelled. */
+  /** Gives back this message, with its files, which a stop or its edit has cancelled. */
   private giveBack(turnId: string, isFromStop: boolean): void {
     const turn = this.receivedTurn(turnId);
     if (turn !== undefined) {
-      this.options.onTakenBack(turn.message, isFromStop);
+      const message: DraftMessage = { text: turn.message };
+      if (turn.attachments !== undefined) {
+        message.attachments = turn.attachments;
+      }
+      this.options.onTakenBack(message, isFromStop);
     }
   }
 

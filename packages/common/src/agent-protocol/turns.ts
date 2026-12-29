@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { TurnAttachmentsSchema } from "./attachments.ts";
 import { CommandEndSchema, CommandStartSchema } from "./command-details.ts";
 import { MessageTextSchema } from "./message-text.ts";
 import { MessageType } from "./message-type.ts";
@@ -164,6 +165,8 @@ export const TurnStartSchema = z.strictObject({
   configurationId: DigestSchema.optional(),
   /** The model chosen for this message; an agent before version 5 refuses this field. */
   model: ModelNameSchema.optional(),
+  /** The files attached to the message; left out without any, since an older agent refuses this field. */
+  attachments: TurnAttachmentsSchema.optional(),
 });
 
 /** The core asks an agent to stop a turn. */

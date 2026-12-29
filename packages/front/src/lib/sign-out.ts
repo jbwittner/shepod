@@ -1,17 +1,23 @@
 import { areDraftsCleared, clearEveryDraft, type DraftStorage } from "./draft-store.ts";
+import type { DraftUploads } from "./draft-uploads.ts";
 import type { OpenInputs } from "./open-inputs.ts";
 import type { PendingCancels } from "./pending-cancels.ts";
 import { forgetReturnPath } from "./return-path.ts";
 import { FrontPath } from "./session.ts";
 import type { SignOutState } from "./sign-out-state.ts";
 
-/** What this tab holds of the messages being edited. */
-export type EditedTexts = { cancels: PendingCancels; inputs: OpenInputs };
+/** What this tab holds of the messages being written or edited. */
+export type EditedTexts = {
+  cancels: PendingCancels;
+  inputs: OpenInputs;
+  uploads: DraftUploads;
+};
 
-/** Forgets the texts that this tab would give back later: signing out, here or in another tab, leaves none. */
-export function forgetEditedTexts({ cancels, inputs }: EditedTexts): void {
+/** Forgets the texts and files that this tab would give back later: a sign-out, here or elsewhere, leaves none. */
+export function forgetEditedTexts({ cancels, inputs, uploads }: EditedTexts): void {
   cancels.clear();
   inputs.clear();
+  uploads.clear();
 }
 
 /** What a sign-out ends in a tab: its state, its texts and its storage; and how the page is left. */

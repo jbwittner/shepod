@@ -17,7 +17,7 @@ describe("DraftKeeper.settleSent", () => {
     const { keeper } = draftKeeperOf(storage);
     keeper.write({ text: "One" });
     keeper.flush();
-    keeper.settleSent("One");
+    keeper.settleSent({ text: "One" });
     expect(storage.length).toBe(0);
   });
 
@@ -25,7 +25,7 @@ describe("DraftKeeper.settleSent", () => {
     const storage = new FakeStorage();
     const { keeper } = draftKeeperOf(storage);
     keeper.write({ text: "One" });
-    keeper.settleSent("One");
+    keeper.settleSent({ text: "One" });
     vi.advanceTimersByTime(300);
     keeper.flush();
     expect(storage.changes).toHaveLength(0);
@@ -37,7 +37,7 @@ describe("DraftKeeper.settleSent", () => {
     keeper.write({ text: "fix it" });
     keeper.flush();
     keeper.write({ text: "fix it now" });
-    keeper.settleSent("fix it now");
+    keeper.settleSent({ text: "fix it now" });
     vi.advanceTimersByTime(300);
     expect(storage.length).toBe(0);
   });
@@ -50,7 +50,7 @@ describe("DraftKeeper.settleSent", () => {
     storage.isRefusing = true;
     keeper.write({ text: "fix it now" });
     keeper.flush();
-    keeper.settleSent("fix it now");
+    keeper.settleSent({ text: "fix it now" });
     expect(storage.length).toBe(0);
   });
 
@@ -62,7 +62,7 @@ describe("DraftKeeper.settleSent", () => {
     keeper.write({ text: "fix it now" });
     storage.setItem(DRAFT_KEY, savedDraft("Two"));
     keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Two") });
-    keeper.settleSent("fix it now");
+    keeper.settleSent({ text: "fix it now" });
     keeper.write({ text: "" });
     keeper.flush();
     expect(storage.getItem(DRAFT_KEY)).toBe(savedDraft("Two"));
@@ -75,7 +75,7 @@ describe("DraftKeeper.settleSent", () => {
     keeper.flush();
     keeper.write({ text: "Two" });
     keeper.flush();
-    keeper.settleSent("One");
+    keeper.settleSent({ text: "One" });
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Two");
   });
 
@@ -85,7 +85,7 @@ describe("DraftKeeper.settleSent", () => {
     keeper.write({ text: "One" });
     keeper.flush();
     keeper.write({ text: "Two" });
-    keeper.settleSent("One");
+    keeper.settleSent({ text: "One" });
     expect(storage.length).toBe(0);
     vi.advanceTimersByTime(300);
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Two");
@@ -99,7 +99,7 @@ describe("DraftKeeper.settleSent", () => {
     const reopened = draftKeeperOf(storage).keeper;
     reopened.write({ text: "Two" });
     reopened.flush();
-    keeper.settleSent("One");
+    keeper.settleSent({ text: "One" });
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Two");
   });
 
@@ -108,7 +108,7 @@ describe("DraftKeeper.settleSent", () => {
     const { keeper } = draftKeeperOf(storage);
     keeper.write({ text: "One" });
     keeper.flush();
-    keeper.settleSent("One");
+    keeper.settleSent({ text: "One" });
     keeper.write({ text: "One" });
     keeper.flush();
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("One");
@@ -121,7 +121,7 @@ describe("DraftKeeper.settleSent", () => {
     keeper.flush();
     storage.isBlocked = true;
     expect(() => {
-      keeper.settleSent("One");
+      keeper.settleSent({ text: "One" });
     }).not.toThrow();
   });
 });

@@ -12,6 +12,7 @@ import { readConfig } from "../../../src/config/config.ts";
 import { ConversationsService } from "../../../src/conversations/conversations.service.ts";
 import {
   agentTokens,
+  attachmentsUnderTest,
   connectAgent,
   exchange,
   helloOf,
@@ -75,7 +76,8 @@ describe("AgentSocketService.onApplicationBootstrap", () => {
       const turns = { receive: () => {}, lose: () => {} } as unknown as AgentTurns;
       const changes = new AgentChanges(registry);
       const quotas = new AgentQuotas(registry, new InMemoryQuotaStore());
-      const service = new AgentSocketService(registry, config, turns, changes, quotas);
+      const files = attachmentsUnderTest().service;
+      const service = new AgentSocketService(registry, config, turns, changes, quotas, files);
       await expect(service.onApplicationBootstrap()).rejects.toMatchObject({ code });
     },
   );

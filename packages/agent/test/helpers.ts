@@ -73,7 +73,7 @@ import { CodexTurnQuestions } from "../src/drivers/codex-turn-questions.ts";
 import { EventQueue } from "../src/drivers/event-queue.ts";
 import { Shutdown, type ShutdownOptions } from "../src/lifecycle/shutdown.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
-import type { AgentDriver, DriverTurn } from "../src/turns/agent-driver.ts";
+import type { AgentDriver, DriverTurn, ReceivedAttachment } from "../src/turns/agent-driver.ts";
 import { QuestionDesk, type QuestionResult } from "../src/turns/question-desk.ts";
 import { TurnOutbox, type TurnReport } from "../src/turns/turn-outbox.ts";
 import { TurnRunner, type TurnRunnerOptions } from "../src/turns/turn-runner.ts";
@@ -547,6 +547,7 @@ export function createRunner(overrides: Partial<TurnRunnerOptions> = {}): TestRu
     driver,
     home,
     profiles,
+    attachments: { receive: () => Promise.resolve([]) },
     missing: () => [],
     questionTimeout: 300,
     model: DEFAULT_MODEL,
@@ -1777,6 +1778,28 @@ export function codexDriverTurn(overrides: Partial<DriverTurn> = {}): DriverTurn
     model: CODEX_TURN.model,
     hasHistory: false,
     folder: temporaryHome(),
+    ...overrides,
+  };
+}
+
+/** An image of a message on the agent's disk, small enough for the model, with these fields replaced. */
+export function receivedImage(overrides: Partial<ReceivedAttachment> = {}): ReceivedAttachment {
+  return {
+    path: "/files/one.png",
+    mediaType: "image/png",
+    size: 1024,
+    width: 800,
+    height: 600,
+    ...overrides,
+  };
+}
+
+/** A file of a message on the agent's disk that is no image, with these fields replaced. */
+export function receivedFile(overrides: Partial<ReceivedAttachment> = {}): ReceivedAttachment {
+  return {
+    path: "/files/one.log",
+    mediaType: "application/octet-stream",
+    size: 1024,
     ...overrides,
   };
 }

@@ -1,3 +1,4 @@
+import { type DraftMessage, isEmptyMessage, isSameMessage } from "./draft-message.ts";
 import {
   clearDraft,
   type DraftChoice,
@@ -10,8 +11,11 @@ import {
   saveDraft,
   type StoredDraft,
 } from "./draft-store.ts";
-import { type Draft, settleDraft } from "./message-draft.ts";
+import { type Draft, messageToKeep, settleDraft } from "./message-draft.ts";
 import type { SignOutState } from "./sign-out-state.ts";
+
+/** What an input without a draft holds. */
+const NO_MESSAGE: DraftMessage = { text: "" };
 
 /** How long after the last change the draft is saved. */
 const SAVE_DELAY_MS = 300;
@@ -23,7 +27,7 @@ export type DraftKeeperOptions = {
   /** Says when the page is being left after a sign-out: nothing is saved then. */
   signOut: SignOutState;
   /** Another tab changed the draft that this one shows unchanged. */
-  onFollow: (text: string) => void;
+  onFollow: (message: DraftMessage) => void;
   /** Whether the last save was refused. */
   onRefusal: (isRefused: boolean) => void;
 };
@@ -31,12 +35,12 @@ export type DraftKeeperOptions = {
 /** Keeps the draft of one input in the browser's storage, and follows the other tabs that show it. */
 export class DraftKeeper {
   private readonly options: DraftKeeperOptions;
-  /** The last text that this input read, saved or followed; empty when there is none. */
-  private knownText = "";
+  /** The last message that this input read, saved or followed; empty when there is none. */
+  private known = NO_MESSAGE;
   /** What was written and is not saved yet, a refused save included. */
   private unsaved: DraftContent | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** Whether the input holds a text taken back, neither sent nor emptied since: it follows no other tab. */
+  /** Whether the input holds a message taken back, neither sent nor emptied since: it follows no other tab. */
   private holdsTakenBack = false;
   /** Whether the input has left the screen: another one may show this draft since. */
   private isClosed = false;
@@ -49,7 +53,7 @@ export class DraftKeeper {
   /** Reads the draft with which the input opens; undefined when there is none. */
   open(): StoredDraft | undefined {
     const draft = readDraft(this.options.storage, this.options.id);
-    this.knownText = draft?.text ?? "";
+    this.known = draft ?? NO_MESSAGE;
     return draft;
   }
 
@@ -73,8 +77,8 @@ export class DraftKeeper {
         isSaved = saveDraft(this.options.storage, this.options.id, this.unsaved, Date.now());
       }
       if (isSaved) {
-        this.knownText = this.unsaved.text;
-        if (this.unsaved.text === "") {
+        this.known = this.unsaved;
+        if (isEmptyMessage(this.unsaved)) {
           this.holdsTakenBack = false;
         }
         this.unsaved = undefined;
@@ -84,14 +88,19 @@ export class DraftKeeper {
   }
 
   /**
-   * Saves at once this content, which holds a text taken back: no other tab replaces it on the screen. Once
-   * closed, only in place of the last text that this input saved.
+   * Saves at once this content, which holds a message taken back: no other tab replaces it on the screen.
+   * Once closed, only in place of the last message that this input saved.
    */
   saveNow(content: DraftContent): void {
     this.holdsTakenBack = true;
+    this.replaceOwn(content);
+  }
+
+  /** Saves at once this content; once closed, only in place of the last message that this input saved. */
+  private replaceOwn(content: DraftContent): void {
     // Another input may have changed the draft since, or a sign-out removed it.
     const stored = readDraft(this.options.storage, this.options.id);
-    const isStillItsOwn = stored?.text === this.knownText;
+    const isStillItsOwn = this.isKnown(stored);
     if (!this.isClosed || isStillItsOwn) {
       this.write(content);
       this.flush();
@@ -104,58 +113,66 @@ export class DraftKeeper {
     this.isClosed = true;
   }
 
-  /** Forgets the draft of this text, which the core has taken, and its older version; another text is kept. */
-  settleSent(text: string): void {
-    const isSentUnsaved = this.unsaved?.text === text;
-    // Read again: another tab, or the same conversation opened again, may have saved another text.
+  /** Forgets the draft of this message, which the core has taken, and its older version; another one is kept. */
+  settleSent(message: DraftMessage): void {
+    const isSentUnsaved = this.unsaved !== undefined && isSameMessage(this.unsaved, message);
+    // Read again: another tab, or the same conversation opened again, may have saved another message.
     const stored = readDraft(this.options.storage, this.options.id);
-    const isOlderVersion = isSentUnsaved && stored?.text === this.knownText;
-    if (stored?.text === text || isOlderVersion) {
+    const isOlderVersion = isSentUnsaved && this.isKnown(stored);
+    const isStored = stored !== undefined && isSameMessage(stored, message);
+    if (isStored || isOlderVersion) {
       clearDraft(this.options.storage, this.options.id);
     }
     if (isSentUnsaved) {
       this.forgetUnsaved();
     }
-    if (isSentUnsaved || this.knownText === text) {
-      this.knownText = "";
+    if (isSentUnsaved || isSameMessage(this.known, message)) {
+      this.known = NO_MESSAGE;
     }
   }
 
   /**
-   * The draft once the core answered its message. The text sent leaves the storage, and what was taken
-   * back meanwhile stays there, unless another tab has signed out since.
+   * The draft once the core answered its message. What was sent leaves the storage; what was taken back
+   * meanwhile stays there, as the files that did not leave, unless another tab has signed out since.
    */
   settle(sending: Draft, refusal: string | undefined, choice: DraftChoice): Draft {
-    const isForgotten = this.unsaved === undefined && this.knownText === "";
+    const isForgotten = this.unsaved === undefined && isEmptyMessage(this.known);
+    const settled = settleDraft(sending, refusal);
+    const content: DraftContent = { ...choice, ...messageToKeep(settled) };
+    const hasTakenBack = !isEmptyMessage(sending.takenBack);
     if (refusal === undefined) {
       this.holdsTakenBack = false;
-      this.settleSent(sending.text);
+      if (hasTakenBack || isEmptyMessage(settled)) {
+        this.settleSent({ text: sending.text, attachments: sending.attachments });
+      } else if (!isForgotten) {
+        // Files are left: they replace the message sent, which no other tab must see leave with them.
+        this.replaceOwn(content);
+      }
     }
-    const settled = settleDraft(sending, refusal);
-    if (sending.takenBack !== "" && !isForgotten) {
-      this.saveNow({ ...choice, text: settled.text });
+    if (hasTakenBack && !isForgotten) {
+      this.saveNow(content);
     }
     return settled;
   }
 
   /**
-   * Takes the text that another tab saved, sent or erased, unless the user has typed another one here since,
-   * or a text was taken back here, which is nowhere else.
+   * Takes the message that another tab saved, sent or erased, unless the user has changed this one since,
+   * or a message was taken back here, which is nowhere else.
    */
   follow(event: Pick<StorageEvent, "key" | "newValue">): void {
-    // A plain removal has no value: it made room or cleared the storage, and the text on the screen stays.
+    // A plain removal has no value: it made room or cleared the storage, and the message on the screen stays.
     const announced = parseDraft(event.newValue);
     if (announced !== undefined && event.key === draftKey(this.options.id)) {
-      const hasTypedSince = this.unsaved !== undefined && this.unsaved.text !== this.knownText;
+      const hasTypedSince = this.unsaved !== undefined && !this.isKnown(this.unsaved);
       const stored = readDraft(this.options.storage, this.options.id);
       // An event may come late, after a newer save of this tab.
-      const isStillTrue = (stored?.text ?? "") === announced.text;
-      const isNewText = announced.text !== this.knownText;
+      const isStillTrue = isSameMessage(stored ?? NO_MESSAGE, announced);
+      const isNew = !this.isKnown(announced);
       const isFollowing = !hasTypedSince && !this.holdsTakenBack;
-      if (isFollowing && isStillTrue && isNewText) {
+      if (isFollowing && isStillTrue && isNew) {
         this.forgetUnsaved();
-        this.knownText = announced.text;
-        this.options.onFollow(announced.text);
+        this.known = announced;
+        this.options.onFollow(announced);
       }
     }
   }
@@ -165,22 +182,27 @@ export class DraftKeeper {
     this.forgetUnsaved();
     // This tab may have saved its text again in the instant before it learned of the sign-out.
     const stored = readDraft(this.options.storage, this.options.id);
-    if (stored?.text === this.knownText) {
+    if (this.isKnown(stored)) {
       clearDraft(this.options.storage, this.options.id);
     }
-    this.knownText = "";
+    this.known = NO_MESSAGE;
   }
 
-  /** Whether the storage holds this content already; an empty text needs no save when there is none to remove. */
+  /** Whether this draft is there, with the last message that this input read, saved or followed. */
+  private isKnown(draft: DraftMessage | undefined): boolean {
+    return draft !== undefined && isSameMessage(draft, this.known);
+  }
+
+  /** Whether the storage holds this content already; an empty one needs no save when there is none to remove. */
   private isAlreadySaved(content: DraftContent): boolean {
     let isSaved: boolean;
     const stored = readDraft(this.options.storage, this.options.id);
-    if (content.text !== "") {
+    if (!isEmptyMessage(content)) {
       isSaved = stored !== undefined && isSameContent(content, stored);
     } else {
-      // Not followed while a text taken back was here: emptying that one must not remove the other tab's.
-      const isOtherTabs = this.holdsTakenBack && stored?.text !== this.knownText;
-      isSaved = this.knownText === "" || isOtherTabs;
+      // Not followed while a message taken back was here: emptying that one must not remove the other tab's.
+      const isOtherTabs = this.holdsTakenBack && !this.isKnown(stored);
+      isSaved = isEmptyMessage(this.known) || isOtherTabs;
     }
     return isSaved;
   }
@@ -192,7 +214,7 @@ export class DraftKeeper {
   }
 }
 
-/** Whether both hold the same text and the same choices. */
+/** Whether both hold the same message and the same choices. */
 function isSameContent(one: DraftContent, other: DraftContent): boolean {
-  return one.text === other.text && isSameChoice(one, other);
+  return isSameMessage(one, other) && isSameChoice(one, other);
 }

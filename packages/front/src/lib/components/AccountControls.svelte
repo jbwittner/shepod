@@ -2,6 +2,7 @@
   import { openStorage } from "#lib/browser-storage.ts";
   import ThemePicker from "#lib/components/ThemePicker.svelte";
   import type { CoreStateValue } from "#lib/core-state.ts";
+  import { draftUploads } from "#lib/draft-uploads.ts";
   import { openInputs } from "#lib/open-inputs.ts";
   import { pendingCancels } from "#lib/pending-cancels.ts";
   import { signOut } from "#lib/session.ts";
@@ -25,7 +26,7 @@
         leave: () => workspace.leave(),
         drafts: openStorage(() => localStorage),
         session: openStorage(() => sessionStorage),
-        texts: { cancels: pendingCancels, inputs: openInputs },
+        texts: { cancels: pendingCancels, inputs: openInputs, uploads: draftUploads },
         state: signOutState,
       });
     }

@@ -4,11 +4,13 @@ import { PendingCancels } from "../../src/lib/pending-cancels.ts";
 import {
   answering,
   answeringInTurn,
+  attachmentOf,
   CONVERSATION_ID,
   eventOf,
   FakeConversationPage,
   FIRST_TURN,
   QUEUE,
+  RUNNING_TURN,
   SECOND_TURN,
   SlowCore,
   unreachable,
@@ -33,6 +35,15 @@ describe("OpenConversation.edit", () => {
     expect(shown.takenBack).toEqual(["Then dry it"]);
     const body = JSON.stringify({ turnId: SECOND_TURN });
     expect(core.sent).toEqual([{ path: CANCEL_PATH, method: "POST", body }]);
+  });
+
+  it("gives the files of the message back with its text", async () => {
+    const shown = new FakeConversationPage(answering(204).fetcher);
+    const attachments = [attachmentOf()];
+    const waiting = { kind: "user_message", turnId: SECOND_TURN, text: "See it" } as const;
+    shown.followWith([...RUNNING_TURN, { ...waiting, attachments }]);
+    await shown.conversation.edit(SECOND_TURN);
+    expect(shown.takenBackFiles).toEqual([attachments]);
   });
 
   it("gives the text back once when the event comes first, without waiting for a frame", async () => {

@@ -9,11 +9,14 @@ import {
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Writable } from "node:stream";
 
 import {
   type AgentEvent,
   type AgentSettings,
   type ApiError,
+  type Attachment,
+  AttachmentSchema,
   type Changes,
   type ChangesRequest,
   ChangesRequestSchema,
@@ -27,6 +30,7 @@ import {
   PROTOCOL_VERSION,
   type Question,
   type QuestionAnswer,
+  type TurnAttachment,
   type TurnConfiguration,
 } from "@jbwittner/shepod-common";
 import { NestFactory } from "@nestjs/core";
@@ -43,6 +47,13 @@ import { type AgentServer, createAgentServer } from "../src/agents/agent-socket.
 import { AgentTurns } from "../src/agents/agent-turns.ts";
 import { QuotaStore, type StoredQuota } from "../src/agents/quota-store.ts";
 import { type AgentConnection, AgentRegistry } from "../src/agents/registry.ts";
+import type { FileHeaders } from "../src/attachments/attachment-headers.ts";
+import {
+  AttachmentStore,
+  filesOfMessage,
+  type StoredFile,
+} from "../src/attachments/attachment-store.ts";
+import { AttachmentsService } from "../src/attachments/attachments.service.ts";
 import { type CoreConfig, readConfig } from "../src/config/config.ts";
 import {
   ConfigurationService,
@@ -80,6 +91,7 @@ import {
   shownContentOf,
   type StoredContent,
   turnStartedContent,
+  type UserMessage,
 } from "../src/conversations/event-content.ts";
 import { EventStream } from "../src/conversations/event-stream.ts";
 import { CoreModule, type CoreModuleOptions, prepareApp } from "../src/core.module.ts";
@@ -272,6 +284,25 @@ export function newConversation(overrides: Partial<NewConversation> = {}): NewCo
   };
 }
 
+/** A file as the core keeps it, with a random identifier, with the given fields replaced. */
+export function turnAttachment(overrides: Partial<TurnAttachment> = {}): TurnAttachment {
+  return {
+    id: randomUUID(),
+    name: "server.log",
+    mediaType: "application/octet-stream",
+    size: 7,
+    digest: "a".repeat(64),
+    ...overrides,
+  };
+}
+
+/** The same file as the front end sees it. */
+export function withoutDigest(attachment: TurnAttachment): Attachment {
+  const shown: Partial<TurnAttachment> = { ...attachment };
+  delete shown.digest;
+  return AttachmentSchema.parse(shown);
+}
+
 /** Polls this URL until it answers with this status; throws after the delay, with the last status. */
 export async function waitForStatus(url: string, status: number, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -317,11 +348,13 @@ export type RunningCore = { url: string; app: NestExpressApplication; close(): P
 
 /** The options of a core with no agent and a ready database, with these fields of its configuration replaced. */
 export function coreOptions(config: Partial<CoreConfig> = {}): CoreModuleOptions {
+  const conversationStore = new InMemoryConversationStore();
   return {
     config: testConfig(config),
     registry: new AgentRegistry(agentTokens({})),
     databaseHealth: { isReady: (): Promise<boolean> => Promise.resolve(true) },
-    conversationStore: new InMemoryConversationStore(),
+    conversationStore,
+    attachmentStore: conversationStore.attachments,
     configurationStore: new InMemoryConfigurationStore(),
     quotaStore: new InMemoryQuotaStore(),
     databaseUrl: UNUSED_DATABASE_URL,
@@ -434,6 +467,7 @@ export type RunningAgentServer = {
   registry: AgentRegistry;
   turns: AgentTurns;
   agents: AgentServer;
+  attachments: InMemoryAttachmentStore;
   quotaStore: InMemoryQuotaStore;
 };
 
@@ -449,12 +483,16 @@ export async function startAgentServer(
   }
   const quotaStore = new InMemoryQuotaStore();
   const quotas = new AgentQuotas(registry, quotaStore);
-  const agents = createAgentServer(registry, turns, new AgentChanges(registry), quotas);
+  const { service, store: attachments } = attachmentsUnderTest();
+  onTestFinished(() => {
+    service.onModuleDestroy();
+  });
+  const agents = createAgentServer(registry, turns, new AgentChanges(registry), quotas, service);
   await new Promise<void>((resolve) => {
     agents.server.listen(0, LOOPBACK, resolve);
   });
   const { port } = agents.server.address() as AddressInfo;
-  return { url: `ws://127.0.0.1:${port}`, registry, turns, agents, quotaStore };
+  return { url: `ws://127.0.0.1:${port}`, registry, turns, agents, attachments, quotaStore };
 }
 
 /** A valid hello of the agent "demo", with the given fields replaced. */
@@ -609,7 +647,7 @@ type CommandFinished = Extract<AgentEvent, { kind: "tool_finished" }>;
 /** A turn as InMemoryConversationStore keeps it. */
 type MemoryTurn = {
   id: string;
-  text: string;
+  content: UserMessage;
   model: string | undefined;
   state: "queued" | "running" | "completed" | "ended";
   lastSequence: number;
@@ -627,9 +665,157 @@ type MemoryConversation = {
   contents: StoredContent[];
 };
 
+/** The attached files in memory, with the same rules as in Postgres, and failures on demand. */
+export class InMemoryAttachmentStore extends AttachmentStore {
+  readonly #files = new Map<string, StoredFile & { conversationId: string | null; at: Date }>();
+  /** The agent of each conversation that has files. */
+  readonly #agents = new Map<string, string>();
+  /** Makes every call fail. */
+  isFailing = false;
+  /** Runs before each read of a content, for what happens meanwhile. */
+  onRead: () => Promise<void> = () => Promise.resolve();
+
+  /** Keeps a file, without a conversation. */
+  override create(attachment: TurnAttachment, content: Buffer): Promise<void> {
+    return this.#run(() => {
+      this.#files.set(attachment.id, { attachment, content, conversationId: null, at: new Date() });
+    });
+  }
+
+  /** Describes a file. */
+  override find(id: string): Promise<TurnAttachment | undefined> {
+    return this.#run(() => this.#files.get(id)?.attachment);
+  }
+
+  /** A file with its content. */
+  override async read(id: string): Promise<StoredFile | undefined> {
+    await this.onRead();
+    return this.#run(() => this.#files.get(id));
+  }
+
+  /** The same, for the agent of its conversation only. */
+  override async readForAgent(id: string, agent: string): Promise<StoredFile | undefined> {
+    await this.onRead();
+    return this.#run(() => {
+      const file = this.#files.get(id);
+      const owner = this.#agents.get(file?.conversationId ?? "");
+      return owner === agent ? file : undefined;
+    });
+  }
+
+  /** Deletes a file that no message has. */
+  override deleteUnsent(id: string): Promise<boolean> {
+    return this.#run(() => {
+      const isUnsent = this.#files.get(id)?.conversationId === null;
+      return isUnsent && this.#files.delete(id);
+    });
+  }
+
+  /** Deletes the older files that no message has. */
+  override deleteUnsentBefore(date: Date): Promise<number> {
+    return this.#run(() => {
+      const old = [...this.#files].filter(
+        ([, file]) => file.conversationId === null && file.at < date,
+      );
+      for (const [id] of old) {
+        this.#files.delete(id);
+      }
+      return old.length;
+    });
+  }
+
+  /** Gives these files to a conversation of this agent, as the message that names them does. */
+  attach(ids: string[], conversationId: string, agent: string): TurnAttachment[] {
+    const files = filesOfMessage(ids, [...this.#files.values()], conversationId);
+    for (const id of ids) {
+      const file = this.#files.get(id);
+      if (file !== undefined) {
+        file.conversationId = conversationId;
+      }
+    }
+    this.#agents.set(conversationId, agent);
+    return files;
+  }
+
+  /** The names of the files kept, read at once. */
+  storedNames(): string[] {
+    return [...this.#files.values()].map((file) => file.attachment.name);
+  }
+
+  /** Runs this work unless the store fails. */
+  async #run<Result>(work: () => Result): Promise<Result> {
+    await Promise.resolve();
+    if (this.isFailing) {
+      throw new StoreUnavailableError("ECONNREFUSED", false);
+    }
+    return work();
+  }
+}
+
+/** An answer that a test reads: it takes the content at once, or when the test says so. */
+export class FakeFileResponse extends Writable {
+  status: number | undefined;
+  sentHeaders: FileHeaders | undefined;
+  readonly #chunks: Buffer[] = [];
+  #isSlow: boolean;
+  #take: () => void = () => {};
+
+  /** An answer whose peer takes everything at once, unless it is slow. */
+  constructor({ isSlow = false } = {}) {
+    super();
+    this.#isSlow = isSlow;
+  }
+
+  /** Records the start of the answer. */
+  writeHead(status: number, headers: FileHeaders): void {
+    this.status = status;
+    this.sentHeaders = headers;
+  }
+
+  /** Takes a chunk now or later. */
+  override _write(chunk: Buffer, _encoding: string, done: () => void): void {
+    this.#chunks.push(chunk);
+    if (this.#isSlow) {
+      this.#take = done;
+    } else {
+      done();
+    }
+  }
+
+  /** Has the slow peer take what it was sent, and what follows. */
+  takeAll(): void {
+    this.#isSlow = false;
+    this.#take();
+    this.#take = (): void => {};
+  }
+
+  /** The content sent so far. */
+  sentText(): string {
+    return Buffer.concat(this.#chunks).toString();
+  }
+}
+
+/** The service of the attached files on in-memory stores, all visible to the test. */
+export type AttachmentsUnderTest = {
+  service: AttachmentsService;
+  store: InMemoryAttachmentStore;
+  conversations: InMemoryConversationStore;
+};
+
+/** Builds the service; the store of the conversations is open unless asked. */
+export function attachmentsUnderTest({ isOpen = true } = {}): AttachmentsUnderTest {
+  const conversations = new InMemoryConversationStore();
+  conversations.isOpen = isOpen;
+  const store = conversations.attachments;
+  const service = new AttachmentsService(store, conversations);
+  return { service, store, conversations };
+}
+
 /** The conversations in memory, with the same rules as in Postgres, and failures on demand. */
 export class InMemoryConversationStore extends ConversationStore {
   readonly #conversations = new Map<string, MemoryConversation>();
+  /** Where the files of the messages are. */
+  readonly attachments = new InMemoryAttachmentStore();
   /** Makes every call fail: before it does anything, or for a write after it was committed. */
   failure: "none" | "before" | "after_commit" = "none";
   /** False for a store that opens later, with open(): the others are open from the start. */
@@ -692,14 +878,15 @@ export class InMemoryConversationStore extends ConversationStore {
     return this.#write(() => {
       const now = new Date().toISOString();
       const { id, agent, title, turnId, text, model } = input;
+      const content = this.#messageOf(text, input.attachments, id, agent);
       const stored: MemoryConversation = {
         conversation: { id, agent, title, state: "idle", createdAt: now, updatedAt: now },
-        turns: [queuedInMemory(turnId, text, model)],
+        turns: [queuedInMemory(turnId, content, model)],
         events: [],
         contents: [],
       };
       this.#conversations.set(id, stored);
-      const event = storeInMemory(stored, turnId, { kind: "user_message", text });
+      const event = storeInMemory(stored, turnId, content);
       return { conversation: viewOf(stored), event };
     });
   }
@@ -730,15 +917,26 @@ export class InMemoryConversationStore extends ConversationStore {
     turnId: string,
     text: string,
     model?: string,
+    attachments?: string[],
   ): Promise<ConversationEvent> {
     return this.#write(() => {
       const stored = this.#conversations.get(id);
       if (stored === undefined) {
         throw new StoreUnavailableError("unknown", false);
       }
-      stored.turns.push(queuedInMemory(turnId, text, model));
-      return storeInMemory(stored, turnId, { kind: "user_message", text });
+      const content = this.#messageOf(text, attachments, id, stored.conversation.agent);
+      stored.turns.push(queuedInMemory(turnId, content, model));
+      return storeInMemory(stored, turnId, content);
     });
+  }
+
+  /** The stored form of a message, whose files become those of its conversation. */
+  #messageOf(text: string, ids: string[] | undefined, id: string, agent: string): UserMessage {
+    const content: UserMessage = { kind: "user_message", text };
+    if (ids !== undefined) {
+      content.attachments = this.attachments.attach(ids, id, agent);
+    }
+    return content;
   }
 
   /** Marks the oldest queued turn running; undefined when one runs already or none waits. */
@@ -758,7 +956,10 @@ export class InMemoryConversationStore extends ConversationStore {
         next.startedAt = new Date();
         const hasHistory = stored.turns.some((turn) => turn.state === "completed");
         const event = storeInMemory(stored, next.id, turnStartedContent(commit));
-        started = { turnId: next.id, text: next.text, hasHistory, event };
+        started = { turnId: next.id, text: next.content.text, hasHistory, event };
+        if (next.content.attachments !== undefined) {
+          started.attachments = next.content.attachments;
+        }
         if (next.model !== undefined) {
           started.model = next.model;
         }
@@ -943,8 +1144,8 @@ export class InMemoryConversationStore extends ConversationStore {
 }
 
 /** A message that waits, in memory. */
-function queuedInMemory(id: string, text: string, model: string | undefined): MemoryTurn {
-  return { id, text, model, state: "queued", lastSequence: 0, isStopRequested: false };
+function queuedInMemory(id: string, content: UserMessage, model: string | undefined): MemoryTurn {
+  return { id, content, model, state: "queued", lastSequence: 0, isStopRequested: false };
 }
 
 /** The start of a command, as its agent reports it. */
@@ -1032,6 +1233,8 @@ export class FakeTurnGateway implements TurnGateway {
   refused: ApiError | undefined;
   /** The models that no agent offers, by name. */
   readonly notOffered = new Set<string>();
+  /** True when its agents are too old to receive files. */
+  isTooOldForFiles = false;
   /** What it says of every agent's configuration. */
   configuration: ResolvedConfiguration = { kind: "default" };
   /** Why every message must wait; undefined when they can start. */
@@ -1068,6 +1271,15 @@ export class FakeTurnGateway implements TurnGateway {
     let refusal: ApiError | undefined;
     if (this.notOffered.has(model)) {
       refusal = { code: "model_not_offered", message: `${agent} does not offer ${model}` };
+    }
+    return refusal;
+  }
+
+  /** A refusal of the files, when the test says that the agents are too old. */
+  attachmentsRefusal(agent: string): ApiError | undefined {
+    let refusal: ApiError | undefined;
+    if (this.isTooOldForFiles) {
+      refusal = { code: "agent_needs_update", message: `${agent} is too old for files` };
     }
     return refusal;
   }
@@ -1201,8 +1413,30 @@ export async function startConversationCore(
   const connection = fakeConnection("i1", overrides);
   registry.accept("demo", connection);
   const store = new InMemoryConversationStore();
-  const core = await startCore({ registry, conversationStore: store });
+  const core = await startCore({
+    registry,
+    conversationStore: store,
+    attachmentStore: store.attachments,
+  });
   return { core, store, registry, connection, headers: await signIn(core) };
+}
+
+/** Sends this file to this core, as the page does. */
+export function postAttachment(
+  coreUrl: string,
+  headers: Record<string, string>,
+  name: string,
+  content: Buffer,
+): Promise<Response> {
+  return fetch(`${coreUrl}/api/attachments`, {
+    method: "POST",
+    headers: {
+      ...headers,
+      "content-type": "application/octet-stream",
+      "x-attachment-name": encodeURIComponent(name),
+    },
+    body: new Uint8Array(content),
+  });
 }
 
 /** Posts this JSON body with these headers. */
@@ -1864,4 +2098,70 @@ export function changesUnderTest(overrides: Partial<AgentConnection> = {}): Chan
 /** The last changes_request that this fake connection sent; checked against the contract. */
 export function lastChangesRequest(connection: AgentConnection): ChangesRequest {
   return ChangesRequestSchema.parse(vi.mocked(connection.send).mock.lastCall?.[0]);
+}
+
+/** The end of an image in the tests: enough bytes for its header to be complete. */
+const IMAGE_REST = Buffer.alloc(16);
+
+/** A number on this many bytes, the highest first. */
+function bigEndian(value: number, length: number): Buffer {
+  const bytes = Buffer.alloc(length);
+  bytes.writeUIntBE(value, 0, length);
+  return bytes;
+}
+
+/** A number on this many bytes, the lowest first. */
+function littleEndian(value: number, length: number): Buffer {
+  return bigEndian(value, length).reverse();
+}
+
+/** The start of a PNG of these dimensions. */
+export function pngOf(width: number, height: number): Buffer {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const header = [bigEndian(13, 4), Buffer.from("IHDR"), bigEndian(width, 4), bigEndian(height, 4)];
+  return Buffer.concat([signature, ...header, IMAGE_REST]);
+}
+
+/** The start of a GIF of these dimensions. */
+export function gifOf(width: number, height: number): Buffer {
+  const sides = [littleEndian(width, 2), littleEndian(height, 2)];
+  return Buffer.concat([Buffer.from("GIF89a"), ...sides, IMAGE_REST]);
+}
+
+/** The start of a JPEG of these dimensions, after segments with these contents. */
+export function jpegOf(width: number, height: number, contents: Buffer[] = []): Buffer {
+  const segments = contents.map((content) =>
+    Buffer.concat([Buffer.from([0xff, 0xe1]), bigEndian(content.length + 2, 2), content]),
+  );
+  const frame = [Buffer.from([0xff, 0xc2]), bigEndian(17, 2), Buffer.from([8])];
+  const sides = [bigEndian(height, 2), bigEndian(width, 2)];
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), ...segments, ...frame, ...sides, IMAGE_REST]);
+}
+
+/** The start of a WebP of these dimensions, whose first chunk is of this kind. */
+export function webpOf(kind: "VP8 " | "VP8L" | "VP8X", width: number, height: number): Buffer {
+  let chunk: Buffer;
+  if (kind === "VP8 ") {
+    const start = Buffer.from([0, 0, 0, 0x9d, 0x01, 0x2a]);
+    // The two highest bits scale the image, and are not part of the side.
+    const sides = [littleEndian(width + 0x4000, 2), littleEndian(height, 2)];
+    chunk = Buffer.concat([start, ...sides]);
+  } else if (kind === "VP8L") {
+    const sides = littleEndian(width - 1 + (height - 1) * 2 ** 14, 4);
+    chunk = Buffer.concat([Buffer.from([0x2f]), sides]);
+  } else {
+    chunk = Buffer.concat([
+      Buffer.alloc(4),
+      littleEndian(width - 1, 3),
+      littleEndian(height - 1, 3),
+    ]);
+  }
+  const riff = [Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP")];
+  return Buffer.concat([
+    ...riff,
+    Buffer.from(kind),
+    littleEndian(chunk.length, 4),
+    chunk,
+    IMAGE_REST,
+  ]);
 }

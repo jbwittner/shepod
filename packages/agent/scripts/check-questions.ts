@@ -279,6 +279,7 @@ async function observe(scenario: Scenario): Promise<Observation> {
     }),
     home,
     profiles,
+    attachments: { receive: () => Promise.resolve([]) },
     missing: () => [],
     questionTimeout: timeout,
     model: MODEL,

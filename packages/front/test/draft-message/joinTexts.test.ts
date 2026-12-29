@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { joinTexts } from "../../src/lib/draft-store.ts";
+import { joinTexts } from "../../src/lib/draft-message.ts";
 
 describe("joinTexts", () => {
   it("puts a blank line between two texts, and nothing around one alone", () => {

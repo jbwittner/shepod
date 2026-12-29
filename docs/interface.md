@@ -35,20 +35,37 @@ Below the agents, the sidebar shows how much of each subscription is used:
 
 What you write is kept as you type, in each conversation and on the "New conversation" page: you find it again after a change of page, a reload or a closed tab. The model you picked comes back with it, and so does the agent of a new conversation.
 
-- **The drafts are in the storage of this browser,** never in the core: another browser or another device does not have them.
+- **The drafts are in the storage of this browser,** never in the core, which only has [their files](#attach-files): another browser or another device does not have them.
 - **Anyone who uses this browser profile can read them.**
 - **A draft goes away once its message is sent.** Drafts older than 30 days are removed too, and so are the oldest ones beyond 50.
 - **Two tabs on the same conversation follow each other.** A tab never replaces what you are typing in it, nor a text that ["Edit" or "Stop the turn"](#messages-that-wait) put back there, until you send or erase it. The last text written is the one kept: the text of the other tab is then on its screen only, and a reload there loses it.
 - **When the browser refuses to keep drafts,** a line under the message says so: the text is then lost if you leave the page.
+
+## Attach files
+
+Add an image or any other file to a message, in a new conversation as in an open one: **paste it, drop it on the page, or press "+"**. The message needs a text too.
+
+- **An image is seen by the agent at once.** Any other file, such as a log or a PDF, is put on the agent's disk, and the agent is told where: it opens it with its tools.
+- **PNG, JPEG, GIF and WebP** are the images. One of more than 5 MB, or of more than 3,000 pixels a side, is given as any other file.
+- **10 files and 25 MB at most in a message, 10 MB for each file.** A file beyond that is refused, and the page says which one and why.
+- **A file leaves as soon as it is attached:** "Send" waits until all of them have arrived. `×` removes one. You can look at another conversation meanwhile; the browser warns you before a reload or a close, which would lose the files on their way.
+- **A paste that holds both a text and an image,** as from a spreadsheet, gives the text only.
+- **The files that have arrived stay with the draft,** and come back with ["Edit" or "Stop the turn"](#messages-that-wait), as the text does. A file that is never sent is deleted after 7 days; the page then says that it is missing.
+- **While the agent asks a question,** "+" is off: an answer takes no file. Those already attached stay for the next message.
+
+In the conversation, an image shows above its message, and opens in a new tab. Any other file is a line that downloads it.
+
+> [!WARNING]
+> **A screenshot can hold a secret.** Shepod masks nothing in a file: it goes to the provider of the agent, and stays in the core's database and in its backups.
 
 ## Messages that wait
 
 You can write while the agent works: your message waits for the end of the current turn, or for its agent to come back. Until it starts, two buttons are under it:
 
 - **"Remove"** cancels it: it leaves the conversation, and the agent never receives it;
-- **"Edit"** cancels it too, and puts its text back in the message bar, before what you are writing there. Sent again, it goes to the end of the queue. While another message is being sent, the text comes back once that one is taken or refused.
+- **"Edit"** cancels it too, and puts its text and its files back in the message bar, before what you are writing there. Sent again, it goes to the end of the queue. While another message is being sent, the text comes back once that one is taken or refused.
 
-**"Stop the turn" cancels every message that waits,** so that the agent stays stopped. Their texts come back in the message bar of the tab where you pressed it, the oldest first, before what you are writing there. A message sent after the stop waits, and starts as usual. When you stop a turn that asks a question, the texts come back in the bar of the answer.
+**"Stop the turn" cancels every message that waits,** so that the agent stays stopped. Their texts and their files come back in the message bar of the tab where you pressed it, the oldest first, before what you are writing there. A message sent after the stop waits, and starts as usual. When you stop a turn that asks a question, the texts come back in the bar of the answer.
 
 "Edit" is not there while the agent asks a question: the message bar then sends your answer.
 

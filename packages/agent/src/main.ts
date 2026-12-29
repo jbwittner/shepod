@@ -28,6 +28,7 @@ import {
   readOpenaiKey,
 } from "./config/secrets.ts";
 import { announcedVersion } from "./config/version.ts";
+import { AttachmentReceiver } from "./core-connection/attachment-receiver.ts";
 import { CoreConnection } from "./core-connection/connection.ts";
 import { helloMessage } from "./core-connection/hello.ts";
 import { ClaudeDriver } from "./drivers/claude.ts";
@@ -125,6 +126,11 @@ const runner: TurnRunner = new TurnRunner({
   driver,
   home: homedir(),
   profiles,
+  attachments: new AttachmentReceiver({
+    home: homedir(),
+    coreUrl: config.coreUrl,
+    readToken: currentCoreToken,
+  }),
   missing: currentMissing,
   // Never used when undefined: the runner refuses the turns while the variable is wrong.
   questionTimeout: config.questionTimeout ?? DEFAULT_QUESTION_TIMEOUT_SECONDS,

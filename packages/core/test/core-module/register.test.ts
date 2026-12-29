@@ -1,7 +1,11 @@
+import { Readable } from "node:stream";
+
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentTurns } from "../../src/agents/agent-turns.ts";
+import { AttachmentStore } from "../../src/attachments/attachment-store.ts";
+import { AttachmentsService } from "../../src/attachments/attachments.service.ts";
 import { ConversationStore } from "../../src/conversations/conversation-store.ts";
 import { ConversationsService } from "../../src/conversations/conversations.service.ts";
 import { EventStream } from "../../src/conversations/event-stream.ts";
@@ -60,16 +64,22 @@ describe("CoreModule.register", () => {
       const options = {
         databaseHealth: undefined,
         conversationStore: undefined,
+        attachmentStore: undefined,
         databaseUrl: postgres.getConnectionUri(),
       };
       core = await startCore(options);
-      const input = newConversation();
-      await openedStore(core).then((store) => store.create(input));
+      const opened = await openedStore(core);
+      const body = Readable.from([Buffer.from("content")]);
+      const { id } = await core.app.get(AttachmentsService).upload("a.log", body);
+      const input = newConversation({ attachments: [id] });
+      await opened.create(input);
       await core.close();
       core = await startCore(options);
       const store = await openedStore(core);
       expect(await store.nextQueuedTurn(input.id)).toEqual({ turnId: input.turnId });
       expect(await store.lastEventNumber(input.id)).toBe(1);
+      const file = await core.app.get(AttachmentStore).readForAgent(id, input.agent);
+      expect(file?.content.toString()).toBe("content");
     },
     POSTGRES_TEST_TIMEOUT_MS,
   );

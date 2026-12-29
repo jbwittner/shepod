@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { ReplyKind } from "@jbwittner/shepod-common";
+  import { type Attachment, ReplyKind } from "@jbwittner/shepod-common";
   import { onMount, tick } from "svelte";
 
   import { isAgentAvailable } from "#lib/agent-label.ts";
+  import type { NamedFile } from "#lib/attachments.ts";
   import { openStorage } from "#lib/browser-storage.ts";
   import AgentBadge from "#lib/components/AgentBadge.svelte";
   import ChangesPanel from "#lib/components/ChangesPanel.svelte";
+  import FileDropZone from "#lib/components/FileDropZone.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
   import QuestionCard from "#lib/components/QuestionCard.svelte";
   import TurnViewBlock from "#lib/components/TurnView.svelte";
@@ -17,6 +19,7 @@
     shownTurns,
     TurnState,
   } from "#lib/conversation-view.ts";
+  import type { DraftMessage } from "#lib/draft-message.ts";
   import { clearDraft, readDraft } from "#lib/draft-store.ts";
   import { followEnd, isFollowing } from "#lib/follow-scroll.ts";
   import {
@@ -61,7 +64,10 @@
   let stopButton = $state<HTMLButtonElement | null>(null);
   let cardHolder = $state<HTMLElement | null>(null);
   let modelField = $state<HTMLSelectElement | null>(null);
-  let messageInput = $state<{ takeBack: (text: string) => void } | null>(null);
+  let messageInput = $state<{
+    takeBack: (message: DraftMessage) => void;
+    attachFiles: (files: NamedFile[]) => void;
+  } | null>(null);
   let messageField = $state<HTMLTextAreaElement | undefined>();
 
   /** Whether the page follows the answer, and where the last scroll left it. */
@@ -85,8 +91,8 @@
       follows = true;
       scrollToEnd();
     },
-    onTakenBack: (text, isFromStop) => {
-      openInputs.giveBack(storage, openedId, text, isFromStop);
+    onTakenBack: (message, isFromStop) => {
+      openInputs.giveBack(storage, openedId, message, isFromStop);
     },
   });
 
@@ -106,11 +112,11 @@
   onMount(() => opened.follow());
   onMount(() => openInputs.open(openedId, takeBack));
 
-  /** Puts this text back in the input, with the keyboard unless a stop did it or the user has gone elsewhere. */
-  function takeBack(text: string, isFromStop: boolean): void {
+  /** Puts this message back in the input, with the keyboard unless a stop did it or the user has gone elsewhere. */
+  function takeBack(message: DraftMessage, isFromStop: boolean): void {
     const focused = document.activeElement;
     const isStillHere = focused === document.body || scroller?.contains(focused) === true;
-    messageInput?.takeBack(text);
+    messageInput?.takeBack(message);
     if (isStillHere && !isFromStop) {
       messageField?.focus();
     }
@@ -242,143 +248,152 @@
     <p class="text-muted">The core knows no conversation at this address.</p>
   </div>
 {:else}
-  <div class="flex min-h-[60px] flex-wrap items-center gap-3.5 border-b border-line px-6 py-3">
-    {#if conversation !== undefined}
-      {@const isAvailable = isAgentAvailable(workspace.agents ?? [], conversation.agent)}
-      <AgentBadge name={conversation.agent} {isAvailable} size={26} />
-    {/if}
-    <h1 class="m-0 min-w-0 flex-1 text-[19px] font-bold wrap-anywhere">
-      {conversation?.title ?? "Conversation"}
-    </h1>
-    {#if running !== undefined}
-      {@const turnId = running.turnId}
-      <button
-        bind:this={stopButton}
-        type="button"
-        aria-disabled={stopStatus === StopStatus.stopping}
-        onclick={() => opened.stop(turnId)}
-        class="min-h-9 cursor-pointer rounded-md border border-danger bg-transparent px-3.5 text-sm text-danger hover:bg-surface aria-disabled:cursor-wait aria-disabled:opacity-70"
-      >
-        {stopStatus === StopStatus.stopping ? "Stopping…" : "Stop the turn"}
-      </button>
-    {/if}
-  </div>
+  <FileDropZone
+    canDrop={asked === undefined}
+    ondrop={(files: NamedFile[]) => messageInput?.attachFiles(files)}
+  >
+    <div class="flex min-h-[60px] flex-wrap items-center gap-3.5 border-b border-line px-6 py-3">
+      {#if conversation !== undefined}
+        {@const isAvailable = isAgentAvailable(workspace.agents ?? [], conversation.agent)}
+        <AgentBadge name={conversation.agent} {isAvailable} size={26} />
+      {/if}
+      <h1 class="m-0 min-w-0 flex-1 text-[19px] font-bold wrap-anywhere">
+        {conversation?.title ?? "Conversation"}
+      </h1>
+      {#if running !== undefined}
+        {@const turnId = running.turnId}
+        <button
+          bind:this={stopButton}
+          type="button"
+          aria-disabled={stopStatus === StopStatus.stopping}
+          onclick={() => opened.stop(turnId)}
+          class="min-h-9 cursor-pointer rounded-md border border-danger bg-transparent px-3.5 text-sm text-danger hover:bg-surface aria-disabled:cursor-wait aria-disabled:opacity-70"
+        >
+          {stopStatus === StopStatus.stopping ? "Stopping…" : "Stop the turn"}
+        </button>
+      {/if}
+    </div>
 
-  <div role="group" aria-label="View" class="flex gap-5 border-b border-line px-6">
-    {@render viewTab("Conversation", false)}
-    {@render viewTab("Changes", true)}
-  </div>
+    <div role="group" aria-label="View" class="flex gap-5 border-b border-line px-6">
+      {@render viewTab("Conversation", false)}
+      {@render viewTab("Changes", true)}
+    </div>
 
-  <div class="relative flex min-h-0 flex-1 flex-col">
-    <!-- Focusable, so that the keyboard scrolls it in every browser. -->
-    <!-- Relative, so that the hidden sr-only texts scroll in it instead of making the page longer. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
-      bind:this={scroller}
-      role="region"
-      aria-label="Messages"
-      tabindex="0"
-      onscroll={(event) => {
-        follows = isFollowing(follows, lastTop, event.currentTarget);
-        lastTop = event.currentTarget.scrollTop;
-      }}
-      class={[
-        "relative min-h-0 flex-1 overflow-y-auto -outline-offset-2",
-        // Not removed: the messages keep their place, and what the user opened in them.
-        { invisible: isShowingChanges },
-      ]}
-    >
+    <div class="relative flex min-h-0 flex-1 flex-col">
+      <!-- Focusable, so that the keyboard scrolls it in every browser. -->
+      <!-- Relative, so that the hidden sr-only texts scroll in it instead of making the page longer. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
-        {@attach followContent}
-        class="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-6 py-5"
+        bind:this={scroller}
+        role="region"
+        aria-label="Messages"
+        tabindex="0"
+        onscroll={(event) => {
+          follows = isFollowing(follows, lastTop, event.currentTarget);
+          lastTop = event.currentTarget.scrollTop;
+        }}
+        class={[
+          "relative min-h-0 flex-1 overflow-y-auto -outline-offset-2",
+          // Not removed: the messages keep their place, and what the user opened in them.
+          { invisible: isShowingChanges },
+        ]}
       >
-        {#each turns as turn (turn.turnId)}
-          <TurnViewBlock
-            conversationId={id}
-            oncommandtoggle={keepCommandInPlace}
-            {turn}
-            isQueued={turn.state === TurnState.waiting && running !== undefined}
-            isAsking={turn.turnId === asked?.turnId}
-            canEdit={asked === undefined}
-            cancel={shown.cancels.find((one) => one.turnId === turn.turnId)}
-            onedit={() => opened.edit(turn.turnId)}
-            onremove={() => opened.cancel(turn.turnId)}
-            agent={conversation?.agent}
-            provider={agent?.provider}
-          />
-        {:else}
-          <p class="m-0 text-muted">
-            {#if view.turns.length > 0}
-              No message is left in this conversation.
-            {:else}
-              Loading the conversation…
-            {/if}
-          </p>
-        {/each}
+        <div
+          {@attach followContent}
+          class="mx-auto flex w-full max-w-[980px] flex-col gap-6 px-6 py-5"
+        >
+          {#each turns as turn (turn.turnId)}
+            <TurnViewBlock
+              conversationId={id}
+              oncommandtoggle={keepCommandInPlace}
+              {turn}
+              isQueued={turn.state === TurnState.waiting && running !== undefined}
+              isAsking={turn.turnId === asked?.turnId}
+              canEdit={asked === undefined}
+              cancel={shown.cancels.find((one) => one.turnId === turn.turnId)}
+              onedit={() => opened.edit(turn.turnId)}
+              onremove={() => opened.cancel(turn.turnId)}
+              agent={conversation?.agent}
+              provider={agent?.provider}
+            />
+          {:else}
+            <p class="m-0 text-muted">
+              {#if view.turns.length > 0}
+                No message is left in this conversation.
+              {:else}
+                Loading the conversation…
+              {/if}
+            </p>
+          {/each}
+        </div>
       </div>
+      {#if isShowingChanges}
+        <div class="absolute inset-0 overflow-y-auto">
+          <ChangesPanel conversationId={id} />
+        </div>
+      {/if}
     </div>
-    {#if isShowingChanges}
-      <div class="absolute inset-0 overflow-y-auto">
-        <ChangesPanel conversationId={id} />
-      </div>
-    {/if}
-  </div>
-  <!-- Says how the answer goes, never the answer itself, which would be read token by token. -->
-  <p role="status" class="sr-only">{announcementOf(view)}</p>
+    <!-- Says how the answer goes, never the answer itself, which would be read token by token. -->
+    <p role="status" class="sr-only">{announcementOf(view)}</p>
 
-  <div class="mx-auto w-full max-w-[980px] px-6 pb-5">
-    <div role="status" class="empty:hidden">
-      {#if shown.status === StreamStatus.reconnecting}
-        <p class="m-0 pb-2.5 text-[13px] text-warning">
-          Connection to the core lost, reconnecting…
-        </p>
-      {:else if shown.status === StreamStatus.unreadable}
-        <p class="m-0 pb-2.5 text-[13px] text-warning">
-          This page cannot read the rest of this conversation. Reload it to get its latest version.
+    <div class="mx-auto w-full max-w-[980px] px-6 pb-5">
+      <div role="status" class="empty:hidden">
+        {#if shown.status === StreamStatus.reconnecting}
+          <p class="m-0 pb-2.5 text-[13px] text-warning">
+            Connection to the core lost, reconnecting…
+          </p>
+        {:else if shown.status === StreamStatus.unreadable}
+          <p class="m-0 pb-2.5 text-[13px] text-warning">
+            This page cannot read the rest of this conversation. Reload it to get its latest
+            version.
+          </p>
+        {/if}
+      </div>
+      {#if stopStatus === StopStatus.refused}
+        <p role="alert" class="m-0 pb-2.5 text-[13px] text-danger">
+          The core could not stop the turn. Try again in a moment.
         </p>
       {/if}
-    </div>
-    {#if stopStatus === StopStatus.refused}
-      <p role="alert" class="m-0 pb-2.5 text-[13px] text-danger">
-        The core could not stop the turn. Try again in a moment.
-      </p>
-    {/if}
-    {#if shown.cancelRefusal !== undefined}
-      <p role="alert" class="m-0 pb-2.5 text-[13px] wrap-anywhere text-danger">
-        {shown.cancelRefusal}
-      </p>
-    {/if}
-    <div bind:this={cardHolder}>
-      {#if asked !== undefined}
-        {#key askedId}
-          <QuestionCard
-            question={asked.block}
-            agent={conversation?.agent}
-            onanswer={(choices: number[][]) => opened.answer({ kind: ReplyKind.choices, choices })}
-          />
-        {/key}
+      {#if shown.cancelRefusal !== undefined}
+        <p role="alert" class="m-0 pb-2.5 text-[13px] wrap-anywhere text-danger">
+          {shown.cancelRefusal}
+        </p>
       {/if}
+      <div bind:this={cardHolder}>
+        {#if asked !== undefined}
+          {#key askedId}
+            <QuestionCard
+              question={asked.block}
+              agent={conversation?.agent}
+              onanswer={(choices: number[][]) =>
+                opened.answer({ kind: ReplyKind.choices, choices })}
+            />
+          {/key}
+        {/if}
+      </div>
+      <!-- One bar for both, so that an answer refused because it is late stays in it as a message. -->
+      <MessageInput
+        bind:this={messageInput}
+        bind:field={messageField}
+        draftId={id}
+        draftChoice={{ model: pickedModel }}
+        label={asked === undefined ? "Message" : "Your answer"}
+        placeholder={asked === undefined ? messagePlaceholder : "…or answer in your own words"}
+        rows={1}
+        agent={conversation?.agent}
+        models={asked === undefined ? models : NO_MODELS}
+        model={chosenModel}
+        onmodel={(value: string) => {
+          pickedModel = value;
+        }}
+        bind:modelField
+        modelWarning={warning}
+        sendLabel={asked === undefined ? "Send" : "Answer"}
+        sendingLabel={asked === undefined ? "Sending…" : "Answering…"}
+        canAttach={asked === undefined}
+        onsend={(text: string, attachments: Attachment[]) =>
+          opened.send(text, chosenModel, attachments)}
+      />
     </div>
-    <!-- One bar for both, so that an answer refused because it is late stays in it as a message. -->
-    <MessageInput
-      bind:this={messageInput}
-      bind:field={messageField}
-      draftId={id}
-      draftChoice={{ model: pickedModel }}
-      label={asked === undefined ? "Message" : "Your answer"}
-      placeholder={asked === undefined ? messagePlaceholder : "…or answer in your own words"}
-      rows={1}
-      agent={conversation?.agent}
-      models={asked === undefined ? models : NO_MODELS}
-      model={chosenModel}
-      onmodel={(value: string) => {
-        pickedModel = value;
-      }}
-      bind:modelField
-      modelWarning={warning}
-      sendLabel={asked === undefined ? "Send" : "Answer"}
-      sendingLabel={asked === undefined ? "Sending…" : "Answering…"}
-      onsend={(text: string) => opened.send(text, chosenModel)}
-    />
-  </div>
+  </FileDropZone>
 {/if}

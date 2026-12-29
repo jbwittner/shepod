@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  type Attachment,
   type ConversationEvent,
   ConversationEventSchema,
   EVENT_TEXT_MAX_LENGTH,
@@ -19,8 +20,16 @@ const QUESTION_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
 const QUESTION = { question: "Which color?", header: "Color", isMultiple: false, options: [] };
 
+const ATTACHMENT: Attachment = {
+  id: "5d1f0c52-0d5b-4f0e-9a53-1a2c3b4d5e6f",
+  name: "server.log",
+  mediaType: "application/octet-stream",
+  size: 12,
+};
+
 const events: ConversationEvent[] = [
   { ...base, kind: "user_message", text: "Say hello." },
+  { ...base, kind: "user_message", text: "See it.", attachments: [ATTACHMENT] },
   { ...base, kind: "text", text: "Hello" },
   { ...base, kind: "tool_started", toolUseId: "toolu_1", name: "Bash", summary: "echo hello" },
   { ...base, kind: "tool_finished", toolUseId: "toolu_1", isError: false },

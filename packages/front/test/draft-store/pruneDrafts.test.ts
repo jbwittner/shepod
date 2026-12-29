@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { pruneDrafts } from "../../src/lib/draft-store.ts";
-import { DRAFT_KEY, FakeStorage, savedDraft } from "../helpers.ts";
+import { attachmentOf, DRAFT_KEY, FakeStorage, savedDraft } from "../helpers.ts";
 
 const NOW = Date.parse("2026-12-27T10:00:00.000Z");
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -67,6 +67,14 @@ describe("pruneDrafts", () => {
     storage.getItem = () => {
       throw new Error("storage disabled");
     };
+    pruneDrafts(storage, NOW);
+    expect(storage.length).toBe(1);
+  });
+
+  it("does not take a recent draft with files only for a damaged one", () => {
+    const storage = new FakeStorage();
+    const files = JSON.stringify({ text: "", attachments: [attachmentOf()], savedAt: NOW });
+    storage.setItem("shepod.draft.files", files);
     pruneDrafts(storage, NOW);
     expect(storage.length).toBe(1);
   });

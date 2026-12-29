@@ -37,6 +37,17 @@ describe("CodexSession.models", () => {
     expect(session.models()).toEqual([{ name: "gpt-6.3", efforts: ["low"] }]);
   });
 
+  it("says nothing of what the models take, which the contract does not have", async () => {
+    const list = page("gpt-6.3") as { data: Record<string, unknown>[] };
+    const data = list.data.map((model) => ({ ...model, inputModalities: ["text"] }));
+    const { session } = benchSession({
+      answers: { "model/list": () => ({ data, nextCursor: null }) },
+    });
+    session.start();
+    await settle();
+    expect(session.models()).toEqual([{ name: "gpt-6.3", efforts: ["low"] }]);
+  });
+
   it("asks for none while the account is not confirmed", async () => {
     const { session, codex } = benchSession({ answers: { "account/read": () => ({}) } });
     session.start();

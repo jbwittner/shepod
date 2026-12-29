@@ -9,9 +9,9 @@ describe("OpenInputs.open", () => {
     const storage = new FakeStorage();
     const inputs = new OpenInputs();
     const given: string[] = [];
-    const leave = inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    const leave = inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
     leave();
-    inputs.giveBack(storage, CONVERSATION_ID, "Old", false);
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "Old" }, false);
     expect(given).toEqual([]);
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Old");
   });
@@ -21,9 +21,9 @@ describe("OpenInputs.open", () => {
     const inputs = new OpenInputs();
     const given: string[] = [];
     const leave = inputs.open(CONVERSATION_ID, () => given.push("previous input"));
-    inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
     leave();
-    inputs.giveBack(storage, CONVERSATION_ID, "Old", false);
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "Old" }, false);
     expect(given).toEqual(["Old"]);
   });
 
@@ -32,11 +32,11 @@ describe("OpenInputs.open", () => {
     storage.isRefusing = true;
     const inputs = new OpenInputs();
     const given: string[] = [];
-    inputs.giveBack(storage, CONVERSATION_ID, "Old", false);
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "Old" }, false);
     inputs.open(OTHER_CONVERSATION_ID, () => given.push("other conversation"));
     expect(given).toEqual([]);
-    inputs.open(CONVERSATION_ID, (text) => given.push(text));
-    inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
+    inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
     expect(given).toEqual(["Old"]);
   });
 });

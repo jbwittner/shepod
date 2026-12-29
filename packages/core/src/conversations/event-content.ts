@@ -4,7 +4,10 @@ import {
   type CommandDetails,
   type ConversationEvent,
   ConversationEventKind,
+  type TurnAttachment,
 } from "@jbwittner/shepod-common";
+
+import { shownAttachment } from "../attachments/attachment-store.ts";
 
 /** Omit applied to each variant of a union, which keeps it a union. */
 type OmitFromEach<Union, Key extends PropertyKey> = Union extends unknown
@@ -18,14 +21,24 @@ type ToolFinished = Extract<AgentEvent, { kind: typeof AgentEventKind.toolFinish
 /** What a conversation's event says, without its number, its date and its turn. */
 export type EventContent = OmitFromEach<ConversationEvent, "number" | "at" | "turnId">;
 
-/** What the store keeps of an event: what the front end receives, and the details of a command. */
+/** A user's message as it is stored: its files with the digest that the agent checks. */
+export type UserMessage = Omit<
+  Extract<EventContent, { kind: typeof ConversationEventKind.userMessage }>,
+  "attachments"
+> & { attachments?: TurnAttachment[] | undefined };
+
+/** What the store keeps of an event: what the front end receives, the details of a command and the digests of files. */
 export type StoredContent =
-  | Exclude<EventContent, { kind: ToolStarted["kind"] | ToolFinished["kind"] }>
+  | Exclude<
+      EventContent,
+      { kind: ToolStarted["kind"] | ToolFinished["kind"] | UserMessage["kind"] }
+    >
+  | UserMessage
   | ToolStarted
   | ToolFinished;
 
 /** The content of the start of a turn, with the commit of its agent's configuration if it has one. */
-export function turnStartedContent(commit: string | undefined): EventContent {
+export function turnStartedContent(commit: string | undefined): StoredContent {
   const content: Extract<EventContent, { kind: typeof ConversationEventKind.turnStarted }> = {
     kind: ConversationEventKind.turnStarted,
   };
@@ -53,7 +66,7 @@ export function eventContentOf(event: AgentEvent): StoredContent {
   return content;
 }
 
-/** What the front end receives of this content: all but the details of a command, which it asks for. */
+/** What the front end receives of this content: all but the details of a command, which it asks for, and the digests. */
 export function shownContentOf(content: StoredContent): EventContent {
   let shown: EventContent;
   if (content.kind === ConversationEventKind.toolStarted) {
@@ -64,6 +77,12 @@ export function shownContentOf(content: StoredContent): EventContent {
     const finished = { ...content };
     delete finished.details;
     shown = finished;
+  } else if (content.kind === ConversationEventKind.userMessage) {
+    const { kind, text, attachments } = content;
+    shown = { kind, text };
+    if (attachments !== undefined) {
+      shown.attachments = attachments.map(shownAttachment);
+    }
   } else {
     shown = content;
   }

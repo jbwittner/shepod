@@ -3,6 +3,7 @@ import {
   type AgentProfile,
   type AgentSummary,
   type ApiError,
+  type Attachment,
   type ChangedFileName,
   type Changes,
   type CommandDetails,
@@ -15,6 +16,7 @@ import {
   type Question,
 } from "@jbwittner/shepod-common";
 
+import { AttachmentUploads, type Upload } from "../src/lib/attachment-uploads.ts";
 import { ChangesReader, type ChangesView, UNREAD_CHANGES } from "../src/lib/changes-reader.ts";
 import { ChoiceForm, type ChoiceView, emptyChoice } from "../src/lib/choice-form.ts";
 import { CLOSED_COMMAND, CommandReader, type CommandView } from "../src/lib/command-reader.ts";
@@ -29,6 +31,7 @@ import type { AgentGroup } from "../src/lib/conversations.ts";
 import { CLOSED_DIFF, DiffReader, type DiffView } from "../src/lib/diff-reader.ts";
 import { DraftKeeper } from "../src/lib/draft-keeper.ts";
 import type { DraftStorage } from "../src/lib/draft-store.ts";
+import { DraftUploads } from "../src/lib/draft-uploads.ts";
 import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import {
   type ConversationPage,
@@ -78,6 +81,57 @@ export function answeringInTurn(answers: FakeAnswer[]): FakeFetch {
 /** A fetch that fails like a core that cannot be reached. */
 export function unreachable(): Fetcher {
   return () => Promise.reject(new TypeError("fetch failed"));
+}
+
+/** A file that the core has, with an identifier of its own, with these fields instead. */
+export function attachmentOf(fields: Partial<Attachment> = {}): Attachment {
+  return {
+    id: crypto.randomUUID(),
+    name: "server.log",
+    mediaType: "application/octet-stream",
+    size: 7,
+    ...fields,
+  };
+}
+
+/** The uploads of a tab whose drafts have no file. */
+export function draftUploadsOf(): DraftUploads {
+  return new DraftUploads(unreachable(), () => {});
+}
+
+/** The files waiting to be sent, and what the page shows and gets of them. */
+export type FakeUploads = {
+  uploads: AttachmentUploads;
+  /** What the page shows now. */
+  page: { shown: Upload[] };
+  /** The files that the message has, those of the test first. */
+  attached: Attachment[];
+  /** The files that came once the input had left the screen. */
+  unseen: Attachment[];
+  /** Takes the input off the screen. */
+  leave: () => void;
+};
+
+/** The uploads of a message that has these files already, with an input that shows them. */
+export function uploadsOf(fetcher: Fetcher, attached: Attachment[] = []): FakeUploads {
+  const page: FakeUploads["page"] = { shown: [] };
+  const unseen: Attachment[] = [];
+  const uploads = new AttachmentUploads({
+    fetcher,
+    onUnseen: (attachment) => {
+      unseen.push(attachment);
+    },
+  });
+  const leave = uploads.open({
+    attached: () => attached,
+    onChange: (shown) => {
+      page.shown = shown;
+    },
+    onUploaded: (attachment) => {
+      attached.push(attachment);
+    },
+  });
+  return { uploads, page, attached, unseen, leave };
 }
 
 /** Identifiers of the turns that the tests of a conversation use. */
@@ -365,6 +419,8 @@ export class FakeConversationPage {
   takenCount = 0;
   /** The texts given back to the input, in order. */
   readonly takenBack: string[] = [];
+  /** The files given back with each of them. */
+  readonly takenBackFiles: Attachment[][] = [];
   /** For each of them, whether a stop gave it. */
   readonly areFromStop: boolean[] = [];
   /** The frames asked for and neither shown nor cancelled, by their number. */
@@ -398,8 +454,9 @@ export class FakeConversationPage {
       onTaken: () => {
         this.takenCount += 1;
       },
-      onTakenBack: (text, isFromStop) => {
+      onTakenBack: ({ text, attachments = [] }, isFromStop) => {
         this.takenBack.push(text);
+        this.takenBackFiles.push(attachments);
         this.areFromStop.push(isFromStop);
       },
     });
@@ -698,21 +755,26 @@ export function draftKeeperOf(
   signOut = new SignOutState(),
 ): {
   keeper: DraftKeeper;
+  /** The texts of the other tabs that the input took. */
   followed: string[];
+  /** Their files. */
+  followedFiles: Attachment[][];
   refusals: boolean[];
 } {
   const followed: string[] = [];
+  const followedFiles: Attachment[][] = [];
   const refusals: boolean[] = [];
   const keeper = new DraftKeeper({
     id: CONVERSATION_ID,
     storage,
     signOut,
-    onFollow: (text) => {
+    onFollow: ({ text, attachments = [] }) => {
       followed.push(text);
+      followedFiles.push(attachments);
     },
     onRefusal: (isRefused) => {
       refusals.push(isRefused);
     },
   });
-  return { keeper, followed, refusals };
+  return { keeper, followed, followedFiles, refusals };
 }

@@ -7,10 +7,12 @@ import {
   type ConversationEvent,
   ConversationEventKind,
   ConversationState,
+  type TurnAttachment,
 } from "@jbwittner/shepod-common";
 import { Injectable } from "@nestjs/common";
 import { DataSource, type EntityManager, In, MoreThan, type SelectQueryBuilder } from "typeorm";
 
+import { AttachmentsRefusedError } from "../attachments/attachment-store.ts";
 import {
   ALREADY_STORED,
   type AppendResult,
@@ -30,6 +32,7 @@ import {
   shownContentOf,
   type StoredContent,
   turnStartedContent,
+  type UserMessage,
 } from "../conversations/event-content.ts";
 import {
   ConversationEntity,
@@ -39,6 +42,7 @@ import {
   type TurnStateValue,
 } from "./entities.ts";
 import { errorCode } from "./error-code.ts";
+import { attachToConversation } from "./typeorm-attachment-store.ts";
 
 /** Code of the calls made before open(), or after close(). */
 const NOT_CONNECTED_CODE = "not_connected";
@@ -60,6 +64,15 @@ const LIKE_SPECIAL_CHARACTER = /[\\%_]/g;
 
 /** The part of pg's client the store needs: end() breaks the connection, even during a query. */
 type DatabaseClient = { end(): Promise<void> };
+
+/** A message to add to the conversation of this id, which exists. */
+type NewMessage = {
+  id: string;
+  turnId: string;
+  text: string;
+  model?: string | undefined;
+  attachments?: string[] | undefined;
+};
 
 /** What UPDATE … RETURNING gives for the conversation whose event is numbered. */
 type NumberedRow = { last_event_number: number };
@@ -121,7 +134,7 @@ export class TypeormConversationStore extends ConversationStore {
         createdAt: now,
         updatedAt: now,
       });
-      const event = await addMessage(manager, input.id, input.turnId, input.text, input.model);
+      const event = await addMessage(manager, input);
       const conversation: Conversation = {
         id: input.id,
         agent: input.agent,
@@ -169,10 +182,11 @@ export class TypeormConversationStore extends ConversationStore {
     turnId: string,
     text: string,
     model?: string,
+    attachments: string[] = [],
   ): Promise<ConversationEvent> {
     return this.#whenOpen(async (manager) => {
       await lockConversation(manager, conversationId);
-      return addMessage(manager, conversationId, turnId, text, model);
+      return addMessage(manager, { id: conversationId, turnId, text, model, attachments });
     });
   }
 
@@ -207,6 +221,10 @@ export class TypeormConversationStore extends ConversationStore {
         started = { turnId: next.id, text: textOf(message.content), hasHistory, event };
         if (next.model !== null) {
           started.model = next.model;
+        }
+        const attachments = attachmentsOf(message.content);
+        if (attachments !== undefined) {
+          started.attachments = attachments;
         }
       }
       return started;
@@ -367,8 +385,8 @@ export class TypeormConversationStore extends ConversationStore {
   }
 
   /**
-   * Runs this work in a transaction, for this long at most; any failure becomes a
-   * StoreUnavailableError, and closes the connection, which also cancels the transaction.
+   * Runs this work in a transaction, for this long at most; any failure closes the connection, which
+   * also cancels the transaction, and becomes a StoreUnavailableError, but the refusal of a file.
    */
   async #transaction<Result>(
     work: (manager: EntityManager) => Promise<Result>,
@@ -398,6 +416,9 @@ export class TypeormConversationStore extends ConversationStore {
     } catch (error: unknown) {
       // Never back to the pool: it may still hold a query or a transaction without an answer.
       void client.end();
+      if (error instanceof AttachmentsRefusedError) {
+        throw error;
+      }
       // Only the code goes on: TypeORM's error holds the query and its parameters, texts included.
       let code = errorCode(error);
       if (deadline.signal.aborted) {
@@ -457,16 +478,11 @@ async function nextEventNumber(
 }
 
 /** Stores a user's message and its model, as a turn that waits; the message's number orders the turns. */
-async function addMessage(
-  manager: EntityManager,
-  conversationId: string,
-  turnId: string,
-  text: string,
-  chosenModel: string | undefined,
-): Promise<ConversationEvent> {
+async function addMessage(manager: EntityManager, message: NewMessage): Promise<ConversationEvent> {
+  const { id: conversationId, turnId, text, attachments = [] } = message;
   const at = new Date();
   // null and not undefined, which TypeORM would skip: the previous choice would stay.
-  const model = chosenModel ?? null;
+  const model = message.model ?? null;
   const number = await nextEventNumber(manager, conversationId, at);
   await manager.insert(TurnEntity, {
     id: turnId,
@@ -476,7 +492,10 @@ async function addMessage(
     model,
   });
   await manager.update(ConversationEntity, { id: conversationId }, { model });
-  const content: EventContent = { kind: ConversationEventKind.userMessage, text };
+  const content: UserMessage = { kind: ConversationEventKind.userMessage, text };
+  if (attachments.length > 0) {
+    content.attachments = await attachToConversation(manager, conversationId, attachments);
+  }
   const event: EventEntity = { conversationId, number, turnId, at, content };
   await manager.insert(EventEntity, event);
   return toConversationEvent(event);
@@ -626,6 +645,15 @@ function textOf(content: StoredContent): string {
     text = content.text;
   }
   return text;
+}
+
+/** The files of a user's message; undefined without any, and for any other event. */
+function attachmentsOf(content: StoredContent): TurnAttachment[] | undefined {
+  let attachments: TurnAttachment[] | undefined;
+  if (content.kind === ConversationEventKind.userMessage) {
+    attachments = content.attachments;
+  }
+  return attachments;
 }
 
 /** The front end's view of a stored conversation. */

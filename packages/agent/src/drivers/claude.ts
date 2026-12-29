@@ -1,13 +1,17 @@
+import { readFileSync } from "node:fs";
+
 import type * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
   AgentEventKind,
   AgentProvider,
+  AttachmentType,
   isFinalEvent,
   type QuotaReading,
 } from "@jbwittner/shepod-common";
 
 import type { AgentDriver, DriverTurn } from "../turns/agent-driver.ts";
+import { isShownImage, withAttachmentList } from "../turns/attachment-text.ts";
 import { accountFingerprint } from "./account-fingerprint.ts";
 import { ClaudeAnswer } from "./claude-answer.ts";
 import { listComponents, missingComponents } from "./claude-components.ts";
@@ -27,6 +31,12 @@ const NO_RESULT_MESSAGE = "Claude Code ended without finishing its answer.";
 
 /** Start of what the user reads when Claude Code left out a skill or a sub-agent; their names follow. */
 const NOT_LOADED_MESSAGE = "Claude Code did not load a part of the profile";
+
+/** What a message of the user holds for Claude: a text, or blocks. */
+type PromptContent = ClaudeSdk.SDKUserMessage["message"]["content"];
+
+/** The block of an image. */
+type ImageBlock = Extract<Exclude<PromptContent, string>[number], { type: "image" }>;
 
 /** What the driver needs: the owner's token, the environment to pass on, and the SDK. */
 export type ClaudeDriverOptions = {
@@ -109,7 +119,8 @@ export class ClaudeDriver implements AgentDriver {
           // Before Claude starts: a new version may be installed while it does.
           installed = listComponents(profile.folder);
         }
-        query = sdk.query({ prompt: givePrompt(turn.text, input.promise), options });
+        const content = promptContent(turn);
+        query = sdk.query({ prompt: givePrompt(content, input.promise), options });
         for await (const message of query) {
           hasClaudeStarted = true;
           const isStart = message.type === "system" && message.subtype === "init";
@@ -178,12 +189,30 @@ export class ClaudeDriver implements AgentDriver {
   }
 }
 
+/** The images that Claude can see, then the text, which names every file; the text alone without an image. */
+function promptContent({ text, attachments = [] }: DriverTurn): PromptContent {
+  const complete = withAttachmentList(text, attachments);
+  const images: ImageBlock[] = [];
+  for (const attachment of attachments) {
+    const { path, mediaType } = attachment;
+    if (isShownImage(attachment) && mediaType !== AttachmentType.other) {
+      const data = readFileSync(path, "base64");
+      images.push({ type: "image", source: { type: "base64", media_type: mediaType, data } });
+    }
+  }
+  let content: PromptContent = complete;
+  if (images.length > 0) {
+    content = [...images, { type: "text", text: complete }];
+  }
+  return content;
+}
+
 /** Claude's input: the user's message, then nothing until the end, since interrupt() needs it open. */
 async function* givePrompt(
-  text: string,
+  content: PromptContent,
   end: Promise<undefined>,
 ): AsyncGenerator<ClaudeSdk.SDKUserMessage> {
-  yield { type: "user", message: { role: "user", content: text }, parent_tool_use_id: null };
+  yield { type: "user", message: { role: "user", content }, parent_tool_use_id: null };
   await end;
 }
 

@@ -2,11 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { clearEveryDraft, readDraft } from "../../src/lib/draft-store.ts";
 import { type Draft, EMPTY_DRAFT, putBack } from "../../src/lib/message-draft.ts";
-import { CONVERSATION_ID, DRAFT_KEY, draftKeeperOf, FakeStorage, savedDraft } from "../helpers.ts";
+import {
+  attachmentOf,
+  CONVERSATION_ID,
+  DRAFT_KEY,
+  draftKeeperOf,
+  FakeStorage,
+  savedDraft,
+} from "../helpers.ts";
 
 const REFUSAL = "The agent is offline.";
 const SENDING: Draft = { ...EMPTY_DRAFT, text: "New", isSending: true };
-const WITH_OLD: Draft = putBack(SENDING, "Old");
+const WITH_OLD: Draft = putBack(SENDING, { text: "Old" });
 
 describe("DraftKeeper.settle", () => {
   it("keeps only the text taken back once the message is sent", () => {
@@ -23,7 +30,7 @@ describe("DraftKeeper.settle", () => {
     const storage = new FakeStorage();
     const { keeper } = draftKeeperOf(storage);
     keeper.saveNow({ text: "New\n\nNew" });
-    keeper.settle(putBack(SENDING, "New"), undefined, {});
+    keeper.settle(putBack(SENDING, { text: "New" }), undefined, {});
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("New");
   });
 
@@ -60,6 +67,34 @@ describe("DraftKeeper.settle", () => {
     clearEveryDraft(storage);
     keeper.forgetAfterSignOut();
     expect(keeper.settle(WITH_OLD, undefined, {}).text).toBe("Old");
+    expect(storage.length).toBe(0);
+  });
+
+  it("keeps the files that an answer left, on the screen or not, and follows the other tabs", () => {
+    for (const isClosed of [false, true]) {
+      const storage = new FakeStorage();
+      const { keeper, followed } = draftKeeperOf(storage);
+      const attachments = [attachmentOf()];
+      keeper.write({ text: "New", attachments });
+      if (isClosed) {
+        keeper.close();
+      }
+      const settled = keeper.settle({ ...SENDING, attachments }, undefined, { model: "opus" });
+      expect(settled).toEqual({ ...EMPTY_DRAFT, attachments });
+      expect(readDraft(storage, CONVERSATION_ID)).toMatchObject({ text: "", attachments });
+      storage.setItem(DRAFT_KEY, savedDraft("Two"));
+      keeper.follow({ key: DRAFT_KEY, newValue: savedDraft("Two") });
+      expect(followed).toEqual(["Two"]);
+    }
+  });
+
+  it("leaves no draft of a message sent with its files", () => {
+    const storage = new FakeStorage();
+    const { keeper } = draftKeeperOf(storage);
+    const attachments = [attachmentOf()];
+    keeper.write({ text: "New", attachments });
+    keeper.flush();
+    keeper.settle({ ...SENDING, attachments, sentFiles: attachments }, undefined, {});
     expect(storage.length).toBe(0);
   });
 });

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
 
+  import { carriesFiles } from "#lib/attachments.ts";
   import { openStorage } from "#lib/browser-storage.ts";
   import AccountControls from "#lib/components/AccountControls.svelte";
   import AppHeader from "#lib/components/AppHeader.svelte";
@@ -9,6 +10,7 @@
   import UpdateNotice from "#lib/components/UpdateNotice.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
   import { pruneDrafts } from "#lib/draft-store.ts";
+  import { draftUploads } from "#lib/draft-uploads.ts";
   import { describeQuotas } from "#lib/quotas.ts";
   import { keepReturnPath } from "#lib/return-path.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
@@ -108,6 +110,15 @@
     };
   }
 
+  /** Keeps the browser from opening a file dropped beside a message, which would lose the page. */
+  function refuseFiles(event: DragEvent): void {
+    const isTaken = event.defaultPrevented;
+    if (!isTaken && carriesFiles(event.dataTransfer) && event.dataTransfer !== null) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "none";
+    }
+  }
+
   onMount(() => poller.start());
 
   afterNavigate(() => {
@@ -120,6 +131,14 @@
   onfocus={() => {
     poller.refresh();
   }}
+  onbeforeunload={(event: BeforeUnloadEvent) => {
+    // The browser then asks: a file on its way, for any conversation, would be lost.
+    if (draftUploads.areRunning()) {
+      event.preventDefault();
+    }
+  }}
+  ondragover={refuseFiles}
+  ondrop={refuseFiles}
 />
 
 {#snippet account()}

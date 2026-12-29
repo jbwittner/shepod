@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ATTACHMENTS_PROTOCOL_VERSION,
   isSupportedProtocolVersion,
   PROTOCOL_VERSION,
   TURNS_PROTOCOL_VERSION,
@@ -14,11 +15,12 @@ describe("isSupportedProtocolVersion", () => {
     expect(isSupportedProtocolVersion(PROTOCOL_VERSION - 2)).toBe(false);
   });
 
-  it("accepts version 11, whose agents give their quotas, and 10, but not 9 nor 12", () => {
+  it("accepts version 12, whose agents receive files, and 11, but not 10 nor 13", () => {
+    expect(ATTACHMENTS_PROTOCOL_VERSION).toBe(12);
+    expect(isSupportedProtocolVersion(12)).toBe(true);
     expect(isSupportedProtocolVersion(11)).toBe(true);
-    expect(isSupportedProtocolVersion(10)).toBe(true);
-    expect(isSupportedProtocolVersion(9)).toBe(false);
-    expect(isSupportedProtocolVersion(12)).toBe(false);
+    expect(isSupportedProtocolVersion(10)).toBe(false);
+    expect(isSupportedProtocolVersion(13)).toBe(false);
   });
 
   it("accepts only versions that take turns: an update of the core stops no agent of version 9", () => {

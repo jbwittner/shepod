@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { saveDraft } from "../../src/lib/draft-store.ts";
-import { CONVERSATION_ID, DRAFT_KEY, FakeStorage, savedDraft } from "../helpers.ts";
+import { readDraft, saveDraft } from "../../src/lib/draft-store.ts";
+import { attachmentOf, CONVERSATION_ID, DRAFT_KEY, FakeStorage, savedDraft } from "../helpers.ts";
 
 const NOW = 100;
 
@@ -27,6 +27,15 @@ describe("saveDraft", () => {
     const storage = new FakeStorage();
     storage.setItem(DRAFT_KEY, savedDraft("Hello"));
     expect(saveDraft(storage, CONVERSATION_ID, { text: "", model: "opus" }, NOW)).toBe(true);
+    expect(storage.length).toBe(0);
+  });
+
+  it("keeps a draft without a text while it holds files", () => {
+    const storage = new FakeStorage();
+    const content = { text: "", attachments: [attachmentOf()] };
+    saveDraft(storage, CONVERSATION_ID, content, NOW);
+    expect(readDraft(storage, CONVERSATION_ID)).toEqual({ ...content, savedAt: NOW });
+    saveDraft(storage, CONVERSATION_ID, { text: "", attachments: [] }, NOW);
     expect(storage.length).toBe(0);
   });
 

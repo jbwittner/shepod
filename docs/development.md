@@ -100,12 +100,13 @@ test/agents/registry/accept.test.ts     ← its method accept()
 
 No test calls Claude nor Codex: they replay the exchanges of `packages/agent/test/recordings/`, or use a fake Codex.
 
-Two checks run the real programs against a fake API, without any account. `pnpm check` leaves them out, and the CI runs them on every pull request: run each one yourself after a new version of its program, or a change of its files.
+Three checks run the real programs against a fake API, without any account. `pnpm check` leaves them out, and the CI runs `check:codex` and `check:questions` on every pull request: run each one yourself after a new version of its program, or a change of its files.
 
-| Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                        | Its files                                                                                                 |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories | `drivers/` except `claude*.ts`, `disk-lock.ts`, `question-desk.ts`, `turn-runner.ts`                      |
-| `check:questions`                                      | the questions of Claude Code, and what its commands print                     | `claude-options.ts`, `claude-profile.ts`, `claude-questions.ts`, `claude-commands.ts`, `question-desk.ts` |
+| Command, after `pnpm --filter @jbwittner/shepod-agent` | Checks                                                                                       | Its files                                                                                                 |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `check:codex`                                          | Codex: turns, stops, questions, login and its renewal, untrusted repositories                | `drivers/` except `claude*.ts`, `disk-lock.ts`, `question-desk.ts`, `turn-runner.ts`                      |
+| `check:questions`                                      | the questions of Claude Code, and what its commands print                                    | `claude-options.ts`, `claude-profile.ts`, `claude-questions.ts`, `claude-commands.ts`, `question-desk.ts` |
+| `check:attachments`                                    | an image attached to a message reaches Claude Code's model, and any other file is only named | `claude.ts`, `attachment-text.ts`                                                                         |
 
 `check:codex renewal` runs only the cases whose name holds "renewal".
 

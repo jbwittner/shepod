@@ -6,7 +6,14 @@ import { PendingCancels } from "../../src/lib/pending-cancels.ts";
 import { keepReturnPath } from "../../src/lib/return-path.ts";
 import { type EditedTexts, leaveBrowserClean } from "../../src/lib/sign-out.ts";
 import { SignOutState } from "../../src/lib/sign-out-state.ts";
-import { CONVERSATION_ID, DRAFT_KEY, FakeStorage, savedDraft, SECOND_TURN } from "../helpers.ts";
+import {
+  CONVERSATION_ID,
+  DRAFT_KEY,
+  draftUploadsOf,
+  FakeStorage,
+  savedDraft,
+  SECOND_TURN,
+} from "../helpers.ts";
 
 /** What leaveBrowserClean needs of a tab, in a browser with a theme and a draft. */
 type FakeBrowser = {
@@ -28,7 +35,11 @@ function browserOf(): FakeBrowser {
     keepReturnPath(session, `/conversations/${CONVERSATION_ID}`);
     saveDraft(drafts, CONVERSATION_ID, { text: "Typed just before" }, 1);
   };
-  const texts = { cancels: new PendingCancels(), inputs: new OpenInputs() };
+  const texts = {
+    cancels: new PendingCancels(),
+    inputs: new OpenInputs(),
+    uploads: draftUploadsOf(),
+  };
   return { drafts, session, texts, state: new SignOutState(), writeOnLeave };
 }
 

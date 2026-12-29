@@ -15,8 +15,8 @@ describe("OpenInputs.giveBack", () => {
     const storage = new FakeStorage();
     const inputs = new OpenInputs();
     const given: string[] = [];
-    inputs.open(CONVERSATION_ID, (text) => given.push(text));
-    inputs.giveBack(storage, CONVERSATION_ID, "Old", false);
+    inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "Old" }, false);
     expect(given).toEqual(["Old"]);
     expect(storage.length).toBe(0);
   });
@@ -25,8 +25,8 @@ describe("OpenInputs.giveBack", () => {
     const storage = new FakeStorage();
     const inputs = new OpenInputs();
     const given: string[] = [];
-    inputs.open(OTHER_CONVERSATION_ID, (text) => given.push(text));
-    inputs.giveBack(storage, CONVERSATION_ID, "Old", false);
+    inputs.open(OTHER_CONVERSATION_ID, (message) => given.push(message.text));
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "Old" }, false);
     expect(readDraft(storage, CONVERSATION_ID)?.text).toBe("Old");
     expect(given).toEqual([]);
   });
@@ -36,7 +36,7 @@ describe("OpenInputs.giveBack", () => {
     storage.setItem(DRAFT_KEY, savedDraft("New"));
     storage.isBlocked = true;
     expect(() => {
-      new OpenInputs().giveBack(storage, CONVERSATION_ID, "Old", false);
+      new OpenInputs().giveBack(storage, CONVERSATION_ID, { text: "Old" }, false);
     }).not.toThrow();
   });
 
@@ -45,21 +45,21 @@ describe("OpenInputs.giveBack", () => {
     storage.isRefusing = true;
     const inputs = new OpenInputs();
     const given: string[] = [];
-    inputs.giveBack(storage, CONVERSATION_ID, "Second", false);
-    inputs.giveBack(storage, CONVERSATION_ID, "First", false);
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "Second" }, false);
+    inputs.giveBack(storage, CONVERSATION_ID, { text: "First" }, false);
     inputs.open(OTHER_CONVERSATION_ID, () => given.push("other conversation"));
-    const leave = inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    const leave = inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
     leave();
-    inputs.open(CONVERSATION_ID, (text) => given.push(text));
+    inputs.open(CONVERSATION_ID, (message) => given.push(message.text));
     expect(given).toEqual(["First\n\nSecond"]);
   });
 
   it("tells the input on screen whether a stop gave the text", () => {
     const inputs = new OpenInputs();
     const seen: boolean[] = [];
-    inputs.open(CONVERSATION_ID, (_text, isFromStop) => seen.push(isFromStop));
-    inputs.giveBack(new FakeStorage(), CONVERSATION_ID, "Old", true);
-    inputs.giveBack(new FakeStorage(), CONVERSATION_ID, "Older", false);
+    inputs.open(CONVERSATION_ID, (_message, isFromStop) => seen.push(isFromStop));
+    inputs.giveBack(new FakeStorage(), CONVERSATION_ID, { text: "Old" }, true);
+    inputs.giveBack(new FakeStorage(), CONVERSATION_ID, { text: "Older" }, false);
     expect(seen).toEqual([true, false]);
   });
 });

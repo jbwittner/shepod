@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ATTACHMENTS_MAX,
   MESSAGE_TEXT_MAX_LENGTH,
   type NewTurnRequest,
   NewTurnRequestSchema,
@@ -28,6 +29,23 @@ describe("NewTurnRequestSchema", () => {
     const chosen = { ...request, model: "gpt-5.5" };
     expect(NewTurnRequestSchema.parse(chosen)).toEqual(chosen);
     expect(NewTurnRequestSchema.safeParse({ ...request, model: "--help" }).success).toBe(false);
+  });
+
+  it("accepts the ids of ten files at most, each one once", () => {
+    const ids = Array.from({ length: ATTACHMENTS_MAX }, () => crypto.randomUUID());
+    const [first = ""] = ids;
+    const withFiles = { ...request, attachments: ids };
+    expect(NewTurnRequestSchema.parse(withFiles)).toEqual(withFiles);
+    const refused = [
+      [],
+      [...ids, crypto.randomUUID()],
+      [first, first],
+      [first, first.toUpperCase()],
+      ["server.log"],
+    ];
+    for (const attachments of refused) {
+      expect(NewTurnRequestSchema.safeParse({ ...request, attachments }).success).toBe(false);
+    }
   });
 
   it("rejects an unknown field", () => {

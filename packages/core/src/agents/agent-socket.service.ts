@@ -6,6 +6,7 @@ import {
   type OnApplicationBootstrap,
 } from "@nestjs/common";
 
+import { AttachmentsService } from "../attachments/attachments.service.ts";
 import type { CoreConfig } from "../config/config.ts";
 import { CORE_CONFIG } from "../config/core-config.ts";
 import { AgentChanges } from "./agent-changes.ts";
@@ -28,8 +29,9 @@ export class AgentSocketService implements OnApplicationBootstrap, BeforeApplica
     turns: AgentTurns,
     changes: AgentChanges,
     quotas: AgentQuotas,
+    attachments: AttachmentsService,
   ) {
-    this.#agents = createAgentServer(registry, turns, changes, quotas);
+    this.#agents = createAgentServer(registry, turns, changes, quotas, attachments);
     this.#configuredPort = config.agentPort;
     this.#address = config.agentAddress;
   }

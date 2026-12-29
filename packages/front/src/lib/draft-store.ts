@@ -1,4 +1,7 @@
+import { type Attachment, AttachmentSchema } from "@jbwittner/shepod-common";
+
 import type { BrowserStorage } from "./browser-storage.ts";
+import { type DraftMessage, isEmptyMessage, joinMessages } from "./draft-message.ts";
 
 /** What the drafts need of the browser's storage; any of its methods may throw. */
 export type DraftStorage = BrowserStorage;
@@ -6,8 +9,8 @@ export type DraftStorage = BrowserStorage;
 /** What was chosen for the message: the model picked on the page and, for a new conversation, its agent. */
 export type DraftChoice = { model?: string; agent?: string };
 
-/** What is being written: the text, and the choices made for it. */
-export type DraftContent = DraftChoice & { text: string };
+/** What is being written: the message, and the choices made for it. */
+export type DraftContent = DraftChoice & DraftMessage;
 
 /** A draft of the storage, with the date of its save in milliseconds. */
 export type StoredDraft = DraftContent & { savedAt: number };
@@ -36,9 +39,6 @@ const OLDEST_DATE = 0;
 /** Written just before a deliberate removal: it tells the other tabs to empty their input. */
 const REMOVAL_MARK: StoredDraft = { text: "", savedAt: OLDEST_DATE };
 
-/** What separates a text put back from the one written since: a blank line. */
-const TEXT_SEPARATOR = "\n\n";
-
 /** An entry of the drafts as the storage holds it, and when it was saved. */
 type DraftEntry = { key: string; value: string; savedAt: number };
 
@@ -54,7 +54,7 @@ export function draftKey(id: string): string {
 
 /**
  * The draft that this value of the storage holds; undefined when there is none or when it is damaged.
- * Its text is empty when a tab is removing the draft on purpose.
+ * It is empty when a tab is removing the draft on purpose.
  */
 export function parseDraft(saved: string | null): StoredDraft | undefined {
   let draft: StoredDraft | undefined;
@@ -68,6 +68,11 @@ export function parseDraft(saved: string | null): StoredDraft | undefined {
       if (value.agent !== undefined) {
         draft.agent = value.agent;
       }
+      // Apart from the other fields: damaged files must not take the text with them.
+      const attachments = parseFiles(value.attachments);
+      if (attachments.length > 0) {
+        draft.attachments = attachments;
+      }
     }
   } catch {
     // Not JSON: a damaged entry reads as no draft.
@@ -75,7 +80,15 @@ export function parseDraft(saved: string | null): StoredDraft | undefined {
   return draft;
 }
 
-/** True when this saved value has the fields of a draft; it may have others. */
+/** The files that this saved value describes; none when one of them is damaged. */
+function parseFiles(value: unknown): Attachment[] {
+  const files: unknown[] = Array.isArray(value) ? value : [];
+  const parsed = files.map((file) => AttachmentSchema.safeParse(file));
+  const attachments = parsed.flatMap((file) => (file.success ? [file.data] : []));
+  return attachments.length === files.length ? attachments : [];
+}
+
+/** True when this saved value has the fields of a draft, whatever its files; it may have others. */
 function isStoredDraft(value: unknown): value is StoredDraft {
   let isDraft = false;
   if (typeof value === "object" && value !== null) {
@@ -99,8 +112,8 @@ export function readDraft(storage: DraftStorage, id: string): StoredDraft | unde
   let draft: StoredDraft | undefined;
   try {
     const stored = parseDraft(storage.getItem(draftKey(id)));
-    // An empty text stays only when the page died during a removal.
-    if (stored?.text !== "") {
+    // An empty draft stays only when the page died during a removal.
+    if (stored !== undefined && !isEmptyMessage(stored)) {
       draft = stored;
     }
   } catch {
@@ -110,7 +123,7 @@ export function readDraft(storage: DraftStorage, id: string): StoredDraft | unde
 }
 
 /**
- * Saves this draft, or removes it when its text is empty. A full storage loses its oldest drafts first;
+ * Saves this draft, or removes it when it is empty. A full storage loses its oldest drafts first;
  * when it still refuses, they are written back and the answer is false.
  */
 export function saveDraft(
@@ -120,7 +133,7 @@ export function saveDraft(
   now: number,
 ): boolean {
   let isSaved = true;
-  if (content.text === "") {
+  if (isEmptyMessage(content)) {
     clearDraft(storage, id);
   } else {
     const key = draftKey(id);
@@ -147,27 +160,16 @@ export function saveDraft(
   return isSaved;
 }
 
-/** Both texts with a blank line between, or the only one that is not empty. */
-export function joinTexts(before: string, after: string): string {
-  let joined = `${before}${TEXT_SEPARATOR}${after}`;
-  if (before === "") {
-    joined = after;
-  } else if (after === "") {
-    joined = before;
-  }
-  return joined;
-}
-
-/** Puts this text in the saved draft, before what it holds; false when the storage refuses. */
+/** Puts this message in the saved draft, before what it holds; false when the storage refuses. */
 export function putBackInStore(
   storage: DraftStorage,
   id: string,
-  text: string,
+  message: DraftMessage,
   now: number,
 ): boolean {
   const stored = readDraft(storage, id);
-  const joined = joinTexts(text, stored?.text ?? "");
-  return saveDraft(storage, id, { ...stored, text: joined }, now);
+  const joined = joinMessages(message, stored ?? { text: "" });
+  return saveDraft(storage, id, { ...stored, ...joined }, now);
 }
 
 /** Writes this entry; false when the storage refuses. */
@@ -249,7 +251,7 @@ function listDrafts(storage: DraftStorage): DraftEntry[] {
       const value = storage.getItem(key) ?? "";
       let savedAt = OLDEST_DATE;
       const draft = parseDraft(value);
-      if (draft !== undefined && draft.text !== "") {
+      if (draft !== undefined && !isEmptyMessage(draft)) {
         savedAt = draft.savedAt;
       }
       return { key, value, savedAt };

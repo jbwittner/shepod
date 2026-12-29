@@ -4,6 +4,7 @@ import type {
   Conversation,
   ConversationEvent,
   Question,
+  TurnAttachment,
 } from "@jbwittner/shepod-common";
 
 /** A conversation to create, with its first message, which waits as a turn. */
@@ -15,6 +16,8 @@ export type NewConversation = {
   text: string;
   /** The chosen model; absent for the agent's default. */
   model?: string;
+  /** The ids of its files, each one once; absent without any. */
+  attachments?: string[];
 };
 
 /** A stored conversation, and the event of its first message. */
@@ -28,6 +31,8 @@ export type StartedTurn = {
   hasHistory: boolean;
   /** The model chosen for this message; absent for the agent's default. */
   model?: string;
+  /** The files of the message; absent without any. */
+  attachments?: TurnAttachment[];
   event: ConversationEvent;
 };
 
@@ -96,7 +101,10 @@ export abstract class ConversationStore {
   /** Calls this listener before the store closes, which waits for it: what it still writes is stored. */
   abstract onClosing(listener: () => Promise<void>): void;
 
-  /** Creates a conversation with its first message, as a turn that waits. */
+  /**
+   * Creates a conversation with its first message, as a turn that waits, and gives it the files that this
+   * names. Rejects with AttachmentsRefusedError, and stores nothing, when it cannot have them.
+   */
   abstract create(input: NewConversation): Promise<CreatedConversation>;
 
   /** The most recently active conversations, newest first, within the contract's limit. */
@@ -105,12 +113,16 @@ export abstract class ConversationStore {
   /** The conversation with this id; undefined when there is none. */
   abstract find(id: string): Promise<Conversation | undefined>;
 
-  /** Adds a message, as a turn that waits; its model, or none, becomes the conversation's. */
+  /**
+   * Adds a message, as a turn that waits; its model, or none, becomes the conversation's. Its files, whose
+   * ids it gives, are taken or refused as those of create().
+   */
   abstract addTurn(
     conversationId: string,
     turnId: string,
     text: string,
     model?: string,
+    attachments?: string[],
   ): Promise<ConversationEvent>;
 
   /**

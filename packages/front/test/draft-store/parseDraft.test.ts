@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseDraft } from "../../src/lib/draft-store.ts";
+import { attachmentOf } from "../helpers.ts";
 
 describe("parseDraft", () => {
   it("gives the text, the date, the model and the agent", () => {
@@ -15,6 +16,14 @@ describe("parseDraft", () => {
 
   it("gives no model nor agent when none was saved", () => {
     expect(parseDraft('{"text":"Hello","savedAt":5}')).toStrictEqual({ text: "Hello", savedAt: 5 });
+  });
+
+  it("gives the files, or the text alone when one of them is damaged", () => {
+    const attachments = [attachmentOf()];
+    const saved = { text: "Hello", savedAt: 5, attachments };
+    expect(parseDraft(JSON.stringify(saved))).toEqual(saved);
+    const damaged = { ...saved, attachments: [...attachments, { id: "1" }] };
+    expect(parseDraft(JSON.stringify(damaged))).toStrictEqual({ text: "Hello", savedAt: 5 });
   });
 
   it("ignores a field that it does not know", () => {

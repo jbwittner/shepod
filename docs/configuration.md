@@ -139,6 +139,11 @@ Keep the `Host` header: the core refuses a write whose `Origin` names another ho
 
 ```nginx
 proxy_set_header Host $host;
+client_max_body_size 11m;
 ```
+
+The second line lets [files](interface.md#attach-files) of 10 MB through: nginx refuses more than 1 MB by default.
+
+**For a proxy in front of the agents' port,** 8081, let ordinary HTTP requests through too, not only the WebSocket: the agents download the files of the messages there, under `/attachments/`.
 
 The session lasts 30 days. Changing `SHEPOD_FRONT_TOKEN` signs everybody out.

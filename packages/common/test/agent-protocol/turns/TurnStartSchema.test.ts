@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { MESSAGE_TEXT_MAX_LENGTH, type TurnStart, TurnStartSchema } from "../../../src/index.ts";
+import {
+  ATTACHMENTS_MAX,
+  MESSAGE_TEXT_MAX_LENGTH,
+  type TurnStart,
+  TurnStartSchema,
+} from "../../../src/index.ts";
 
 const turnStart: TurnStart = {
   type: "turn_start",
@@ -46,6 +51,21 @@ describe("TurnStartSchema", () => {
 
   it("rejects a model named like an option of a command", () => {
     expect(isAccepted({ model: "-p" })).toBe(false);
+  });
+
+  it("names the files of the message, from 1 to 10", () => {
+    const file = {
+      id: turnStart.turnId,
+      name: "server.log",
+      mediaType: "application/octet-stream",
+      size: 5,
+      digest: "a".repeat(64),
+    };
+    expect(ATTACHMENTS_MAX).toBe(10);
+    expect(isAccepted({ attachments: [file] })).toBe(true);
+    expect(isAccepted({ attachments: Array(ATTACHMENTS_MAX).fill(file) })).toBe(true);
+    expect(isAccepted({ attachments: Array(ATTACHMENTS_MAX + 1).fill(file) })).toBe(false);
+    expect(isAccepted({ attachments: [] })).toBe(false);
   });
 
   it("rejects an unknown field", () => {

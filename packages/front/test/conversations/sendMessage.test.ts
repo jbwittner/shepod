@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sendMessage } from "../../src/lib/conversations.ts";
-import { answering, CONVERSATION_ID, unreachable } from "../helpers.ts";
+import { answering, attachmentOf, CONVERSATION_ID, unreachable } from "../helpers.ts";
 
 describe("sendMessage", () => {
   it("posts the message to the conversation", async () => {
@@ -27,6 +27,14 @@ describe("sendMessage", () => {
     );
   });
 
+  it("names the files, in their order", async () => {
+    const core = answering(202);
+    const files = [attachmentOf(), attachmentOf()];
+    await sendMessage(CONVERSATION_ID, "See them", undefined, core.fetcher, files);
+    const attachments = files.map((file) => file.id);
+    expect(core.sent[0]?.body).toBe(JSON.stringify({ text: "See them", attachments }));
+  });
+
   it("gives the core's words when the agent does not offer the model", async () => {
     const message = 'The agent "demo" does not offer the model claude-haiku-5-5.';
     const core = answering(409, { code: "model_not_offered", message });
@@ -41,6 +49,7 @@ describe("sendMessage", () => {
     [400, undefined, /refused this message/],
     [401, undefined, /^Your session has ended\. Sign in again\.$/],
     [404, undefined, /no longer knows this conversation/],
+    [413, undefined, /files.*too large.*25 MB/],
     [500, undefined, /refused this message/],
     [502, undefined, /cannot be reached/],
     [503, undefined, /database is unavailable.*may have been recorded/],

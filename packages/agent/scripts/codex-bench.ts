@@ -16,6 +16,7 @@ import {
   type QuestionReply,
   type QuotaReading,
   type Subagent,
+  type TurnStart,
 } from "@jbwittner/shepod-common";
 
 import { DEFAULT_QUESTION_TIMEOUT_SECONDS, type QuestionTimeout } from "../src/config/config.ts";
@@ -25,6 +26,7 @@ import type { CodexProcess, StartCodex } from "../src/drivers/codex-process.ts";
 import { CodexSession } from "../src/drivers/codex-session.ts";
 import { codexSubagentFiles } from "../src/drivers/codex-subagent-files.ts";
 import { ProfileStore } from "../src/profile/profile-store.ts";
+import type { ReceivedAttachment } from "../src/turns/agent-driver.ts";
 import { TurnRunner } from "../src/turns/turn-runner.ts";
 import {
   createLocalStartCodex,
@@ -157,6 +159,8 @@ export class CodexBench {
   #profiles: ProfileStore;
   #session: CodexSession;
   #driver: CodexDriver;
+  /** The files of the last message: they are on the disk already. */
+  #attachments: ReceivedAttachment[] = [];
   #runner: TurnRunner;
 
   /** An agent that is not started. */
@@ -240,6 +244,7 @@ export class CodexBench {
     text: string,
     former?: ObservedTurn,
     conversationId: string = former?.conversationId ?? randomUUID(),
+    attachments: ReceivedAttachment[] = [],
   ): ObservedTurn {
     const ended = Promise.withResolvers<AgentEvent>();
     const turn: ObservedTurn = {
@@ -250,14 +255,20 @@ export class CodexBench {
     };
     this.turns.push(turn);
     this.#endings.set(turn.turnId, ended);
-    this.#runner.start({
+    this.#attachments = attachments;
+    const start: TurnStart = {
       type: MessageType.turnStart,
       conversationId: turn.conversationId,
       turnId: turn.turnId,
       text,
       hasHistory: former !== undefined,
       configurationId: this.#configuration?.id,
-    });
+    };
+    if (attachments.length > 0) {
+      // Not looked at: the bench gives those above.
+      start.attachments = [];
+    }
+    this.#runner.start(start);
     return turn;
   }
 
@@ -372,6 +383,7 @@ export class CodexBench {
       driver: this.#driver,
       home: this.home,
       profiles: this.#profiles,
+      attachments: { receive: () => Promise.resolve(this.#attachments) },
       missing: () => this.missing(),
       questionTimeout: this.#options.questionTimeout ?? DEFAULT_QUESTION_TIMEOUT_SECONDS,
       model: MODEL,

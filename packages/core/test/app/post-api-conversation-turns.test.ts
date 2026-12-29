@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiErrorSchema, ConversationSchema } from "@jbwittner/shepod-common";
+import {
+  ApiErrorSchema,
+  ATTACHMENT_SIZE_MAX,
+  AttachmentSchema,
+  ConversationSchema,
+} from "@jbwittner/shepod-common";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { AGENT_REGISTRY, type AgentRegistry } from "../../src/agents/registry.ts";
@@ -8,10 +13,12 @@ import {
   type ConversationCore,
   fakeConnection,
   newConversation,
+  postAttachment,
   postJson,
   type RunningCore,
   startConfiguredCore,
   startConversationCore,
+  turnAttachment,
 } from "../helpers.ts";
 
 let core: RunningCore | undefined;
@@ -89,6 +96,34 @@ describe("POST /api/conversations/<id>/turns", () => {
     expect((await postJson(url, { origin: started.core.url }, body)).status).toBe(401);
     const foreign = { ...headers, origin: "https://evil.example" };
     expect((await postJson(url, foreign, body)).status).toBe(403);
+    expect(store.storedEvents(id)).toHaveLength(1);
+  });
+
+  it("sends the files that the message names, and shows them in its event", async () => {
+    const { store, headers, id, url, ...started } = await startWithConversation("demo");
+    const sent = await postAttachment(started.core.url, headers, "a.log", Buffer.from("content"));
+    const attachment = AttachmentSchema.parse(await sent.json());
+    const body = { text: "See it", attachments: [attachment.id.toUpperCase()] };
+    expect((await postJson(url, headers, body)).status).toBe(202);
+    expect(store.storedEvents(id)[1]).toMatchObject({ attachments: [attachment] });
+  });
+
+  it("answers 409 for a file that the core does not have, and stores nothing", async () => {
+    const { store, headers, id, url } = await startWithConversation("demo");
+    const response = await postJson(url, headers, { text: "Hi", attachments: [randomUUID()] });
+    expect(response.status).toBe(409);
+    expect(ApiErrorSchema.parse(await response.json()).code).toBe("attachment_missing");
+    expect(store.storedEvents(id)).toHaveLength(1);
+  });
+
+  it("answers 413 for files that are too large together, and stores nothing", async () => {
+    const { store, headers, id, url } = await startWithConversation("demo");
+    const files = Array.from({ length: 3 }, () => turnAttachment({ size: ATTACHMENT_SIZE_MAX }));
+    for (const file of files) {
+      await store.attachments.create(file, Buffer.from("content"));
+    }
+    const body = { text: "Hi", attachments: files.map((file) => file.id) };
+    expect((await postJson(url, headers, body)).status).toBe(413);
     expect(store.storedEvents(id)).toHaveLength(1);
   });
 
