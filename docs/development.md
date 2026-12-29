@@ -122,12 +122,15 @@ With a new version of Codex, change the one written in [Installation](installati
 
 The CI then runs:
 
-| Job          | On a pull request                                                  | On `main`                                                                          |
-| ------------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| `verify`     | `pnpm check`, a scan for secrets, and a start of the packed agent  | the same                                                                           |
-| `providers`  | the two checks with the real Claude Code and the real Codex        | the same                                                                           |
-| `deployment` | builds the images, starts them with Docker Compose, and scans them | the same                                                                           |
-| `publish`    | packs the packages, no push                                        | [publishes the images and packages](installation.md#published-images-and-packages) |
+| Job          | On a pull request                                                  | On a push to `main` | Every day at 3:07 (Paris), or by hand                                                  |
+| ------------ | ------------------------------------------------------------------ | ------------------- | -------------------------------------------------------------------------------------- |
+| `plan`       | names the versions                                                 | the same            | also looks for them on the registries, and skips the other jobs when all are published |
+| `verify`     | `pnpm check`, a scan for secrets, and a start of the packed agent  | the same            | the same                                                                               |
+| `providers`  | the two checks with the real Claude Code and the real Codex        | the same            | the same                                                                               |
+| `deployment` | builds the images, starts them with Docker Compose, and scans them | the same            | the same                                                                               |
+| `publish`    | packs the packages, no push                                        | skipped             | [publishes the images and packages](installation.md#published-images-and-packages)     |
+
+A merge publishes nothing. To publish at once, for example an urgent fix: **Actions**, **CI**, **Run workflow**, on `main`. Any other branch is refused.
 
 ## Common tasks
 

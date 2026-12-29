@@ -46,12 +46,12 @@ Publish a version of Shepod (images and npm packages) on demand, with the exact 
 
 Today the CI is a single `.github/workflows/ci.yml`. The release needs the same verification and publishing, so the CI is split into reusable workflows (`workflow_call`):
 
-| File          | Triggered by                | Does                                                                                                                  |
-| ------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `verify.yml`  | the others                  | the three verification jobs                                                                                           |
-| `publish.yml` | the others                  | images and npm; inputs: the image tag, the npm version and the npm dist-tag                                           |
-| `ci.yml`      | pull requests, push to main | `verify`; then, on `main` only, `publish` with `main-<date>-<sha>`, `<version>-main-<sha>` and the dist-tag `main`    |
-| `release.yml` | manual run on `main`        | the checks of step 2, `verify`, `publish` with `X.Y.Z` and the dist-tag `latest`, then the tag and the GitHub release |
+| File          | Triggered by                                                 | Does                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify.yml`  | the others                                                   | the three verification jobs                                                                                                                                           |
+| `publish.yml` | the others                                                   | images and npm; inputs: the image tag, the npm version and the npm dist-tag                                                                                           |
+| `ci.yml`      | pull requests, push to main, every day, manual run on `main` | `verify`; then, every day or by hand only, and if the commit is not published yet, `publish` with `main-<date>-<sha>`, `<version>-main-<sha>` and the dist-tag `main` |
+| `release.yml` | manual run on `main`                                         | the checks of step 2, `verify`, `publish` with `X.Y.Z` and the dist-tag `latest`, then the tag and the GitHub release                                                 |
 
 Permissions:
 

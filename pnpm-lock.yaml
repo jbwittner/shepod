@@ -363,6 +363,9 @@ importers:
       typescript-eslint:
         specifier: 'catalog:'
         version: 8.76.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/agent:
     dependencies:

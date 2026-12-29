@@ -1,4 +1,5 @@
-# Verifies every pull request, runs the real providers and starts the deployment; on main, also publishes the images and the npm packages.
+# Verifies every pull request and every push to main, runs the real providers and starts the deployment.
+# Once a day, or by hand, does the same on the latest commit of main, then publishes its images and npm packages.
 # Actions and images are pinned by SHA or digest; the version is in the comment.
 name: CI
 
@@ -6,25 +7,90 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The publication of the day: at night, and not at the start of an hour, a busy time for GitHub.
+  schedule:
+    - cron: "7 3 * * *"
+      timezone: Europe/Paris
+  # A publication at any time, with "Run workflow" on main.
+  workflow_dispatch:
+
+# One publication at a time, never cancelled: the next one waits, then sees what this one published.
+# Any other run is alone in its group; its jobs have their own.
+concurrency:
+  group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('publication-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: false
 
 # Read-only token by default; only the publish job may also write packages.
 permissions:
   contents: read
 
 jobs:
+  # Names the versions of the commit and, before a publication, looks for them on the registries:
+  # when they are all there, every other job is skipped.
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.versions.outputs.version }}
+      image_tag: ${{ steps.versions.outputs.image_tag }}
+      nothing_new: ${{ steps.registries.outputs.nothing_new }}
+    steps:
+      - name: Refuse to publish another branch than main
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Only main can be published: run the workflow again on main."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # npm: <version of the package.json files>-main-<first 7 characters of the commit SHA>.
+      # Images: main-<commit date>-<sha>, never a moving tag. The UTC date makes the tags sortable, so
+      # that Renovate can follow main; the commit's and not the build's, so that a rerun gives the same tag.
+      - name: Name the versions
+        id: versions
+        run: |
+          base_version="$(node -p "require('./packages/agent/package.json').version")"
+          commit_date="$(TZ=UTC0 git show --no-patch --date=format-local:%Y%m%d%H%M%S --format=%cd HEAD)"
+          echo "version=${base_version}-main-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=main-${commit_date}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      # An error of a registry fails the script, and the run with it: it is not "nothing new".
+      - name: Look for the versions on the registries
+        id: registries
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          IMAGE_TAG: ${{ steps.versions.outputs.image_tag }}
+          NPM_VERSION: ${{ steps.versions.outputs.version }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          unpublished="$(node scripts/find-unpublished.ts)"
+          if [ -z "${unpublished}" ]; then
+            echo "::notice::Nothing to publish: ${IMAGE_TAG} and ${NPM_VERSION} are already published."
+            echo "nothing_new=true" >> "$GITHUB_OUTPUT"
+          else
+            printf 'To publish:\n%s\n' "${unpublished}"
+          fi
+
   verify:
     name: verify
+    needs: plan
+    if: needs.plan.outputs.nothing_new != 'true'
     runs-on: ubuntu-24.04
-    # A new push to the same branch, main included, cancels the verification in progress:
-    # the run it belonged to then publishes nothing.
+    # A new push to the same branch, main included, cancels the verification in progress.
+    # The event is in the group, so that a push to main never cancels a publication.
     concurrency:
-      group: ci-verify-${{ github.ref }}
+      group: ci-verify-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     timeout-minutes: 20
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-    outputs:
-      version: ${{ steps.version.outputs.version }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,14 +115,10 @@ jobs:
       - name: Audit the dependencies (report)
         continue-on-error: true
         run: pnpm audit --prod
-      # <version of the package.json files>-main-<first 7 characters of the commit SHA>.
       - name: Set the version to publish
-        id: version
-        run: |
-          base_version="$(node -p "require('./packages/agent/package.json').version")"
-          version="${base_version}-main-${GITHUB_SHA::7}"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          pnpm --filter @jbwittner/shepod-common --filter @jbwittner/shepod-agent exec npm pkg set "version=${version}"
+        run: >-
+          pnpm --filter @jbwittner/shepod-common --filter @jbwittner/shepod-agent
+          exec npm pkg set "version=${VERSION}"
       # pnpm pack replaces workspace:* with the exact version set above.
       - name: Pack the npm packages
         run: >-
@@ -64,7 +126,7 @@ jobs:
           pack --pack-destination "${GITHUB_WORKSPACE}/npm-packages"
       # The tests run SWC's output from the sources: only this starts what npm users install.
       - name: Start the packed agent
-        run: .github/scripts/start-packed-agent.sh npm-packages "${{ steps.version.outputs.version }}"
+        run: .github/scripts/start-packed-agent.sh npm-packages "${VERSION}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-packages
@@ -76,13 +138,15 @@ jobs:
   # token nor a login. At every run and not only when the drivers change: it takes about a minute.
   providers:
     name: providers (${{ matrix.check }})
+    needs: plan
+    if: needs.plan.outputs.nothing_new != 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         check: [questions, codex]
     concurrency:
-      group: ci-providers-${{ matrix.check }}-${{ github.ref }}
+      group: ci-providers-${{ matrix.check }}-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     timeout-minutes: 15
     env:
@@ -101,9 +165,11 @@ jobs:
   # Builds both images, starts them with Docker Compose as a user does, then scans them.
   deployment:
     name: deployment
+    needs: plan
+    if: needs.plan.outputs.nothing_new != 'true'
     runs-on: ubuntu-24.04
     concurrency:
-      group: ci-deployment-${{ github.ref }}
+      group: ci-deployment-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     timeout-minutes: 30
     steps:
@@ -121,13 +187,15 @@ jobs:
 
   publish:
     name: publish
-    needs: [verify, providers, deployment]
+    needs: [plan, verify, providers, deployment]
+    # A push to main publishes nothing, nor does a run whose versions are all on the registries.
     # Also after a failure, which its first step reports: GitHub counts a skipped job as a passed check,
     # and the rules of main require this one. Not after a cancellation: a newer run replaces this one.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'cancelled')
+      && github.event_name != 'push' && needs.plan.outputs.nothing_new != 'true' }}
     runs-on: ubuntu-24.04
-    # On main, a publication in progress is never cut halfway: the next one waits for it, so the
-    # images and packages are pushed in commit order. On a pull request, it is only a dry run.
+    # On a pull request, it is only a dry run, which a new push replaces. A publication is never cut halfway.
     concurrency:
       group: ci-publish-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -138,7 +206,8 @@ jobs:
       contents: read
       packages: write
     env:
-      VERSION: ${{ needs.verify.outputs.version }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
     steps:
       - name: Refuse to publish what a check refused
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped')
@@ -165,26 +234,22 @@ jobs:
           npm publish "./npm-packages/jbwittner-shepod-common-${VERSION}.tgz" --dry-run --tag main
           npm publish "./npm-packages/jbwittner-shepod-agent-${VERSION}.tgz" --dry-run --tag main
 
-      # On main: images for amd64 and arm64, tagged main-<commit date>-<sha>, never a moving tag.
-      # The UTC commit date makes the tags sortable, so that Renovate can follow main.
+      # Every day or by hand: images for amd64 and arm64, under the tag that plan named.
       - name: Log in to ghcr.io
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "${GHCR_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
       - name: Enable arm64 emulation
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         run: >-
           docker run --rm --privileged
           tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
           --install arm64
       - name: Build and push the images
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          # The commit date, not the build date: a rerun of the same commit gives the same tag.
-          commit_date="$(TZ=UTC0 git show --no-patch --date=format-local:%Y%m%d%H%M%S --format=%cd HEAD)"
-          tag="main-${commit_date}-${GITHUB_SHA::7}"
           # The builder runs privileged and holds the ghcr credentials: its image is pinned too.
           docker buildx create --use \
             --driver-opt "image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
@@ -196,13 +261,13 @@ jobs:
               --attest type=provenance,mode=max \
               --attest "type=sbom,generator=${sbom_generator}" \
               --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-              --tag "ghcr.io/${owner}/shepod-${target}:${tag}" --push .
+              --tag "ghcr.io/${owner}/shepod-${target}:${IMAGE_TAG}" --push .
           done
 
-      # On main: npm on the GitHub registry, under the dist-tag main, never latest.
+      # Every day or by hand: npm on the GitHub registry, under the dist-tag main, never latest.
       # The job's own token publishes, as for ghcr.io: no npm secret to manage.
       - name: Publish the npm packages
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: .github/scripts/publish-npm.sh "${VERSION}" main
