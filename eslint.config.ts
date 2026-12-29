@@ -13,11 +13,7 @@ import typescript from "typescript-eslint";
 const NODE_PROTOCOL = "node:";
 
 /** Files that no module's tsconfig includes: they are typechecked against the root's base options. */
-const FILES_OUTSIDE_MODULES = [
-  "eslint.config.ts",
-  "scripts/*.ts",
-  "packages/{agent,common,core}/vitest.config.ts",
-];
+const FILES_OUTSIDE_MODULES = ["eslint.config.ts", "packages/{agent,common,core}/vitest.config.ts"];
 
 /** Node's modules imported without "node:", forbidden so that a package never shadows one of them. */
 const BARE_NODE_MODULES: Linter.RuleEntry = [

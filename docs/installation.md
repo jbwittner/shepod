@@ -541,11 +541,15 @@ docker compose up -d
 
 ## Published images and packages
 
-Every commit on `main` publishes:
+Every day at 3:07, Paris time, the latest commit of `main` is published, if it is not already. A maintainer can also publish it at any time:
 
 | What                                                              | Version                 |
 | ----------------------------------------------------------------- | ----------------------- |
 | `ghcr.io/jbwittner/shepod-core`, `ghcr.io/jbwittner/shepod-agent` | `main-<UTC date>-<sha>` |
 | npm: `@jbwittner/shepod-agent`, `@jbwittner/shepod-common`        | `<version>-main-<sha>`  |
 
-The npm packages are on the GitHub registry: see [Install an agent with npm](#install-an-agent-with-npm).
+The images and the npm packages of a commit are published together. The npm packages are on the GitHub registry: see [Install an agent with npm](#install-an-agent-with-npm).
+
+- **Not every commit has a version:** only the latest one of the day, or one published by hand.
+- **The documentation on `main` may be ahead of the images,** by a day or so. GitHub may also delay or drop a daily run: the next one catches up.
+- **GitHub turns off the daily run** after 60 days without activity in the repository. A maintainer turns it on again in the Actions tab.

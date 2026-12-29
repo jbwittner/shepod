@@ -559,26 +559,29 @@ File in `deploy/compose/compose.yaml`, on a machine of the user's. The same file
 
 - **A single long-lived branch, `main`.** Every change goes through a pull request to `main`; there is no `develop` branch, and no release workflow for now. Its design is ready for when it is needed: [release workflow, deferred design](2026-12-20-release-workflow-design.md).
 - **The version** is the `version` field of the `package.json` files, the same in every package. `pnpm check` fails if two packages disagree.
-- **The CI** is one GitHub Actions workflow, `.github/workflows/ci.yml`, with two jobs that run one after the other, on every pull request and every push to `main` (user's decision):
-  - **`verify`**: `pnpm check` (lint with ESLint and formatting with Prettier, module boundaries and versions, typecheck, tests, build), then gitleaks over the whole history. It then sets the version that will be published and packs `@jbwittner/shepod-agent` and `@jbwittner/shepod-common` into tarballs (`pnpm pack`), which it hands to `publish` as a workflow artifact;
+- **The CI** is one GitHub Actions workflow, `.github/workflows/ci.yml`, on every pull request, on every push to `main`, once a day, and by hand (user's decision). Its main jobs run one after the other:
+  - **When it publishes** (user's decision of 2026-12-29, which replaces a publication at every push to `main`): every day at 3:07 Paris time, the latest commit of `main`; and at any time by hand, on `main` only. A merge publishes nothing, but its checks still run. Publishing every commit made too many versions, up to 9 in a day;
+  - **`plan`** names the versions of the commit. Before a publication, it looks for both images and both npm packages on the registries. When all are there, nothing else runs; when some are missing, even after a run that failed halfway, everything is checked and published. An error of a registry fails the run. Any new commit counts, even one that only touches the documentation: there is no list of paths to keep up to date;
+  - **`verify`**: `pnpm check` (lint with ESLint and formatting with Prettier, module boundaries and versions, typecheck, tests, build), then gitleaks over the whole history. It then sets the version that `plan` named and packs `@jbwittner/shepod-agent` and `@jbwittner/shepod-common` into tarballs (`pnpm pack`), which it hands to `publish` as a workflow artifact;
   - **`publish`**, which starts only if `verify` passes:
     - on a pull request it is a dry run: it builds the core and agent images without pushing them, and packs the npm packages without publishing them (`npm publish --dry-run`). This is what checks the Dockerfile and the packages;
-    - on `main` it builds the images for amd64 and arm64 and pushes them to ghcr.io with the tag `main-<date>-<sha>`, where `<date>` is the commit's UTC date as `YYYYMMDDHHMMSS` (for example `main-20261220170326-6eb3feb`). There is no moving tag such as `latest` or `main-latest`;
+    - on a push to `main` it is skipped;
+    - every day or by hand, it builds the images for amd64 and arm64 and pushes them to ghcr.io with the tag `main-<date>-<sha>`, where `<date>` is the commit's UTC date as `YYYYMMDDHHMMSS` (for example `main-20261220170326-6eb3feb`). There is no moving tag such as `latest` or `main-latest`;
     - the date makes these tags sortable, so that a tool such as Renovate can follow `main` in a deployment repository and propose each new image (user's decision). It is the commit date, not the build date, so that a rerun of the same commit gives the same tag. Renovate reads the tags with a regex versioning, such as `regex:^main-(?<major>\d{8})(?<minor>\d{6})-[0-9a-f]{7}$`, which also ignores the future semver tags;
-    - on `main` it then publishes the tarballs of `@jbwittner/shepod-agent` and `@jbwittner/shepod-common` to the GitHub npm registry as `<version>-main-<sha>` (for example `0.1.0-main-3f2a1c9`), under the npm dist-tag `main`, never `latest`.
+    - every day or by hand, it then publishes the tarballs of `@jbwittner/shepod-agent` and `@jbwittner/shepod-common` to the GitHub npm registry as `<version>-main-<sha>` (for example `0.1.0-main-3f2a1c9`), under the npm dist-tag `main`, never `latest`.
   - The agent in the image announces that same `<version>-main-<sha>`, which the front end shows. An agent run from the sources, or from an image built without the `VERSION` build argument, announces `<version>-dev`.
   - The npm packages go to the GitHub npm registry, published with the job's own token (`GITHUB_TOKEN` with `packages: write`), as for ghcr.io: there is no npm secret to manage. If publishing fails, the CI fails.
   - **Why two jobs rather than one:** GitHub grants permissions per job, not per step.
     - Only `publish` may write packages (`packages: write`).
     - `publish` neither installs the dependencies nor runs the tests: it publishes the tarballs packed by `verify` as they are, and builds the images inside Docker, where no token is mounted.
-    - Building the images in `publish` builds them once on `main`, and a pull request checks exactly what `main` will publish.
+    - Building the images in `publish` builds them once per publication, and a pull request checks exactly what `main` will publish.
 - **The CI's own safety:**
   - actions and images are pinned by SHA or digest;
-  - `verify` has a read-only token; `publish` may also write packages;
+  - `verify` has a read-only token; `plan` may also read packages, and `publish` write them;
   - no job of a pull request uses a secret, so pull requests from forks run safely.
 - **A new push cancels the run it makes useless** (user's decision), on a pull request as on `main`:
-  - a new push to the same branch cancels the `verify` in progress, and the cancelled run publishes nothing;
-  - on `main`, a `publish` in progress is never cut halfway: the next one waits for it, so that the images and packages are pushed in commit order, and a new push never leaves the core image of a commit without its agent image.
+  - a new push to the same branch cancels the `verify` in progress;
+  - a daily or manual run is never cancelled, neither by a push to `main` nor by another one: the next one waits for it, so that the images and packages are pushed in commit order, and nothing leaves the core image of a commit without its agent image.
 - **Merging:** the protection of `main` requires both jobs to pass.
 - **Prerequisites the owner handles:**
   - while the repository is private, the images on ghcr.io and the npm packages stay private too.

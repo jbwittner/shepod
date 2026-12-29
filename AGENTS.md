@@ -25,13 +25,14 @@ pnpm --filter @jbwittner/shepod-core exec vitest run test/agents/registry/accept
 
 - **Prettier formats more than TypeScript:** it also formats Markdown, YAML (the compose files), JSON, HTML and Svelte, and `pnpm lint` (`prettier --check`, then `eslint`) fails on a misaligned Markdown table. Run `pnpm format` after editing those files.
 
-The CI (`.github/workflows/ci.yml`) has four jobs:
+The CI (`.github/workflows/ci.yml`) runs on every pull request, on every push to `main`, every day at 3:07 Paris time, and by hand on `main` ("Run workflow"). Only the last two publish. It has five jobs:
 
+- `plan` names the versions of the commit. Before a publication, it looks for both images and both npm packages on the registries (`scripts/find-unpublished.ts`): when all are there, the other jobs are skipped; an error of a registry fails the run;
 - `verify` runs gitleaks and `pnpm check`, then installs the packed npm packages and starts `shepod-agent` from them;
 - `providers` runs the two `check:*` scripts of the agent, with the real Claude Code and the real Codex;
 - `deployment` builds the images, starts them with `deploy/compose/compose.yaml`, and scans them: a critical vulnerability that has a fix fails it;
-- `publish` runs after the three others, and fails when one of them failed. On a pull request, it is a dry run of the npm packages. On `main`, it pushes the images as `main-<UTC commit date>-<sha>` (sortable, for Renovate) and publishes the npm packages to the GitHub npm registry as `<version>-main-<sha>`.
-- A new push cancels the `verify` in progress, on `main` too; a `publish` in progress on `main` always finishes, and the next one waits for it.
+- `publish` runs after the others, and fails when one of them failed. On a pull request, it is a dry run of the npm packages. On a push to `main`, it is skipped. Every day or by hand, it pushes the images as `main-<UTC commit date>-<sha>` (sortable, for Renovate) and publishes the npm packages to the GitHub npm registry as `<version>-main-<sha>`.
+- A new push cancels the checks in progress of the same branch, on `main` too, but never a daily or manual run: these run one at a time, and the next one waits.
 
 There is only one long-lived branch, `main`, and every change goes through a pull request to it. Actions are pinned by SHA, with the version in a comment, and images by digest; `renovate.json` renews both.
 
@@ -193,6 +194,7 @@ test/agents/registry/accept.test.ts
 test/helpers.ts
 ```
 
+- The scripts of `scripts/` that have tests follow the same rule, in `scripts/test/` (`pnpm test:scripts`, part of `pnpm check`).
 - SvelteKit's files stay in `packages/front/src/routes/`; the front's tests follow the same rule in `packages/front/test/`.
 
 ### 3. Code a human reads easily
