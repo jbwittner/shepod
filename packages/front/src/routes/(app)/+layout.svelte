@@ -10,6 +10,7 @@
   import UpdateNotice from "#lib/components/UpdateNotice.svelte";
   import { countWaiting, menuLabel } from "#lib/conversations.ts";
   import { pruneDrafts } from "#lib/draft-store.ts";
+  import { draftUploads } from "#lib/draft-uploads.ts";
   import { describeQuotas } from "#lib/quotas.ts";
   import { keepReturnPath } from "#lib/return-path.ts";
   import { FrontPath, SessionStatus } from "#lib/session.ts";
@@ -129,6 +130,12 @@
 <svelte:window
   onfocus={() => {
     poller.refresh();
+  }}
+  onbeforeunload={(event: BeforeUnloadEvent) => {
+    // The browser then asks: a file on its way, for any conversation, would be lost.
+    if (draftUploads.areRunning()) {
+      event.preventDefault();
+    }
   }}
   ondragover={refuseFiles}
   ondrop={refuseFiles}

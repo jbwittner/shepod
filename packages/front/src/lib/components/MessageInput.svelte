@@ -2,7 +2,7 @@
   import { type Attachment, MESSAGE_TEXT_MAX_LENGTH } from "@jbwittner/shepod-common";
   import { onDestroy, onMount, untrack } from "svelte";
 
-  import { AttachmentUploads, isUploading, type Upload } from "#lib/attachment-uploads.ts";
+  import { isUploading, type Upload } from "#lib/attachment-uploads.ts";
   import {
     attachmentsProblem,
     missingAttachments,
@@ -17,6 +17,7 @@
   import { DraftKeeper } from "#lib/draft-keeper.ts";
   import { type DraftMessage, isEmptyMessage } from "#lib/draft-message.ts";
   import { type DraftChoice, isSameChoice } from "#lib/draft-store.ts";
+  import { draftUploads } from "#lib/draft-uploads.ts";
   import {
     attach,
     canSend,
@@ -111,8 +112,14 @@
   // svelte-ignore state_referenced_locally
   let keptChoice = draftChoice;
 
-  const sending = new AttachmentUploads({
-    fetcher: fetch,
+  /** Whether a paste of files was refused, since the text answers a question. */
+  let isPasteRefused = $state(false);
+  /** Whether the input has left the screen; a message that it sent may still wait for its answer. */
+  let hasLeft = false;
+
+  // svelte-ignore state_referenced_locally
+  const sending = draftUploads.of(draftId);
+  const leaveUploads = sending.open({
     // Those that leave with a message no longer count for the next one.
     attached: () => draft.attachments.filter((one) => !draft.sentFiles.includes(one)),
     onChange: (next) => {
@@ -145,19 +152,27 @@
   onMount(() =>
     signOutState.follow(() => {
       keeper.forgetAfterSignOut();
-      sending.close();
       draft = EMPTY_DRAFT;
     }),
   );
 
   onDestroy(() => {
-    sending.close();
+    hasLeft = true;
+    // Otherwise a file that arrives now would join, in the storage, a message that is leaving.
+    if (!draft.isSending) {
+      leaveUploads();
+    }
     keeper.close();
   });
 
-  /** Keeps the message as it is now. */
+  /** Keeps the message as it is now; once the input has left, only if nothing else changed its draft. */
   function keep(): void {
-    keeper.write({ ...draftChoice, ...messageToKeep(draft) });
+    const content = { ...draftChoice, ...messageToKeep(draft) };
+    if (hasLeft) {
+      keeper.saveNow(content);
+    } else {
+      keeper.write(content);
+    }
   }
 
   /** Looks for the files that the core no longer has, to say which ones before they refuse the message. */
@@ -184,6 +199,7 @@
     const files = pastedFiles(event.clipboardData, names);
     if (files.length > 0) {
       event.preventDefault();
+      isPasteRefused = !canAttach;
       attachFiles(files);
     }
   }
@@ -205,6 +221,9 @@
       const refusal = await onsend(draft.text, draft.sentFiles);
       // Even once the input has left the screen, as it does when a conversation starts.
       draft = keeper.settle(draft, refusal, draftChoice);
+      if (hasLeft) {
+        leaveUploads();
+      }
       if (refusal !== undefined) {
         await findMissing();
       } else if (sendsFiles) {
@@ -258,6 +277,7 @@
       () => draft.text,
       (text) => {
         draft = writeDraft(draft, text);
+        isPasteRefused = false;
         keep();
       }
     }
@@ -282,6 +302,10 @@
       <p role="alert" class="m-0 text-[13px] text-danger">{messageProblem(draft.text)}</p>
     {:else if draft.refusal !== undefined}
       <p role="alert" class="m-0 text-[13px] wrap-anywhere text-danger">{draft.refusal}</p>
+    {:else if !canAttach && isPasteRefused}
+      <p role="alert" class="m-0 text-[13px] text-danger">
+        An answer takes no file: attach it to your next message.
+      </p>
     {:else if canAttach && filesProblem !== undefined}
       <p role="alert" class="m-0 text-[13px] text-danger">{filesProblem}</p>
     {/if}

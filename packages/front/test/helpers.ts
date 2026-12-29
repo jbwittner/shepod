@@ -31,6 +31,7 @@ import type { AgentGroup } from "../src/lib/conversations.ts";
 import { CLOSED_DIFF, DiffReader, type DiffView } from "../src/lib/diff-reader.ts";
 import { DraftKeeper } from "../src/lib/draft-keeper.ts";
 import type { DraftStorage } from "../src/lib/draft-store.ts";
+import { DraftUploads } from "../src/lib/draft-uploads.ts";
 import { type AgentChoice, NewConversation } from "../src/lib/new-conversation.ts";
 import {
   type ConversationPage,
@@ -93,6 +94,11 @@ export function attachmentOf(fields: Partial<Attachment> = {}): Attachment {
   };
 }
 
+/** The uploads of a tab whose drafts have no file. */
+export function draftUploadsOf(): DraftUploads {
+  return new DraftUploads(unreachable(), () => {});
+}
+
 /** The files waiting to be sent, and what the page shows and gets of them. */
 export type FakeUploads = {
   uploads: AttachmentUploads;
@@ -100,13 +106,23 @@ export type FakeUploads = {
   page: { shown: Upload[] };
   /** The files that the message has, those of the test first. */
   attached: Attachment[];
+  /** The files that came once the input had left the screen. */
+  unseen: Attachment[];
+  /** Takes the input off the screen. */
+  leave: () => void;
 };
 
-/** The uploads of a message that has these files already. */
+/** The uploads of a message that has these files already, with an input that shows them. */
 export function uploadsOf(fetcher: Fetcher, attached: Attachment[] = []): FakeUploads {
   const page: FakeUploads["page"] = { shown: [] };
+  const unseen: Attachment[] = [];
   const uploads = new AttachmentUploads({
     fetcher,
+    onUnseen: (attachment) => {
+      unseen.push(attachment);
+    },
+  });
+  const leave = uploads.open({
     attached: () => attached,
     onChange: (shown) => {
       page.shown = shown;
@@ -115,7 +131,7 @@ export function uploadsOf(fetcher: Fetcher, attached: Attachment[] = []): FakeUp
       attached.push(attachment);
     },
   });
-  return { uploads, page, attached };
+  return { uploads, page, attached, unseen, leave };
 }
 
 /** Identifiers of the turns that the tests of a conversation use. */

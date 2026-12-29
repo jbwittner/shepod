@@ -102,7 +102,11 @@ async function readAttachment(response: Response): Promise<SendResult<Attachment
 /** Why the core, or a proxy before it, refused a file with this status. */
 function uploadRefusal(status: number): string {
   let message = "The core refused this file.";
-  if (status === HttpStatus.payloadTooLarge) {
+  if (status === HttpStatus.badRequest) {
+    // This page always sends what the core expects: only the time or the network can be wrong.
+    message =
+      "This file did not arrive whole: it has 2 minutes. Try again, or on a faster network.";
+  } else if (status === HttpStatus.payloadTooLarge) {
     message = "This file is too large for the core, or for a proxy before it.";
   } else if (status === HttpStatus.unauthorized) {
     message = SESSION_ENDED_MESSAGE;

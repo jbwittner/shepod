@@ -25,9 +25,15 @@ export type Upload = {
   problem?: string;
 };
 
-/** What the uploads need, and whom they tell what to show. */
+/** What the uploads of a message need. */
 export type AttachmentUploadsOptions = {
   fetcher: Fetcher;
+  /** Called with a file that the core took while no input showed the message. */
+  onUnseen: (attachment: Attachment) => void;
+};
+
+/** The input that shows the message, and whom the uploads tell what to show. */
+export type UploadsView = {
   /** The files that the message has already, which count in its limits. */
   attached: () => readonly Attachment[];
   onChange: (uploads: Upload[]) => void;
@@ -43,9 +49,14 @@ export function isUploading(uploads: Upload[]): boolean {
   return uploads.some((upload) => upload.state !== UploadState.refused);
 }
 
-/** Sends the files of a message to the core as soon as they are attached, one after the other. */
+/**
+ * Sends the files of a message to the core as soon as they are attached, one after the other. Goes on
+ * without an input: the user may look at another conversation meanwhile.
+ */
 export class AttachmentUploads {
   private readonly options: AttachmentUploadsOptions;
+  /** Undefined while no input shows the message. */
+  private view: UploadsView | undefined;
   private entries: Entry[] = [];
   private lastKey = 0;
   private isSending = false;
@@ -53,6 +64,23 @@ export class AttachmentUploads {
   /** No file yet. */
   constructor(options: AttachmentUploadsOptions) {
     this.options = options;
+  }
+
+  /** Shows the files to this input, at once and at each change, until the returned function is called. */
+  open(view: UploadsView): () => void {
+    this.view = view;
+    this.show();
+    return () => {
+      // Another input may show the message since.
+      if (this.view === view) {
+        this.view = undefined;
+      }
+    };
+  }
+
+  /** Whether a file is still on its way. */
+  get isRunning(): boolean {
+    return isUploading(this.entries.map((entry) => entry.upload));
   }
 
   /** Sends these files after those that wait; one beyond the limits is refused without being sent. */
@@ -91,7 +119,7 @@ export class AttachmentUploads {
     this.show();
   }
 
-  /** Cuts every upload, when the input leaves the screen or on a sign-out. */
+  /** Cuts every upload and forgets the refused files, on a sign-out. */
   close(): void {
     const closed = this.entries;
     this.entries = [];
@@ -106,7 +134,7 @@ export class AttachmentUploads {
     const coming = this.entries
       .map((entry) => entry.upload)
       .filter((upload) => upload.state !== UploadState.refused);
-    let problem = attachmentsProblem([...this.options.attached(), ...coming, { size }]);
+    let problem = attachmentsProblem([...(this.view?.attached() ?? []), ...coming, { size }]);
     if (size > ATTACHMENT_SIZE_MAX) {
       problem = `${formatSize(ATTACHMENT_SIZE_MAX)} at most.`;
     }
@@ -133,14 +161,18 @@ export class AttachmentUploads {
 
   /** Sends this file, and gives it to the message or says why it is refused. */
   private async send(entry: Entry): Promise<void> {
-    const { fetcher, onUploaded } = this.options;
+    const { fetcher, onUnseen } = this.options;
     entry.upload = { ...entry.upload, state: UploadState.sending };
     this.show();
     const result = await uploadAttachment(entry.named, entry.canceller.signal, fetcher);
     const isWanted = this.entries.includes(entry);
     if (result.ok && isWanted) {
       this.entries = this.entries.filter((one) => one !== entry);
-      onUploaded(result.value);
+      if (this.view === undefined) {
+        onUnseen(result.value);
+      } else {
+        this.view.onUploaded(result.value);
+      }
       this.show();
     } else if (result.ok) {
       // Removed too late to cut its upload.
@@ -153,6 +185,6 @@ export class AttachmentUploads {
 
   /** Shows the files as they are now. */
   private show(): void {
-    this.options.onChange(this.entries.map((entry) => entry.upload));
+    this.view?.onChange(this.entries.map((entry) => entry.upload));
   }
 }

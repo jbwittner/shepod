@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Attachment } from "@jbwittner/shepod-common";
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   import { requestedAgent } from "#lib/agent-link.ts";
   import type { NamedFile } from "#lib/attachments.ts";
@@ -8,6 +8,7 @@
   import AgentCard from "#lib/components/AgentCard.svelte";
   import FileDropZone from "#lib/components/FileDropZone.svelte";
   import MessageInput from "#lib/components/MessageInput.svelte";
+  import type { DraftMessage } from "#lib/draft-message.ts";
   import { NEW_CONVERSATION_DRAFT, readDraft } from "#lib/draft-store.ts";
   import { modelOptions, selectedModel } from "#lib/model-choice.ts";
   import {
@@ -16,6 +17,7 @@
     draftChoiceOf,
     NewConversation,
   } from "#lib/new-conversation.ts";
+  import { openInputs } from "#lib/open-inputs.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -35,7 +37,10 @@
   let choice = $state.raw<AgentChoice>({ agentName: undefined, pickedModel: undefined });
   let messageField = $state<HTMLTextAreaElement | undefined>(undefined);
 
-  let messageInput = $state<{ attachFiles: (files: NamedFile[]) => void } | null>(null);
+  let messageInput = $state<{
+    takeBack: (message: DraftMessage) => void;
+    attachFiles: (files: NamedFile[]) => void;
+  } | null>(null);
 
   const newConversation = new NewConversation({
     fetcher: fetch,
@@ -72,6 +77,11 @@
       choose(nextName);
     }
   });
+
+  // For the files that arrived while this page was left, when the browser keeps no draft.
+  onMount(() =>
+    openInputs.open(NEW_CONVERSATION_DRAFT, (message) => messageInput?.takeBack(message)),
+  );
 
   onDestroy(() => {
     newConversation.leave();

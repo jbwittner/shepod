@@ -9,6 +9,7 @@ import { SignOutState } from "../../src/lib/sign-out-state.ts";
 import {
   CONVERSATION_ID,
   DRAFT_KEY,
+  draftUploadsOf,
   FakeStorage,
   SECOND_TURN,
   type StorageChange,
@@ -42,7 +43,7 @@ class FakeTab {
           return Promise.resolve();
         },
         session: this.session,
-        texts: { cancels: this.cancels, inputs: new OpenInputs() },
+        texts: { cancels: this.cancels, inputs: new OpenInputs(), uploads: draftUploadsOf() },
         state: this.state,
       });
     }

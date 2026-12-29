@@ -40,7 +40,8 @@ describe("uploadAttachment", () => {
 
   it.each([
     [201, { unexpected: true }, /does not understand/],
-    [400, undefined, /refused this file/],
+    [400, undefined, /did not arrive whole.*2 minutes/],
+    [403, undefined, /refused this file/],
     [401, undefined, /^Your session has ended\. Sign in again\.$/],
     [413, undefined, /too large.*proxy/],
     [502, undefined, /cannot be reached/],
