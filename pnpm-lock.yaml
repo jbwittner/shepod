@@ -242,7 +242,7 @@ catalogs:
       version: 4.3.5
     '@testcontainers/postgresql':
       specifier: ^12.2.3
-      version: 12.2.3
+      version: 12.2.4
     '@types/node':
       specifier: ^24.19.5
       version: 24.19.5
@@ -503,7 +503,7 @@ importers:
         version: 1.16.32
       '@testcontainers/postgresql':
         specifier: 'catalog:'
-        version: 12.2.3(bare-buffer@3.7.4)
+        version: 12.2.4(bare-buffer@3.7.4)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
@@ -1400,8 +1400,8 @@ packages:
     resolution: {integrity: sha512-5QTL7DhqmzcVFVZhQmdrZyywI2L6hy0MX/lU1BJJarDrs7lARJnmt10MkZ9qHiPri8FSiHOtfjRSGnHOd6xnpw==}
     engines: {node: '>=18'}
 
-  '@testcontainers/postgresql@12.2.3':
-    resolution: {integrity: sha512-Tv1Vu9zK5oagQ9oszzS2qrsNsdmNvPoyVWGbe95U3bqw8aM+hRW86k9nn00JOQi2dZ/BjRC4NoFW774kLLWgWg==}
+  '@testcontainers/postgresql@12.2.4':
+    resolution: {integrity: sha512-EZSAxba3ATJxRI//al4Zh/lQl3C2zb24Z9xHC0hwylc6mNXKB6HJFem22yPJ2z6RRd5zC8GUydRk/C/oFIFLqA==}
 
   '@tokenizer/inflate@0.6.1':
     resolution: {integrity: sha512-EuqSyHdOXN61cc5/rsW6uUn1TJZJGZr56jlkUbsLwVJ6uHgvwQyFkYfOCf+zzPFAYjftPk1WeJnEhpLVvzbm1A==}
@@ -2931,8 +2931,8 @@ packages:
   teex@1.0.1:
     resolution: {integrity: sha512-eYE6iEI62Ni1H8oIa7KlDU6uQBtqr4Eajni3wX7rpfXD8ysFx8z0+dri+KWEPWpBsxXfxu58x/0jvTVT1ekOSg==}
 
-  testcontainers@12.2.3:
-    resolution: {integrity: sha512-Ajh9tYyO7NAV8b56YawJp5O8xW9YQ34oPyhe1z5IkR4XbWalwDB6MzjGyDNsGnk2cywDOp4VTES0WLjCZ1RA9w==}
+  testcontainers@12.2.4:
+    resolution: {integrity: sha512-rBurXxYGoE/WGaUKy1oPG3g2pmbQ2ompWxmJN/gOJV1enXi8m24mFoI1N+1PEqqYPx2vZgiCcteaiM7oxTvvKQ==}
     engines: {node: '>= 22.22'}
 
   text-decoder@1.2.7:
@@ -3890,9 +3890,9 @@ snapshots:
 
   '@tanstack/highlight@1.2.12': {}
 
-  '@testcontainers/postgresql@12.2.3(bare-buffer@3.7.4)':
+  '@testcontainers/postgresql@12.2.4(bare-buffer@3.7.4)':
     dependencies:
-      testcontainers: 12.2.3(bare-buffer@3.7.4)
+      testcontainers: 12.2.4(bare-buffer@3.7.4)
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -5406,7 +5406,7 @@ snapshots:
       - bare-abort-controller
       - react-native-b4a
 
-  testcontainers@12.2.3(bare-buffer@3.7.4):
+  testcontainers@12.2.4(bare-buffer@3.7.4):
     dependencies:
       '@balena/dockerignore': 1.0.2
       '@types/dockerode': 4.0.2
